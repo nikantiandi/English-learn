@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
@@ -71,6 +72,38 @@ class _FakeReadingAiService implements ReadingAiService {
 
   @override
   void dispose() {}
+}
+
+class _RecordingArticleFetchService extends ArticleFetchService {
+  final List<({String? proxyUrl, bool direct})> proxyCalls = [];
+  int feedRequests = 0;
+
+  @override
+  Future<FetchedFeed> fetchFeed(String rawUrl) async {
+    feedRequests++;
+    return FetchedFeed(
+      title: 'Timed feed',
+      siteUrl: normalizeArticleUrl(rawUrl).toString(),
+      items: const [
+        FetchedFeedItem(title: 'Timed item', link: 'https://example.com/item'),
+      ],
+    );
+  }
+
+  @override
+  void configureProxy({String? proxyUrl, bool direct = false}) {
+    proxyCalls.add((proxyUrl: proxyUrl, direct: direct));
+    super.configureProxy(proxyUrl: proxyUrl, direct: direct);
+  }
+
+  @override
+  Future<FetchedArticle> fetchArticle(String rawUrl) async {
+    return FetchedArticle(
+      title: 'Feed article',
+      content: 'This feed article contains enough readable content for the import preview and proxy configuration test.',
+      sourceUrl: normalizeArticleUrl(rawUrl).toString(),
+    );
+  }
 }
 
 class _ControlledReadingAiService implements ReadingAiService {
@@ -296,6 +329,51 @@ void main() {
     expect(reading.activeArticleFeed, isNull);
   });
 
+  test('订阅缓存 15 分钟后过期并重新抓取', () async {
+    var now = DateTime(2026, 12, 5, 9);
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final fetchService = _RecordingArticleFetchService();
+    final reading = ReadingController(
+      db: readingDb,
+      articleFetchService: fetchService,
+      clock: () => now,
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+    final source = curatedArticleSources.first;
+
+    await reading.openArticleSource(source);
+    expect(fetchService.feedRequests, 1);
+    now = now.add(const Duration(minutes: 14));
+    await reading.openArticleSource(source);
+    expect(fetchService.feedRequests, 1);
+    now = now.add(const Duration(minutes: 2));
+    await reading.openArticleSource(source);
+    expect(fetchService.feedRequests, 2);
+  });
+
+  test('打开数据目录使用数据库所在目录且可由测试注入', () async {
+    final directory = await Directory.systemTemp.createTemp('reading-data-');
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File('${directory.path}/reading.sqlite');
+    final readingDb = ReadingDatabase(
+      NativeDatabase(file),
+      filePath: file.path,
+    );
+    final opened = <String>[];
+    final reading = ReadingController(
+      db: readingDb,
+      directoryOpener: (path) async => opened.add(path),
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+
+    expect(reading.dataDirectory, directory.path);
+    await reading.openDataDirectory();
+    expect(opened, [directory.path]);
+  });
+
   test('阅读活动累计统计并在满十分钟时触发打卡回调', () async {
     final readingDb = ReadingDatabase(NativeDatabase.memory());
     final checkInSeconds = <int>[];
@@ -332,6 +410,37 @@ void main() {
       articlesCompleted: 0,
     );
     expect(checkInSeconds, [601]);
+  });
+
+  test('订阅条目预览会重新加载内部完整代理配置', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final fetchService = _RecordingArticleFetchService();
+    final reading = ReadingController(
+      db: readingDb,
+      articleFetchService: fetchService,
+      downloadSettingsLoader: () async => const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://127.0.0.1:8080',
+      ),
+      rawProxyUrlLoader: () async => 'http://alice:secret@127.0.0.1:8080',
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+    fetchService.proxyCalls.clear();
+
+    await reading.previewFeedItem(
+      const FetchedFeedItem(
+        title: 'Feed article',
+        link: 'https://example.com/article',
+      ),
+    );
+
+    expect(
+      fetchService.proxyCalls.single.proxyUrl,
+      'http://alice:secret@127.0.0.1:8080',
+    );
+    expect(fetchService.proxyCalls.single.direct, isFalse);
   });
 
   test('翻译与难句分析结果会写入缓存并避免重复调用', () async {

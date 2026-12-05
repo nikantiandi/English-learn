@@ -15,6 +15,7 @@ class ReadingMarkdownText extends StatelessWidget {
     required this.colors,
     this.activeTokenIndex,
     this.highlightQuery,
+    this.highlightMatchIndex,
     this.speechHighlightQuery,
     this.annotations = const [],
     this.savedLemmas = const {},
@@ -31,6 +32,7 @@ class ReadingMarkdownText extends StatelessWidget {
   final ReaderColors colors;
   final int? activeTokenIndex;
   final String? highlightQuery;
+  final int? highlightMatchIndex;
   final String? speechHighlightQuery;
   final List<ReadingAnnotation> annotations;
   final Set<String> savedLemmas;
@@ -142,6 +144,7 @@ class ReadingMarkdownText extends StatelessWidget {
       tokenIndexOffset: tokenOffset,
       activeTokenIndex: activeTokenIndex,
       highlightQuery: highlightQuery,
+      highlightMatchIndex: highlightMatchIndex,
       highlightColor: colors.highlight,
       speechHighlightQuery: speechHighlightQuery,
       speechHighlightColor: colors.accentSoft,

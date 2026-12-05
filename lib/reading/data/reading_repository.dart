@@ -5,6 +5,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../source_identity.dart';
 import '../data/database.dart' as db;
+import 'reading_backup.dart';
 import '../domain/article_difficulty.dart';
 import '../domain/article_source.dart';
 import '../domain/models.dart';
@@ -233,6 +234,77 @@ class ReadingRepository {
     await (_db.delete(
       _db.readingArticles,
     )..where((table) => table.id.equals(id))).go();
+  }
+
+  Future<void> deleteArticles(Iterable<String> ids) async {
+    final articleIds = ids.toSet().toList(growable: false);
+    if (articleIds.isEmpty) return;
+    final deletedAt = DateTime.now().toUtc().toIso8601String();
+    await (_db.update(_db.readingArticles)..where(
+          (table) => table.id.isIn(articleIds) & table.deletedAt.isNull(),
+        ))
+        .write(db.ReadingArticlesCompanion(deletedAt: Value(deletedAt)));
+  }
+
+  Future<void> restoreArticles(Iterable<String> ids) async {
+    final articleIds = ids.toSet().toList(growable: false);
+    if (articleIds.isEmpty) return;
+    final restoredAt = DateTime.now().toUtc().toIso8601String();
+    await (_db.update(_db.readingArticles)..where(
+          (table) => table.id.isIn(articleIds) & table.deletedAt.isNotNull(),
+        ))
+        .write(
+          db.ReadingArticlesCompanion(
+            deletedAt: const Value(null),
+            updatedAt: Value(restoredAt),
+          ),
+        );
+  }
+
+  Future<void> organizeArticles(
+    Iterable<String> ids, {
+    String? folder,
+    List<String>? tags,
+    bool appendTags = false,
+  }) async {
+    final articleIds = ids.toSet().toList(growable: false);
+    if (articleIds.isEmpty || (folder == null && tags == null)) return;
+    final now = DateTime.now().toUtc().toIso8601String();
+    final normalizedFolder = folder?.trim();
+    final normalizedTags = tags
+        ?.map((tag) => tag.trim())
+        .where((tag) => tag.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    await _db.transaction(() async {
+      for (final id in articleIds) {
+        final row =
+            await (_db.select(_db.readingArticles)..where(
+                  (table) => table.id.equals(id) & table.deletedAt.isNull(),
+                ))
+                .getSingleOrNull();
+        if (row == null) continue;
+        final nextFolder = folder == null
+            ? row.folder
+            : (normalizedFolder?.isNotEmpty == true ? normalizedFolder : null);
+        var nextTags = row.tags;
+        if (normalizedTags != null) {
+          final merged = appendTags
+              ? {..._decodeTags(row.tags), ...normalizedTags}.toList()
+              : normalizedTags;
+          nextTags = merged.isEmpty ? null : jsonEncode(merged);
+        }
+        await (_db.update(
+          _db.readingArticles,
+        )..where((table) => table.id.equals(id))).write(
+          db.ReadingArticlesCompanion(
+            folder: Value(nextFolder),
+            tags: Value(nextTags),
+            updatedAt: Value(now),
+          ),
+        );
+      }
+    });
   }
 
   Future<void> _remapParagraphData({
@@ -642,6 +714,289 @@ class ReadingRepository {
       if (content != null) result[text] = content;
     }
     return result;
+  }
+
+  Future<({int entries, int bytes})> getAiCacheStats() async {
+    final row = await _db
+        .customSelect(
+          'SELECT COUNT(*) AS entries, '
+          'COALESCE(SUM(LENGTH(CAST(content AS BLOB))), 0) AS bytes '
+          'FROM reading_ai_cache',
+        )
+        .getSingle();
+    return (entries: row.read<int>('entries'), bytes: row.read<int>('bytes'));
+  }
+
+  Future<void> clearAiCache() async {
+    await _db.delete(_db.readingAiCacheRows).go();
+  }
+
+  Future<String> exportAllData() async {
+    final articles = await _db.select(_db.readingArticles).get();
+    final progress = await _db.select(_db.readingProgressRows).get();
+    final annotations = await _db.select(_db.readingAnnotations).get();
+    final savedWords = await _db.select(_db.readingSavedWords).get();
+    final dailyStats = await _db.select(_db.readingDailyStatsRows).get();
+    final aiCache = await _db.select(_db.readingAiCacheRows).get();
+    final settings = await _db.select(_db.readingSettingsRows).get();
+    final customFeeds = await _db.select(_db.readingCustomFeeds).get();
+    return ReadingBackupDocument.fromRows(
+      articles: [
+        for (final row in articles)
+          {
+            'id': row.id,
+            'title': row.title,
+            'content': row.content,
+            'sourceType': row.sourceType,
+            'sourceName': row.sourceName,
+            'author': row.author,
+            'publishedAt': row.publishedAt,
+            'summary': row.summary,
+            'siteName': row.siteName,
+            'wordCount': row.wordCount,
+            'difficulty': row.difficulty,
+            'folder': row.folder,
+            'tags': row.tags,
+            'createdAt': row.createdAt,
+            'updatedAt': row.updatedAt,
+            'deletedAt': row.deletedAt,
+          },
+      ],
+      progress: [
+        for (final row in progress)
+          {
+            'articleId': row.articleId,
+            'paragraphIndex': row.paragraphIndex,
+            'percent': row.percent,
+            'updatedAt': row.updatedAt,
+            'completedAt': row.completedAt,
+          },
+      ],
+      annotations: [
+        for (final row in annotations)
+          {
+            'id': row.id,
+            'articleId': row.articleId,
+            'paragraphIndex': row.paragraphIndex,
+            'kind': row.kind,
+            'selectedText': row.selectedText,
+            'note': row.note,
+            'meaning': row.meaning,
+            'color': row.color,
+            'startOffset': row.startOffset,
+            'endOffset': row.endOffset,
+            'createdAt': row.createdAt,
+            'updatedAt': row.updatedAt,
+          },
+      ],
+      savedWords: [
+        for (final row in savedWords)
+          {
+            'id': row.id,
+            'articleId': row.articleId,
+            'wordId': row.wordId,
+            'lemma': row.lemma,
+            'definition': row.definition,
+            'pronunciation': row.pronunciation,
+            'contextMeaning': row.contextMeaning,
+            'note': row.note,
+            'sentence': row.sentence,
+            'paragraphIndex': row.paragraphIndex,
+            'createdAt': row.createdAt,
+          },
+      ],
+      dailyStats: [
+        for (final row in dailyStats)
+          {
+            'date': row.date,
+            'activeSeconds': row.activeSeconds,
+            'wordsRead': row.wordsRead,
+            'articlesCompleted': row.articlesCompleted,
+            'updatedAt': row.updatedAt,
+          },
+      ],
+      aiCache: [
+        for (final row in aiCache)
+          {
+            'key': row.key,
+            'kind': row.kind,
+            'content': row.content,
+            'createdAt': row.createdAt,
+          },
+      ],
+      settings: [
+        for (final row in settings)
+          {'key': row.key, 'value': row.value, 'updatedAt': row.updatedAt},
+      ],
+      customFeeds: [
+        for (final row in customFeeds)
+          {
+            'id': row.id,
+            'title': row.title,
+            'feedUrl': row.feedUrl,
+            'siteUrl': row.siteUrl,
+            'category': row.category,
+            'createdAt': row.createdAt,
+            'updatedAt': row.updatedAt,
+          },
+      ],
+      exportedAt: DateTime.now(),
+    ).encode();
+  }
+
+  Future<void> importAllData(String raw) async {
+    final backup = ReadingBackupDocument.fromRaw(raw);
+    final articles = backup.rows('articles');
+    final progress = backup.rows('progress');
+    final annotations = backup.rows('annotations');
+    final savedWords = backup.rows('savedWords');
+    final dailyStats = backup.rows('dailyStats');
+    final aiCache = backup.rows('aiCache');
+    final settings = backup.rows('settings');
+    final customFeeds = backup.rows('customFeeds');
+
+    await _db.transaction(() async {
+      await _db.delete(_db.readingProgressRows).go();
+      await _db.delete(_db.readingAnnotations).go();
+      await _db.delete(_db.readingSavedWords).go();
+      await _db.delete(_db.readingArticles).go();
+      await _db.delete(_db.readingCustomFeeds).go();
+      await _db.delete(_db.readingDailyStatsRows).go();
+      await _db.delete(_db.readingSettingsRows).go();
+      await _db.delete(_db.readingAiCacheRows).go();
+
+      for (final row in articles) {
+        await _db
+            .into(_db.readingArticles)
+            .insert(
+              db.ReadingArticlesCompanion.insert(
+                id: backupString(row, 'id'),
+                title: backupString(row, 'title'),
+                content: backupString(row, 'content'),
+                sourceType: backupString(row, 'sourceType'),
+                sourceName: Value(backupNullableString(row, 'sourceName')),
+                author: Value(backupNullableString(row, 'author')),
+                publishedAt: Value(backupNullableString(row, 'publishedAt')),
+                summary: Value(backupNullableString(row, 'summary')),
+                siteName: Value(backupNullableString(row, 'siteName')),
+                wordCount: Value(backupInt(row, 'wordCount')),
+                difficulty: Value(backupNullableString(row, 'difficulty')),
+                folder: Value(backupNullableString(row, 'folder')),
+                tags: Value(backupNullableString(row, 'tags')),
+                createdAt: backupString(row, 'createdAt'),
+                updatedAt: backupString(row, 'updatedAt'),
+                deletedAt: Value(backupNullableString(row, 'deletedAt')),
+              ),
+            );
+      }
+      for (final row in progress) {
+        await _db
+            .into(_db.readingProgressRows)
+            .insert(
+              db.ReadingProgressRowsCompanion.insert(
+                articleId: backupString(row, 'articleId'),
+                paragraphIndex: Value(backupInt(row, 'paragraphIndex')),
+                percent: Value(backupDouble(row, 'percent')),
+                updatedAt: backupString(row, 'updatedAt'),
+                completedAt: Value(backupNullableString(row, 'completedAt')),
+              ),
+            );
+      }
+      for (final row in annotations) {
+        await _db
+            .into(_db.readingAnnotations)
+            .insert(
+              db.ReadingAnnotationsCompanion.insert(
+                id: backupString(row, 'id'),
+                articleId: backupString(row, 'articleId'),
+                paragraphIndex: backupInt(row, 'paragraphIndex'),
+                kind: backupString(row, 'kind'),
+                selectedText: Value(backupNullableString(row, 'selectedText')),
+                note: Value(backupNullableString(row, 'note')),
+                meaning: Value(backupNullableString(row, 'meaning')),
+                color: Value(backupNullableString(row, 'color')),
+                startOffset: Value(backupNullableInt(row, 'startOffset')),
+                endOffset: Value(backupNullableInt(row, 'endOffset')),
+                createdAt: backupString(row, 'createdAt'),
+                updatedAt: backupString(row, 'updatedAt'),
+              ),
+            );
+      }
+      for (final row in savedWords) {
+        await _db
+            .into(_db.readingSavedWords)
+            .insert(
+              db.ReadingSavedWordsCompanion.insert(
+                id: backupString(row, 'id'),
+                articleId: backupString(row, 'articleId'),
+                wordId: Value(backupNullableString(row, 'wordId')),
+                lemma: backupString(row, 'lemma'),
+                definition: backupString(row, 'definition'),
+                pronunciation: Value(
+                  backupNullableString(row, 'pronunciation'),
+                ),
+                contextMeaning: Value(
+                  backupNullableString(row, 'contextMeaning'),
+                ),
+                note: Value(backupNullableString(row, 'note')),
+                sentence: backupString(row, 'sentence'),
+                paragraphIndex: backupInt(row, 'paragraphIndex'),
+                createdAt: backupString(row, 'createdAt'),
+              ),
+            );
+      }
+      for (final row in dailyStats) {
+        await _db
+            .into(_db.readingDailyStatsRows)
+            .insert(
+              db.ReadingDailyStatsRowsCompanion.insert(
+                date: backupString(row, 'date'),
+                activeSeconds: Value(backupInt(row, 'activeSeconds')),
+                wordsRead: Value(backupInt(row, 'wordsRead')),
+                articlesCompleted: Value(backupInt(row, 'articlesCompleted')),
+                updatedAt: backupString(row, 'updatedAt'),
+              ),
+            );
+      }
+      for (final row in aiCache) {
+        await _db
+            .into(_db.readingAiCacheRows)
+            .insert(
+              db.ReadingAiCacheRowsCompanion.insert(
+                key: backupString(row, 'key'),
+                kind: backupString(row, 'kind'),
+                content: backupString(row, 'content'),
+                createdAt: backupString(row, 'createdAt'),
+              ),
+            );
+      }
+      for (final row in settings) {
+        await _db
+            .into(_db.readingSettingsRows)
+            .insert(
+              db.ReadingSettingsRowsCompanion.insert(
+                key: backupString(row, 'key'),
+                value: backupString(row, 'value'),
+                updatedAt: backupString(row, 'updatedAt'),
+              ),
+            );
+      }
+      for (final row in customFeeds) {
+        await _db
+            .into(_db.readingCustomFeeds)
+            .insert(
+              db.ReadingCustomFeedsCompanion.insert(
+                id: backupString(row, 'id'),
+                title: backupString(row, 'title'),
+                feedUrl: backupString(row, 'feedUrl'),
+                siteUrl: Value(backupNullableString(row, 'siteUrl')),
+                category: Value(backupString(row, 'category')),
+                createdAt: backupString(row, 'createdAt'),
+                updatedAt: backupString(row, 'updatedAt'),
+              ),
+            );
+      }
+    });
   }
 
   Future<void> cacheAi(String kind, String text, String content) async {

@@ -9,6 +9,7 @@ import 'package:bilisub_studio/reading/presentation/reader_colors.dart';
 import 'package:bilisub_studio/reading/presentation/reading_screen.dart';
 import 'package:bilisub_studio/reading/presentation/reading_tools_sheet.dart';
 import 'package:bilisub_studio/reading/presentation/reading_view.dart';
+import 'package:bilisub_studio/reading/presentation/saved_words_view.dart';
 import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
 import 'package:bilisub_studio/reading/services/reading_tts_service.dart';
@@ -279,7 +280,7 @@ void main() {
     expect(afterHover.left, closeTo(beforeHover.left, 0.01));
   });
 
-  testWidgets('窄窗口固定预留按钮空间且悬停不改变正文宽度', (tester) async {
+  testWidgets('窄窗口段落操作浮层不占正文宽度且悬停稳定', (tester) async {
     final reading = await _createReading();
     final article = await reading.importText(
       title: 'Narrow hover layout',
@@ -307,10 +308,10 @@ void main() {
     expect(text, findsOneWidget);
     expect(bookmark, findsOneWidget);
     final beforeHover = tester.getRect(text);
-    expect(
-      tester.getRect(bookmark).left,
-      greaterThanOrEqualTo(beforeHover.right),
-    );
+    final paragraphRect = tester.getRect(paragraph);
+    final bookmarkRect = tester.getRect(bookmark);
+    expect(bookmarkRect.left, lessThan(beforeHover.right));
+    expect(bookmarkRect.right, lessThanOrEqualTo(paragraphRect.right));
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
@@ -326,6 +327,50 @@ void main() {
     final afterHover = tester.getRect(text);
     expect(afterHover.width, closeTo(beforeHover.width, 0.01));
     expect(afterHover.left, closeTo(beforeHover.left, 0.01));
+  });
+
+  testWidgets('积累本作为一级 Tab 使用完整工作区', (tester) async {
+    final reading = await _createReading();
+    await tester.pumpWidget(_wrap(reading));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reading-tab-saved-words')));
+    await tester.pumpAndSettle();
+
+    expect(find.text('文本阅读 · 积累本'), findsOneWidget);
+    expect(find.byType(SavedWordsView), findsOneWidget);
+    expect(find.byType(Dialog), findsNothing);
+  });
+
+  testWidgets('精读栏窄屏浮层且宽屏可拖拽持久化', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Resizable tools',
+      content: 'A readable paragraph with enough text for the tools panel.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
+    await tester.pumpAndSettle();
+    final resizer = find.byKey(const ValueKey('reading-tools-resizer'));
+    expect(resizer, findsOneWidget);
+    expect(find.byType(ReadingToolsPanel), findsOneWidget);
+    final beforeWidth = reading.settings.toolsPanelWidth;
+
+    await tester.drag(resizer, const Offset(-60, 0));
+    await tester.pumpAndSettle();
+    expect(reading.settings.toolsPanelWidth, greaterThan(beforeWidth));
+
+    await tester.binding.setSurfaceSize(const Size(1024, 680));
+    await tester.pumpAndSettle();
+    expect(resizer, findsNothing);
+    expect(find.byType(ReadingToolsPanel), findsOneWidget);
+    expect(
+      tester.getRect(find.byType(ScrollablePositionedList)).width,
+      greaterThan(900),
+    );
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('粘贴正文可导入并进入阅读器', (tester) async {
@@ -848,6 +893,128 @@ void main() {
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
     expect(searchField, findsNothing);
+  });
+
+  testWidgets('工具栏搜索统计全部命中并支持 Enter 与 Shift+Enter', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Precise search',
+      content:
+          '# Chapter One\n\nreader reader reader.\n\n'
+          '## Chapter Two\n\nA reader returns.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    await tester.tap(find.byKey(const ValueKey('reading-search-button')));
+    await tester.pumpAndSettle();
+    final searchField = find.byKey(const ValueKey('reading-search-field'));
+    await tester.enterText(searchField, 'reader');
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 4 处'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.pumpAndSettle();
+    expect(find.text('2 / 4 处'), findsOneWidget);
+    final repeatedParagraph = tester.widget<InteractiveSentenceText>(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is InteractiveSentenceText &&
+            widget.text == 'reader reader reader.',
+      ),
+    );
+    expect(repeatedParagraph.highlightMatchIndex, 1);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.sendKeyEvent(LogicalKeyboardKey.enter);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.shiftLeft);
+    await tester.pumpAndSettle();
+    expect(find.text('1 / 4 处'), findsOneWidget);
+  });
+
+  testWidgets('文章目录可跳转到对应标题段落', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Table of contents',
+      content:
+          '# Chapter One\n\n${List.filled(20, 'Intro paragraph with enough text.').join('\n\n')}\n\n'
+          '## Chapter Two\n\nTarget paragraph after the heading.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    await tester.tap(find.byKey(const ValueKey('reading-toc-button')));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    await tester.tap(
+      find.descendant(of: dialog, matching: find.text('Chapter Two')),
+    );
+    await tester.pumpAndSettle();
+
+    final target = find.byKey(const ValueKey('reading-paragraph-22'));
+    expect(target, findsOneWidget);
+    final targetRect = tester.getRect(target);
+    final viewportRect = tester.getRect(find.byType(ScrollablePositionedList));
+    expect(targetRect.top, greaterThanOrEqualTo(viewportRect.top - 1));
+    expect(targetRect.top, lessThan(viewportRect.bottom));
+  });
+
+  testWidgets('段落快速定位条可拖动并更新阅读位置', (tester) async {
+    final reading = await _createReading();
+    final content = List.generate(
+      80,
+      (index) => 'Paragraph $index has enough text to create a tall item.',
+    ).join('\n\n');
+    final article = await reading.importText(
+      content: content,
+      title: 'Paragraph locator',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    final locator = find.byKey(const ValueKey('reading-paragraph-locator'));
+    expect(locator, findsOneWidget);
+    await tester.drag(locator, const Offset(0, 260));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reading-paragraph-0')), findsNothing);
+    final visibleParagraphs = tester
+        .widgetList<Widget>(
+          find.byWidgetPredicate(
+            (widget) =>
+                widget.key is ValueKey<String> &&
+                RegExp(r'^reading-paragraph-\d+$')
+                    .hasMatch((widget.key as ValueKey<String>).value),
+          ),
+        )
+        .map((widget) => (widget.key as ValueKey<String>).value)
+        .toList();
+    expect(
+      visibleParagraphs.any((key) => int.parse(key.split('-').last) > 0),
+      isTrue,
+    );
+  });
+
+  testWidgets('窗口尺寸变化会关闭旧位置浮层', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      content: 'A reader opened the window.',
+      title: 'Resize overlays',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(
+      tester,
+      reading,
+      article,
+      lookupService: _lookupServiceFor('reader'),
+    );
+    await _tapWord(tester, 'reader');
+    expect(find.byType(StudyWordPopover), findsOneWidget);
+
+    await tester.binding.setSurfaceSize(const Size(900, 700));
+    await tester.pumpAndSettle();
+    expect(find.byType(StudyWordPopover), findsNothing);
+    expect(tester.takeException(), isNull);
   });
 
   testWidgets('右侧精读栏替代底部弹窗并回显缓存分析与导读', (tester) async {

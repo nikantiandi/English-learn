@@ -40,6 +40,15 @@ class BiliSubDownloadSettingsStore implements DownloadSettingsStore {
     return _viewFromRaw(raw);
   }
 
+  /// 仅供内部网络层读取完整代理地址；UI 应继续使用去除凭据的 [load]。
+  Future<String> loadRawProxyUrl() async {
+    final raw = await _readRaw();
+    final download = _asMap(raw['download']);
+    final mode = _text(download?['proxy_mode']).toLowerCase();
+    if (mode != 'custom') return '';
+    return _text(download?['proxy_url']);
+  }
+
   @override
   Future<DownloadSettings> save(DownloadSettings settings) async {
     final raw = await _readRaw();
@@ -159,7 +168,8 @@ class BiliSubDownloadSettingsStore implements DownloadSettingsStore {
       }
     }
     final legacySingleFile = _text(dl?['cookie_file']);
-    if (legacySingleFile.isNotEmpty && !cookieFiles.contains(legacySingleFile)) {
+    if (legacySingleFile.isNotEmpty &&
+        !cookieFiles.contains(legacySingleFile)) {
       cookieFiles.insert(0, legacySingleFile);
     }
     final cookieFile = cookieFiles.isEmpty ? '' : cookieFiles.first;

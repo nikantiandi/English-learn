@@ -75,4 +75,98 @@ void main() {
     expect(reading.articles.single.article.id, article.id);
     expect(reading.deletedArticles, isEmpty);
   });
+
+  testWidgets('批量管理支持移动文件夹、添加标签、删除与撤销', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: db);
+    addTearDown(reading.dispose);
+    addTearDown(db.close);
+    await reading.init();
+    for (final title in ['Batch A', 'Batch B', 'Batch C']) {
+      await reading.importText(
+        title: title,
+        content: '$title has enough readable content for batch management.',
+        folder: 'Old folder',
+        tags: const ['base'],
+      );
+    }
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: reading,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: ArticleLibraryView(
+              onImport: () {},
+              onDiscover: () {},
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reading-batch-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox).at(0));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byType(Checkbox).at(1));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 2 篇'), findsOneWidget);
+
+    await tester.tap(find.text('移动文件夹'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'New folder',
+    );
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(
+      reading.articles.where((item) => item.article.folder == 'New folder'),
+      hasLength(2),
+    );
+
+    await tester.tap(find.text('添加标签'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.descendant(
+        of: find.byType(AlertDialog),
+        matching: find.byType(TextField),
+      ),
+      'batch, shared',
+    );
+    await tester.tap(find.text('确定'));
+    await tester.pumpAndSettle();
+    expect(
+      reading.articles
+          .where((item) => item.article.tags.contains('batch'))
+          .length,
+      2,
+    );
+
+    await tester.tap(find.text('全选当前'));
+    await tester.pumpAndSettle();
+    expect(find.text('已选 3 篇'), findsOneWidget);
+    await tester.tap(find.text('批量删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除到回收站'));
+    await tester.pumpAndSettle();
+    expect(reading.articles, isEmpty);
+    expect(reading.deletedArticles, hasLength(3));
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(tester.widget<SnackBar>(find.byType(SnackBar)).action?.label, '撤销');
+
+    await tester.tap(find.text('撤销'));
+    await tester.pumpAndSettle();
+    expect(reading.articles, hasLength(3));
+    expect(reading.deletedArticles, isEmpty);
+  });
 }

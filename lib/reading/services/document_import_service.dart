@@ -8,6 +8,11 @@ import 'package:html/parser.dart' as html;
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
 
+import '../../config.dart';
+
+typedef PdfExternalExtractor =
+    Future<({String content, String engine})?> Function(List<int> bytes);
+
 class DocumentImportException implements Exception {
   const DocumentImportException(this.message);
 
@@ -30,6 +35,17 @@ class ExtractedDocument {
 }
 
 class DocumentImportService {
+  DocumentImportService({
+    PdfExternalExtractor? externalExtractor,
+    bool? enableExternalPdf,
+  }) : _externalExtractor = externalExtractor ?? extractPdfWithPython,
+       _enableExternalPdf =
+           enableExternalPdf ??
+           !io.Platform.environment.containsKey('FLUTTER_TEST');
+
+  final PdfExternalExtractor _externalExtractor;
+  final bool _enableExternalPdf;
+
   Future<ExtractedDocument> extractEpub(List<int> bytes) =>
       Isolate.run(() => parseEpub(bytes));
 
@@ -131,8 +147,24 @@ class DocumentImportService {
     );
   }
 
-  Future<ExtractedDocument> extractPdf(List<int> bytes) =>
-      Isolate.run(() => parsePdf(bytes));
+  Future<ExtractedDocument> extractPdf(List<int> bytes) async {
+    if (_enableExternalPdf) {
+      try {
+        final external = await _externalExtractor(bytes);
+        final content = external?.content.trim() ?? '';
+        if (content.isNotEmpty && assessPdfTextQuality(content).isReadable) {
+          return ExtractedDocument(
+            title: 'PDF 导入文章',
+            content: _normalizeText(content),
+            warnings: ['PDF 已使用 ${external!.engine} 提取高质量文本。'],
+          );
+        }
+      } catch (_) {
+        // 外部工具不可用或提取失败时继续使用纯 Dart 回退。
+      }
+    }
+    return Isolate.run(() => parsePdf(bytes));
+  }
 
   static ExtractedDocument parsePdf(List<int> bytes) {
     final source = latin1.decode(bytes);
@@ -163,6 +195,12 @@ class DocumentImportService {
     if (!foundText || content.length < 40) {
       throw const DocumentImportException(
         'PDF 未提取到可读文本，可能是扫描件或复杂排版。请先使用 OCR，或改用 TXT / EPUB。',
+      );
+    }
+    if (!assessPdfTextQuality(content).isReadable) {
+      throw const DocumentImportException(
+        '该 PDF 可能使用自定义字体编码或为扫描件，建议转为 TXT / EPUB，'
+        '或安装 pypdf / PyMuPDF 后重试。',
       );
     }
     return ExtractedDocument(
@@ -337,3 +375,129 @@ class DocumentImportService {
         .trim();
   }
 }
+
+class PdfTextQuality {
+  const PdfTextQuality({
+    required this.readableRatio,
+    required this.garbledRatio,
+  });
+
+  final double readableRatio;
+  final double garbledRatio;
+
+  bool get isReadable => readableRatio >= 0.78 && garbledRatio <= 0.02;
+}
+
+PdfTextQuality assessPdfTextQuality(String text) {
+  var visible = 0;
+  var readable = 0;
+  var garbled = 0;
+  final letterOrNumber = RegExp(r'^[\p{L}\p{N}]$', unicode: true);
+  for (final rune in text.runes) {
+    if (rune == 9 || rune == 10 || rune == 13 || rune == 32) continue;
+    visible++;
+    final isAsciiPrintable = rune >= 0x20 && rune <= 0x7e;
+    final isUnicodeText =
+        rune >= 0xa0 &&
+        (letterOrNumber.hasMatch(String.fromCharCode(rune)) ||
+            (rune >= 0x2000 && rune <= 0x206f) ||
+            (rune >= 0x3000 && rune <= 0x303f));
+    if (isAsciiPrintable || isUnicodeText) {
+      readable++;
+    } else if (rune == 0xfffd ||
+        (rune < 0x20) ||
+        (rune >= 0x7f && rune <= 0x9f) ||
+        (rune >= 0xe000 && rune <= 0xf8ff)) {
+      garbled++;
+    }
+  }
+  if (visible == 0) {
+    return const PdfTextQuality(readableRatio: 0, garbledRatio: 1);
+  }
+  return PdfTextQuality(
+    readableRatio: readable / visible,
+    garbledRatio: garbled / visible,
+  );
+}
+
+Future<({String content, String engine})?> extractPdfWithPython(
+  List<int> bytes,
+) async {
+  if (bytes.isEmpty) return null;
+  final AppConfig config;
+  try {
+    config = await AppConfig.load();
+  } catch (_) {
+    return null;
+  }
+  final python = config.pythonExe;
+  if (!await io.File(python).exists()) return null;
+  final temp = await io.Directory.systemTemp.createTemp('english-learn-pdf-');
+  try {
+    final pdf = io.File(p.join(temp.path, 'input.pdf'));
+    await pdf.writeAsBytes(bytes, flush: true);
+    final process = await io.Process.start(python, [
+      '-c',
+      _pythonPdfScript,
+      pdf.path,
+    ]);
+    final stdoutFuture = process.stdout.transform(utf8.decoder).join();
+    final stderrFuture = process.stderr.transform(utf8.decoder).join();
+    var timedOut = false;
+    final exitCode = await process.exitCode.timeout(
+      const Duration(seconds: 25),
+      onTimeout: () {
+        timedOut = true;
+        process.kill();
+        return -1;
+      },
+    );
+    final stdout = await stdoutFuture;
+    await stderrFuture;
+    if (timedOut || exitCode != 0) return null;
+    final decoded = jsonDecode(stdout);
+    if (decoded is! Map) return null;
+    final content = decoded['content'];
+    final engine = decoded['engine'];
+    if (content is! String || engine is! String) return null;
+    if (content.trim().length < 40 ||
+        !assessPdfTextQuality(content).isReadable) {
+      return null;
+    }
+    return (content: content, engine: engine);
+  } catch (_) {
+    return null;
+  } finally {
+    try {
+      await temp.delete(recursive: true);
+    } catch (_) {
+      // 临时目录清理失败不影响已完成的提取。
+    }
+  }
+}
+
+const _pythonPdfScript = r'''
+import json
+import sys
+
+sys.stdout.reconfigure(encoding="utf-8")
+path = sys.argv[1]
+try:
+    import fitz
+except Exception:
+    try:
+        from pypdf import PdfReader
+    except Exception:
+        sys.exit(3)
+    engine = "pypdf"
+    reader = PdfReader(path)
+    text = "\n\n".join((page.extract_text() or "") for page in reader.pages)
+else:
+    engine = "PyMuPDF"
+    document = fitz.open(path)
+    text = "\n\n".join(page.get_text("text") for page in document)
+    document.close()
+if not text.strip():
+    sys.exit(4)
+print(json.dumps({"engine": engine, "content": text}, ensure_ascii=False))
+''';

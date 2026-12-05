@@ -3,8 +3,10 @@
 import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:path/path.dart' as p;
 
 import '../data/database.dart' as db;
 import '../data/reading_repository.dart';
@@ -26,23 +28,32 @@ class ReadingController extends ChangeNotifier {
     ReadingAiService? readingAiService,
     ReadingSampleService? sampleService,
     Future<DownloadSettings> Function()? downloadSettingsLoader,
+    Future<String> Function()? rawProxyUrlLoader,
     bool seedSampleArticles = false,
     Future<void> Function(int activeSeconds)? onReadingCheckIn,
+    DateTime Function()? clock,
+    Future<void> Function(String directory)? directoryOpener,
   }) : _db = db,
        _articleFetchService = articleFetchService ?? ArticleFetchService(),
        _readingAiService = readingAiService,
        _sampleService = sampleService ?? ReadingSampleService(),
        _downloadSettingsLoader = downloadSettingsLoader,
+       _rawProxyUrlLoader = rawProxyUrlLoader,
        _seedSampleArticles = seedSampleArticles,
-       _onReadingCheckIn = onReadingCheckIn;
+       _onReadingCheckIn = onReadingCheckIn,
+       _clock = clock ?? DateTime.now,
+       _directoryOpener = directoryOpener ?? _openDirectoryWithPlatform;
 
   final db.ReadingDatabase _db;
   final ArticleFetchService _articleFetchService;
   final ReadingAiService? _readingAiService;
   final ReadingSampleService _sampleService;
   final Future<DownloadSettings> Function()? _downloadSettingsLoader;
+  final Future<String> Function()? _rawProxyUrlLoader;
   final bool _seedSampleArticles;
   final Future<void> Function(int activeSeconds)? _onReadingCheckIn;
+  final DateTime Function() _clock;
+  final Future<void> Function(String directory) _directoryOpener;
   late final ReadingRepository _repository = ReadingRepository(_db);
 
   bool loading = true;
@@ -67,6 +78,8 @@ class ReadingController extends ChangeNotifier {
   bool guideLoading = false;
   String? guideError;
   ReadingSettings settings = const ReadingSettings();
+  int aiCacheEntries = 0;
+  int aiCacheBytes = 0;
   ReadingDailyStats todayReadingStats = ReadingDailyStats(
     date: DateTime(
       DateTime.now().year,
@@ -82,7 +95,9 @@ class ReadingController extends ChangeNotifier {
   FetchedFeed? activeArticleFeed;
   bool articleFeedLoading = false;
   String? articleFeedError;
-  final Map<String, FetchedFeed> _articleFeedCache = {};
+  static const articleFeedCacheTtl = Duration(minutes: 15);
+  final Map<String, ({FetchedFeed feed, DateTime cachedAt})> _articleFeedCache =
+      {};
   final Queue<_ParagraphTranslationTask> _pendingParagraphTranslations =
       Queue();
   int _activeParagraphTranslations = 0;
@@ -170,15 +185,57 @@ class ReadingController extends ChangeNotifier {
     notifyListeners();
   }
 
+  String? get dataDirectory {
+    final file = _db.filePath;
+    return file == null ? null : p.dirname(file);
+  }
+
+  Future<void> refreshAiCacheStats() async {
+    final stats = await _repository.getAiCacheStats();
+    aiCacheEntries = stats.entries;
+    aiCacheBytes = stats.bytes;
+    notifyListeners();
+  }
+
+  Future<void> clearAiCache() async {
+    await _repository.clearAiCache();
+    await refreshAiCacheStats();
+  }
+
+  Future<String> exportAllData() => _repository.exportAllData();
+
+  Future<void> importAllData(String raw) async {
+    await _repository.importAllData(raw);
+    closeArticle();
+    _articleFeedCache.clear();
+    settings = await _repository.loadSettings();
+    todayReadingStats = await _repository.getDailyStats(_clock());
+    await Future.wait([
+      refresh(),
+      refreshReadingTrend(),
+      refreshAiCacheStats(),
+    ]);
+  }
+
+  Future<void> openDataDirectory() async {
+    final directory = dataDirectory;
+    if (directory == null) {
+      throw StateError('当前数据库为内存模式，没有可打开的数据目录。');
+    }
+    await _directoryOpener(directory);
+  }
+
   Future<void> _configureProxy() async {
     final loader = _downloadSettingsLoader;
     if (loader == null) return;
     try {
       final settings = await loader();
+      final rawProxyUrl = settings.proxyMode == ProxyMode.custom
+          ? await (_rawProxyUrlLoader?.call() ??
+                Future.value(settings.proxyUrl))
+          : null;
       _articleFetchService.configureProxy(
-        proxyUrl: settings.proxyMode == ProxyMode.custom
-            ? settings.proxyUrl
-            : null,
+        proxyUrl: rawProxyUrl,
         direct: settings.proxyMode == ProxyMode.none,
       );
     } catch (_) {
@@ -703,6 +760,7 @@ class ReadingController extends ChangeNotifier {
   }
 
   Future<ArticleImportPreview> previewFeedItem(FetchedFeedItem item) async {
+    await _configureProxy();
     final fetched = await _articleFetchService.fetchArticle(item.link);
     return _buildImportPreview(
       fetched,
@@ -833,7 +891,15 @@ class ReadingController extends ChangeNotifier {
     bool forceRefresh = false,
   }) async {
     final seq = ++_articleFeedRequestSeq;
-    final cached = _articleFeedCache[source.feedUrl];
+    final cachedEntry = _articleFeedCache[source.feedUrl];
+    final cached =
+        cachedEntry != null &&
+            _clock().difference(cachedEntry.cachedAt) < articleFeedCacheTtl
+        ? cachedEntry.feed
+        : null;
+    if (cachedEntry != null && cached == null) {
+      _articleFeedCache.remove(source.feedUrl);
+    }
     final current = activeArticleSource?.feedUrl == source.feedUrl
         ? activeArticleFeed
         : null;
@@ -851,7 +917,7 @@ class ReadingController extends ChangeNotifier {
     try {
       final feed = await discoverFeed(source.feedUrl);
       if (seq != _articleFeedRequestSeq || _disposed) return;
-      _articleFeedCache[source.feedUrl] = feed;
+      _articleFeedCache[source.feedUrl] = (feed: feed, cachedAt: _clock());
       activeArticleFeed = feed;
       articleFeedError = null;
     } catch (error) {
@@ -947,6 +1013,42 @@ class ReadingController extends ChangeNotifier {
   Future<void> permanentlyDeleteArticle(String id) async {
     await _repository.permanentlyDeleteArticle(id);
     await loadDeletedArticles();
+  }
+
+  Future<void> deleteArticles(Iterable<String> ids) async {
+    final articleIds = ids.toSet().toList(growable: false);
+    if (articleIds.isEmpty) return;
+    await _repository.deleteArticles(articleIds);
+    if (articleIds.contains(activeArticle?.id)) closeArticle();
+    deletedArticles = await _repository.listDeletedArticles();
+    await refresh();
+  }
+
+  Future<void> restoreArticles(Iterable<String> ids) async {
+    final articleIds = ids.toSet().toList(growable: false);
+    if (articleIds.isEmpty) return;
+    await _repository.restoreArticles(articleIds);
+    await Future.wait([refresh(), loadDeletedArticles()]);
+  }
+
+  Future<void> organizeArticles(
+    Iterable<String> ids, {
+    String? folder,
+    List<String>? tags,
+    bool appendTags = false,
+  }) async {
+    final articleIds = ids.toSet().toList(growable: false);
+    if (articleIds.isEmpty) return;
+    await _repository.organizeArticles(
+      articleIds,
+      folder: folder,
+      tags: tags,
+      appendTags: appendTags,
+    );
+    await refresh();
+    if (articleIds.contains(activeArticle?.id)) {
+      activeArticle = await _repository.getArticle(activeArticle!.id);
+    }
   }
 
   Future<void> saveProgress({
@@ -1206,4 +1308,16 @@ class _ParagraphTranslationTask {
   final int index;
   final String text;
   final int generation;
+}
+
+Future<void> _openDirectoryWithPlatform(String directory) async {
+  final process = await Process.start(
+    Platform.isWindows
+        ? 'explorer'
+        : Platform.isMacOS
+        ? 'open'
+        : 'xdg-open',
+    [directory],
+  );
+  await process.exitCode;
 }

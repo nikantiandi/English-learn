@@ -44,6 +44,15 @@ List<int> _pdfBytes({required bool compressed}) {
   return [...header, ...content, ...footer];
 }
 
+List<int> _pdfBytesWithText(String text) {
+  final content = latin1.encode(text);
+  final header = latin1.encode(
+    '%PDF-1.4\n4 0 obj\n<< /Length ${content.length} >>\nstream\n',
+  );
+  final footer = latin1.encode('\nendstream\nendobj\n%%EOF');
+  return [...header, ...content, ...footer];
+}
+
 const _pdfContent = '''
 BT /F1 12 Tf 72 720 Td
 (This is a readable PDF paragraph with enough text for the lightweight extractor.) Tj
@@ -91,6 +100,45 @@ void main() {
     expect(backgroundPdf.title, syncPdf.title);
     expect(backgroundPdf.content, syncPdf.content);
     expect(backgroundPdf.warnings, syncPdf.warnings);
+  });
+
+  test('PDF 外部工具优先且失败时回退纯 Dart 提取', () async {
+    final external = DocumentImportService(
+      enableExternalPdf: true,
+      externalExtractor: (_) async => (
+        content: 'High quality text extracted by the injected Python engine.',
+        engine: 'fake-python',
+      ),
+    );
+    final result = await external.extractPdf(_pdfBytes(compressed: false));
+    expect(result.content, contains('High quality text'));
+    expect(result.warnings.single, contains('fake-python'));
+
+    final fallback = DocumentImportService(
+      enableExternalPdf: true,
+      externalExtractor: (_) async => null,
+    );
+    final fallbackResult = await fallback.extractPdf(
+      _pdfBytes(compressed: false),
+    );
+    expect(fallbackResult.content, contains('readable PDF paragraph'));
+  });
+
+  test('PDF 乱码率检测会拒绝不可打印内容', () async {
+    final normal = assessPdfTextQuality(
+      'This is a readable English paragraph.',
+    );
+    expect(normal.isReadable, isTrue);
+    final garbled = assessPdfTextQuality(List.filled(80, '\u0001').join());
+    expect(garbled.isReadable, isFalse);
+    expect(garbled.garbledRatio, greaterThan(0.9));
+
+    await expectLater(
+      DocumentImportService().extractPdf(
+        _pdfBytesWithText('(${List.filled(80, '\u0001').join()}) Tj'),
+      ),
+      throwsA(isA<DocumentImportException>()),
+    );
   });
 
   test('扫描版 PDF 给出清晰提示', () async {

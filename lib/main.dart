@@ -135,18 +135,24 @@ class BiliSubApp extends StatelessWidget {
           )..init(),
         ),
         ChangeNotifierProvider(
-          create: (context) => ReadingController(
-            db: ReadingDatabase.open(),
-            readingAiService: OpenAiReadingAiService(
-              delegate: OpenAiPracticeAiService(configPath: config.configFile),
-            ),
-            downloadSettingsLoader: () =>
-                BiliSubDownloadSettingsStore(configPath: config.configFile)
-                    .load(),
-            seedSampleArticles: true,
-            onReadingCheckIn: (_) =>
-                context.read<AppState>().recordCheckIn(CheckInSource.reading),
-          )..init(),
+          create: (context) {
+            final settingsStore = BiliSubDownloadSettingsStore(
+              configPath: config.configFile,
+            );
+            return ReadingController(
+              db: ReadingDatabase.open(),
+              readingAiService: OpenAiReadingAiService(
+                delegate: OpenAiPracticeAiService(
+                  configPath: config.configFile,
+                ),
+              ),
+              downloadSettingsLoader: settingsStore.load,
+              rawProxyUrlLoader: settingsStore.loadRawProxyUrl,
+              seedSampleArticles: true,
+              onReadingCheckIn: (_) =>
+                  context.read<AppState>().recordCheckIn(CheckInSource.reading),
+            )..init();
+          },
         ),
       ],
       child: MaterialApp(

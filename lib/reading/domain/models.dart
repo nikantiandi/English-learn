@@ -345,6 +345,7 @@ class ReadingSettings {
     this.focusMode = false,
     this.highlightSavedWords = true,
     this.bilingualMode = false,
+    this.toolsPanelWidth = 380,
   });
 
   final double fontSize;
@@ -356,6 +357,7 @@ class ReadingSettings {
   final bool focusMode;
   final bool highlightSavedWords;
   final bool bilingualMode;
+  final double toolsPanelWidth;
 
   ReadingSettings copyWith({
     double? fontSize,
@@ -367,6 +369,7 @@ class ReadingSettings {
     bool? focusMode,
     bool? highlightSavedWords,
     bool? bilingualMode,
+    double? toolsPanelWidth,
   }) {
     return ReadingSettings(
       fontSize: fontSize ?? this.fontSize,
@@ -378,6 +381,7 @@ class ReadingSettings {
       focusMode: focusMode ?? this.focusMode,
       highlightSavedWords: highlightSavedWords ?? this.highlightSavedWords,
       bilingualMode: bilingualMode ?? this.bilingualMode,
+      toolsPanelWidth: toolsPanelWidth ?? this.toolsPanelWidth,
     );
   }
 
@@ -391,6 +395,7 @@ class ReadingSettings {
     'focus_mode': focusMode.toString(),
     'highlight_saved_words': highlightSavedWords.toString(),
     'bilingual_mode': bilingualMode.toString(),
+    'tools_panel_width': toolsPanelWidth.toString(),
   };
 
   static ReadingSettings fromValues(Map<String, String> values) {
@@ -406,6 +411,10 @@ class ReadingSettings {
       focusMode: values['focus_mode'] == 'true',
       highlightSavedWords: values['highlight_saved_words'] != 'false',
       bilingualMode: values['bilingual_mode'] == 'true',
+      toolsPanelWidth: readDouble(
+        'tools_panel_width',
+        380,
+      ).clamp(300, 560).toDouble(),
     );
   }
 }

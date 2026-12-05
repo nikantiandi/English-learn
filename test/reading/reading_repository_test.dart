@@ -1,6 +1,7 @@
 import 'package:bilisub_studio/reading/data/database.dart'
     hide ReadingArticle, ReadingAnnotation, ReadingCustomFeed;
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
+import 'package:bilisub_studio/reading/data/reading_backup.dart';
 import 'package:bilisub_studio/reading/domain/article_source.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:drift/native.dart';
@@ -220,6 +221,107 @@ void main() {
     ]);
     expect(cached, {'Hello world.': '你好，世界。', 'Second text.': '第二段文本。'});
     expect(await repository.getCachedAiBatch('translate', const []), isEmpty);
+  });
+
+  test('AI 缓存可统计大小并完整清理', () async {
+    await repository.cacheAi('translate', 'First', '第一条译文');
+    await repository.cacheAi('analyze', 'Second', '第二条分析');
+    final stats = await repository.getAiCacheStats();
+    expect(stats.entries, 2);
+    expect(stats.bytes, greaterThan(0));
+
+    await repository.clearAiCache();
+    final cleared = await repository.getAiCacheStats();
+    expect(cleared.entries, 0);
+    expect(cleared.bytes, 0);
+    expect(await repository.getCachedAi('translate', 'First'), isNull);
+  });
+
+  test('整库 JSON 备份可恢复文章、进度、标注、生词、订阅与设置', () async {
+    final now = DateTime(2026, 12, 5, 9);
+    final article = ReadingArticle(
+      id: 'backup-article',
+      title: 'Backup article',
+      content: 'First paragraph.\n\nSecond paragraph.',
+      sourceType: ReadingSourceType.txt,
+      folder: 'Backup',
+      tags: const ['json', 'test'],
+      createdAt: now,
+      updatedAt: now,
+    );
+    await repository.insertArticle(article);
+    await repository.saveProgress(
+      ReadingProgress(
+        articleId: article.id,
+        paragraphIndex: 1,
+        percent: 0.5,
+        updatedAt: now,
+      ),
+    );
+    await repository.upsertAnnotation(
+      ReadingAnnotation(
+        id: 'backup-note',
+        articleId: article.id,
+        paragraphIndex: 1,
+        kind: ReadingAnnotationKind.note,
+        note: 'Backup note',
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await repository.upsertSavedWord(
+      SavedWordContext(
+        id: 'backup-word',
+        articleId: article.id,
+        lemma: 'reader',
+        definition: 'n. 读者',
+        sentence: 'Second paragraph.',
+        paragraphIndex: 1,
+        createdAt: now,
+      ),
+    );
+    await repository.upsertCustomFeed(
+      ReadingCustomFeed(
+        id: 'backup-feed',
+        title: 'Backup feed',
+        feedUrl: 'https://example.com/feed.xml',
+        category: ArticleCategory.science,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await repository.saveSettings(const ReadingSettings(fontSize: 19));
+    await repository.addReadingActivity(
+      date: now,
+      activeSeconds: 120,
+      wordsRead: 80,
+      articlesCompleted: 0,
+    );
+    await repository.cacheAi('translate', 'Backup', '备份');
+
+    final raw = await repository.exportAllData();
+    await db.close();
+    final restoredDb = ReadingDatabase(NativeDatabase.memory());
+    addTearDown(restoredDb.close);
+    final restored = ReadingRepository(restoredDb);
+    await restored.importAllData(raw);
+
+    expect((await restored.getArticle(article.id))?.title, 'Backup article');
+    expect((await restored.getProgress(article.id))?.paragraphIndex, 1);
+    expect(
+      (await restored.listAnnotations(article.id)).single.note,
+      'Backup note',
+    );
+    expect((await restored.listSavedWords(article.id)).single.lemma, 'reader');
+    expect((await restored.listCustomFeeds()).single.id, 'backup-feed');
+    expect((await restored.loadSettings()).fontSize, 19);
+    expect((await restored.getDailyStats(now)).activeSeconds, 120);
+    expect(await restored.getCachedAi('translate', 'Backup'), '备份');
+
+    await expectLater(
+      restored.importAllData('{"format":"english-learn-reading","version":99}'),
+      throwsA(isA<ReadingBackupException>()),
+    );
   });
 
   test('自定义订阅、文章分类与日期区间统计可持久化', () async {

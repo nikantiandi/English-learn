@@ -112,16 +112,54 @@ class ArticleFetchService {
   }
 
   String? proxyForUri(Uri uri) {
-    if (_directConnection) return 'DIRECT';
+    final proxy = _validatedProxyUri();
+    if (proxy == null) return _directConnection ? 'DIRECT' : null;
+    return 'PROXY ${_proxyHost(proxy)}:${_proxyPort(proxy)}';
+  }
+
+  ({String username, String password})? get proxyCredentials {
+    final proxy = _validatedProxyUri();
+    if (proxy == null || proxy.userInfo.isEmpty) return null;
+    final separator = proxy.userInfo.indexOf(':');
+    final rawUsername = separator < 0
+        ? proxy.userInfo
+        : proxy.userInfo.substring(0, separator);
+    final rawPassword = separator < 0
+        ? ''
+        : proxy.userInfo.substring(separator + 1);
+    return (
+      username: Uri.decodeComponent(rawUsername),
+      password: Uri.decodeComponent(rawPassword),
+    );
+  }
+
+  Uri? _validatedProxyUri() {
+    if (_directConnection) return null;
     final raw = proxyUrl?.trim() ?? '';
     if (raw.isEmpty) return null;
     final proxy = Uri.tryParse(raw);
-    if (proxy == null || proxy.host.isEmpty) return 'DIRECT';
-    final port = proxy.hasPort
-        ? proxy.port
-        : (proxy.scheme == 'https' ? 443 : 80);
-    return 'PROXY ${proxy.host}:$port';
+    if (proxy == null || proxy.host.isEmpty) {
+      throw const ArticleFetchException('代理地址格式不正确，请检查网络设置。');
+    }
+    final scheme = proxy.scheme.toLowerCase();
+    if (scheme == 'socks5' || scheme == 'socks5h') {
+      throw const ArticleFetchException(
+        'Dart 原生 HttpClient 不支持 SOCKS5 代理，请改用 HTTP / HTTPS 代理或关闭代理。',
+      );
+    }
+    if (scheme != 'http' && scheme != 'https') {
+      throw const ArticleFetchException(
+        '仅支持 HTTP / HTTPS 代理；SOCKS5 代理暂不受 Dart 原生网络层支持。',
+      );
+    }
+    return proxy;
   }
+
+  String _proxyHost(Uri proxy) =>
+      proxy.host.contains(':') ? '[${proxy.host}]' : proxy.host;
+
+  int _proxyPort(Uri proxy) =>
+      proxy.hasPort ? proxy.port : (proxy.scheme == 'https' ? 443 : 80);
 
   Future<FetchedArticle> fetchArticle(String rawUrl) async {
     final uri = normalizeArticleUrl(rawUrl);
@@ -313,6 +351,16 @@ class ArticleFetchService {
     if (proxy != null) {
       client.findProxy = (_) => proxy;
     }
+    final credentials = proxyCredentials;
+    final proxyUri = _validatedProxyUri();
+    if (credentials != null && proxyUri != null) {
+      client.addProxyCredentials(
+        proxyUri.host,
+        _proxyPort(proxyUri),
+        '',
+        HttpClientBasicCredentials(credentials.username, credentials.password),
+      );
+    }
     try {
       final request = await client.getUrl(uri);
       request.followRedirects = true;
@@ -334,10 +382,14 @@ class ArticleFetchService {
           throw const ArticleFetchException('页面内容过大，无法导入');
         }
       }
+      final bytes = builder.takeBytes();
       return ArticleHttpResponse(
         statusCode: response.statusCode,
         contentType: response.headers.contentType?.mimeType ?? '',
-        body: utf8.decode(builder.takeBytes(), allowMalformed: true),
+        body: decodeArticleBytes(
+          bytes,
+          contentType: response.headers.value(HttpHeaders.contentTypeHeader),
+        ),
       );
     } finally {
       client.close(force: true);
@@ -452,6 +504,47 @@ String _normalizePlainText(String value) {
       .join('\n')
       .replaceAll(RegExp(r'\n{3,}'), '\n\n')
       .trim();
+}
+
+String decodeArticleBytes(List<int> bytes, {String? contentType}) {
+  var charset = _charsetFromContentType(contentType);
+  charset ??= _charsetFromHtmlMeta(bytes);
+  final normalized = charset?.toLowerCase().replaceAll('_', '-') ?? '';
+  if (normalized == 'latin1' ||
+      normalized == 'latin-1' ||
+      normalized == 'iso-8859-1' ||
+      normalized == 'iso8859-1' ||
+      normalized == 'windows-1252' ||
+      normalized == 'cp1252' ||
+      normalized == 'ascii' ||
+      normalized == 'us-ascii') {
+    return latin1.decode(bytes);
+  }
+  return utf8.decode(bytes, allowMalformed: true);
+}
+
+String? _charsetFromContentType(String? contentType) {
+  if (contentType == null) return null;
+  final match = RegExp(
+    r'''charset\s*=\s*["']?([^;"'\s]+)''',
+    caseSensitive: false,
+  ).firstMatch(contentType);
+  return match?.group(1);
+}
+
+String? _charsetFromHtmlMeta(List<int> bytes) {
+  final limit = bytes.length < 8192 ? bytes.length : 8192;
+  final prefix = latin1.decode(bytes.sublist(0, limit));
+  final direct = RegExp(
+    r'''<meta[^>]+charset\s*=\s*["']?\s*([a-zA-Z0-9._-]+)''',
+    caseSensitive: false,
+  ).firstMatch(prefix);
+  if (direct != null) return direct.group(1);
+  final content = RegExp(
+    r'''<meta[^>]+content\s*=\s*["'][^"']*charset\s*=\s*([a-zA-Z0-9._-]+)''',
+    caseSensitive: false,
+  ).firstMatch(prefix);
+  return content?.group(1);
 }
 
 int countReadableCharacters(String value) {

@@ -17,7 +17,10 @@ void main() {
       jsonEncode({
         'paths': {'output_dir': 'D:/BiliSub/output'},
         'whisper': {'model': 'large-v3'},
-        'deepseek': {'base_url': 'https://api.deepseek.com', 'model': 'deepseek-chat'},
+        'deepseek': {
+          'base_url': 'https://api.deepseek.com',
+          'model': 'deepseek-chat',
+        },
         'cookies_from_browser': '',
         'custom_flag': 'keep-me',
       }),
@@ -126,6 +129,19 @@ void main() {
     expect((raw3['download'] as Map)['proxy_url'], 'http://127.0.0.1:7891');
   });
 
+  test('内部网络层可读取完整认证代理而 UI 模型不暴露密码', () async {
+    await store.save(
+      const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://alice:secret@127.0.0.1:7890',
+      ),
+    );
+    expect(await store.loadRawProxyUrl(), 'http://alice:secret@127.0.0.1:7890');
+    final ui = await store.load();
+    expect(ui.proxyUrl, 'http://127.0.0.1:7890');
+    expect(ui.hasProxyAuth, isTrue);
+  });
+
   test('校验非法代理地址和空 Cookie 文件路径', () async {
     await expectLater(
       store.save(
@@ -138,19 +154,13 @@ void main() {
     );
     await expectLater(
       store.save(
-        const DownloadSettings(
-          proxyMode: ProxyMode.custom,
-          proxyUrl: '   ',
-        ),
+        const DownloadSettings(proxyMode: ProxyMode.custom, proxyUrl: '   '),
       ),
       throwsA(isA<DownloadSettingsStoreException>()),
     );
     await expectLater(
       store.save(
-        const DownloadSettings(
-          cookieMode: CookieMode.file,
-          cookieFile: '',
-        ),
+        const DownloadSettings(cookieMode: CookieMode.file, cookieFile: ''),
       ),
       throwsA(isA<DownloadSettingsStoreException>()),
     );

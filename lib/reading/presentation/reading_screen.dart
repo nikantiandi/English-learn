@@ -22,6 +22,20 @@ import 'reader_colors.dart';
 import 'reading_markdown_text.dart';
 import 'reading_tools_sheet.dart';
 
+typedef _SearchMatch = ({int paragraphIndex, int occurrenceIndex});
+
+class _TocEntry {
+  const _TocEntry({
+    required this.paragraphIndex,
+    required this.title,
+    required this.level,
+  });
+
+  final int paragraphIndex;
+  final String title;
+  final int level;
+}
+
 class ReadingScreen extends StatefulWidget {
   const ReadingScreen({
     super.key,
@@ -87,13 +101,17 @@ class _ReadingScreenState extends State<ReadingScreen>
   String? _lookupContextError;
   bool _lookupContextSaved = false;
   bool _showTools = false;
+  double? _toolsDragWidth;
+  double _toolsDragStartWidth = 380;
+  double _toolsDragStartX = 0;
   int _focusedParagraphIndex = 0;
   int _latestParagraphIndex = 0;
   int _toolsTabIndex = 0;
   final Set<int> _autoTranslationAttempted = {};
   bool _showSearch = false;
   String _searchQuery = '';
-  List<int> _searchMatches = const [];
+  List<_SearchMatch> _searchMatches = const [];
+  late List<_TocEntry> _tocEntries;
   int _searchMatchIndex = 0;
   bool _restoring = true;
   String? _selectedText;
@@ -115,6 +133,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     super.initState();
     _controller = context.read<ReadingController>();
     _paragraphs = splitReadingParagraphs(widget.article.content);
+    _tocEntries = _buildTocEntries();
     final progress = _controller.activeProgress;
     _maxParagraphIndex = (progress?.paragraphIndex ?? 0).clamp(
       0,
@@ -174,6 +193,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     _closeSavedWordHover();
     _translationDebounce?.cancel();
     _paragraphs = splitReadingParagraphs(widget.article.content);
+    _tocEntries = _buildTocEntries();
     _paragraphKeys.clear();
     _autoTranslationAttempted.clear();
     _selectedText = null;
@@ -219,6 +239,18 @@ class _ReadingScreenState extends State<ReadingScreen>
         _restoring = false;
       });
     }
+  }
+
+  @override
+  void didChangeMetrics() {
+    if (!mounted) return;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _closeLookup();
+      _closeSelectionToolbar();
+      _closeSelectionResult();
+      _closeSavedWordHover();
+    });
   }
 
   @override
@@ -569,18 +601,37 @@ class _ReadingScreenState extends State<ReadingScreen>
 
   void _onSearchChanged(String value) {
     final query = value.trim();
-    final matches = query.isEmpty
-        ? <int>[]
-        : [
-            for (var i = 0; i < _paragraphs.length; i++)
-              if (_paragraphs[i].toLowerCase().contains(query.toLowerCase())) i,
-          ];
+    final matches = <_SearchMatch>[];
+    if (query.isNotEmpty) {
+      final needle = query.toLowerCase();
+      for (
+        var paragraphIndex = 0;
+        paragraphIndex < _paragraphs.length;
+        paragraphIndex++
+      ) {
+        final source = _paragraphs[paragraphIndex].toLowerCase();
+        var offset = 0;
+        var occurrenceIndex = 0;
+        while (true) {
+          final start = source.indexOf(needle, offset);
+          if (start < 0) break;
+          matches.add((
+            paragraphIndex: paragraphIndex,
+            occurrenceIndex: occurrenceIndex,
+          ));
+          occurrenceIndex++;
+          offset = start + needle.length;
+        }
+      }
+    }
     setState(() {
       _searchQuery = query;
       _searchMatches = matches;
       _searchMatchIndex = 0;
     });
-    if (matches.isNotEmpty) _scrollToParagraph(matches.first);
+    if (matches.isNotEmpty) {
+      _scrollToParagraph(matches.first.paragraphIndex);
+    }
   }
 
   void _jumpToSearchMatch(int delta) {
@@ -588,7 +639,73 @@ class _ReadingScreenState extends State<ReadingScreen>
     setState(() {
       _searchMatchIndex = (_searchMatchIndex + delta) % _searchMatches.length;
     });
-    _scrollToParagraph(_searchMatches[_searchMatchIndex]);
+    _scrollToParagraph(_searchMatches[_searchMatchIndex].paragraphIndex);
+  }
+
+  List<_TocEntry> _buildTocEntries() {
+    final entries = <_TocEntry>[];
+    final headingPattern = RegExp(r'^\s{0,3}(#{1,4})\s+(.+)$');
+    for (
+      var paragraphIndex = 0;
+      paragraphIndex < _paragraphs.length;
+      paragraphIndex++
+    ) {
+      for (final line in _paragraphs[paragraphIndex].split('\n')) {
+        final match = headingPattern.firstMatch(line);
+        if (match == null) continue;
+        final title = match.group(2)!.trim();
+        if (title.isNotEmpty) {
+          entries.add(
+            _TocEntry(
+              paragraphIndex: paragraphIndex,
+              title: title,
+              level: match.group(1)!.length,
+            ),
+          );
+        }
+      }
+    }
+    return List<_TocEntry>.unmodifiable(entries);
+  }
+
+  Future<void> _openToc() async {
+    if (_tocEntries.isEmpty) return;
+    await showDialog<void>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('文章目录'),
+        content: SizedBox(
+          width: 420,
+          height: 420,
+          child: ListView.builder(
+            itemCount: _tocEntries.length,
+            itemBuilder: (context, index) {
+              final entry = _tocEntries[index];
+              return ListTile(
+                contentPadding: EdgeInsets.only(left: 12.0 * (entry.level - 1)),
+                title: Text(entry.title),
+                onTap: () {
+                  Navigator.of(dialogContext).pop();
+                  _scrollToParagraph(entry.paragraphIndex);
+                },
+              );
+            },
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(),
+            child: const Text('关闭'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  void _jumpToParagraphFraction(double fraction) {
+    if (_paragraphs.isEmpty) return;
+    final index = (fraction.clamp(0.0, 1.0) * (_paragraphs.length - 1)).round();
+    _itemScrollController.jumpTo(index: index + 1, alignment: 0);
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
@@ -1362,6 +1479,28 @@ class _ReadingScreenState extends State<ReadingScreen>
     });
   }
 
+  void _onToolsResizeStart(DragStartDetails details) {
+    _toolsDragStartWidth = _controller.settings.toolsPanelWidth;
+    _toolsDragStartX = details.globalPosition.dx;
+  }
+
+  void _onToolsResizeUpdate(DragUpdateDetails details) {
+    final width =
+        (_toolsDragStartWidth - (details.globalPosition.dx - _toolsDragStartX))
+            .clamp(300.0, 560.0)
+            .toDouble();
+    setState(() => _toolsDragWidth = width);
+  }
+
+  Future<void> _onToolsResizeEnd() async {
+    final width = _toolsDragWidth;
+    setState(() => _toolsDragWidth = null);
+    if (width == null) return;
+    await _controller.updateSettings(
+      _controller.settings.copyWith(toolsPanelWidth: width),
+    );
+  }
+
   Future<void> _toggleBilingual() async {
     final enabled = !_controller.settings.bilingualMode;
     await _controller.updateSettings(
@@ -1627,264 +1766,335 @@ class _ReadingScreenState extends State<ReadingScreen>
                   onToggleNotes: () => setState(() => _showTools = !_showTools),
                   onToggleBilingual: _toggleBilingual,
                   onOpenSettings: _openSettings,
+                  onSearch: () => unawaited(_openSearch()),
+                  onOpenToc: () => unawaited(_openToc()),
+                  hasToc: _tocEntries.isNotEmpty,
                 ),
               ),
             Expanded(
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Stack(
-                      children: [
-                        Positioned.fill(
-                          child: NotificationListener<ScrollNotification>(
-                            onNotification: _onScrollNotification,
-                            child: ScrollablePositionedList.builder(
-                              itemScrollController: _itemScrollController,
-                              itemPositionsListener: _itemPositionsListener,
-                              itemCount: _paragraphs.length + 2,
-                              padding: EdgeInsets.zero,
-                              itemBuilder: (context, index) {
-                                final isParagraph =
-                                    index > 0 && index <= _paragraphs.length;
-                                Widget child;
-                                if (index == 0) {
-                                  child = Padding(
-                                    padding: const EdgeInsets.only(top: 26),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.stretch,
-                                      children: [
-                                        Text(
-                                          widget.article.title,
-                                          style: TextStyle(
-                                            fontSize: 25,
-                                            height: 1.35,
-                                            fontWeight: FontWeight.w600,
-                                            fontFamily:
-                                                settings.font.fontFamily,
-                                            color: colors.text,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        Text(
-                                          metadata,
-                                          style: TextStyle(
-                                            fontSize: 11.5,
-                                            color: colors.muted,
-                                          ),
-                                        ),
-                                        const SizedBox(height: 26),
-                                      ],
-                                    ),
-                                  );
-                                } else if (index <= _paragraphs.length) {
-                                  final paragraphIndex = index - 1;
-                                  child =
-                                      Selector<
-                                        ReadingController,
-                                        ({
-                                          String? translation,
-                                          bool loading,
-                                          String? error,
-                                        })
-                                      >(
-                                        selector: (context, value) => (
-                                          translation: value
-                                              .activeTranslations[paragraphIndex],
-                                          loading: value.translationLoading
-                                              .contains(paragraphIndex),
-                                          error: value
-                                              .translationErrors[paragraphIndex],
-                                        ),
-                                        builder: (context, state, _) => _ParagraphBlock(
-                                          key: ValueKey(
-                                            'reading-paragraph-$paragraphIndex',
-                                          ),
-                                          index: paragraphIndex,
-                                          text: _paragraphs[paragraphIndex],
-                                          fontSize: settings.fontSize,
-                                          lineHeight: settings.lineHeight,
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  final reader = Stack(
+                    children: [
+                      Positioned.fill(
+                        child: NotificationListener<ScrollNotification>(
+                          onNotification: _onScrollNotification,
+                          child: ScrollablePositionedList.builder(
+                            itemScrollController: _itemScrollController,
+                            itemPositionsListener: _itemPositionsListener,
+                            itemCount: _paragraphs.length + 2,
+                            padding: EdgeInsets.zero,
+                            itemBuilder: (context, index) {
+                              final isParagraph =
+                                  index > 0 && index <= _paragraphs.length;
+                              Widget child;
+                              if (index == 0) {
+                                child = Padding(
+                                  padding: const EdgeInsets.only(top: 26),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      Text(
+                                        widget.article.title,
+                                        style: TextStyle(
+                                          fontSize: 25,
+                                          height: 1.35,
+                                          fontWeight: FontWeight.w600,
                                           fontFamily: settings.font.fontFamily,
-                                          colors: colors,
-                                          focusMode: settings.focusMode,
-                                          contentWidth: settings.contentWidth,
-                                          lookupEnabled: settings.lookupEnabled,
-                                          activeTokenIndex:
-                                              _lookupParagraphIndex ==
-                                                  paragraphIndex
-                                              ? _lookupTokenIndex
-                                              : null,
-                                          highlightQuery:
-                                              _showSearch &&
-                                                  _searchQuery.isNotEmpty
-                                              ? _searchQuery
-                                              : null,
-                                          speechHighlightQuery:
-                                              _ttsController.hasActiveSession &&
-                                                  _ttsController
-                                                          .currentParagraphIndex ==
-                                                      paragraphIndex
-                                              ? _ttsController
-                                                    .currentSentenceText
-                                              : null,
-                                          bilingualMode: settings.bilingualMode,
-                                          translation: state.translation,
-                                          translationLoading: state.loading,
-                                          translationError: state.error,
-                                          onTranslate: () => unawaited(
-                                            controller.translateParagraph(
-                                              paragraphIndex,
-                                              _paragraphs[paragraphIndex],
-                                            ),
-                                          ),
-                                          annotations: activeAnnotations
-                                              .where(
-                                                (item) =>
-                                                    item.paragraphIndex ==
-                                                    paragraphIndex,
-                                              )
-                                              .toList(growable: false),
-                                          savedLemmas: savedLemmas,
-                                          highlightSavedWords:
-                                              settings.highlightSavedWords,
-                                          selectionKey: _paragraphKeys
-                                              .putIfAbsent(
-                                                paragraphIndex,
-                                                GlobalKey.new,
-                                              ),
-                                          onAnnotationTap: _editAnnotation,
-                                          onWordHoverEnter:
-                                              (tokenIndex, word, position) =>
-                                                  _onWordHoverEnter(
-                                                    paragraphIndex,
-                                                    tokenIndex,
-                                                    word,
-                                                    position,
-                                                  ),
-                                          onWordHoverExit: _onWordHoverExit,
-                                          onWordTap:
-                                              (tokenIndex, word, position) =>
-                                                  _onWordTap(
-                                                    paragraphIndex,
-                                                    tokenIndex,
-                                                    word,
-                                                    position,
-                                                  ),
-                                          onToggleBookmark: () =>
-                                              _controller.toggleBookmark(
-                                                articleId: widget.article.id,
-                                                paragraphIndex: paragraphIndex,
-                                                paragraphText:
-                                                    _paragraphs[paragraphIndex],
-                                              ),
-                                          onEditNote: () => _editNote(
+                                          color: colors.text,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 8),
+                                      Text(
+                                        metadata,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          color: colors.muted,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 26),
+                                    ],
+                                  ),
+                                );
+                              } else if (index <= _paragraphs.length) {
+                                final paragraphIndex = index - 1;
+                                final currentSearchMatch =
+                                    _showSearch &&
+                                        _searchMatchIndex <
+                                            _searchMatches.length
+                                    ? _searchMatches[_searchMatchIndex]
+                                    : null;
+                                child =
+                                    Selector<
+                                      ReadingController,
+                                      ({
+                                        String? translation,
+                                        bool loading,
+                                        String? error,
+                                      })
+                                    >(
+                                      selector: (context, value) => (
+                                        translation: value
+                                            .activeTranslations[paragraphIndex],
+                                        loading: value.translationLoading
+                                            .contains(paragraphIndex),
+                                        error: value
+                                            .translationErrors[paragraphIndex],
+                                      ),
+                                      builder: (context, state, _) => _ParagraphBlock(
+                                        key: ValueKey(
+                                          'reading-paragraph-$paragraphIndex',
+                                        ),
+                                        index: paragraphIndex,
+                                        text: _paragraphs[paragraphIndex],
+                                        fontSize: settings.fontSize,
+                                        lineHeight: settings.lineHeight,
+                                        fontFamily: settings.font.fontFamily,
+                                        colors: colors,
+                                        focusMode: settings.focusMode,
+                                        contentWidth: settings.contentWidth,
+                                        lookupEnabled: settings.lookupEnabled,
+                                        activeTokenIndex:
+                                            _lookupParagraphIndex ==
+                                                paragraphIndex
+                                            ? _lookupTokenIndex
+                                            : null,
+                                        highlightQuery:
+                                            _showSearch &&
+                                                _searchQuery.isNotEmpty
+                                            ? _searchQuery
+                                            : null,
+                                        highlightMatchIndex:
+                                            currentSearchMatch
+                                                    ?.paragraphIndex ==
+                                                paragraphIndex
+                                            ? currentSearchMatch!
+                                                  .occurrenceIndex
+                                            : null,
+                                        speechHighlightQuery:
+                                            _ttsController.hasActiveSession &&
+                                                _ttsController
+                                                        .currentParagraphIndex ==
+                                                    paragraphIndex
+                                            ? _ttsController.currentSentenceText
+                                            : null,
+                                        bilingualMode: settings.bilingualMode,
+                                        translation: state.translation,
+                                        translationLoading: state.loading,
+                                        translationError: state.error,
+                                        onTranslate: () => unawaited(
+                                          controller.translateParagraph(
                                             paragraphIndex,
                                             _paragraphs[paragraphIndex],
                                           ),
-                                          onSpeak: () => unawaited(
-                                            _speechCoordinator.playFrom(
+                                        ),
+                                        annotations: activeAnnotations
+                                            .where(
+                                              (item) =>
+                                                  item.paragraphIndex ==
+                                                  paragraphIndex,
+                                            )
+                                            .toList(growable: false),
+                                        savedLemmas: savedLemmas,
+                                        highlightSavedWords:
+                                            settings.highlightSavedWords,
+                                        selectionKey: _paragraphKeys
+                                            .putIfAbsent(
                                               paragraphIndex,
-                                              0,
+                                              GlobalKey.new,
                                             ),
-                                          ),
-                                          onOpenTools: () =>
-                                              _openParagraphTools(
-                                                paragraphIndex,
-                                              ),
-                                          onSelectionChanged: (content) =>
-                                              _onSelectionChanged(
-                                                paragraphIndex,
-                                                content,
-                                              ),
-                                          onSelectionPointerUp: (position) =>
-                                              _onSelectionPointerUp(
-                                                paragraphIndex,
-                                                position,
-                                              ),
-                                        ),
-                                      );
-                                } else {
-                                  child = const SizedBox(height: 80);
-                                }
-                                return Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 28,
-                                  ),
-                                  child: isParagraph
-                                      ? child
-                                      : Center(
-                                          child: ConstrainedBox(
-                                            constraints: BoxConstraints(
-                                              maxWidth: settings.contentWidth,
+                                        onAnnotationTap: _editAnnotation,
+                                        onWordHoverEnter:
+                                            (tokenIndex, word, position) =>
+                                                _onWordHoverEnter(
+                                                  paragraphIndex,
+                                                  tokenIndex,
+                                                  word,
+                                                  position,
+                                                ),
+                                        onWordHoverExit: _onWordHoverExit,
+                                        onWordTap:
+                                            (tokenIndex, word, position) =>
+                                                _onWordTap(
+                                                  paragraphIndex,
+                                                  tokenIndex,
+                                                  word,
+                                                  position,
+                                                ),
+                                        onToggleBookmark: () =>
+                                            _controller.toggleBookmark(
+                                              articleId: widget.article.id,
+                                              paragraphIndex: paragraphIndex,
+                                              paragraphText:
+                                                  _paragraphs[paragraphIndex],
                                             ),
-                                            child: child,
+                                        onEditNote: () => _editNote(
+                                          paragraphIndex,
+                                          _paragraphs[paragraphIndex],
+                                        ),
+                                        onSpeak: () => unawaited(
+                                          _speechCoordinator.playFrom(
+                                            paragraphIndex,
+                                            0,
                                           ),
                                         ),
-                                );
-                              },
+                                        onOpenTools: () =>
+                                            _openParagraphTools(paragraphIndex),
+                                        onSelectionChanged: (content) =>
+                                            _onSelectionChanged(
+                                              paragraphIndex,
+                                              content,
+                                            ),
+                                        onSelectionPointerUp: (position) =>
+                                            _onSelectionPointerUp(
+                                              paragraphIndex,
+                                              position,
+                                            ),
+                                      ),
+                                    );
+                              } else {
+                                child = const SizedBox(height: 80);
+                              }
+                              return Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 28,
+                                ),
+                                child: isParagraph
+                                    ? child
+                                    : Center(
+                                        child: ConstrainedBox(
+                                          constraints: BoxConstraints(
+                                            maxWidth: settings.contentWidth,
+                                          ),
+                                          child: child,
+                                        ),
+                                      ),
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+                      if (_paragraphs.length > 1)
+                        Positioned(
+                          top: 76,
+                          bottom: 76,
+                          right: 2,
+                          width: 18,
+                          child: _ParagraphLocator(
+                            key: const ValueKey('reading-paragraph-locator'),
+                            progress: _progressNotifier,
+                            colors: colors,
+                            onJump: _jumpToParagraphFraction,
+                          ),
+                        ),
+                      if (_showSearch)
+                        Positioned(
+                          top: 8,
+                          left: 28,
+                          right: settings.focusMode ? 76 : 28,
+                          child: Center(
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 560),
+                              child: _ReaderSearchBar(
+                                controller: _searchController,
+                                focusNode: _searchFocusNode,
+                                colors: colors,
+                                query: _searchQuery,
+                                matchCount: _searchMatches.length,
+                                currentMatch: _searchMatchIndex,
+                                onChanged: _onSearchChanged,
+                                onClose: _closeSearch,
+                                onPrevious: () => _jumpToSearchMatch(-1),
+                                onNext: () => _jumpToSearchMatch(1),
+                              ),
                             ),
                           ),
                         ),
-                        if (_showSearch)
-                          Positioned(
-                            top: 8,
-                            left: 28,
-                            right: settings.focusMode ? 76 : 28,
-                            child: Center(
-                              child: ConstrainedBox(
-                                constraints: const BoxConstraints(
-                                  maxWidth: 560,
-                                ),
-                                child: _ReaderSearchBar(
-                                  controller: _searchController,
-                                  focusNode: _searchFocusNode,
-                                  colors: colors,
-                                  query: _searchQuery,
-                                  matchCount: _searchMatches.length,
-                                  currentMatch: _searchMatchIndex,
-                                  onChanged: _onSearchChanged,
-                                  onClose: _closeSearch,
-                                  onPrevious: () => _jumpToSearchMatch(-1),
-                                  onNext: () => _jumpToSearchMatch(1),
-                                ),
-                              ),
+                      if (settings.focusMode)
+                        Positioned(
+                          top: 12,
+                          right: 12,
+                          child: _FocusExitButton(
+                            colors: colors,
+                            onPressed: () => _controller.updateSettings(
+                              settings.copyWith(focusMode: false),
                             ),
                           ),
-                        if (settings.focusMode)
+                        ),
+                    ],
+                  );
+                  final toolsPanel = ReadingToolsPanel(
+                    article: widget.article,
+                    paragraphs: _paragraphs,
+                    focusedParagraphIndex: _focusedParagraphIndex,
+                    tabIndex: _toolsTabIndex,
+                    colors: colors,
+                    onTabChanged: (index) =>
+                        setState(() => _toolsTabIndex = index),
+                    onClose: () => setState(() => _showTools = false),
+                    onJump: _scrollToParagraph,
+                    onWordTap: _onWordTap,
+                    onEditAnnotation: _editAnnotation,
+                    onEditWord: _editWord,
+                    onSpeak: (text) =>
+                        unawaited(_speechCoordinator.speakShort(text)),
+                  );
+                  final panelWidth =
+                      (_toolsDragWidth ?? settings.toolsPanelWidth)
+                          .clamp(300.0, 560.0)
+                          .toDouble();
+                  if (constraints.maxWidth < 1080) {
+                    return Stack(
+                      children: [
+                        Positioned.fill(child: reader),
+                        if (_showTools)
                           Positioned(
-                            top: 12,
-                            right: 12,
-                            child: _FocusExitButton(
-                              colors: colors,
-                              onPressed: () => _controller.updateSettings(
-                                settings.copyWith(focusMode: false),
+                            top: 0,
+                            bottom: 0,
+                            right: 0,
+                            width: panelWidth,
+                            child: DecoratedBox(
+                              decoration: const BoxDecoration(
+                                boxShadow: [
+                                  BoxShadow(
+                                    color: Color(0x33000000),
+                                    blurRadius: 18,
+                                    offset: Offset(-4, 0),
+                                  ),
+                                ],
                               ),
+                              child: toolsPanel,
                             ),
                           ),
                       ],
-                    ),
-                  ),
-                  if (_showTools)
-                    SizedBox(
-                      width: 380,
-                      child: ReadingToolsPanel(
-                        article: widget.article,
-                        paragraphs: _paragraphs,
-                        focusedParagraphIndex: _focusedParagraphIndex,
-                        tabIndex: _toolsTabIndex,
-                        colors: colors,
-                        onTabChanged: (index) =>
-                            setState(() => _toolsTabIndex = index),
-                        onClose: () => setState(() => _showTools = false),
-                        onJump: _scrollToParagraph,
-                        onWordTap: _onWordTap,
-                        onEditAnnotation: _editAnnotation,
-                        onEditWord: _editWord,
-                        onSpeak: (text) =>
-                            unawaited(_speechCoordinator.speakShort(text)),
-                      ),
-                    ),
-                ],
+                    );
+                  }
+                  return Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(child: reader),
+                      if (_showTools) ...[
+                        MouseRegion(
+                          cursor: SystemMouseCursors.resizeColumn,
+                          child: GestureDetector(
+                            key: const ValueKey('reading-tools-resizer'),
+                            behavior: HitTestBehavior.opaque,
+                            onHorizontalDragStart: _onToolsResizeStart,
+                            onHorizontalDragUpdate: _onToolsResizeUpdate,
+                            onHorizontalDragEnd: (_) =>
+                                unawaited(_onToolsResizeEnd()),
+                            child: SizedBox(
+                              width: 8,
+                              child: ColoredBox(color: colors.border),
+                            ),
+                          ),
+                        ),
+                        SizedBox(width: panelWidth, child: toolsPanel),
+                      ],
+                    ],
+                  );
+                },
               ),
             ),
             if (_ttsController.hasActiveSession)
@@ -2382,6 +2592,84 @@ class _ReaderTtsBar extends StatelessWidget {
   }
 }
 
+class _ParagraphLocator extends StatelessWidget {
+  const _ParagraphLocator({
+    super.key,
+    required this.progress,
+    required this.colors,
+    required this.onJump,
+  });
+
+  final ValueNotifier<double> progress;
+  final ReaderColors colors;
+  final ValueChanged<double> onJump;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          void jump(double localY) {
+            if (constraints.maxHeight <= 0) return;
+            onJump(localY / constraints.maxHeight);
+          }
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (details) => jump(details.localPosition.dy),
+            onVerticalDragStart: (details) => jump(details.localPosition.dy),
+            onVerticalDragUpdate: (details) => jump(details.localPosition.dy),
+            child: ValueListenableBuilder<double>(
+              valueListenable: progress,
+              builder: (context, value, _) {
+                final trackHeight = constraints.maxHeight;
+                final thumbTop = ((trackHeight - 24) * value.clamp(0.0, 1.0))
+                    .toDouble();
+                return Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: 7,
+                      width: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.border,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: thumbTop,
+                      left: 2,
+                      right: 2,
+                      height: 24,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.accent,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x33000000),
+                              blurRadius: 4,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
 class _ReaderSearchBar extends StatelessWidget {
   const _ReaderSearchBar({
     required this.controller,
@@ -2413,7 +2701,7 @@ class _ReaderSearchBar extends StatelessWidget {
         ? 'Ctrl+F'
         : matchCount == 0
         ? '无匹配'
-        : '${currentMatch + 1}/$matchCount';
+        : '${currentMatch + 1} / $matchCount 处';
     return Material(
       color: colors.panel,
       elevation: 6,
@@ -2429,20 +2717,34 @@ class _ReaderSearchBar extends StatelessWidget {
             Icon(Icons.search, size: 18, color: colors.muted),
             const SizedBox(width: 8),
             Expanded(
-              child: TextField(
-                key: const ValueKey('reading-search-field'),
-                controller: controller,
-                focusNode: focusNode,
-                onChanged: onChanged,
-                onSubmitted: (_) => onNext(),
-                textInputAction: TextInputAction.search,
-                style: TextStyle(fontSize: 13, color: colors.text),
-                cursorColor: colors.accent,
-                decoration: InputDecoration(
-                  isDense: true,
-                  border: InputBorder.none,
-                  hintText: '在本篇中搜索…',
-                  hintStyle: TextStyle(fontSize: 13, color: colors.muted),
+              child: Focus(
+                onKeyEvent: (node, event) {
+                  if (event is KeyDownEvent &&
+                      event.logicalKey == LogicalKeyboardKey.enter) {
+                    if (HardwareKeyboard.instance.isShiftPressed) {
+                      onPrevious();
+                    } else {
+                      onNext();
+                    }
+                    return KeyEventResult.handled;
+                  }
+                  return KeyEventResult.ignored;
+                },
+                child: TextField(
+                  key: const ValueKey('reading-search-field'),
+                  controller: controller,
+                  focusNode: focusNode,
+                  onChanged: onChanged,
+                  onSubmitted: (_) => onNext(),
+                  textInputAction: TextInputAction.search,
+                  style: TextStyle(fontSize: 13, color: colors.text),
+                  cursorColor: colors.accent,
+                  decoration: InputDecoration(
+                    isDense: true,
+                    border: InputBorder.none,
+                    hintText: '在本篇中搜索…',
+                    hintStyle: TextStyle(fontSize: 13, color: colors.muted),
+                  ),
                 ),
               ),
             ),
@@ -2496,6 +2798,9 @@ class _ReaderToolbar extends StatelessWidget {
     required this.onToggleNotes,
     required this.onToggleBilingual,
     required this.onOpenSettings,
+    required this.onSearch,
+    required this.onOpenToc,
+    required this.hasToc,
   });
 
   final String title;
@@ -2511,6 +2816,9 @@ class _ReaderToolbar extends StatelessWidget {
   final VoidCallback onToggleNotes;
   final VoidCallback onToggleBilingual;
   final VoidCallback onOpenSettings;
+  final VoidCallback onSearch;
+  final VoidCallback onOpenToc;
+  final bool hasToc;
 
   @override
   Widget build(BuildContext context) {
@@ -2544,6 +2852,23 @@ class _ReaderToolbar extends StatelessWidget {
             style: TextStyle(fontSize: 11, color: colors.muted),
           ),
           const SizedBox(width: 6),
+          if (hasToc)
+            IconButton(
+              key: const ValueKey('reading-toc-button'),
+              tooltip: '文章目录',
+              onPressed: onOpenToc,
+              icon: Icon(
+                Icons.format_list_bulleted,
+                size: 18,
+                color: colors.secondary,
+              ),
+            ),
+          IconButton(
+            key: const ValueKey('reading-search-button'),
+            tooltip: '搜索本篇 (Ctrl+F)',
+            onPressed: onSearch,
+            icon: Icon(Icons.search, size: 18, color: colors.secondary),
+          ),
           IconButton(
             key: const ValueKey('reading-read-all'),
             tooltip: '全文朗读',
@@ -2644,6 +2969,7 @@ class _ParagraphBlock extends StatefulWidget {
     required this.lookupEnabled,
     required this.activeTokenIndex,
     this.highlightQuery,
+    this.highlightMatchIndex,
     this.speechHighlightQuery,
     this.bilingualMode = false,
     this.translation,
@@ -2677,6 +3003,7 @@ class _ParagraphBlock extends StatefulWidget {
   final bool lookupEnabled;
   final int? activeTokenIndex;
   final String? highlightQuery;
+  final int? highlightMatchIndex;
   final String? speechHighlightQuery;
   final bool bilingualMode;
   final String? translation;
@@ -2746,17 +3073,37 @@ class _ParagraphBlockState extends State<_ParagraphBlock> {
               ],
             );
           }
-          return Center(
-            child: SizedBox(
-              width: contentWidth,
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(child: content),
-                  SizedBox(width: _actionsWidth, child: actions),
-                ],
+          return Stack(
+            children: [
+              Center(
+                child: SizedBox(width: contentWidth, child: content),
               ),
-            ),
+              Positioned(
+                top: 0,
+                right: math.max(4.0, sideGutter - 8),
+                child: IgnorePointer(
+                  ignoring: !_hovered,
+                  child: Opacity(
+                    opacity: _hovered ? 1 : 0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: widget.colors.panel,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: widget.colors.border),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1F000000),
+                            blurRadius: 10,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: actions,
+                    ),
+                  ),
+                ),
+              ),
+            ],
           );
         },
       ),
@@ -2839,6 +3186,7 @@ class _ParagraphBlockState extends State<_ParagraphBlock> {
                   colors: widget.colors,
                   activeTokenIndex: widget.activeTokenIndex,
                   highlightQuery: widget.highlightQuery,
+                  highlightMatchIndex: widget.highlightMatchIndex,
                   speechHighlightQuery: widget.speechHighlightQuery,
                   annotations: widget.annotations,
                   savedLemmas: widget.savedLemmas,

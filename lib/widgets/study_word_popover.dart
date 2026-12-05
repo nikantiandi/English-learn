@@ -59,6 +59,7 @@ class InteractiveSentenceText extends StatefulWidget {
     this.inlineMarkdown = false,
     this.tokenIndexOffset = 0,
     this.highlightQuery,
+    this.highlightMatchIndex,
     this.highlightColor,
     this.speechHighlightQuery,
     this.speechHighlightColor,
@@ -82,6 +83,7 @@ class InteractiveSentenceText extends StatefulWidget {
   final bool inlineMarkdown;
   final int tokenIndexOffset;
   final String? highlightQuery;
+  final int? highlightMatchIndex;
   final Color? highlightColor;
   final String? speechHighlightQuery;
   final Color? speechHighlightColor;
@@ -122,6 +124,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         oldWidget.enabled != widget.enabled ||
         oldWidget.inlineMarkdown != widget.inlineMarkdown ||
         oldWidget.highlightQuery != widget.highlightQuery ||
+        oldWidget.highlightMatchIndex != widget.highlightMatchIndex ||
         oldWidget.highlightColor != widget.highlightColor ||
         oldWidget.speechHighlightQuery != widget.speechHighlightQuery ||
         oldWidget.speechHighlightColor != widget.speechHighlightColor ||
@@ -321,6 +324,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         backgroundColor: widget.highlightColor ?? const Color(0xFFFFE08A),
         color: const Color(0xFF3A2E00),
       ),
+      matchIndex: widget.highlightMatchIndex,
     );
     final speechQuery = widget.speechHighlightQuery?.trim() ?? '';
     if (speechQuery.isNotEmpty) {
@@ -340,8 +344,9 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
   List<_InlineSegment> _applyHighlight(
     List<_InlineSegment> segments,
     String query,
-    TextStyle highlightStyle,
-  ) {
+    TextStyle highlightStyle, {
+    int? matchIndex,
+  }) {
     if (query.isEmpty) return segments;
     final combined = segments.map((segment) => segment.text).join();
     final matches = RegExp(
@@ -372,11 +377,16 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
       }
     }
 
-    for (final match in matches) {
+    for (var i = 0; i < matches.length; i++) {
+      final match = matches[i];
       if (match.start > cursor) {
         appendRange(cursor, match.start, highlighted: false);
       }
-      appendRange(match.start, match.end, highlighted: true);
+      appendRange(
+        match.start,
+        match.end,
+        highlighted: matchIndex == null || matchIndex == i,
+      );
       cursor = match.end;
     }
     if (cursor < combined.length) {

@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -92,6 +94,42 @@ void main() {
     );
     service.configureProxy(direct: true);
     expect(service.proxyForUri(Uri.parse('https://example.com')), 'DIRECT');
+  });
+
+  test('带认证代理保留凭据给网络层且 SOCKS5 明确报错', () {
+    final service = ArticleFetchService();
+    service.configureProxy(proxyUrl: 'http://alice:s%40cret@127.0.0.1:8080');
+    expect(
+      service.proxyForUri(Uri.parse('https://example.com')),
+      'PROXY 127.0.0.1:8080',
+    );
+    expect(service.proxyCredentials, (username: 'alice', password: 's@cret'));
+
+    service.configureProxy(proxyUrl: 'socks5://127.0.0.1:1080');
+    expect(
+      () => service.proxyForUri(Uri.parse('https://example.com')),
+      throwsA(isA<ArticleFetchException>()),
+    );
+  });
+
+  test('按响应头或 HTML meta 字符集解码非 UTF-8 内容', () {
+    final latin = latin1.encode('Café déjà vu');
+    expect(
+      decodeArticleBytes(latin, contentType: 'text/html; charset=iso-8859-1'),
+      'Café déjà vu',
+    );
+    final meta = latin1.encode(
+      '<html><head><meta charset="windows-1252"></head>'
+      '<body>Café déjà vu</body></html>',
+    );
+    expect(decodeArticleBytes(meta), contains('Café déjà vu'));
+    expect(
+      decodeArticleBytes(
+        utf8.encode('你好'),
+        contentType: 'text/plain; charset=utf-8',
+      ),
+      '你好',
+    );
   });
 
   test('支持纯文本文章', () async {

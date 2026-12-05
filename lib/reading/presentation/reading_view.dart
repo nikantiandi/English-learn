@@ -37,70 +37,6 @@ class _ReadingViewState extends State<ReadingView> {
     }
   }
 
-  Future<void> _openSavedWords() async {
-    await showDialog<void>(
-      context: context,
-      builder: (dialogContext) => Dialog(
-        backgroundColor: AppColors.panel,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppColors.border),
-        ),
-        child: SizedBox(
-          width: 780,
-          height: 620,
-          child: Column(
-            children: [
-              Container(
-                height: 58,
-                padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
-                decoration: const BoxDecoration(
-                  border: Border(bottom: BorderSide(color: AppColors.border)),
-                ),
-                child: Row(
-                  children: [
-                    const Icon(
-                      Icons.bookmark_border,
-                      size: 18,
-                      color: AppColors.greenDeep,
-                    ),
-                    const SizedBox(width: 8),
-                    const Text(
-                      '阅读积累本',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const Spacer(),
-                    IconButton(
-                      tooltip: '关闭',
-                      onPressed: () => Navigator.of(dialogContext).pop(),
-                      icon: const Icon(
-                        Icons.close,
-                        size: 18,
-                        color: AppColors.inkSoft,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: SavedWordsView(
-                  onOpenContext: (article, paragraphIndex) {
-                    Navigator.of(dialogContext).pop();
-                    _openArticle(article, paragraphIndex: paragraphIndex);
-                  },
-                ),
-              ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReadingController>();
@@ -115,7 +51,6 @@ class _ReadingViewState extends State<ReadingView> {
         _ReadingHeader(
           tab: _tab,
           onTabChanged: (value) => setState(() => _tab = value),
-          onOpenSavedWords: _openSavedWords,
           onRefresh: controller.refresh,
         ),
         Expanded(
@@ -136,6 +71,10 @@ class _ReadingViewState extends State<ReadingView> {
                     ),
                     const ArticleDiscoverView(),
                     const _ImportTabBody(),
+                    SavedWordsView(
+                      onOpenContext: (article, paragraphIndex) =>
+                          _openArticle(article, paragraphIndex: paragraphIndex),
+                    ),
                   ],
                 ),
         ),
@@ -148,63 +87,63 @@ class _ReadingHeader extends StatelessWidget {
   const _ReadingHeader({
     required this.tab,
     required this.onTabChanged,
-    required this.onOpenSavedWords,
     required this.onRefresh,
   });
 
   final int tab;
   final ValueChanged<int> onTabChanged;
-  final VoidCallback onOpenSavedWords;
   final Future<void> Function() onRefresh;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
       height: 56,
-      child: Stack(
-        children: [
-          Positioned(
-            left: 24,
-            top: 0,
-            bottom: 0,
-            child: Center(
-              child: Container(
-                padding: const EdgeInsets.all(3),
-                decoration: BoxDecoration(
-                  color: const Color(0xFFF5F4E6),
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _TabChip(
-                      key: const ValueKey('reading-tab-library'),
-                      label: '文章库',
-                      selected: tab == 0,
-                      onTap: () => onTabChanged(0),
-                    ),
-                    const SizedBox(width: 2),
-                    _TabChip(
-                      key: const ValueKey('reading-tab-discover'),
-                      label: '发现文章',
-                      selected: tab == 1,
-                      onTap: () => onTabChanged(1),
-                    ),
-                    const SizedBox(width: 2),
-                    _TabChip(
-                      key: const ValueKey('reading-tab-import'),
-                      label: '链接 / 本地导入',
-                      selected: tab == 2,
-                      onTap: () => onTabChanged(2),
-                    ),
-                  ],
-                ),
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 8, 10, 8),
+        child: Row(
+          children: [
+            Container(
+              padding: const EdgeInsets.all(3),
+              decoration: BoxDecoration(
+                color: const Color(0xFFF5F4E6),
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _TabChip(
+                    key: const ValueKey('reading-tab-library'),
+                    label: '文章库',
+                    selected: tab == 0,
+                    onTap: () => onTabChanged(0),
+                  ),
+                  const SizedBox(width: 2),
+                  _TabChip(
+                    key: const ValueKey('reading-tab-discover'),
+                    label: '发现文章',
+                    selected: tab == 1,
+                    onTap: () => onTabChanged(1),
+                  ),
+                  const SizedBox(width: 2),
+                  _TabChip(
+                    key: const ValueKey('reading-tab-import'),
+                    label: '链接 / 本地导入',
+                    selected: tab == 2,
+                    onTap: () => onTabChanged(2),
+                  ),
+                  const SizedBox(width: 2),
+                  _TabChip(
+                    key: const ValueKey('reading-tab-saved-words'),
+                    label: '积累本',
+                    selected: tab == 3,
+                    onTap: () => onTabChanged(3),
+                  ),
+                ],
               ),
             ),
-          ),
-          Center(
-            child: Container(
+            const Spacer(),
+            Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
               decoration: BoxDecoration(
                 color: const Color(0xFFF9F9EF),
@@ -218,7 +157,8 @@ class _ReadingHeader extends StatelessWidget {
                     switch (tab) {
                       0 => Icons.menu_book_outlined,
                       1 => Icons.rss_feed,
-                      _ => Icons.link,
+                      2 => Icons.link,
+                      _ => Icons.bookmark_border,
                     },
                     size: 14,
                     color: AppColors.inkSoft,
@@ -228,7 +168,8 @@ class _ReadingHeader extends StatelessWidget {
                     switch (tab) {
                       0 => '文本阅读 · 文章库',
                       1 => '文本阅读 · 文章发现',
-                      _ => '文本阅读 · 在线导入',
+                      2 => '文本阅读 · 在线导入',
+                      _ => '文本阅读 · 积累本',
                     },
                     style: const TextStyle(
                       fontSize: 12,
@@ -247,27 +188,14 @@ class _ReadingHeader extends StatelessWidget {
                 ],
               ),
             ),
-          ),
-          Positioned(
-            right: 10,
-            top: 10,
-            child: Row(
-              children: [
-                _HeaderIconButton(
-                  icon: Icons.bookmark_border,
-                  tooltip: '阅读积累本',
-                  onTap: onOpenSavedWords,
-                ),
-                const SizedBox(width: 2),
-                _HeaderIconButton(
-                  icon: Icons.refresh,
-                  tooltip: '刷新最近阅读',
-                  onTap: onRefresh,
-                ),
-              ],
+            const SizedBox(width: 8),
+            _HeaderIconButton(
+              icon: Icons.refresh,
+              tooltip: '刷新最近阅读',
+              onTap: onRefresh,
             ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }
@@ -401,6 +329,37 @@ class _ImportTabBody extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 9,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.panelTint,
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: const Row(
+                      children: [
+                        Icon(
+                          Icons.keyboard,
+                          size: 16,
+                          color: AppColors.greenDeep,
+                        ),
+                        SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Windows：Ctrl+V 粘贴链接或正文；本地 TXT / Markdown / EPUB / PDF 请点「+」选择。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 10),
                   const ReadingComposer(),
                 ],
               ),

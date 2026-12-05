@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:io';
 
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../application/reading_controller.dart';
+import '../data/reading_backup.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../../theme.dart';
@@ -32,6 +35,8 @@ enum _ArticleSort {
 
 enum _ArticleAction { rename, editContent, organize, delete }
 
+enum _DataAction { clearAiCache, backup, restore, openDirectory }
+
 class ArticleLibraryView extends StatefulWidget {
   const ArticleLibraryView({
     super.key,
@@ -55,6 +60,8 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
   ArticleDifficulty? _difficulty;
   String? _folderFilter;
   String? _tagFilter;
+  bool _batchMode = false;
+  final Set<String> _selectedArticleIds = {};
 
   @override
   void dispose() {
@@ -144,6 +151,43 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
               ),
               const SizedBox(width: 12),
               OutlinedButton.icon(
+                key: const ValueKey('reading-batch-mode'),
+                onPressed: _toggleBatchMode,
+                icon: Icon(
+                  _batchMode ? Icons.check : Icons.checklist,
+                  size: 17,
+                ),
+                label: Text(_batchMode ? '完成批量' : '批量管理'),
+              ),
+              const SizedBox(width: 8),
+              PopupMenuButton<_DataAction>(
+                tooltip: '数据管理',
+                icon: const Icon(Icons.dataset_outlined, size: 20),
+                onOpened: () => unawaited(
+                  context.read<ReadingController>().refreshAiCacheStats(),
+                ),
+                onSelected: _handleDataAction,
+                itemBuilder: (context) => [
+                  PopupMenuItem(
+                    value: _DataAction.clearAiCache,
+                    child: Text('清理 AI 缓存（${controller.aiCacheEntries} 条）'),
+                  ),
+                  const PopupMenuItem(
+                    value: _DataAction.backup,
+                    child: Text('备份阅读数据'),
+                  ),
+                  const PopupMenuItem(
+                    value: _DataAction.restore,
+                    child: Text('恢复阅读数据'),
+                  ),
+                  const PopupMenuItem(
+                    value: _DataAction.openDirectory,
+                    child: Text('打开数据目录'),
+                  ),
+                ],
+              ),
+              const SizedBox(width: 8),
+              OutlinedButton.icon(
                 onPressed: _openRecycleBin,
                 icon: const Icon(Icons.delete_outline, size: 17),
                 label: const Text('回收站'),
@@ -231,6 +275,59 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
               ),
             ],
           ),
+          if (_batchMode) ...[
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              decoration: BoxDecoration(
+                color: AppColors.panelTint,
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: AppColors.border),
+              ),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 4,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Text('已选 ${_selectedArticleIds.length} 篇'),
+                  TextButton(
+                    onPressed: () => _toggleSelectAll(filtered),
+                    child: Text(
+                      filtered.isNotEmpty &&
+                              filtered.every(
+                                (item) => _selectedArticleIds.contains(
+                                  item.article.id,
+                                ),
+                              )
+                          ? '取消全选'
+                          : '全选当前',
+                    ),
+                  ),
+                  TextButton.icon(
+                    onPressed: _selectedArticleIds.isEmpty
+                        ? null
+                        : _batchMoveFolder,
+                    icon: const Icon(Icons.drive_file_move_outline, size: 16),
+                    label: const Text('移动文件夹'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _selectedArticleIds.isEmpty
+                        ? null
+                        : _batchAddTags,
+                    icon: const Icon(Icons.label_outline, size: 16),
+                    label: const Text('添加标签'),
+                  ),
+                  TextButton.icon(
+                    onPressed: _selectedArticleIds.isEmpty
+                        ? null
+                        : _batchDelete,
+                    icon: const Icon(Icons.delete_outline, size: 16),
+                    label: const Text('批量删除'),
+                  ),
+                ],
+              ),
+            ),
+            const SizedBox(height: 12),
+          ],
           const SizedBox(height: 16),
           if (continueItem != null &&
               _filter == _ArticleFilter.all &&
@@ -254,7 +351,17 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                       final item = filtered[index];
                       return _ArticleCard(
                         item: item,
-                        onOpen: () => widget.onOpen(item),
+                        selectionMode: _batchMode,
+                        selected: _selectedArticleIds.contains(item.article.id),
+                        onToggleSelected: () =>
+                            _toggleArticleSelected(item.article.id),
+                        onOpen: () {
+                          if (_batchMode) {
+                            _toggleArticleSelected(item.article.id);
+                          } else {
+                            widget.onOpen(item);
+                          }
+                        },
                         onAction: (action) =>
                             _handleAction(context, controller, item, action),
                       );
@@ -264,6 +371,138 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
         ],
       ),
     );
+  }
+
+  void _toggleBatchMode() {
+    setState(() {
+      _batchMode = !_batchMode;
+      if (!_batchMode) _selectedArticleIds.clear();
+    });
+  }
+
+  void _toggleArticleSelected(String articleId) {
+    setState(() {
+      if (!_selectedArticleIds.remove(articleId)) {
+        _selectedArticleIds.add(articleId);
+      }
+    });
+  }
+
+  void _toggleSelectAll(List<ArticleListItem> items) {
+    setState(() {
+      final allSelected =
+          items.isNotEmpty &&
+          items.every((item) => _selectedArticleIds.contains(item.article.id));
+      if (allSelected) {
+        for (final item in items) {
+          _selectedArticleIds.remove(item.article.id);
+        }
+      } else {
+        _selectedArticleIds.addAll(items.map((item) => item.article.id));
+      }
+    });
+  }
+
+  Future<void> _batchDelete() async {
+    final controller = context.read<ReadingController>();
+    final articleIds = _selectedArticleIds.toList(growable: false);
+    if (articleIds.isEmpty) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('批量删除文章？'),
+        content: Text('选中的 ${articleIds.length} 篇文章将移至回收站，可撤销。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除到回收站'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    try {
+      await controller.deleteArticles(articleIds);
+      if (!mounted) return;
+      setState(_selectedArticleIds.clear);
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.clearSnackBars();
+      messenger.removeCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: Text('已将 ${articleIds.length} 篇文章移至回收站'),
+          behavior: SnackBarBehavior.floating,
+          action: SnackBarAction(
+            label: '撤销',
+            onPressed: () =>
+                unawaited(_restoreArticles(controller, articleIds)),
+          ),
+        ),
+      );
+    } catch (error) {
+      _showError('批量删除失败：$error');
+    }
+  }
+
+  Future<void> _restoreArticles(
+    ReadingController controller,
+    List<String> articleIds,
+  ) async {
+    try {
+      await controller.restoreArticles(articleIds);
+    } catch (error) {
+      _showError('批量恢复失败：$error');
+    }
+  }
+
+  Future<void> _batchMoveFolder() async {
+    final controller = context.read<ReadingController>();
+    final folder = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          const _TextInputDialog(title: '移动至文件夹', hint: '输入文件夹名称，留空表示移出文件夹'),
+    );
+    if (folder == null || !mounted) return;
+    try {
+      await controller.organizeArticles(_selectedArticleIds, folder: folder);
+      _showMessage('已移动 ${_selectedArticleIds.length} 篇文章。');
+    } catch (error) {
+      _showError('批量移动失败：$error');
+    }
+  }
+
+  Future<void> _batchAddTags() async {
+    final controller = context.read<ReadingController>();
+    final rawTags = await showDialog<String>(
+      context: context,
+      builder: (_) =>
+          const _TextInputDialog(title: '添加标签', hint: '使用逗号分隔，例如：考研, 环境, 精读'),
+    );
+    if (rawTags == null || !mounted) return;
+    final tags = rawTags
+        .split(RegExp(r'[,，]'))
+        .map((tag) => tag.trim())
+        .where((tag) => tag.isNotEmpty)
+        .toList(growable: false);
+    if (tags.isEmpty) {
+      _showError('请至少输入一个标签。');
+      return;
+    }
+    try {
+      await controller.organizeArticles(
+        _selectedArticleIds,
+        tags: tags,
+        appendTags: true,
+      );
+      _showMessage('已为 ${_selectedArticleIds.length} 篇文章添加标签。');
+    } catch (error) {
+      _showError('批量添加标签失败：$error');
+    }
   }
 
   Future<void> _openRecycleBin() async {
@@ -285,6 +524,116 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
+  }
+
+  void _showMessage(String message) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  Future<void> _handleDataAction(_DataAction action) async {
+    final controller = context.read<ReadingController>();
+    try {
+      switch (action) {
+        case _DataAction.clearAiCache:
+          await _clearAiCache(controller);
+        case _DataAction.backup:
+          await _backupData(controller);
+        case _DataAction.restore:
+          await _restoreData(controller);
+        case _DataAction.openDirectory:
+          await controller.openDataDirectory();
+      }
+    } catch (error) {
+      _showError('数据操作失败：$error');
+    }
+  }
+
+  Future<void> _clearAiCache(ReadingController controller) async {
+    if (controller.aiCacheEntries == 0) {
+      _showMessage('AI 缓存已为空。');
+      return;
+    }
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('清理 AI 缓存？'),
+        content: Text(
+          '将删除 ${controller.aiCacheEntries} 条缓存，约 ${_formatBytes(controller.aiCacheBytes)}。文章、笔记与生词不会受影响。',
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('清理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await controller.clearAiCache();
+    _showMessage('AI 缓存已清理。');
+  }
+
+  Future<void> _backupData(ReadingController controller) async {
+    final location = await getSaveLocation(
+      confirmButtonText: '备份阅读数据',
+      suggestedName:
+          'reading-backup-${DateTime.now().millisecondsSinceEpoch}.json',
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'JSON 备份', extensions: ['json']),
+      ],
+    );
+    if (location == null || !mounted) return;
+    final raw = await controller.exportAllData();
+    await File(location.path).writeAsString(raw, flush: true);
+    _showMessage('阅读数据已备份到 ${location.path}');
+  }
+
+  Future<void> _restoreData(ReadingController controller) async {
+    final file = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'JSON 备份', extensions: ['json']),
+      ],
+    );
+    if (file == null || !mounted) return;
+    if (await file.length() > ReadingBackupDocument.maxBytes) {
+      _showError('备份文件超过 100MB，无法导入。');
+      return;
+    }
+    final raw = await file.readAsString();
+    if (!mounted) return;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('恢复阅读数据？'),
+        content: const Text('恢复会替换当前文章、进度、标注、生词、订阅源、设置与统计。建议先备份当前数据。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('确认恢复'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    await controller.importAllData(raw);
+    _showMessage('阅读数据已恢复。');
+  }
+
+  String _formatBytes(int bytes) {
+    if (bytes < 1024) return '$bytes B';
+    if (bytes < 1024 * 1024) return '${(bytes / 1024).toStringAsFixed(1)} KB';
+    return '${(bytes / (1024 * 1024)).toStringAsFixed(1)} MB';
   }
 
   Future<void> _handleAction(
@@ -498,6 +847,48 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
     } catch (error) {
       _showError('恢复文章失败：$error');
     }
+  }
+}
+
+class _TextInputDialog extends StatefulWidget {
+  const _TextInputDialog({required this.title, required this.hint});
+
+  final String title;
+  final String hint;
+
+  @override
+  State<_TextInputDialog> createState() => _TextInputDialogState();
+}
+
+class _TextInputDialogState extends State<_TextInputDialog> {
+  final _controller = TextEditingController();
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: Text(widget.title),
+      content: TextField(
+        controller: _controller,
+        autofocus: true,
+        decoration: InputDecoration(hintText: widget.hint),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(context).pop(),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.of(context).pop(_controller.text),
+          child: const Text('确定'),
+        ),
+      ],
+    );
   }
 }
 
@@ -796,30 +1187,40 @@ class _ArticleCard extends StatelessWidget {
     required this.item,
     required this.onOpen,
     required this.onAction,
+    this.selectionMode = false,
+    this.selected = false,
+    required this.onToggleSelected,
   });
 
   final ArticleListItem item;
   final VoidCallback onOpen;
   final ValueChanged<_ArticleAction> onAction;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback onToggleSelected;
 
   @override
   Widget build(BuildContext context) {
     final article = item.article;
     return Material(
-      color: AppColors.panel,
+      color: selected ? AppColors.greenSoft : AppColors.panel,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: onOpen,
+        onTap: selectionMode ? onToggleSelected : onOpen,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(
+              color: selected ? AppColors.greenDeep : AppColors.border,
+            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (selectionMode)
+                Checkbox(value: selected, onChanged: (_) => onToggleSelected()),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -902,30 +1303,31 @@ class _ArticleCard extends StatelessWidget {
                   ],
                 ),
               ),
-              PopupMenuButton<_ArticleAction>(
-                tooltip: '文章操作',
-                color: AppColors.panel,
-                icon: const Icon(
-                  Icons.more_horiz,
-                  size: 19,
-                  color: AppColors.muted,
+              if (!selectionMode)
+                PopupMenuButton<_ArticleAction>(
+                  tooltip: '文章操作',
+                  color: AppColors.panel,
+                  icon: const Icon(
+                    Icons.more_horiz,
+                    size: 19,
+                    color: AppColors.muted,
+                  ),
+                  onSelected: onAction,
+                  itemBuilder: (context) => [
+                    const PopupMenuItem(
+                      value: _ArticleAction.rename,
+                      child: Text('重命名与分类'),
+                    ),
+                    const PopupMenuItem(
+                      value: _ArticleAction.editContent,
+                      child: Text('编辑正文'),
+                    ),
+                    const PopupMenuItem(
+                      value: _ArticleAction.delete,
+                      child: Text('删除文章'),
+                    ),
+                  ],
                 ),
-                onSelected: onAction,
-                itemBuilder: (context) => [
-                  const PopupMenuItem(
-                    value: _ArticleAction.rename,
-                    child: Text('重命名与分类'),
-                  ),
-                  const PopupMenuItem(
-                    value: _ArticleAction.editContent,
-                    child: Text('编辑正文'),
-                  ),
-                  const PopupMenuItem(
-                    value: _ArticleAction.delete,
-                    child: Text('删除文章'),
-                  ),
-                ],
-              ),
             ],
           ),
         ),

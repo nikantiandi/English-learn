@@ -1,0 +1,879 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../models.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../utils.dart';
+import 'settings_card.dart';
+
+Future<void> showAiProviderManager(BuildContext context) {
+  return showDialog<void>(
+    context: context,
+    barrierColor: const Color(0x33000000),
+    builder: (_) => const _ProviderManagerDialog(),
+  );
+}
+
+/// 打开翻译服务表单；不传 [provider] 时为添加模式。
+Future<void> showAiProviderEditor(
+  BuildContext context, {
+  AiProvider? provider,
+}) {
+  return showDialog<void>(
+    context: context,
+    barrierColor: const Color(0x33000000),
+    builder: (_) => _ProviderEditorDialog(provider: provider),
+  );
+}
+
+class _ProviderManagerDialog extends StatefulWidget {
+  const _ProviderManagerDialog();
+
+  @override
+  State<_ProviderManagerDialog> createState() => _ProviderManagerDialogState();
+}
+
+class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final app = context.read<AppState>();
+      if (app.aiModels == null && !app.aiModelsLoading) {
+        app.reloadAiModels();
+      }
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final models = app.aiModels;
+    final providers = models?.providers ?? const <AiProvider>[];
+    final screen = MediaQuery.sizeOf(context);
+
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 620,
+          maxHeight: (screen.height - 80).clamp(420.0, 760.0).toDouble(),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            _header(context),
+            const Divider(height: 1, color: AppColors.cardBorder),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
+                child: _body(context, app, providers),
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.cardBorder),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
+              child: Row(
+                children: [
+                  Text(
+                    '${providers.length} 个服务',
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                  const Spacer(),
+                  OutlinedButton.icon(
+                    onPressed: () => _openEditor(context),
+                    icon: const Icon(Icons.add, size: 14),
+                    label: const Text('添加服务'),
+                    style: OutlinedButton.styleFrom(
+                      foregroundColor: AppColors.inkSoft,
+                      side: const BorderSide(color: AppColors.border),
+                      backgroundColor: AppColors.panelTint,
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 13),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      textStyle: const TextStyle(fontSize: 11.5),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _header(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 16, 10, 14),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
+            width: 28,
+            height: 28,
+            decoration: BoxDecoration(
+              color: AppColors.greenSoft,
+              borderRadius: BorderRadius.circular(8),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.hub_outlined,
+              size: 15,
+              color: AppColors.greenDeep,
+            ),
+          ),
+          const SizedBox(width: 10),
+          const Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '翻译服务',
+                  style: TextStyle(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                SizedBox(height: 3),
+                Text(
+                  '管理 OpenAI 兼容接口；密钥只保存在本机 config.json，不会显示。',
+                  style: TextStyle(
+                    fontSize: 11,
+                    height: 1.5,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          IconButton(
+            tooltip: '关闭',
+            onPressed: () => Navigator.of(context).pop(),
+            icon: const Icon(Icons.close, size: 17, color: AppColors.muted),
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+            padding: EdgeInsets.zero,
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _body(BuildContext context, AppState app, List<AiProvider> providers) {
+    if (app.aiModelsError != null && app.aiModels == null) {
+      return _errorState(context, app);
+    }
+    if (app.aiModels == null) {
+      return const Padding(
+        padding: EdgeInsets.symmetric(vertical: 36),
+        child: Center(
+          child: SizedBox(
+            width: 18,
+            height: 18,
+            child: CircularProgressIndicator(strokeWidth: 1.6),
+          ),
+        ),
+      );
+    }
+    if (providers.isEmpty) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 22),
+        decoration: BoxDecoration(
+          color: AppColors.logBg,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+        ),
+        child: const Column(
+          children: [
+            Icon(Icons.cloud_off_outlined, size: 24, color: AppColors.muted),
+            SizedBox(height: 8),
+            Text(
+              '还没有翻译服务',
+              style: TextStyle(
+                fontSize: 13,
+                fontWeight: FontWeight.w500,
+                color: AppColors.inkSoft,
+              ),
+            ),
+            SizedBox(height: 4),
+            Text(
+              '添加一个 OpenAI 兼容接口后，生成时就能自动翻译字幕。',
+              textAlign: TextAlign.center,
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.6,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < providers.length; i++) ...[
+          _providerCard(context, app, providers[i], providers.length),
+          if (i != providers.length - 1) const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+
+  Widget _errorState(BuildContext context, AppState app) {
+    return Container(
+      padding: const EdgeInsets.all(16),
+      decoration: BoxDecoration(
+        color: AppColors.dangerSoft,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: const Color(0xFFF0D3CD)),
+      ),
+      child: Column(
+        children: [
+          const Icon(Icons.error_outline, size: 22, color: AppColors.danger),
+          const SizedBox(height: 8),
+          Text(
+            '读取模型配置失败：${ellipsize(app.aiModelsError ?? '', 160)}',
+            textAlign: TextAlign.center,
+            style: const TextStyle(
+              fontSize: 11.5,
+              height: 1.6,
+              color: AppColors.danger,
+            ),
+          ),
+          const SizedBox(height: 10),
+          OutlinedButton(
+            onPressed: app.reloadAiModels,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.danger,
+              side: const BorderSide(color: Color(0xFFE7C4BD)),
+              minimumSize: const Size(0, 32),
+              textStyle: const TextStyle(fontSize: 11.5),
+            ),
+            child: const Text('重新读取'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _providerCard(
+    BuildContext context,
+    AppState app,
+    AiProvider provider,
+    int total,
+  ) {
+    final active = provider.id == app.aiModels?.activeProvider?.id;
+    final canDelete = !active && total > 1;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
+      decoration: BoxDecoration(
+        color: active ? const Color(0xFFF8FAF0) : Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: active ? const Color(0xFFDCE5C8) : AppColors.cardBorder,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 26,
+            height: 26,
+            decoration: BoxDecoration(
+              color: active ? AppColors.greenSoft : const Color(0xFFF4F4E8),
+              borderRadius: BorderRadius.circular(7),
+            ),
+            alignment: Alignment.center,
+            child: Icon(
+              provider.isLocal ? Icons.dns_outlined : Icons.cloud_outlined,
+              size: 14,
+              color: active ? AppColors.greenDeep : AppColors.inkSoft,
+            ),
+          ),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        provider.name,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    if (active) ...[
+                      const SizedBox(width: 7),
+                      const StatusPill('当前'),
+                    ],
+                  ],
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  '${provider.model} · ${provider.baseUrl}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 2),
+                Text(
+                  provider.hasKey
+                      ? '密钥已配置'
+                      : provider.isLocal
+                      ? '本地服务 · 无需密钥'
+                      : '未配置密钥',
+                  style: TextStyle(
+                    fontSize: 10,
+                    color: provider.hasKey || provider.isLocal
+                        ? AppColors.muted
+                        : AppColors.danger,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          if (!active)
+            TextButton(
+              onPressed: () => _activate(context, provider),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.greenDeep,
+                minimumSize: Size.zero,
+                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
+                textStyle: const TextStyle(fontSize: 11),
+              ),
+              child: const Text('设为当前'),
+            ),
+          IconButton(
+            tooltip: '编辑',
+            onPressed: () => _openEditor(context, provider),
+            icon: const Icon(Icons.edit_outlined, size: 15),
+            color: AppColors.inkSoft,
+            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+            padding: EdgeInsets.zero,
+          ),
+          Tooltip(
+            message: active
+                ? '当前服务不能删除'
+                : total <= 1
+                ? '至少保留一个服务'
+                : '删除',
+            child: IconButton(
+              onPressed: canDelete ? () => _delete(context, provider) : null,
+              icon: const Icon(Icons.delete_outline, size: 15),
+              color: AppColors.danger,
+              disabledColor: AppColors.border,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+              padding: EdgeInsets.zero,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Future<void> _activate(BuildContext context, AiProvider provider) async {
+    final error = await context.read<AppState>().setActiveAiProvider(
+      provider.id,
+    );
+    if (!mounted || error == null) return;
+    _showSnack(this.context, error);
+  }
+
+  Future<void> _delete(BuildContext context, AiProvider provider) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) {
+        return AlertDialog(
+          backgroundColor: Colors.white,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(16),
+          ),
+          title: const Text(
+            '删除翻译服务？',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          content: Text(
+            '会从 config.json 中移除「${provider.name}」及其保存的密钥。',
+            style: const TextStyle(
+              fontSize: 12.5,
+              height: 1.7,
+              color: AppColors.inkSoft,
+            ),
+          ),
+          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.inkSoft,
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.danger,
+                foregroundColor: Colors.white,
+                minimumSize: const Size(0, 34),
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
+                textStyle: const TextStyle(fontSize: 12),
+              ),
+              child: const Text('删除'),
+            ),
+          ],
+        );
+      },
+    );
+    if (confirmed != true || !mounted) return;
+    final error = await this.context.read<AppState>().deleteAiProvider(
+      provider.id,
+    );
+    if (!mounted || error == null) return;
+    _showSnack(this.context, error);
+  }
+
+  Future<void> _openEditor(BuildContext context, [AiProvider? provider]) {
+    return showAiProviderEditor(context, provider: provider);
+  }
+
+  void _showSnack(BuildContext context, String message) {
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('操作失败：${ellipsize(message, 140)}'),
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+}
+
+class _ProviderEditorDialog extends StatefulWidget {
+  const _ProviderEditorDialog({this.provider});
+
+  final AiProvider? provider;
+
+  @override
+  State<_ProviderEditorDialog> createState() => _ProviderEditorDialogState();
+}
+
+class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
+  late final TextEditingController _name;
+  late final TextEditingController _baseUrl;
+  late final TextEditingController _model;
+  final TextEditingController _apiKey = TextEditingController();
+
+  bool _saving = false;
+  String? _error;
+
+  bool get _isNew => widget.provider == null;
+
+  @override
+  void initState() {
+    super.initState();
+    final provider = widget.provider;
+    _name = TextEditingController(text: provider?.name ?? '');
+    _baseUrl = TextEditingController(text: provider?.baseUrl ?? '');
+    _model = TextEditingController(text: provider?.model ?? '');
+  }
+
+  @override
+  void dispose() {
+    _name.dispose();
+    _baseUrl.dispose();
+    _model.dispose();
+    _apiKey.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    return Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: const EdgeInsets.all(24),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18),
+        side: const BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(
+          maxWidth: 560,
+          maxHeight: (screen.height - 80).clamp(420.0, 720.0).toDouble(),
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 18, 20, 14),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _isNew ? '添加翻译服务' : '编辑翻译服务',
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 4),
+                        const Text(
+                          '任何兼容 OpenAI /chat/completions 的服务都可以接入。',
+                          style: TextStyle(
+                            fontSize: 11,
+                            height: 1.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    tooltip: '关闭',
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    icon: const Icon(
+                      Icons.close,
+                      size: 17,
+                      color: AppColors.muted,
+                    ),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 30,
+                      height: 30,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                ],
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.cardBorder),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    if (_isNew) ...[
+                      const SizedBox(height: 16),
+                      const _FieldLabel('快速填充'),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        children: [
+                          for (final preset in _providerPresets)
+                            _PresetChip(
+                              preset: preset,
+                              onTap: () => _applyPreset(preset),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    const _FieldLabel('服务名称'),
+                    const SizedBox(height: 6),
+                    _field(
+                      fieldKey: const ValueKey('provider-name-field'),
+                      controller: _name,
+                      hint: '例如 DeepSeek',
+                      onChanged: _clearError,
+                    ),
+                    const SizedBox(height: 13),
+                    const _FieldLabel('接口地址'),
+                    const SizedBox(height: 6),
+                    _field(
+                      fieldKey: const ValueKey('provider-base-field'),
+                      controller: _baseUrl,
+                      hint: 'https://api.deepseek.com',
+                      onChanged: _clearError,
+                    ),
+                    const SizedBox(height: 4),
+                    const Text(
+                      '程序会在这个地址后追加 /chat/completions。',
+                      style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                    ),
+                    const SizedBox(height: 13),
+                    const _FieldLabel('模型名'),
+                    const SizedBox(height: 6),
+                    _field(
+                      fieldKey: const ValueKey('provider-model-field'),
+                      controller: _model,
+                      hint: '例如 deepseek-chat',
+                      onChanged: _clearError,
+                    ),
+                    const SizedBox(height: 13),
+                    const _FieldLabel('API Key'),
+                    const SizedBox(height: 6),
+                    _field(
+                      fieldKey: const ValueKey('provider-key-field'),
+                      controller: _apiKey,
+                      hint: widget.provider?.hasKey == true
+                          ? '已配置，留空保持不变'
+                          : '本地服务可以留空',
+                      obscure: true,
+                      onChanged: _clearError,
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.provider?.hasKey == true
+                          ? '密钥已保存在 config.json；留空不会覆盖原值。'
+                          : '密钥只写入 config.json，界面不会回显。',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    if (_error != null) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.dangerSoft,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                            fontSize: 11,
+                            height: 1.5,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ),
+            const Divider(height: 1, color: AppColors.cardBorder),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  TextButton(
+                    onPressed: _saving
+                        ? null
+                        : () => Navigator.of(context).pop(),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.inkSoft,
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    child: const Text('取消'),
+                  ),
+                  const SizedBox(width: 8),
+                  FilledButton(
+                    onPressed: _saving ? null : _save,
+                    style: FilledButton.styleFrom(
+                      backgroundColor: AppColors.accent,
+                      foregroundColor: Colors.white,
+                      minimumSize: const Size(0, 34),
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                    child: Text(_saving ? '保存中…' : '保存'),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _field({
+    required TextEditingController controller,
+    required String hint,
+    required VoidCallback onChanged,
+    Key? fieldKey,
+    bool obscure = false,
+  }) {
+    return TextField(
+      key: fieldKey,
+      controller: controller,
+      obscureText: obscure,
+      enableSuggestions: !obscure,
+      autocorrect: !obscure,
+      onChanged: (_) => onChanged(),
+      style: const TextStyle(fontSize: 12.5, color: AppColors.ink),
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: Colors.white,
+        hintText: hint,
+        hintStyle: const TextStyle(fontSize: 12, color: AppColors.muted),
+        contentPadding: const EdgeInsets.symmetric(
+          horizontal: 11,
+          vertical: 11,
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: Color(0xFFE7E5D1)),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: Color(0xFFE7E5D1)),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: const BorderSide(color: AppColors.green),
+        ),
+      ),
+    );
+  }
+
+  void _applyPreset(_ProviderPreset preset) {
+    setState(() {
+      _name.text = preset.name;
+      _baseUrl.text = preset.baseUrl;
+      _model.text = preset.model;
+      _error = null;
+    });
+  }
+
+  void _clearError() {
+    if (_error == null) return;
+    setState(() => _error = null);
+  }
+
+  Future<void> _save() async {
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _error = null;
+    });
+    final error = await context.read<AppState>().saveAiProvider(
+      AiProviderDraft(
+        id: widget.provider?.id,
+        name: _name.text,
+        baseUrl: _baseUrl.text,
+        model: _model.text,
+        apiKey: _apiKey.text.trim().isEmpty ? null : _apiKey.text,
+      ),
+    );
+    if (!mounted) return;
+    if (error != null) {
+      setState(() {
+        _saving = false;
+        _error = error;
+      });
+      return;
+    }
+    Navigator.of(context).pop();
+  }
+}
+
+class _FieldLabel extends StatelessWidget {
+  const _FieldLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: const TextStyle(
+        fontSize: 12,
+        fontWeight: FontWeight.w500,
+        color: AppColors.inkSoft,
+      ),
+    );
+  }
+}
+
+class _ProviderPreset {
+  const _ProviderPreset(this.name, this.baseUrl, this.model);
+
+  final String name;
+  final String baseUrl;
+  final String model;
+}
+
+const _providerPresets = [
+  _ProviderPreset('DeepSeek', 'https://api.deepseek.com', 'deepseek-chat'),
+  _ProviderPreset('OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'),
+  _ProviderPreset('Ollama', 'http://localhost:11434/v1', 'qwen2.5:7b'),
+  _ProviderPreset('LM Studio', 'http://localhost:1234/v1', 'local-model'),
+];
+
+class _PresetChip extends StatelessWidget {
+  const _PresetChip({required this.preset, required this.onTap});
+
+  final _ProviderPreset preset;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: AppColors.hover,
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(8),
+            border: Border.all(color: const Color(0xFFE7E5D1)),
+          ),
+          child: Text(
+            preset.name,
+            style: const TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+          ),
+        ),
+      ),
+    );
+  }
+}

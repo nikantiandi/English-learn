@@ -1,0 +1,1441 @@
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
+
+import '../generation_launcher.dart';
+import '../generation_models.dart';
+import '../models.dart';
+import '../podcast/podcast_controller.dart';
+import '../podcast/podcast_models.dart';
+import '../podcast/podcast_service.dart';
+import '../state/app_state.dart';
+import '../theme.dart';
+import '../utils.dart';
+import 'episode_picker_dialog.dart';
+import 'task_panel.dart';
+
+final RegExp _biliPattern = RegExp(
+  r'(bilibili\.com|b23\.tv|BV[0-9A-Za-z]{10})',
+  caseSensitive: false,
+);
+final RegExp _localPathPattern = RegExp(r'^(?:[A-Za-z]:[\\/]|\\\\)');
+
+/// 去除 Windows「复制文件地址」自带的首尾成对引号。
+String stripMatchingQuotes(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.length >= 2 &&
+      trimmed[0] == trimmed[trimmed.length - 1] &&
+      (trimmed[0] == '"' || trimmed[0] == "'")) {
+    return trimmed.substring(1, trimmed.length - 1).trim();
+  }
+  return trimmed;
+}
+
+/// 判断输入文本是否包含 B 站视频链接或 BV 号。
+bool isBilibiliInput(String text) {
+  final trimmed = text.trim();
+  if (trimmed.isEmpty || looksLikeLocalMediaPath(trimmed)) return false;
+  return _biliPattern.hasMatch(trimmed);
+}
+
+/// 判断输入文本是否为本机文件路径（如 `D:\clip.mp4` 或 `"D:\clip.mp4"`）。
+bool looksLikeLocalMediaPath(String text) {
+  final cleaned = stripMatchingQuotes(text);
+  return _localPathPattern.hasMatch(cleaned);
+}
+
+class ComposerArea extends StatelessWidget {
+  const ComposerArea({super.key, this.onPickLocalFile, this.onListEpisodes});
+
+  final Future<XFile?> Function()? onPickLocalFile;
+  final Future<ProbeEpisodesResult> Function(String url)? onListEpisodes;
+
+  @override
+  Widget build(BuildContext context) {
+    final phase = context.select<AppState, TaskPhase>((app) => app.phase);
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxWidth: 820),
+      child: SizedBox(
+        height: phase == TaskPhase.idle ? null : 306,
+        child: Stack(
+          children: [
+            _Composer(
+              onPickLocalFile: onPickLocalFile,
+              onListEpisodes: onListEpisodes,
+            ),
+            if (phase != TaskPhase.idle)
+              Positioned.fill(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: () {},
+                  child: ColoredBox(
+                    color: AppColors.bg,
+                    child: const Center(child: TaskPanel()),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _Composer extends StatefulWidget {
+  const _Composer({this.onPickLocalFile, this.onListEpisodes});
+
+  final Future<XFile?> Function()? onPickLocalFile;
+  final Future<ProbeEpisodesResult> Function(String url)? onListEpisodes;
+
+  @override
+  State<_Composer> createState() => _ComposerState();
+}
+
+class _ComposerState extends State<_Composer> {
+  final TextEditingController _controller = TextEditingController();
+  final TextEditingController _pageController = TextEditingController();
+  String? _lastAutoPage;
+  XFile? _localFile;
+  bool _probing = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _controller.addListener(_onTextChanged);
+  }
+
+  void _onTextChanged() {
+    if (_controller.text.trim().isNotEmpty && _localFile != null) {
+      _localFile = null;
+    }
+    final bili = isBilibiliInput(_controller.text);
+    final match = bili
+        ? RegExp(r'[?&]p=(\d+)').firstMatch(_controller.text)
+        : null;
+    final currentPage = _pageController.text.trim();
+    if (currentPage.isEmpty || currentPage == _lastAutoPage) {
+      if (match != null) {
+        final next = match.group(1)!;
+        _lastAutoPage = next;
+        _pageController.text = next;
+      } else if (_lastAutoPage != null && currentPage == _lastAutoPage) {
+        _lastAutoPage = null;
+        _pageController.clear();
+      }
+    }
+    setState(() {});
+  }
+
+  @override
+  void dispose() {
+    _controller
+      ..removeListener(_onTextChanged)
+      ..dispose();
+    _pageController.dispose();
+    super.dispose();
+  }
+
+  bool get _showPageField =>
+      _localFile == null && isBilibiliInput(_controller.text);
+
+  int? get _page {
+    if (!_showPageField) return null;
+    final text = _pageController.text.trim();
+    if (text.isEmpty) return null;
+    final value = int.tryParse(text);
+    return value != null && value > 0 ? value : null;
+  }
+
+  bool get _pageManuallyEdited {
+    if (!_showPageField) return false;
+    final text = _pageController.text.trim();
+    return text.isNotEmpty && text != _lastAutoPage;
+  }
+
+  bool get _pageValid =>
+      !_showPageField || _pageController.text.trim().isEmpty || _page != null;
+
+  bool get _canSend =>
+      !_probing &&
+      (_localFile != null || _controller.text.trim().isNotEmpty) &&
+      _pageValid;
+
+  PodcastController? _maybePodcastController() {
+    try {
+      return context.read<PodcastController>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  Future<void> _send() async {
+    if (!_canSend) return;
+    final app = context.read<AppState>();
+    final podcast = _maybePodcastController();
+    podcast?.stopPreview();
+
+    final local = _localFile;
+    if (local != null) {
+      launchGeneration(
+        context,
+        request: GenerationRequest(
+          url: local.path,
+          isLocal: true,
+          title: local.name.isNotEmpty ? local.name : p.basename(local.path),
+        ),
+      );
+      return;
+    }
+    final raw = _controller.text.trim();
+    if (looksLikeLocalMediaPath(raw)) {
+      launchGeneration(
+        context,
+        request: GenerationRequest(
+          url: stripMatchingQuotes(raw),
+          isLocal: true,
+          title: p.basename(stripMatchingQuotes(raw)),
+        ),
+      );
+      return;
+    }
+
+    if (_pageManuallyEdited) {
+      launchGeneration(
+        context,
+        request: GenerationRequest(url: raw, page: _page),
+      );
+      return;
+    }
+
+    final prober = widget.onListEpisodes ?? podcast?.service.listEpisodes;
+    if (prober == null) {
+      launchGeneration(
+        context,
+        request: GenerationRequest(url: raw, page: _page),
+      );
+      return;
+    }
+
+    setState(() => _probing = true);
+    ProbeEpisodesResult? result;
+    try {
+      result = await prober(raw);
+    } on PodcastServiceException catch (error) {
+      if (!mounted) return;
+      setState(() => _probing = false);
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(error.message),
+            duration: const Duration(seconds: 4),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    } catch (_) {
+      // 探测异常且非明确业务错误时回退到原有正式生成流程。
+      result = null;
+    } finally {
+      if (mounted && _probing) {
+        setState(() => _probing = false);
+      }
+    }
+
+    if (!mounted) return;
+    if (result == null || result.episodes.isEmpty) {
+      launchGeneration(
+        context,
+        request: GenerationRequest(url: raw, page: _page),
+      );
+      return;
+    }
+
+    if (result.episodes.length == 1) {
+      final only = result.episodes.first;
+      if (only.isDirectAudio && only.audioUrl.isNotEmpty) {
+        launchGeneration(
+          context,
+          request: GenerationRequest(
+            url: only.audioUrl,
+            directAudio: true,
+            title: only.title,
+            series: only.series.isNotEmpty ? only.series : result.title,
+            feedUrl: only.feedUrl,
+            guid: only.guid,
+            durationSeconds: only.durationSeconds,
+          ),
+        );
+      } else {
+        launchGeneration(
+          context,
+          request: GenerationRequest(
+            url: only.url.isNotEmpty ? only.url : raw,
+            page: only.page ?? _page,
+            title: only.title,
+            durationSeconds: only.durationSeconds,
+          ),
+        );
+      }
+      return;
+    }
+
+    final picked = await showEpisodePickerDialog(
+      context,
+      result: result,
+      app: app,
+    );
+    if (picked == null || !mounted) return;
+    if (!picked.regenerate && picked.existingEpisode != null) {
+      app.openEpisode(picked.existingEpisode!);
+      return;
+    }
+
+    final item = picked.item;
+    if (item.isDirectAudio && item.audioUrl.isNotEmpty) {
+      launchGeneration(
+        context,
+        request: GenerationRequest(
+          url: item.audioUrl,
+          directAudio: true,
+          title: item.title,
+          series: item.series.isNotEmpty ? item.series : result.title,
+          feedUrl: item.feedUrl,
+          guid: item.guid,
+          durationSeconds: item.durationSeconds,
+        ),
+        forceRegenerate: picked.regenerate,
+      );
+    } else {
+      launchGeneration(
+        context,
+        request: GenerationRequest(
+          url: item.url.isNotEmpty ? item.url : raw,
+          page: item.page,
+          title: item.title,
+          durationSeconds: item.durationSeconds,
+        ),
+        forceRegenerate: picked.regenerate,
+      );
+    }
+  }
+
+  static const _mediaTypes = XTypeGroup(
+    label: '音频或视频',
+    extensions: [
+      'mp3',
+      'm4a',
+      'aac',
+      'wav',
+      'flac',
+      'ogg',
+      'opus',
+      'mp4',
+      'mkv',
+      'mov',
+      'webm',
+      'avi',
+      'flv',
+    ],
+  );
+
+  Future<void> _pickFile() async {
+    try {
+      final picker = widget.onPickLocalFile;
+      final file = picker != null
+          ? await picker()
+          : await openFile(acceptedTypeGroups: const [_mediaTypes]);
+      if (file == null || !mounted) return;
+      _controller.clear();
+      _lastAutoPage = null;
+      _pageController.clear();
+      setState(() => _localFile = file);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('无法打开文件选择器：$error'),
+            duration: const Duration(seconds: 3),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+    }
+  }
+
+  void _clearLocalFile() {
+    setState(() => _localFile = null);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final local = _localFile;
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFDEDCC4)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 6, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (local != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _LocalFileChip(
+                  fileName: local.name.isNotEmpty
+                      ? local.name
+                      : p.basename(local.path),
+                  fullPath: local.path,
+                  onClear: _clearLocalFile,
+                ),
+              ),
+            ),
+          TextField(
+            key: const ValueKey('composer-url-field'),
+            controller: _controller,
+            textInputAction: TextInputAction.done,
+            style: const TextStyle(fontSize: 14.5, color: AppColors.ink),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
+              hintText: local != null
+                  ? '已选择本地音视频，直接点「开始生成」，或输入链接替换…'
+                  : '粘贴视频链接 / 分享文案，或点左下角「+」选择本地音视频…',
+              hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
+            ),
+          ),
+          const SizedBox(height: 2),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final compact = constraints.maxWidth < 760;
+              return Row(
+                children: [
+                  _buildFilePicker(),
+                  const SizedBox(width: 8),
+                  const _OptionsChip(),
+                  if (_showPageField) ...[
+                    const SizedBox(width: 8),
+                    _PageField(
+                      controller: _pageController,
+                      valid: _pageValid,
+                      onChanged: (_) => setState(() {}),
+                    ),
+                  ],
+                  const Spacer(),
+                  _ModelChip(compact: compact),
+                  const SizedBox(width: 8),
+                  _GenerateButton(
+                    enabled: _canSend,
+                    loading: _probing,
+                    onTap: _send,
+                  ),
+                ],
+              );
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildFilePicker() {
+    return Tooltip(
+      message: '导入本地音视频',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          key: const ValueKey('composer-pick-file-button'),
+          borderRadius: BorderRadius.circular(7),
+          hoverColor: AppColors.hover,
+          onTap: _pickFile,
+          child: _SquareToolBody(
+            icon: Icons.add,
+            color: _localFile != null ? AppColors.greenDeep : AppColors.inkSoft,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LocalFileChip extends StatelessWidget {
+  const _LocalFileChip({
+    required this.fileName,
+    required this.fullPath,
+    required this.onClear,
+  });
+
+  final String fileName;
+  final String fullPath;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: fullPath,
+      child: Container(
+        key: const ValueKey('composer-local-file-chip'),
+        padding: const EdgeInsets.fromLTRB(9, 5, 6, 5),
+        decoration: BoxDecoration(
+          color: AppColors.greenSoft,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(color: const Color(0xFFC9D5A7)),
+        ),
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(
+              Icons.audio_file_outlined,
+              size: 14,
+              color: AppColors.greenDeep,
+            ),
+            const SizedBox(width: 6),
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Text(
+                fileName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            InkWell(
+              key: const ValueKey('composer-local-file-clear'),
+              borderRadius: BorderRadius.circular(10),
+              onTap: onClear,
+              child: const Padding(
+                padding: EdgeInsets.all(2),
+                child: Icon(Icons.close, size: 13, color: AppColors.inkSoft),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SquareToolBody extends StatelessWidget {
+  const _SquareToolBody({required this.icon, this.color = AppColors.inkSoft});
+
+  final IconData icon;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 28,
+      height: 28,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(7),
+        border: Border.all(color: const Color(0xFFE7E5D1)),
+      ),
+      alignment: Alignment.center,
+      child: Icon(icon, size: 15, color: color),
+    );
+  }
+}
+
+class _PageField extends StatelessWidget {
+  const _PageField({
+    required this.controller,
+    required this.valid,
+    required this.onChanged,
+  });
+
+  final TextEditingController controller;
+  final bool valid;
+  final ValueChanged<String> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: '分P（第几集），留空表示第 1 集',
+      child: Container(
+        height: 30,
+        padding: const EdgeInsets.symmetric(horizontal: 8),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(8),
+          border: Border.all(
+            color: valid ? const Color(0xFFE7E5D1) : AppColors.danger,
+          ),
+        ),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
+          children: [
+            const Text(
+              '第',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.2,
+                color: AppColors.inkSoft,
+              ),
+            ),
+            const SizedBox(width: 4),
+            SizedBox(
+              width: 30,
+              child: Center(
+                child: TextField(
+                  key: const ValueKey('page-number-field'),
+                  controller: controller,
+                  onChanged: onChanged,
+                  textAlign: TextAlign.center,
+                  textAlignVertical: TextAlignVertical.center,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [
+                    FilteringTextInputFormatter.digitsOnly,
+                    LengthLimitingTextInputFormatter(3),
+                  ],
+                  style: TextStyle(
+                    fontSize: 12,
+                    height: 1.2,
+                    color: valid ? AppColors.ink : AppColors.danger,
+                  ),
+                  decoration: const InputDecoration(
+                    isDense: true,
+                    isCollapsed: true,
+                    border: InputBorder.none,
+                    hintText: '1',
+                    hintStyle: TextStyle(
+                      fontSize: 12,
+                      height: 1.2,
+                      color: AppColors.muted,
+                    ),
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 4),
+            const Text(
+              '集',
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.2,
+                color: AppColors.inkSoft,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _OptionsChip extends StatefulWidget {
+  const _OptionsChip();
+
+  @override
+  State<_OptionsChip> createState() => _OptionsChipState();
+}
+
+class _OptionsChipState extends State<_OptionsChip> {
+  final LayerLink _link = LayerLink();
+  OverlayEntry? _entry;
+  bool _open = false;
+
+  @override
+  void dispose() {
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (_open) {
+      _closeMenu();
+    } else {
+      _openMenu();
+    }
+  }
+
+  void _openMenu() {
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final entry = OverlayEntry(
+      builder: (context) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _closeMenu,
+              ),
+            ),
+            CompositedTransformFollower(
+              link: _link,
+              showWhenUnlinked: false,
+              targetAnchor: Alignment.topLeft,
+              followerAnchor: Alignment.bottomLeft,
+              offset: const Offset(0, -8),
+              child: _OptionsMenu(onClose: _closeMenu),
+            ),
+          ],
+        );
+      },
+    );
+    _entry = entry;
+    overlay.insert(entry);
+    setState(() => _open = true);
+  }
+
+  void _closeMenu() {
+    final entry = _entry;
+    if (entry == null) return;
+    _entry = null;
+    entry.remove();
+    if (mounted) setState(() => _open = false);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return CompositedTransformTarget(
+      link: _link,
+      child: Tooltip(
+        message: '生成选项',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            hoverColor: AppColors.hover,
+            onTap: _toggle,
+            child: AnimatedContainer(
+              key: const ValueKey('composer-options-chip'),
+              duration: const Duration(milliseconds: 140),
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: _open ? AppColors.navActive : Colors.white,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: _open
+                      ? const Color(0xFFD8DAC2)
+                      : const Color(0xFFE7E5D1),
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Text(
+                    '生成选项',
+                    style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                  ),
+                  const SizedBox(width: 4),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 140),
+                    child: const Icon(
+                      Icons.expand_more,
+                      size: 13,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _OptionsMenu extends StatelessWidget {
+  const _OptionsMenu({required this.onClose});
+
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    return Container(
+      key: const ValueKey('composer-options-menu'),
+      width: 272,
+      padding: const EdgeInsets.all(6),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x16000000),
+            blurRadius: 20,
+            offset: Offset(0, 8),
+          ),
+        ],
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          _OptionRow(
+            label: '跳过翻译（只出英文）',
+            description: '不调用翻译接口，生成更快',
+            checked: app.skipTranslate,
+            onTap: () {
+              app.setSkipTranslate(!app.skipTranslate);
+              onClose();
+            },
+          ),
+          const SizedBox(height: 2),
+          _OptionRow(
+            label: '同时生成手机版单页',
+            description: '单个 HTML 文件，内置音频',
+            checked: app.withPhone,
+            onTap: () {
+              app.setWithPhone(!app.withPhone);
+              onClose();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _OptionRow extends StatelessWidget {
+  const _OptionRow({
+    required this.label,
+    required this.description,
+    required this.checked,
+    required this.onTap,
+  });
+
+  final String label;
+  final String description;
+  final bool checked;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: AppColors.hover,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 140),
+                width: 17,
+                height: 17,
+                decoration: BoxDecoration(
+                  color: checked ? AppColors.greenSoft : Colors.white,
+                  borderRadius: BorderRadius.circular(5),
+                  border: Border.all(
+                    color: checked ? const Color(0xFFB7C68F) : AppColors.border,
+                  ),
+                ),
+                alignment: Alignment.center,
+                child: checked
+                    ? const Icon(
+                        Icons.check,
+                        size: 11,
+                        color: AppColors.greenDeep,
+                      )
+                    : null,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.35,
+                        color: checked ? AppColors.ink : AppColors.inkSoft,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      description,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        height: 1.35,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModelChip extends StatefulWidget {
+  const _ModelChip({required this.compact});
+
+  final bool compact;
+
+  @override
+  State<_ModelChip> createState() => _ModelChipState();
+}
+
+class _ModelChipState extends State<_ModelChip> {
+  OverlayEntry? _entry;
+  bool _open = false;
+
+  @override
+  void dispose() {
+    _entry?.remove();
+    _entry = null;
+    super.dispose();
+  }
+
+  void _toggle() {
+    if (_open) {
+      _closeMenu();
+    } else {
+      _openMenu();
+    }
+  }
+
+  void _openMenu() {
+    final overlay = Overlay.of(context, rootOverlay: true);
+    final overlayBox = overlay.context.findRenderObject();
+    final chipBox = context.findRenderObject();
+    if (overlayBox is! RenderBox || chipBox is! RenderBox) return;
+    final chipTopRight = chipBox.localToGlobal(
+      Offset(chipBox.size.width, 0),
+      ancestor: overlayBox,
+    );
+    final entry = OverlayEntry(
+      builder: (_) {
+        return Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.translucent,
+                onTap: _closeMenu,
+              ),
+            ),
+            Positioned(
+              right: overlayBox.size.width - chipTopRight.dx,
+              bottom: overlayBox.size.height - chipTopRight.dy + 8,
+              child: _ModelMenu(
+                onSwitchProvider: _switchProvider,
+                onSwitchWhisper: _switchWhisper,
+                onAddModel: () {
+                  _closeMenu();
+                  context.read<AppState>().openAiModelSettings(
+                    addProvider: true,
+                  );
+                },
+              ),
+            ),
+          ],
+        );
+      },
+    );
+    _entry = entry;
+    overlay.insert(entry);
+    setState(() => _open = true);
+  }
+
+  void _closeMenu() {
+    final entry = _entry;
+    if (entry == null) return;
+    _entry = null;
+    entry.remove();
+    if (mounted) setState(() => _open = false);
+  }
+
+  Future<void> _switchProvider(String id) async {
+    _closeMenu();
+    final error = await context.read<AppState>().setActiveAiProvider(id);
+    if (error != null) _showError(error);
+  }
+
+  Future<void> _switchWhisper(String model) async {
+    _closeMenu();
+    final error = await context.read<AppState>().setWhisperModel(model);
+    if (error != null) _showError(error);
+  }
+
+  void _showError(String error) {
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('切换模型失败：${ellipsize(error, 120)}'),
+          duration: const Duration(seconds: 4),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final models = app.aiModels;
+    final provider = models?.activeProvider;
+    final whisper = models?.whisperModel ?? app.config.whisperModel;
+    final chat =
+        provider?.model ?? (models == null ? app.config.chatModel : '未配置翻译服务');
+    final label = 'Whisper $whisper · $chat';
+    return Tooltip(
+      message: '切换翻译或转写模型',
+      child: Material(
+        color: Colors.transparent,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          hoverColor: AppColors.hover,
+          onTap: _toggle,
+          child: AnimatedContainer(
+            key: const ValueKey('composer-model-chip'),
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+            decoration: BoxDecoration(
+              color: _open ? AppColors.navActive : Colors.transparent,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: _open ? const Color(0xFFD8DAC2) : Colors.transparent,
+              ),
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 14,
+                  height: 14,
+                  decoration: BoxDecoration(
+                    color: AppColors.greenSoft,
+                    borderRadius: BorderRadius.circular(4),
+                  ),
+                  alignment: Alignment.center,
+                  child: const Icon(
+                    Icons.graphic_eq,
+                    size: 10,
+                    color: AppColors.greenDeep,
+                  ),
+                ),
+                if (!widget.compact) ...[
+                  const SizedBox(width: 5),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSoft,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 1),
+                  AnimatedRotation(
+                    turns: _open ? 0.5 : 0,
+                    duration: const Duration(milliseconds: 140),
+                    child: const Icon(
+                      Icons.expand_more,
+                      size: 13,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ModelMenu extends StatelessWidget {
+  const _ModelMenu({
+    required this.onSwitchProvider,
+    required this.onSwitchWhisper,
+    required this.onAddModel,
+  });
+
+  final ValueChanged<String> onSwitchProvider;
+  final ValueChanged<String> onSwitchWhisper;
+  final VoidCallback onAddModel;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    final models = app.aiModels;
+    final providers = models?.providers ?? const <AiProvider>[];
+    final activeId = models?.activeProvider?.id;
+    final whisper = models?.whisperModel ?? app.config.whisperModel;
+    return ConstrainedBox(
+      constraints: const BoxConstraints(maxHeight: 430),
+      child: Container(
+        key: const ValueKey('composer-model-menu'),
+        width: 300,
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(color: AppColors.border),
+          boxShadow: const [
+            BoxShadow(
+              color: Color(0x16000000),
+              blurRadius: 20,
+              offset: Offset(0, 8),
+            ),
+          ],
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListView(
+          shrinkWrap: true,
+          primary: false,
+          padding: const EdgeInsets.all(6),
+          children: [
+            const _ModelMenuSectionLabel('翻译模型', tooltip: '生成字幕时调用的翻译服务'),
+            if (models == null && app.aiModelsError != null)
+              const _ModelMenuHint('模型配置读取失败，请到设置中检查。')
+            else if (models == null)
+              const _ModelMenuHint('正在读取模型…', loading: true)
+            else if (providers.isEmpty)
+              const _ModelMenuHint('还没有添加翻译模型。')
+            else
+              for (final provider in providers)
+                _ModelMenuRow(
+                  icon: provider.isLocal
+                      ? Icons.dns_outlined
+                      : Icons.cloud_outlined,
+                  title: provider.name,
+                  subtitle: provider.model,
+                  tooltip: _providerTooltip(
+                    provider,
+                    selected: provider.id == activeId,
+                  ),
+                  selected: provider.id == activeId,
+                  onTap: () => onSwitchProvider(provider.id),
+                ),
+            const SizedBox(height: 6),
+            const _ModelMenuSectionLabel(
+              '转写模型',
+              tooltip: '本机 Whisper 转写模型，越大约准确，也越慢',
+            ),
+            for (final option in whisperModelOptions)
+              _ModelMenuRow(
+                icon: Icons.graphic_eq,
+                title: option.id,
+                tooltip: option.description,
+                selected: option.id == whisper,
+                onTap: () => onSwitchWhisper(option.id),
+              ),
+            const SizedBox(height: 4),
+            const Divider(height: 1, color: AppColors.cardBorder),
+            const SizedBox(height: 4),
+            _AddModelRow(onTap: onAddModel),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String _providerTooltip(AiProvider provider, {required bool selected}) {
+    final keyState = provider.hasKey
+        ? '密钥已配置'
+        : provider.isLocal
+        ? '本地服务，无需密钥'
+        : '未配置密钥';
+    final action = selected ? '当前翻译模型' : '点击切换为当前翻译模型';
+    return '$action · ${provider.model}\n$keyState';
+  }
+}
+
+class _ModelMenuSectionLabel extends StatelessWidget {
+  const _ModelMenuSectionLabel(this.text, {this.tooltip});
+
+  final String text;
+  final String? tooltip;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = Padding(
+      padding: const EdgeInsets.fromLTRB(9, 7, 9, 5),
+      child: Text(
+        text,
+        style: const TextStyle(
+          fontSize: 10.5,
+          letterSpacing: 0.2,
+          color: AppColors.muted,
+        ),
+      ),
+    );
+    if (tooltip == null) return label;
+    return Tooltip(
+      message: tooltip!,
+      waitDuration: const Duration(milliseconds: 350),
+      child: label,
+    );
+  }
+}
+
+class _ModelMenuHint extends StatelessWidget {
+  const _ModelMenuHint(this.text, {this.loading = false});
+
+  final String text;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+      child: Row(
+        children: [
+          if (loading) ...[
+            const SizedBox(
+              width: 11,
+              height: 11,
+              child: CircularProgressIndicator(strokeWidth: 1.4),
+            ),
+            const SizedBox(width: 7),
+          ],
+          Expanded(
+            child: Text(
+              text,
+              style: const TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                color: AppColors.muted,
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ModelMenuRow extends StatelessWidget {
+  const _ModelMenuRow({
+    required this.icon,
+    required this.title,
+    required this.selected,
+    required this.onTap,
+    this.subtitle,
+    this.tooltip,
+  });
+
+  final IconData icon;
+  final String title;
+  final String? subtitle;
+  final String? tooltip;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Material(
+      color: selected ? const Color(0xFFF4F7EA) : Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: AppColors.hover,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+          child: Row(
+            children: [
+              Icon(
+                icon,
+                size: 14,
+                color: selected ? AppColors.greenDeep : AppColors.muted,
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: selected ? AppColors.ink : AppColors.inkSoft,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                    if (subtitle != null) ...[
+                      const SizedBox(height: 1),
+                      Text(
+                        subtitle!,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 10,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              if (selected) ...[
+                const SizedBox(width: 6),
+                const Icon(Icons.check, size: 14, color: AppColors.greenDeep),
+              ],
+            ],
+          ),
+        ),
+      ),
+    );
+    if (tooltip == null) return row;
+    return Tooltip(
+      message: tooltip!,
+      waitDuration: const Duration(milliseconds: 350),
+      child: row,
+    );
+  }
+}
+
+class _AddModelRow extends StatelessWidget {
+  const _AddModelRow({required this.onTap});
+
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final row = Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(8),
+      child: InkWell(
+        key: const ValueKey('composer-add-model'),
+        borderRadius: BorderRadius.circular(8),
+        hoverColor: AppColors.hover,
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+          child: Row(
+            children: [
+              Container(
+                width: 20,
+                height: 20,
+                decoration: BoxDecoration(
+                  color: AppColors.greenSoft,
+                  borderRadius: BorderRadius.circular(6),
+                ),
+                alignment: Alignment.center,
+                child: const Icon(
+                  Icons.add,
+                  size: 13,
+                  color: AppColors.greenDeep,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '添加模型',
+                      style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                    ),
+                    SizedBox(height: 1),
+                    Text(
+                      '接入新的翻译服务',
+                      style: TextStyle(fontSize: 10, color: AppColors.muted),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(Icons.chevron_right, size: 14, color: AppColors.muted),
+            ],
+          ),
+        ),
+      ),
+    );
+    return Tooltip(
+      message: '进入设置，添加新的 OpenAI 兼容翻译服务',
+      waitDuration: const Duration(milliseconds: 350),
+      child: row,
+    );
+  }
+}
+
+class _GenerateButton extends StatelessWidget {
+  const _GenerateButton({
+    required this.enabled,
+    required this.onTap,
+    this.loading = false,
+  });
+
+  final bool enabled;
+  final VoidCallback onTap;
+  final bool loading;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: loading ? '正在检测分集…' : '开始生成',
+      child: InkWell(
+        borderRadius: BorderRadius.circular(17),
+        onTap: enabled ? onTap : null,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 13),
+          decoration: BoxDecoration(
+            color: (enabled || loading)
+                ? AppColors.accent
+                : const Color(0xFFCDCFC1),
+            borderRadius: BorderRadius.circular(17),
+          ),
+          child: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (loading)
+                const SizedBox(
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: Colors.white,
+                  ),
+                )
+              else
+                const Icon(Icons.arrow_upward, size: 14, color: Colors.white),
+              const SizedBox(width: 5),
+              Text(
+                loading ? '检测分集…' : '开始生成',
+                style: const TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: Colors.white,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

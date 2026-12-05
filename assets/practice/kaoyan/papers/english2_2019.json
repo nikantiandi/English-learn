@@ -1,0 +1,1163 @@
+{
+  "schemaVersion": 1,
+  "paperId": "english2_2019",
+  "examType": "english2",
+  "year": 2019,
+  "title": "2019 年全国硕士研究生招生考试英语（二）",
+  "sourceQuality": "ocr_cleaned",
+  "units": [
+    {
+      "unitId": "cloze",
+      "sectionKind": "cloze",
+      "title": "Section I Use of English",
+      "directions": "Read the following text. Choose the best word (s) for each numbered blank and mark A, B, C or D on the ANSWER SHEET. (10 points)",
+      "paragraphs": [
+        "Weighing yourself regularly is a wonderful way to stay aware of any significant weight fluctuations. [[1]], when done too often, this habit can sometimes hurt more than it [[2]] As for me, weighing myself every day caused me to shift my focus from being generally healthy and physically active, to focusing [[3]] on the scale. That was bad to my overall fitness goals. I had gained weight in the form of muscle mass, but thinking only of [[4]] the number on the scale, I altered my training program. That conflicted with how I needed to train to [[5]] my goals. I also found that weighing myself daily did not provide an accurate [[6]] of the hard work and progress I was making in the gym. It takes about three weeks to a month to notice significant changes in your weight [[7]] altering your training program. The most [[8]] changes will be observed in skill level, strength and inches lost. For these [[9]], I stopped weighing myself every day and switched to a bimonthly weighing schedule [[10]]. Since weight loss is not my goal, it is less important for me to [[11]] my weight each week. Weighing every other week allows me to observe and [[12]] any significant weight changes. That tells me whether I need to [[13]] my trammg program. I use my bimonthly weigh-in [[14]] to get information about my nutrition as well. If my training intensity remains the same, but I'm constantly [[15]] and dropping weight, this is a [[16]] that I need to increase my daily caloric intake. The [[17]] to stop weighing myself every day has done wonders for my overall health, fitness and well-being. I'm experiencing increased zeal for working out since I no longer carry the burden of a [[18]] morning weigh-in. I've also experienced greater success in achieving my specific fitness goals, [[19]] I'm training according to those goals, not the numbers on a scale. Rather than [[20]] over the scale, tum your focus to how you look, feel, how your clothes fit and your overall energy level."
+      ],
+      "questions": [
+        {
+          "number": 1,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "Besides"
+            },
+            {
+              "label": "B",
+              "text": "Therefore"
+            },
+            {
+              "label": "C",
+              "text": "Otherwise"
+            },
+            {
+              "label": "D",
+              "text": "However"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 2,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "helps"
+            },
+            {
+              "label": "B",
+              "text": "cares"
+            },
+            {
+              "label": "C",
+              "text": "warns"
+            },
+            {
+              "label": "D",
+              "text": "reduces"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 3,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "initially"
+            },
+            {
+              "label": "B",
+              "text": "solely"
+            },
+            {
+              "label": "C",
+              "text": "occasionally"
+            },
+            {
+              "label": "D",
+              "text": "formally"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 4,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "recording"
+            },
+            {
+              "label": "B",
+              "text": "lowering"
+            },
+            {
+              "label": "C",
+              "text": "explaining"
+            },
+            {
+              "label": "D",
+              "text": "accepting"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 5,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "modify"
+            },
+            {
+              "label": "B",
+              "text": "set"
+            },
+            {
+              "label": "C",
+              "text": "review"
+            },
+            {
+              "label": "D",
+              "text": "reach"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 6,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "definition"
+            },
+            {
+              "label": "B",
+              "text": "depiction"
+            },
+            {
+              "label": "C",
+              "text": "distribution"
+            },
+            {
+              "label": "D",
+              "text": "prediction"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 7,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "due to"
+            },
+            {
+              "label": "B",
+              "text": "regardless of"
+            },
+            {
+              "label": "C",
+              "text": "aside from"
+            },
+            {
+              "label": "D",
+              "text": "along with"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 8,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "orderly"
+            },
+            {
+              "label": "B",
+              "text": "rigid"
+            },
+            {
+              "label": "C",
+              "text": "precise"
+            },
+            {
+              "label": "D",
+              "text": "immediate"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 9,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "claims"
+            },
+            {
+              "label": "B",
+              "text": "judgments"
+            },
+            {
+              "label": "C",
+              "text": "reasons"
+            },
+            {
+              "label": "D",
+              "text": "methods"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 10,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "instead"
+            },
+            {
+              "label": "B",
+              "text": "though"
+            },
+            {
+              "label": "C",
+              "text": "again"
+            },
+            {
+              "label": "D",
+              "text": "indeed"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 11,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "track"
+            },
+            {
+              "label": "B",
+              "text": "overlook"
+            },
+            {
+              "label": "C",
+              "text": "conceal"
+            },
+            {
+              "label": "D",
+              "text": "report"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 12,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "depend on"
+            },
+            {
+              "label": "B",
+              "text": "approve of"
+            },
+            {
+              "label": "C",
+              "text": "hold onto"
+            },
+            {
+              "label": "D",
+              "text": "account for"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 13,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "share"
+            },
+            {
+              "label": "B",
+              "text": "adjust"
+            },
+            {
+              "label": "C",
+              "text": "confi皿"
+            },
+            {
+              "label": "D",
+              "text": "prepare"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 14,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "results"
+            },
+            {
+              "label": "B",
+              "text": "features"
+            },
+            {
+              "label": "C",
+              "text": "rules"
+            },
+            {
+              "label": "D",
+              "text": "tests"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 15,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "bored"
+            },
+            {
+              "label": "B",
+              "text": "anxious"
+            },
+            {
+              "label": "C",
+              "text": "hungry"
+            },
+            {
+              "label": "D",
+              "text": "sick"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 16,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "principle"
+            },
+            {
+              "label": "B",
+              "text": "secret"
+            },
+            {
+              "label": "C",
+              "text": "belief"
+            },
+            {
+              "label": "D",
+              "text": "sign"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 17,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "request"
+            },
+            {
+              "label": "B",
+              "text": "necessity"
+            },
+            {
+              "label": "C",
+              "text": "decision"
+            },
+            {
+              "label": "D",
+              "text": "wish"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 18,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "disappointing"
+            },
+            {
+              "label": "B",
+              "text": "surprising"
+            },
+            {
+              "label": "C",
+              "text": "restricting"
+            },
+            {
+              "label": "D",
+              "text": "consuming"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 19,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "if"
+            },
+            {
+              "label": "B",
+              "text": "unless"
+            },
+            {
+              "label": "C",
+              "text": "until"
+            },
+            {
+              "label": "D",
+              "text": "because"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 20,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "obsessing"
+            },
+            {
+              "label": "B",
+              "text": "dominating"
+            },
+            {
+              "label": "C",
+              "text": "puzzling"
+            },
+            {
+              "label": "D",
+              "text": "triumphing"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        }
+      ]
+    },
+    {
+      "unitId": "reading_1",
+      "sectionKind": "reading",
+      "title": "Text 1",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Unlike so-called basic emotions such as sadness, fear, and anger, guilt emerges a little later, in conjunction with a child's growing grasp of social and moral norms. Children aren't born knowing how to say \"I'm sorry\"; rather, they learn over time that such statements appease parents and friends - and their own consciences. This is why researchers generally regard so-called moral guilt, in the right amount, to be a good thing. In the popular imagination, of course, guilt still gets a bad rap. It is deeply uncomfortable - it's the emotional equivalent of wearing a jacket weighted with stones. Yet this understanding is outdated. \"There has been a kind of revival or a rethinking about what guilt is and what role guilt can serve,\" says Amrisha Yaish, a psychology researcher at the University of Virginia, adding that this revival is part of a larger recognition that emotions aren't binary — feelings that may be advantageous in one context may be harmful in another. Jealousy and anger, for example, may have evolved to alert us to important inequalities. Too much happiness can be destructive. And guilt, by prompting us to think more deeply about our goodness, can encourage humans to make up for errors and fix relationships. Guilt, in other words, can help hold a cooperative species together. It is a kind of social glue. Viewed in this light, guilt is an opportunity. Work by Tina Malti, a psychology professor at the University of Toronto, suggests that guilt may compensate for an emotional deficiency. In a number of studies, Malti and others have shown that guilt and sympathy may represent different pathways to cooperation and sharing. Some kids who are low in sympathy may make up for that shortfall by experiencing more guilt, which can rein in their nastier impulses. And vice versa: High sympathy can substitute for low guilt. In a 2014 study, for example, Malti looked at 244 children. Using caregiver assessments and the children's self-observations, she rated each child's overall sympathy level and his or her tendency to feel negative emotions after moral transgressions. Then the kids were handed chocolate coins, and given a chance to share them with an anonymous child. For the low-sympathy kids, how much they shared appeared to tum on how inclined they were to feel guilty. The guilt-prone ones shared more, even though they hadn't magically become more sympathetic to the other child's deprivation. \"That's good news, \" Malti says. \"We can be prosocial because we caused harm and we feel regret.\""
+      ],
+      "questions": [
+        {
+          "number": 21,
+          "stem": "Researchers think that guilt can be a good thing because it may help .",
+          "options": [
+            {
+              "label": "A",
+              "text": "regulate a child's basic emotions"
+            },
+            {
+              "label": "B",
+              "text": "improve a child's intellectual ability"
+            },
+            {
+              "label": "C",
+              "text": "foster a child's moral development"
+            },
+            {
+              "label": "D",
+              "text": "intensify a child's positive feelings"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 22,
+          "stem": "According to Paragraph 2, many people still consider guilt to be .",
+          "options": [
+            {
+              "label": "A",
+              "text": "deceptive"
+            },
+            {
+              "label": "B",
+              "text": "burdensome"
+            },
+            {
+              "label": "C",
+              "text": "addictive"
+            },
+            {
+              "label": "D",
+              "text": "inexcusable"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 23,
+          "stem": "Yaish holds that the rethinking about guilt comes from an awareness that .",
+          "options": [
+            {
+              "label": "A",
+              "text": "emotions are context-independent"
+            },
+            {
+              "label": "B",
+              "text": "emotions are socially constructive"
+            },
+            {
+              "label": "C",
+              "text": "emotional stability can benefit health"
+            },
+            {
+              "label": "D",
+              "text": "an emotion can play opposing roles"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 24,
+          "stem": "Malti and others have shown that cooperation and sharing",
+          "options": [
+            {
+              "label": "A",
+              "text": "may help correct emotional deficiencies"
+            },
+            {
+              "label": "B",
+              "text": "can result from either sympathy or guilt"
+            },
+            {
+              "label": "C",
+              "text": "can bring about emotional satisfaction"
+            },
+            {
+              "label": "D",
+              "text": "may be the outcome of impulsive acts"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 25,
+          "stem": "The word \"transgressions\" (Line 4, Para.5) is closest in meaning to",
+          "options": [
+            {
+              "label": "A",
+              "text": "teachings"
+            },
+            {
+              "label": "B",
+              "text": "discussions"
+            },
+            {
+              "label": "C",
+              "text": "restnct10ns"
+            },
+            {
+              "label": "D",
+              "text": "wrongdoings"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_2",
+      "sectionKind": "reading",
+      "title": "Text 2",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Forests give us shade, quiet and one of the harder challenges in the fight against climate change. Even as we humans count on forests to soak up a good share of the carbon dioxide we produce, we are threatening their ability to do so. The climate change we are hastening could one day leave us with forests that emit more carbon than they absorb. Thankfully, there is a way out of this trap — but it involves striking a subtle balance. Helping forests flourish as valuable \"carbon sinks\" long into the future may require reducing their capacity to absorb carbon now. California is leading the way, as it does on so many climate efforts, in figuring out the details. The state's proposed Forest Carbon Plan aims to double efforts to thin out young trees and clear brush in parts of the forest. This temporarily lowers carbon-carrying capacity. But the remaining trees draw a greater share of the available moisture, so they grow and thrive, restoring the forest's capacity to pull carbon from the air. Healthy trees are also better able to fend off insects. The landscape is rendered less easily burnable. Even in the event of a fire, fewer trees are consumed. The need for such planning is increasingly urgent. Already, since 2010, drought and insects have killed over 100 million trees in California, most of them in 2016 alone, and wildfires have burned hundreds of thousands of acres. California plans to treat 35, 000 acres of forest a year by 2020, and 60,000 by 2030 — financed from the proceeds of the state's emissions-permit auctions. That's only a small share of the total acreage that could benefit, about half a million acres in all, so it will be vital to prioritize areas at greatest risk of fire or drought. The strategy also aims to ensure that carbon in woody material removed from the forests is locked away in the form of solid lumber or burned as biofuel in vehicles that would otherwise run on fossil fuels. New research on transportation biofuels is already under way. State governments are well accustomed to managing forests, but traditionally they've focused on wildlife, watersheds and opportunities for recreation. Only recently have they come to see the vital part forests will have to play in storing carbon. California's plan, which is expected to be finalized by the governor next year, should serve as a model."
+      ],
+      "questions": [
+        {
+          "number": 26,
+          "stem": "By saying \"one of the harder challenges,\" the author implies that .",
+          "options": [
+            {
+              "label": "A",
+              "text": "global climate change may get out of control"
+            },
+            {
+              "label": "B",
+              "text": "people may misunderstand global warn血g"
+            },
+            {
+              "label": "C",
+              "text": "extreme weather conditions may arise"
+            },
+            {
+              "label": "D",
+              "text": "forests may become a potential threat"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 27,
+          "stem": "To maintain forests as valuable \"carbon sinks,\" we may need to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "preserve the diversity of species in them"
+            },
+            {
+              "label": "B",
+              "text": "accelerate the growth of young trees"
+            },
+            {
+              "label": "C",
+              "text": "strike a balance among different plants"
+            },
+            {
+              "label": "D",
+              "text": "lower their present carbon-absorbing capacity"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 28,
+          "stem": "California's Forest Carbon Plan endeavors to",
+          "options": [
+            {
+              "label": "A",
+              "text": "cultivate more drought-resistant trees"
+            },
+            {
+              "label": "B",
+              "text": "reduce the density of some of its forests"
+            },
+            {
+              "label": "C",
+              "text": "find more effective ways to kill insects"
+            },
+            {
+              "label": "D",
+              "text": "restore its forests quickly after wildfires"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 29,
+          "stem": "What is essential to California's plan according to Paragraph 5?",
+          "options": [
+            {
+              "label": "A",
+              "text": "To handle the areas in serious danger first."
+            },
+            {
+              "label": "B",
+              "text": "To carry it out before the year of 2020."
+            },
+            {
+              "label": "C",
+              "text": "To perfect the emissions-permit auctions."
+            },
+            {
+              "label": "D",
+              "text": "To obtain enough financial support."
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 30,
+          "stem": "The author's attitude to California's plan can best be described as .",
+          "options": [
+            {
+              "label": "A",
+              "text": "ambiguous"
+            },
+            {
+              "label": "B",
+              "text": "tolerant"
+            },
+            {
+              "label": "C",
+              "text": "supportive"
+            },
+            {
+              "label": "D",
+              "text": "cautious"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_3",
+      "sectionKind": "reading",
+      "title": "Text 3",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "American farmers have been complaining of labor shortages for several years. The complaints are unlikely to stop without an overhaul of immigration rules for farm workers. Congress has obstructed efforts to create a more straightforward visa for agricultural workers that would let foreign workers stay longer in the U.S. and change jobs within the industry. If this doesn't change, American businesses, communities, and consumers will be the losers. Perhaps half of U.S. farm laborers are undocumented immigrants. As fewer such workers enter the country, the characteristics of the agricultural workforce are changing. Today's farm laborers, while still predominantly born in Mexico, are more likely to be settled rather than migrating and more likely to be married than single. They're also aging. At the start of this century, about one-third of crop workers were over the age of 35. Now more than half are. And picking crops is hard on older bodies. One oft-debated cure for this labor shortage remains as implausible as it's been all along: Native U.S. workers won't be returning to the farm. Mechanization isn't the answer, either — not yet, at least. Production of com, cotton, rice, soybeans, and wheat has been largely mechanized, but many high-value, labor-intensive crops, such as strawberries, need labor. Even dairy farms, where robots do a small share of milking, have a long way to go before they're automated. As a result, farms have grown increasingly reliant on temporary guest workers using the H-2A visa to fill the gaps in the workforce. Starting around 2012, requests for the visas rose sharply; from 2011 to 2016 the number of visas issued more than doubled. The H-2A visa has no numerical cap, unlike the H-2B visa for nonagricultural work, which is limited to 66,000 a year. Even so, employers complain they aren't given all the workers they need. The process is cumbersome, expensive, and unreliable. One survey found that bureaucratic delays led the average H-2A worker to arrive on the job 22 days late. The shortage is compounded by federal immigration raids, which remove some workers and drive others underground. In a 2012 survey, 71 percent of tree-fruit growers and almost 80 percent of raisin and berry growers said they were short of labor. Some western farmers have responded by moving operations to Mexico. From 1998 to 2000, 14.5 percent of the fruit Americans consumed was imported. Little more than a decade later, the share of imports was 25.8 percent. In effect, the U.S. can import food or it can import the workers who pick it."
+      ],
+      "questions": [
+        {
+          "number": 31,
+          "stem": "What problem should be addressed according to the first two paragraphs?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Discrimination against foreign workers in the U.S."
+            },
+            {
+              "label": "B",
+              "text": "Biased laws in favor of some American businesses."
+            },
+            {
+              "label": "C",
+              "text": "Flaws in U.S. immigration rules for farm workers."
+            },
+            {
+              "label": "D",
+              "text": "Decline of job opportunities in U.S. agriculture."
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 32,
+          "stem": "One trouble with U.S. agricultural workforce is .",
+          "options": [
+            {
+              "label": "A",
+              "text": "the rising number of illegal immigrants"
+            },
+            {
+              "label": "B",
+              "text": "the high mobility of crop workers"
+            },
+            {
+              "label": "C",
+              "text": "the lack of experienced laborers"
+            },
+            {
+              "label": "D",
+              "text": "the aging of immigrant farm workers"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 33,
+          "stem": "What is the much-argued solution to the labor shortage in U.S. farming?",
+          "options": [
+            {
+              "label": "A",
+              "text": "To attract younger laborers to farm work."
+            },
+            {
+              "label": "B",
+              "text": "To get native U.S. workers back to farming."
+            },
+            {
+              "label": "C",
+              "text": "To use more robots to grow high-value crops."
+            },
+            {
+              "label": "D",
+              "text": "To strengthen financial support for farmers."
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 34,
+          "stem": "Agricultural employers complain about the H-2A visa for its .",
+          "options": [
+            {
+              "label": "A",
+              "text": "slow granting procedures"
+            },
+            {
+              "label": "B",
+              "text": "limit on duration of stay"
+            },
+            {
+              "label": "C",
+              "text": "tightened requirements"
+            },
+            {
+              "label": "D",
+              "text": "control of annual adm1ss10ns"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 35,
+          "stem": "Which of the following could be the best title for this text?",
+          "options": [
+            {
+              "label": "A",
+              "text": "U.S. Agriculture in Decline?"
+            },
+            {
+              "label": "B",
+              "text": "Import Food or Labor?"
+            },
+            {
+              "label": "C",
+              "text": "America Saved by Mexico?"
+            },
+            {
+              "label": "D",
+              "text": "Manpower vs. Automation?"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_4",
+      "sectionKind": "reading",
+      "title": "Text 4",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Arnold Schwarzenegger, Dia Mirza and Adrian Grenier have a message for you: It's easy to beat plastic. They're part of a bunch of celebrities starring in a new video for World Environment Day — encouraging you, the consumer, to swap out your single-use plastic staples like straws and cutlery to combat the plastics crisis. The key messages that have been put together for World Envirornnent Day do include a call for governments to enact legislation to curb single-use plastics. But the overarching message is directed at individuals. My concern with leaving it up to the individual, however, is our limited sense of what needs to be achieved. On their own, taking our own bags to the grocery store or quitting plastic straws, for example, will accomplish little and require very little of us. They could even be detrimental, satisfying a need to have \"done our bit\" without ever progressing onto bigger, bolder, more effective actions - a kind of \"moral licensing\" that allays our concerns and stops us doing more and asking more of those in charge. While the conversation around our envirornnent and our responsibility toward it remains centered on shopping bags and straws, we're ignoring the balance of power that implies that as \"consumers\" we must shop sustainably, rather than as \"citizens\" hold our governments and industries to account to push for real systemic change. It's important to acknowledge that the environment isn't everyone's priority — or even most people's. We shouldn't expect it to be. In her latest book, Why Good People Do Bad Environmental Things, Wellesley College professor Elizabeth R. DeSombre argues that the best way to collectively change the behavior of large numbers of people is for the change to be structural. This might mean implementing policy such as a plastic tax that adds a cost to environmentally problematic action, or banning single-use plastics altogether. India has just announced it will \"eliminate all single-use plastic in the country by 2022.\" There are also incentive-based ways of making better environmental choices easier, such as ensuring recycling is at least as easy as trash disposal. DeSombre isn't saying people should stop caring about the environment. It's just that individual actions are too slow, she says, for that to be the only, or even primary, approach to changing widespread behavior. None of this is about writing off the individual. It's just about putting things into perspective. We don't have time to wait. We need progressive policies that shape collective action (and rein in polluting businesses), alongside engaged citizens pushing for change."
+      ],
+      "questions": [
+        {
+          "number": 36,
+          "stem": "Some celebrities star in a new video to",
+          "options": [
+            {
+              "label": "A",
+              "text": "demand new laws on the use of plastics"
+            },
+            {
+              "label": "B",
+              "text": "urge consumers to cut the use of plastics"
+            },
+            {
+              "label": "C",
+              "text": "invite public opinion on the plastics crisis"
+            },
+            {
+              "label": "D",
+              "text": "disclose the causes of the plastics crisis"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 37,
+          "stem": "The author is concerned that \"moral licensing\" may .",
+          "options": [
+            {
+              "label": "A",
+              "text": "mislead us into doing worthless things"
+            },
+            {
+              "label": "B",
+              "text": "prevent us from making further efforts"
+            },
+            {
+              "label": "C",
+              "text": "weaken our sense of accomplishment"
+            },
+            {
+              "label": "D",
+              "text": "suppress our desire for success"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 38,
+          "stem": "By pointing out our identity \"citizens\", the author indicates that .",
+          "options": [
+            {
+              "label": "A",
+              "text": "our focus should be shifted to community welfare"
+            },
+            {
+              "label": "B",
+              "text": "our relationship with local industries is improving"
+            },
+            {
+              "label": "C",
+              "text": "we have been actively exercising our civil rights"
+            },
+            {
+              "label": "D",
+              "text": "we should press our government to lead the combat"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 39,
+          "stem": "DeSombre argues that the best way for a collective change should be .",
+          "options": [
+            {
+              "label": "A",
+              "text": "a win-win arrangement"
+            },
+            {
+              "label": "B",
+              "text": "a self-driven mechanism"
+            },
+            {
+              "label": "C",
+              "text": "a cost-effective approach"
+            },
+            {
+              "label": "D",
+              "text": "a top-down process"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 40,
+          "stem": "The author concludes that individual efforts",
+          "options": [
+            {
+              "label": "A",
+              "text": "can be too aggressive"
+            },
+            {
+              "label": "B",
+              "text": "can be too inconsistent"
+            },
+            {
+              "label": "C",
+              "text": "are far from sufficient"
+            },
+            {
+              "label": "D",
+              "text": "are far from rational"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "part_b",
+      "sectionKind": "partB",
+      "title": "Part B",
+      "directions": "Read the following text and match each of the numbered items in the left column to its co盯esponding information in the right column. There are two extra choices in the right column. Mark your answers on the ANSWER SHEET. (10 points)",
+      "paragraphs": [
+        "In choosing a new home, Camille McClain's kids have a single demand: a backyard. McClain's little ones aren't the only kids who have an opinion when it comes to housing, and in many cases youngsters' views weigh heavily on parents' real estate decisions, according to a 2018 Harris Poll survey of more than 2,000 U.S. adults. While more families buck an older-generation proclivity to leave kids in the dark about real estate decisions, realty agents and psychologists have mixed views about the financial, personal and long-term effects kids' opinions may have. The idea of involving children in a big decision is a great idea because it can help them feel a sense of control and ownership in what can be an overwhelming process, said Ryan Hooper, clinical psychologist in Chicago. \"Children may face serious difficulties in coping with significant moves, especially if it removes them from their current school or support system,\" he said. Greg Jaroszewski, real estate broker with Gagliardo Realty Associates, said he's not convinced that kids should be involved in selecting a home - but their opinions should be considered in regards to proximity to friends and social activities, if possible. Younger children should feel like they're choosing their home - without actually getting a choice in the matter, said Adam Bailey, real estate attorney based in New York. Asking them questions about what they like about the backyard of a potential home will make them feel like they're being included in the decision-making process, Bailey said. Many of the aspects of homebuying aren't a consideration for children, said Tracey Hampson, a real estate agent based in Santa Clarita, Calif. And placing too much emphasis on their opinions can ruin a fantastic home purchase. \"Speaking with your children before you make a real estate decision is wise, but I wouldn't base the purchasing decision solely on their opinions.\" Hampson said. The other issue is that many children — especially older ones — may base their real state knowledge on HGTV shows, said Aaron Norris of The Norris Group in Riverside, Calif. \"They love Chip and Joanna Gaines just as much as the rest of us,\" he said. \"HGTV has seriously changed how people view real estate. It's not shelter, it's a lifestyle. With that mindset change come some serious money consequences.\" Kids tend to get stuck in the features and the immediate benefits to them personally, Norris said. Parents need to remind their children that their needs and desires may change over time, said Julie Gurner, a real estate analyst with FitSmallBusiness.com. \"Their opinions can change tomorrow,\" Gurner said. \"Harsh as it may be to say, that decision should likely not be made contingent on a child's opinions, but rather made for them with great consideration into what home can meet their needs best - and give them an opportunity to customize it a bit and make it their own.\" This advice is more relevant now than ever before, even as more parents want to embrace the ideas of their children, despite the cu订ent housing crunch."
+      ],
+      "partBSubtype": "informationMatching",
+      "sequenceSlots": null,
+      "optionPool": [
+        {
+          "label": "A",
+          "text": "remarks that significant moves may pose challenges to children."
+        },
+        {
+          "label": "B",
+          "text": "says that it is wise to leave kids in the dark about real estate decisions."
+        },
+        {
+          "label": "C",
+          "text": "advises that home purchases should not be based only on children's opinions."
+        },
+        {
+          "label": "D",
+          "text": "thinks that children should be given a sense of involvement in homebuying decisions."
+        },
+        {
+          "label": "E",
+          "text": "notes that aspects like children's friends and social activities should be considered upon homebuying."
+        },
+        {
+          "label": "F",
+          "text": "believes that homebuying decisions should be based on children's needs rather than their opinions."
+        },
+        {
+          "label": "G",
+          "text": "assumes that many children's views on real estate are influenced by the media."
+        }
+      ],
+      "questions": [
+        {
+          "number": 41,
+          "stem": "Ryan Hooper [B] says that it is wise to leave kids in the dark about real estate decisions.",
+          "options": [],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 42,
+          "stem": "Adam Bailey [C] advises that home purchases should not be based only on children's opinions.",
+          "options": [],
+          "correctOption": "E",
+          "points": 2.0
+        },
+        {
+          "number": 43,
+          "stem": "Tracey Hampson [D] thinks that children should be given a sense of involvement in homebuying decisions.",
+          "options": [],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 44,
+          "stem": "Aaron Norris [E] notes that aspects like children's friends and social activities should be considered upon homebuying.",
+          "options": [],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 45,
+          "stem": "Julie Gurner [F] believes that homebuying decisions should be based on children's needs rather than their opinions. [G] assumes that many children's views on real estate are influenced by the media.",
+          "options": [],
+          "correctOption": "G",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "translation",
+      "sectionKind": "translation",
+      "title": "Section III Translation",
+      "directions": "Translate the following text into Chinese. Write your translation on the ANSWER SHEET. (15 points)",
+      "paragraphs": [
+        "It is easy to underestimate English writer James Herriot. He had such a pleasant, readable style that one might think that anyone could imitate it. How many times have I heard people say, \"I could write a book. I just haven't the time.\" Easily said. Not so easily done. James Herriot, contrary to popular opinion, did not find it easy in his early days of, as he put it, \"having a go at the writing game\". While he obviously had an abundance of natural talent, the final, polished work that he gave to the world was the result of years of practicing, re-writing and reading. Like the majority of authors, he had to suffer many disappointments and rejections along the way, but these made him all the more determined to succeed. Everything he achieved in life was earned the hard way and his success in the literary field was no exception."
+      ],
+      "subjectiveItems": [
+        {
+          "number": 46,
+          "promptText": "It is easy to underestimate English writer James Herriot. He had such a pleasant, readable style that one might think that anyone could imitate it. How many times have I heard people say, \"I could write a book. I just haven't the time.\" Easily said. Not so easily done. James Herriot, contrary to popular opinion, did not find it easy in his early days of, as he put it, \"having a go at the writing game\". While he obviously had an abundance of natural talent, the final, polished work that he gave to the world was the result of years of practicing, re-writing and reading. Like the majority of authors, he had to suffer many disappointments and rejections along the way, but these made him all the more determined to succeed. Everything he achieved in life was earned the hard way and his success in the literary field was no exception.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 15.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_a",
+      "sectionKind": "writingA",
+      "title": "Writing Part A",
+      "directions": "Part A (Question 47, 10 points)",
+      "paragraphs": [
+        "Section IV Writing\n47. Directions: Suppose Professor Smith asked you to plan a debate on the theme of city traffic. Write him an email to 1) suggest a specific topic with your reasons, and 2) tell him about your arrangements. You should write about 100 words on the ANSWER SHEET. Do not use your one name. Use \"Li Ming\" instead. Do not write your address. (10 points)"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 47,
+          "promptText": "Section IV Writing\n47. Directions: Suppose Professor Smith asked you to plan a debate on the theme of city traffic. Write him an email to 1) suggest a specific topic with your reasons, and 2) tell him about your arrangements. You should write about 100 words on the ANSWER SHEET. Do not use your one name. Use \"Li Ming\" instead. Do not write your address. (10 points)",
+          "wordTargetMin": 90,
+          "wordTargetMax": 120,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 10.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_b",
+      "sectionKind": "writingB",
+      "title": "Writing Part B",
+      "directions": "Part B (Question 48, 15 points)",
+      "paragraphs": [
+        "48. Directions: Write an essay based on the chart below. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 1 50 words on the ANSWER SHEET. (15 points) 80.0% 70.0% 60.0% 圈20 1 3年 50.0% 40.0% 迈201 8年 30.0% 20.0% L 0.0% 0.0% 就业 升学 创业 某高校201 3年和201 8年本科毕业生去向统计"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 48,
+          "promptText": "48. Directions: Write an essay based on the chart below. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 1 50 words on the ANSWER SHEET. (15 points) 80.0% 70.0% 60.0% 圈20 1 3年 50.0% 40.0% 迈201 8年 30.0% 20.0% L 0.0% 0.0% 就业 升学 创业 某高校201 3年和201 8年本科毕业生去向统计",
+          "wordTargetMin": 140,
+          "wordTargetMax": 170,
+          "imageAssetPath": "assets/practice/kaoyan/images/english2_2019_writing_b.png",
+          "visualContext": "Write an essay based on the chart below. In your writing, you should\n1) interpret the chart, and\n2) give your comments.\n80.0%\n70.0%\n60.0%\n圈20 1 3年\n50.0%\n迈201 8年\n40.0%\n30.0%\n20.0%\nL 0.0%\n0.0% 就业 升学\n创业\n某高校201 3年和201 8年本科毕业生去向统计\n- 14 -",
+          "maxScore": 15.0
+        }
+      ]
+    }
+  ]
+}

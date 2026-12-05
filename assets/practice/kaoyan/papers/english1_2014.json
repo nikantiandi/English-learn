@@ -1,0 +1,1225 @@
+{
+  "schemaVersion": 1,
+  "paperId": "english1_2014",
+  "examType": "english1",
+  "year": 2014,
+  "title": "2014 年全国硕士研究生招生考试英语（一）",
+  "sourceQuality": "hand_trans",
+  "units": [
+    {
+      "unitId": "cloze",
+      "sectionKind": "cloze",
+      "title": "Section I Use of English",
+      "directions": "Read the following text. Choose the best word(s) for each numbered blank and mark A, B, C or D on ANSWER SHEET 1. (10 points)",
+      "paragraphs": [
+        "As many people hit middle age, they often start to notice that their memory and mental clarity are not what they used to be. We suddenly can't remember [[1]] we put the keys just a moment ago, or an old acquaintance's name, or the name of an old band we used to love. As the brain [[2]], we refer to these occurrences as \"senior moments.\" [[3]] seemingly innocent, this loss of mental focus can potentially have a(an) [[4]] impact on our professional, social, and personal [[5]]. Neuroscientists, experts who study the nervous system, are increasingly showing that there's actually a lot that can be done. It [[6]] out that the brain needs exercise in much the same way our muscles do, and the right mental [[7]] can significantly improve our basic cognitive [[8]]. Thinking is essentially a [[9]] of making connections in the brain. To a certain extent, our ability to [[10]] in making the connections that drive intelligence is inherited. [[11]], because these connections are made through effort and practice, scientists believe that intelligence can expand and fluctuate [[12]] mental effort. Now, a new Web-based company has taken it a step [[13]] and developed the first \"brain training program\" designed to actually help people improve and regain their mental [[14]]. The Web-based program [[15]] you to systematically improve your memory and attention skills. The program keeps [[16]] of your progress and provides detailed feedback [[17]] your performance and improvement. Most importantly, it [[18]] modifies and enhances the games you play to [[19]] on the strengths you are developing--much like a(n) [[20]] exercise routine requires you to increase resistance and vary your muscle use."
+      ],
+      "questions": [
+        {
+          "number": 1,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "why"
+            },
+            {
+              "label": "B",
+              "text": "when"
+            },
+            {
+              "label": "C",
+              "text": "that"
+            },
+            {
+              "label": "D",
+              "text": "where"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 2,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "improves"
+            },
+            {
+              "label": "B",
+              "text": "fades"
+            },
+            {
+              "label": "C",
+              "text": "collapses"
+            },
+            {
+              "label": "D",
+              "text": "recovers"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 3,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "While"
+            },
+            {
+              "label": "B",
+              "text": "Unless"
+            },
+            {
+              "label": "C",
+              "text": "Once"
+            },
+            {
+              "label": "D",
+              "text": "If"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 4,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "uneven"
+            },
+            {
+              "label": "B",
+              "text": "limited"
+            },
+            {
+              "label": "C",
+              "text": "damaging"
+            },
+            {
+              "label": "D",
+              "text": "obscure"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 5,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "relationship"
+            },
+            {
+              "label": "B",
+              "text": "environment"
+            },
+            {
+              "label": "C",
+              "text": "wellbeing"
+            },
+            {
+              "label": "D",
+              "text": "outlook"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 6,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "turns"
+            },
+            {
+              "label": "B",
+              "text": "finds"
+            },
+            {
+              "label": "C",
+              "text": "points"
+            },
+            {
+              "label": "D",
+              "text": "figures"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 7,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "responses"
+            },
+            {
+              "label": "B",
+              "text": "roundabouts"
+            },
+            {
+              "label": "C",
+              "text": "workouts"
+            },
+            {
+              "label": "D",
+              "text": "associations"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 8,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "genre"
+            },
+            {
+              "label": "B",
+              "text": "criterion"
+            },
+            {
+              "label": "C",
+              "text": "circumstances"
+            },
+            {
+              "label": "D",
+              "text": "functions"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 9,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "channel"
+            },
+            {
+              "label": "B",
+              "text": "process"
+            },
+            {
+              "label": "C",
+              "text": "sequence"
+            },
+            {
+              "label": "D",
+              "text": "condition"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 10,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "excel"
+            },
+            {
+              "label": "B",
+              "text": "feature"
+            },
+            {
+              "label": "C",
+              "text": "persist"
+            },
+            {
+              "label": "D",
+              "text": "believe"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 11,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "However"
+            },
+            {
+              "label": "B",
+              "text": "Moreover"
+            },
+            {
+              "label": "C",
+              "text": "Otherwise"
+            },
+            {
+              "label": "D",
+              "text": "Therefore"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 12,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "instead of"
+            },
+            {
+              "label": "B",
+              "text": "regardless of"
+            },
+            {
+              "label": "C",
+              "text": "apart from"
+            },
+            {
+              "label": "D",
+              "text": "according to"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 13,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "back"
+            },
+            {
+              "label": "B",
+              "text": "further"
+            },
+            {
+              "label": "C",
+              "text": "aside"
+            },
+            {
+              "label": "D",
+              "text": "around"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 14,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "framework"
+            },
+            {
+              "label": "B",
+              "text": "stability"
+            },
+            {
+              "label": "C",
+              "text": "sharpness"
+            },
+            {
+              "label": "D",
+              "text": "flexibility"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 15,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "hurries"
+            },
+            {
+              "label": "B",
+              "text": "reminds"
+            },
+            {
+              "label": "C",
+              "text": "forces"
+            },
+            {
+              "label": "D",
+              "text": "allows"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 16,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "order"
+            },
+            {
+              "label": "B",
+              "text": "track"
+            },
+            {
+              "label": "C",
+              "text": "hold"
+            },
+            {
+              "label": "D",
+              "text": "pace"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 17,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "to"
+            },
+            {
+              "label": "B",
+              "text": "on"
+            },
+            {
+              "label": "C",
+              "text": "for"
+            },
+            {
+              "label": "D",
+              "text": "with"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 18,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "constantly"
+            },
+            {
+              "label": "B",
+              "text": "habitually"
+            },
+            {
+              "label": "C",
+              "text": "irregularly"
+            },
+            {
+              "label": "D",
+              "text": "unusually"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 19,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "carry"
+            },
+            {
+              "label": "B",
+              "text": "put"
+            },
+            {
+              "label": "C",
+              "text": "build"
+            },
+            {
+              "label": "D",
+              "text": "take"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 20,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "risky"
+            },
+            {
+              "label": "B",
+              "text": "familiar"
+            },
+            {
+              "label": "C",
+              "text": "idle"
+            },
+            {
+              "label": "D",
+              "text": "effective Section IIReading Comprehension Part A Directions:Read the following four texts. Answer the questions after each text by choosing A, B, C or D. Mark your answers on ANSWER SHEET 1. (40 points)"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        }
+      ]
+    },
+    {
+      "unitId": "reading_1",
+      "sectionKind": "reading",
+      "title": "Text 1",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "In order to “change lives for the better” and reduce “dependency,” George Osbome, Chancellor of the Exchequer, introduced the “upfront work search” scheme. Only if the jobless arrive at the job centre with a CV register for online job search, and start looking for work will they be eligible for benefit-and then they should report weekly rather than fortnightly. What could be more reasonable? More apparent reasonableness followed. There will now be a seven-day wait for the jobseeker’s allowance. “Those first few days should be spent looking for work, not looking to sign on.” he claimed. “We’re doing these things because we know they help people say off benefits and help those on benefits get into work faster” Help? Really? On first hearing, this was the socially concerned chancellor, trying to change lives for the better, complete with “reforms” to an obviously indulgent system that demands too little effort from the newly unemployed to find work, and subsides laziness. What motivated him, we were to understand, was his zeal for “fundamental fairness”-protecting the taxpayer, controlling spending and ensuring that only the most deserving claimants received their benefits. Losing a job is hurting: you don’t skip down to the jobcentre with a song in your heart, delighted at the prospect of doubling your income from the generous state. It is financially terrifying psychologically embarrassing and you know that support is minimal and extraordinarily hard to get. You are now not wanted; you support is minimal and extraordinarily hard to get. You are now not wanted; you are now excluded from the work environment that offers purpose and structure in your life. Worse, the crucial income to feed yourself and your family and pay the bills has disappeared. Ask anyone newly unemployed what they want and the answer is always: a job. But in Osborneland, your first instinct is to fall into dependency- permanent dependency if you can get it-supported by a state only too ready to indulge your falsehood. It is as though 20 years of ever- tougher reforms of the job search and benefit administration system never happened. The principle of British welfare is no longer that you can insure yourself against the risk of unemployment and receive unconditional payments if the disaster happens. Even the very phrase ‘jobseeker’s allowance’-invented in 1996- is about redefining the unemployed as a “jobseeker” who had no mandatory right to a benefit he or she has earned through making national insurance contributions. Instead, the claimant receives a time-limited “allowance,” conditional on actively seeking a job; no entitlement and no insurance, at £71.70 a week, one of the least generous in the EU."
+      ],
+      "questions": [
+        {
+          "number": 21,
+          "stem": "George Osborne’s scheme was intended to _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "motivate the unemployed to report voluntarily"
+            },
+            {
+              "label": "B",
+              "text": "provide the unemployed with easier access to benefits"
+            },
+            {
+              "label": "C",
+              "text": "encourage jobseekers’ active engagement in job seeking"
+            },
+            {
+              "label": "D",
+              "text": "guarantee jobseekers’ legitimate right to benefits"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 22,
+          "stem": "The phrase “to sign on” (Line 3, Para. 2) most probably means _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "to register for an allowance from the government"
+            },
+            {
+              "label": "B",
+              "text": "to accept the government’s restrictions on the allowance"
+            },
+            {
+              "label": "C",
+              "text": "to check on the availability of jobs at the jobcentre"
+            },
+            {
+              "label": "D",
+              "text": "to attend a governmental job-training program"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 23,
+          "stem": "What prompted the chancellor to develop his scheme?",
+          "options": [
+            {
+              "label": "A",
+              "text": "A desire to secure a better life for all."
+            },
+            {
+              "label": "B",
+              "text": "An eagerness to protect the unemployed."
+            },
+            {
+              "label": "C",
+              "text": "An urge to be generous to the claimants."
+            },
+            {
+              "label": "D",
+              "text": "A passion to ensure fairness for taxpayers."
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 24,
+          "stem": "According to Paragraph 3, being unemployed makes one feel _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "insulted"
+            },
+            {
+              "label": "B",
+              "text": "uneasy"
+            },
+            {
+              "label": "C",
+              "text": "enraged"
+            },
+            {
+              "label": "D",
+              "text": "guilty"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 25,
+          "stem": "To which of the following would the author most probably agree?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Unemployment benefits should not be made conditional."
+            },
+            {
+              "label": "B",
+              "text": "The British welfare system indulges jobseekers’ laziness."
+            },
+            {
+              "label": "C",
+              "text": "The jobseekers’ allowance has met their actual needs."
+            },
+            {
+              "label": "D",
+              "text": "Osborne’s reforms will reduce the risk of unemployment."
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_2",
+      "sectionKind": "reading",
+      "title": "Text 2",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "All around the world, lawyers generate more hostility than the members of any other profession---with the possible exception of journalism. But there are few places where clients have more grounds for complaint than America. During the decade before the economic crisis, spending on legal services in America grew twice as fast as inflation. The best lawyers made skyscrapers-full of money, tempting ever more students to pile into law schools. But most law graduates never get a big-firm job. Many of them instead become the kind of nuisance-lawsuit filer that makes the tort system a costly nightmare. There are many reasons for this. One is the excessive costs of a legal education. There is just one path for a lawyer in most American states: a four-year undergraduate degree in some unrelated subject,then a three-year law degree at one of 200 law schools authorized by the American Bar Association and an expensive preparation for the bar exam. This leaves today’s average law-school graduate with $100,000 of debt on top of undergraduate debts. Law-school debt means that they have to work fearsomely hard. Reforming the system would help both lawyers and their customers. Sensible ideas have been around for a long time, but the state-level bodies that govern the profession have been too conservative to implement them. One idea is to allow people to study law as an undergraduate degree. Another is to let students sit for the bar after only two years of law school. If the bar exam is truly a stern enough test for a would-be lawyer, those who can sit it earlier should be allowed to do so. Students who do not need the extra training could cut their debt mountain by a third. The other reason why costs are so high is the restrictive guild-like ownership structure of the business. Except in the District of Columbia, non-lawyers may not own any share of a law firm. This keeps fees high and innovation slow. There is pressure for change from within the profession, but opponents of change among the regulators insist that keeping outsiders out of a law firm isolates lawyers from the pressure to make money rather than serve clients ethically. In fact, allowing non-lawyers to own shares in law firms would reduce costs and improve services to customers, by encouraging law firms to use technology and to employ professional managers to focus on improving firms’ efficiency. After all, other countries, such as Australia and Britain, have started liberalizing their legal professions. America should follow."
+      ],
+      "questions": [
+        {
+          "number": 26,
+          "stem": "A lot of students take up law as their profession due to _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "the growing demand from clients"
+            },
+            {
+              "label": "B",
+              "text": "the increasing pressure of inflation"
+            },
+            {
+              "label": "C",
+              "text": "the prospect of working in big firms"
+            },
+            {
+              "label": "D",
+              "text": "the attraction of financial rewards"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 27,
+          "stem": "Which of the following adds to the costs of legal education in most American states?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Higher tuition fees for undergraduate studies."
+            },
+            {
+              "label": "B",
+              "text": "Pursuing a bachelor’s degree in another major."
+            },
+            {
+              "label": "C",
+              "text": "Admissions approval from the bar association."
+            },
+            {
+              "label": "D",
+              "text": "Receiving training by professional associations."
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 28,
+          "stem": "Hindrance to the reform of the legal system originates from _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "non-professionals’ sharp criticism"
+            },
+            {
+              "label": "B",
+              "text": "lawyers’ and clients’ strong resistance"
+            },
+            {
+              "label": "C",
+              "text": "the rigid bodies governing the profession"
+            },
+            {
+              "label": "D",
+              "text": "the stern exam for would-be lawyers"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 29,
+          "stem": "The guild-like ownership structure is considered “restrictive” partly because it _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "prevents lawyers from gaining due profits"
+            },
+            {
+              "label": "B",
+              "text": "keeps lawyers from holding law-firm shares"
+            },
+            {
+              "label": "C",
+              "text": "aggravates the ethical situation in the trade"
+            },
+            {
+              "label": "D",
+              "text": "bans outsiders’ involvement in the profession"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 30,
+          "stem": "In this text, the author mainly discusses _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "flawed ownership of America’s law firms and its causes"
+            },
+            {
+              "label": "B",
+              "text": "the factors that help make a successful lawyer in America"
+            },
+            {
+              "label": "C",
+              "text": "a problem in America’s legal profession and solutions to it"
+            },
+            {
+              "label": "D",
+              "text": "the role of undergraduate studies in America’s legal education"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_3",
+      "sectionKind": "reading",
+      "title": "Text 3",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "The US$3-million Fundamental physics prize is indeed an interesting experiment, as Alexander Polyakov said when he accepted this year’s award in March. And it is far from the only one of its type. As a News Feature article in Nature discusses, a string of lucrative awards for researchers have joined the Nobel Prizes in recent years. Many, like the Fundamental Physics Prize, are funded from the telephone-number-sized bank accounts of Internet entrepreneurs. These benefactors have succeeded in their chosen fields, they say, and they want to use their wealth to draw attention to those who have succeeded in science. What’s not to like? Quite a lot, according to a handful of scientists quoted in the News Feature. You cannot buy class, as the old saying goes, and these upstart entrepreneurs cannot buy their prizes the prestige of the Nobels. The new awards are an exercise in self-promotion for those behind them, say scientists. They could distort the achievement-based system of peer-review-led research. They could cement the status quo of peer-reviewed research. They do not fund peer-reviewed research. They perpetuate the myth of the lone genius. The goals of the prize-givers seem as scattered as the criticism. Some want to shock, others to draw people into science, or to better reward those who have made their careers in research. As Nature has pointed out before, there are some legitimate concerns about how science prizes—both new and old—are distributed. The Breakthrough Prize in Life Sciences, launched this year, takes an unrepresentative view of what the life sciences include. But the Nobel Foundation’s limit of three recipients per prize, each of whom must still be living, has long been outgrown by the collaborative nature of modern research—as will be demonstrated by the inevitable row over who is ignored when it comes to acknowledging the discovery of the Higgs boson. The Nobels were, of course, themselves set up by a very rich individual who had decided what he wanted to do with his own money. Time, rather than intention, has given them legitimacy. As much as some scientists may complain about the new awards, two things seem clear. First, most researchers would accept such a prize if they were offered one. Second, it is surely a good thing that the money and attention come to science rather than go elsewhere, It is fair to criticize and question the mechanism—that is the culture of research, after all—but it is the prize-givers’ money to do with as they please. It is wise to take such gifts with gratitude and grace."
+      ],
+      "questions": [
+        {
+          "number": 31,
+          "stem": "The Fundamental Physics Prize is seen as _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "a symbol of the entrepreneurs’ wealth"
+            },
+            {
+              "label": "B",
+              "text": "a possible replacement of the Nobel Prizes"
+            },
+            {
+              "label": "C",
+              "text": "a handsome reward for researchers"
+            },
+            {
+              "label": "D",
+              "text": "an example of bankers’ investments"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 32,
+          "stem": "The critics think that the new awards will most benefit _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "the profit-oriented scientists"
+            },
+            {
+              "label": "B",
+              "text": "the founders of the awards"
+            },
+            {
+              "label": "C",
+              "text": "the achievement-based system"
+            },
+            {
+              "label": "D",
+              "text": "peer-review-led research"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 33,
+          "stem": "The discovery of the Higgs boson is a typical case which involves _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "the joint effort of modern researchers"
+            },
+            {
+              "label": "B",
+              "text": "controversies over the recipients’ status"
+            },
+            {
+              "label": "C",
+              "text": "the demonstration of research findings"
+            },
+            {
+              "label": "D",
+              "text": "legitimate concerns over the new prizes"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 34,
+          "stem": "According to Paragraph 4, which of the following is true of the Nobels?",
+          "options": [
+            {
+              "label": "A",
+              "text": "History has never cast doubt on them."
+            },
+            {
+              "label": "B",
+              "text": "They are the most representative honor."
+            },
+            {
+              "label": "C",
+              "text": "Their legitimacy has long been in dispute."
+            },
+            {
+              "label": "D",
+              "text": "Their endurance has done justice to them."
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 35,
+          "stem": "The author believes that the new awards are _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "harmful to the culture of research"
+            },
+            {
+              "label": "B",
+              "text": "acceptable despite the criticism"
+            },
+            {
+              "label": "C",
+              "text": "subject to undesirable changes"
+            },
+            {
+              "label": "D",
+              "text": "unworthy of public attention"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_4",
+      "sectionKind": "reading",
+      "title": "Text 4",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "“The Heart of the Matter,” the just-released report by the American Academy of Arts and Sciences (AAAS), deserves praise for affirming the importance of the humanities and social sciences to the prosperity and security of liberal democracy in America. Regrettably, however, the report's failure to address the true nature of the crisis facing liberal education may cause more harm than good. In 2010, leading congressional Democrats and Republicans sent letters to the AAAS asking that it identify actions that could be taken by \"federal, state and local governments, universities, foundations, educators, individual benefactors and others\" to \"maintain national excellence in humanities and social scientific scholarship and education.\"In response, the American Academy formed the Commission on the Humanities and Social Sciences. Among the commission's 51 members are top-tier-university presidents, scholars, lawyers, judges, and business executives, as well as prominent figures from diplomacy, filmmaking, music and journalism. The goals identified in the report are generally admirable. Because representative government presupposes an informed citizenry, the report supports full literacy; stresses the study of history and government, particularly American history and American government; and encourages the use of new digital technologies. To encourage innovation and competition, the report calls for increased investment in research, the crafting of coherent curricula that improve students' ability to solve problems and communicate effectively in the 21st century, increased funding for teachers and the encouragement of scholars to bring their learning to bear on the great challenges of the day. The report also advocates greater study of foreign languages, international affairs and the expansion of study abroad programs. Unfortunately, despite 2½ years in the making, \"The Heart of the Matter\" never gets to the heart of the matter: the illiberal nature of liberal education at our leading colleges and universities. The commission ignores that for several decades America's colleges and universities have produced graduates who don't know the content and character of liberal education and are thus deprived of its benefits. Sadly, the spirit of inquiry once at home on campus has been replaced by the use of the humanities and social sciences as vehicles for publicizing \"progressive,\" or left-liberal propaganda. Today, professors routinely treat the progressive interpretation of history and progressive public policy as the proper subject of study while portraying conservative or classical liberal ideas—such as free markets or self-reliance —as falling outside the boundaries of routine, and sometimes legitimate, intellectual investigation. The AAAS displays great enthusiasm for liberal education. Yet its report may well set back reform by obscuring the depth and breadth of the challenge that Congress asked it to illuminate."
+      ],
+      "questions": [
+        {
+          "number": 36,
+          "stem": "According to Paragraph 1, what is the author’s attitude toward the AAAS’s report?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Critical"
+            },
+            {
+              "label": "B",
+              "text": "Appreciative"
+            },
+            {
+              "label": "C",
+              "text": "Contemptuous"
+            },
+            {
+              "label": "D",
+              "text": "Tolerant"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 37,
+          "stem": "Influential figures in the Congress required that the AAAS report on how to _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "safeguard individuals’ rights to education"
+            },
+            {
+              "label": "B",
+              "text": "define the government’s role in education"
+            },
+            {
+              "label": "C",
+              "text": "retain people’s interest in liberal education"
+            },
+            {
+              "label": "D",
+              "text": "keep a leading position in liberal education"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 38,
+          "stem": "According to Paragraph 3, the report suggests _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "an exclusive study of American history"
+            },
+            {
+              "label": "B",
+              "text": "a greater emphasis on theoretical subjects"
+            },
+            {
+              "label": "C",
+              "text": "the application of emerging technologies"
+            },
+            {
+              "label": "D",
+              "text": "funding for the study of foreign languages"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 39,
+          "stem": "The author implies in Paragraph 5 that professors are _____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "supportive of free markets"
+            },
+            {
+              "label": "B",
+              "text": "biased against classical liberal ideas"
+            },
+            {
+              "label": "C",
+              "text": "cautious about intellectual investigation"
+            },
+            {
+              "label": "D",
+              "text": "conservative about public policy"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 40,
+          "stem": "Which of the following would be the best title for the text?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Illiberal Education and “The Heart of the Matter”"
+            },
+            {
+              "label": "B",
+              "text": "The AAAS’s Contribution to Liberal Education"
+            },
+            {
+              "label": "C",
+              "text": "Ways to Grasp “The Heart of the Matter”"
+            },
+            {
+              "label": "D",
+              "text": "Progressive Policy vs. Liberal Education"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "part_b",
+      "sectionKind": "partB",
+      "title": "Part B",
+      "directions": "The following paragraphs are given in a wrong order. For Questions 41-45, you are required to reorganize into a coherent text by choosing from the list A-G and filling them into the numbered boxes .Paragraphs A and E have been correctly placed. Mark your answers on the ANSWER SHEET.(10 points)",
+      "paragraphs": [
+        "已固定基准段落：A、E（请按顺序将其余段落填入 41–45 空位）"
+      ],
+      "partBSubtype": "paragraphOrdering",
+      "sequenceSlots": [
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 41
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 42
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 43
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 44
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 45
+        }
+      ],
+      "optionPool": [
+        {
+          "label": "A",
+          "text": "Some archaeological sites have always been easily observable—for example, the Parthenon in Athens, Greece; the pyramids of Giza in Egypt; and the megaliths of Stonehenge in southern England. But these sites are exceptions to the norm .Most archaeological sites have been located by means of careful searching, while many others have been discovered by accident. Olduvai Gorge, fell into its deep valley in 1911.Thousands of Aztec artifacts came to light during the digging of the Mexico City subway in the 1970s."
+        },
+        {
+          "label": "B",
+          "text": "In another case, American archaeologists Rene million and George Cowgill spent years systematically mapping the entire city of Teotihuacan in the valley of Mexico near what is now Mexico City .at its peak around AD 600, this city was one of the largest human settlements in the word. The researchers mapped not only the city’s vast and ornate ceremonial areas, but also hundreds of simpler apartment complexes where common people lived."
+        },
+        {
+          "label": "C",
+          "text": "How do archaeologists know where to find what they are looking for when there is nothing visible on the surface of the ground? Typically, they survey and sample (make test excavations on) large areas of terrain to determine where excavation will yield useful information. Surveys and test samples have also become important for understanding the larger landscapes that contain archaeological sites."
+        },
+        {
+          "label": "D",
+          "text": "Surveys can cover a single large settlement or entire landscapes. In one case, many researchers working around the ancient Maya city of Copán, Honduras, have located hundreds of small rural village and individual dwellings by using aerial photographs and by making surveys on foot. The resulting settlement maps show how the distribution and density of the rural population around the city changed dramatically between AD500 and 850, when Copán collapsed."
+        },
+        {
+          "label": "E",
+          "text": "To find their sites, archaeologists today rely heavily on systematic survey methods and a variety of high-technology tools and techniques. Airborne technologies, such as different types of radar and photographic equipment carried by airplanes or spacecraft, allow archaeologists to learn about what lies beneath the ground without digging. Aerial surveys locate general areas of interest or larger buried features, such as ancient buildings or fields."
+        },
+        {
+          "label": "F",
+          "text": "Most archaeological sites, however, are discovered by archaeologists who have set out to look for them. Such searches can take years. British archaeologist Howard Carter knew that the tomb of the Egyptian pharaoh Tutankhamen existed from information found in other sites. Carter sifted through rubble in the Valley of the King for seven years before he located the tomb in 1922. In the late 1800s British archaeologist Sir Arthur Eyan combed antique dealers’ stores in Athens, Greece. He was searching for thing engraved seals attributed to the ancient Mycenaean culture that dominated Greece from the 1400s to 1200s BC. Evas’s interpretations of those engravings eventually led them to find the Minoan palace at Knossos on the island of Crete, in 1900."
+        },
+        {
+          "label": "G",
+          "text": "Ground surveys allow archaeologists to pinpoint the places where digs will be successful. Most ground surveys involve a lot of walking, looking for surface clues such as small fragments of pottery. They often include a certain amounts of digging to test for buried materials at selected points across a landscape. Archaeologists also may locate buried remains by using such technologies as ground radar, magnetic-field recording, and metal detector. Archaeologists commonly use computers to map sites and the landscapes around sites. Two and three-dimensional maps are helpful tools in planning excavations, illustrating how sites look, and presenting the results of archaeological research. --- A --- 42. --- E ---43 --- 44 ---"
+        }
+      ],
+      "questions": [
+        {
+          "number": 41,
+          "stem": "第 41 顺序位置",
+          "options": [],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 42,
+          "stem": "第 42 顺序位置",
+          "options": [],
+          "correctOption": "F",
+          "points": 2.0
+        },
+        {
+          "number": 43,
+          "stem": "第 43 顺序位置",
+          "options": [],
+          "correctOption": "G",
+          "points": 2.0
+        },
+        {
+          "number": 44,
+          "stem": "第 44 顺序位置",
+          "options": [],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 45,
+          "stem": "第 45 顺序位置",
+          "options": [],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "translation",
+      "sectionKind": "translation",
+      "title": "Part C Translation",
+      "directions": "Read the following text carefully and then translate the underlined segments into Chinese. Your translation should be written on the ANSWER SHEET(10 points)",
+      "paragraphs": [
+        "Music means different things to different people and sometimes even different things to the same person at different moments of his life. It might be poetic, philosophical, sensual, or mathematical, but in any case it must, in my view, have something to do with the soul of the human being. Hence it is metaphysical; but the means of expression is purely and exclusively physical: sound. I believe it is precisely this permanent coexistence of metaphysical message through physical means that is the strength of music.46) It is also the reason why when we try to describe music with words, all we can do is articulate our reactions to it, and not grasp music itself. Beethoven’s importance in music has been principally defined by the revolutionary nature of his compositions. He freed music from hitherto prevailing conventions of harmony and structure. Sometimes I feel in his late works a will to break all signs of continuity. The music is abrupt and seemingly disconnected, as in the last piano sonata. In musical expression, he did not feel restrained by the weight of convention. 47) By all accounts he was a freethinking person, and a courageous one, and I find courage an essential quality for the understanding, let alone the performance, of his works. This courageous attitude in fact becomes a requirement for the performers of Beethoven’s music. His compositions demand the performer to show courage, for example in the use of dynamics. 48) Beethoven’s habit of increasing the volume with an extreme intensity and then abruptly following it with a sudden soft passage was only rarely used by composers before him. Beethoven was a deeply political man in the broadest sense of the word. He was not interested in daily politics, but concerned with questions of moral behavior and the larger questions of right and wrong affecting the entire society.49) Especially significant was his view of freedom, which, for him, was associated with the rights and responsibilities of the individual: he advocated freedom of thought and of personal expression. Beethoven’s music tends to move from chaos to order as if order were an imperative of human existence. For him, order does not result from forgetting or ignoring the disorders that plague our existence; order is a necessary development, an improvement that may lead to the Greek ideal of spiritual elevation. It is not by chance that the Funeral March is not the last movement of the Eroica Symphony, but the second, so that suffering does not have the last word. 50) One could interpret much of the work of Beethoven by saying that suffering is inevitable, but the courage to fight it renders life worth living."
+      ],
+      "subjectiveItems": [
+        {
+          "number": 46,
+          "promptText": "It is also the reason why when we try to describe music with words, all we can do is articulate our reactions to it, and not grasp music itself.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 47,
+          "promptText": "By all accounts he was a freethinking person, and a courageous one, and I find courage an essential quality for the understanding, let alone the performance, of his works.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 48,
+          "promptText": "Beethoven’s habit of increasing the volume with an extreme intensity and then abruptly following it with a sudden soft passage was only rarely used by composers before him.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 49,
+          "promptText": "Especially significant was his view of freedom, which, for him, was associated with the rights and responsibilities of the individual: he advocated freedom of thought and of personal expression.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 50,
+          "promptText": "One could interpret much of the work of Beethoven by saying that suffering is inevitable, but the courage to fight it renders life worth living.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_a",
+      "sectionKind": "writingA",
+      "title": "Writing Part A",
+      "directions": "Part A (Question 51, 10 points)",
+      "paragraphs": [
+        "Section III Writing\n51. Directions: Write a letter of about 100 words to the president of your university, suggesting how to improve students’ physical condition. You should include the details you think necessary. You should write neatly on the ANSWER SHEET. Do not sign your own name at the end of the letter. Use “Li Ming” instead. Do not write the address.(10 points)"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 51,
+          "promptText": "Section III Writing\n51. Directions: Write a letter of about 100 words to the president of your university, suggesting how to improve students’ physical condition. You should include the details you think necessary. You should write neatly on the ANSWER SHEET. Do not sign your own name at the end of the letter. Use “Li Ming” instead. Do not write the address.(10 points)",
+          "wordTargetMin": 90,
+          "wordTargetMax": 120,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 10.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_b",
+      "sectionKind": "writingB",
+      "title": "Writing Part B",
+      "directions": "Part B (Question 52, 20 points)",
+      "paragraphs": [
+        "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1)describe the drawing briefly, 2)interpret its intended meaning, and 3)give your comments. You should write neatly on the ANSWER SHEET (20 points)"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 52,
+          "promptText": "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1)describe the drawing briefly, 2)interpret its intended meaning, and 3)give your comments. You should write neatly on the ANSWER SHEET (20 points)",
+          "wordTargetMin": 160,
+          "wordTargetMax": 200,
+          "imageAssetPath": "assets/practice/kaoyan/images/english1_2014_writing_b.png",
+          "visualContext": ",..­--- .., ... - - - .. --\n- 14 -",
+          "maxScore": 20.0
+        }
+      ]
+    }
+  ]
+}

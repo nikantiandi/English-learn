@@ -1,0 +1,1205 @@
+#include "win32_window.h"
+
+#include <dwmapi.h>
+#include <flutter_windows.h>
+
+#include <algorithm>
+#include <cstdio>
+#include <cstdlib>
+#include <cwchar>
+
+#include "resource.h"
+
+namespace {
+
+/// Window attribute that enables dark mode window decorations.
+///
+/// Redefined in case the developer's machine has a Windows SDK older than
+/// version 10.0.22000.0.
+/// See: https://docs.microsoft.com/windows/win32/api/dwmapi/ne-dwmapi-dwmwindowattribute
+#ifndef DWMWA_USE_IMMERSIVE_DARK_MODE
+#define DWMWA_USE_IMMERSIVE_DARK_MODE 20
+#endif
+
+constexpr const wchar_t kWindowClassName[] = L"FLUTTER_RUNNER_WIN32_WINDOW";
+constexpr const wchar_t kResizeOverlayClassName[] =
+    L"BILISUB_STUDIO_RESIZE_OVERLAY";
+
+#ifndef PW_RENDERFULLCONTENT
+#define PW_RENDERFULLCONTENT 0x00000002
+#endif
+
+// Identifier for the one-shot timer used only when snapshot capture fails.
+constexpr UINT_PTR kResizeCoalesceTimerId = 0x4E53;
+constexpr UINT kResizeCoalesceIntervalMs = 16;
+// One engine resize may be in flight at a time. The cover stays up until
+// the next Flutter frame is ready, so the frame callback is authoritative.
+constexpr UINT_PTR kResizeFrameWaitTimerId = 0x4E54;
+constexpr UINT kResizeFrameWaitTimeoutMs = 240;
+// Flutter's frame callback runs inside the engine's frame. Posting the resize
+// work avoids re-entering MoveWindow/SetNextFrameCallback from that callback.
+constexpr UINT kResizeFrameReadyMessage = WM_APP + 0x51;
+
+// App background used to fill newly exposed resize strips. No pixels are
+// stretched; only the new margin is painted.
+HBRUSH GetCreamBrush() {
+  static HBRUSH brush = CreateSolidBrush(RGB(0xF2, 0xF1, 0xDB));
+  return brush;
+}
+
+// Diagnostic timing for the per-step freeze frame. Enable with
+// BILISUB_STUDIO_RESIZE_LOG=1; writes resize_steps.log next to the executable.
+bool ResizeTraceEnabled() {
+  static int enabled = -1;
+  if (enabled < 0) {
+    wchar_t value[8] = {};
+    enabled =
+        GetEnvironmentVariableW(L"BILISUB_STUDIO_RESIZE_LOG", value, 8) > 0
+            ? 1
+            : 0;
+  }
+  return enabled == 1;
+}
+
+// Same trace file, for discrete resize events.
+void TraceResizeNote(const char* note, LONG a, LONG b, LONG c, LONG d) {
+  if (!ResizeTraceEnabled()) {
+    return;
+  }
+  wchar_t path[MAX_PATH] = {};
+  DWORD length = GetModuleFileNameW(nullptr, path, MAX_PATH);
+  if (length == 0 || length >= MAX_PATH) {
+    return;
+  }
+  wchar_t* slash = wcsrchr(path, L'\\');
+  if (slash == nullptr) {
+    return;
+  }
+  wcscpy_s(slash + 1, MAX_PATH - (slash + 1 - path),
+           L"resize_steps.log");
+  FILE* file = nullptr;
+  if (_wfopen_s(&file, path, L"a") != 0 || file == nullptr) {
+    return;
+  }
+  fprintf(file, "%llu %s %ld %ld %ld %ld\n",
+          static_cast<unsigned long long>(GetTickCount64()), note, a, b, c, d);
+  fclose(file);
+}
+
+// Moves the released sizing edge to the cursor and enforces the minimum size.
+// Windows can leave the outer frame behind the cursor when the final resize
+// message arrives while the Flutter view is still catching up.
+void SnapSizingRectToCursor(RECT* rect,
+                            WPARAM edge,
+                            POINT cursor,
+                            LONG min_width,
+                            LONG min_height) {
+  switch (edge) {
+    case WMSZ_LEFT:
+      rect->left = cursor.x;
+      break;
+    case WMSZ_RIGHT:
+      rect->right = cursor.x;
+      break;
+    case WMSZ_TOP:
+      rect->top = cursor.y;
+      break;
+    case WMSZ_BOTTOM:
+      rect->bottom = cursor.y;
+      break;
+    case WMSZ_TOPLEFT:
+      rect->left = cursor.x;
+      rect->top = cursor.y;
+      break;
+    case WMSZ_TOPRIGHT:
+      rect->right = cursor.x;
+      rect->top = cursor.y;
+      break;
+    case WMSZ_BOTTOMLEFT:
+      rect->left = cursor.x;
+      rect->bottom = cursor.y;
+      break;
+    case WMSZ_BOTTOMRIGHT:
+      rect->right = cursor.x;
+      rect->bottom = cursor.y;
+      break;
+    default:
+      break;
+  }
+
+  if (rect->right - rect->left < min_width) {
+    if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT ||
+        edge == WMSZ_BOTTOMLEFT) {
+      rect->left = rect->right - min_width;
+    } else {
+      rect->right = rect->left + min_width;
+    }
+  }
+  if (rect->bottom - rect->top < min_height) {
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT ||
+        edge == WMSZ_TOPRIGHT) {
+      rect->top = rect->bottom - min_height;
+    } else {
+      rect->bottom = rect->top + min_height;
+    }
+  }
+}
+
+// Keep the outer frame no more than a small lead ahead of the last complete
+// Flutter frame. Without this, a fast drag leaves a large cream margin while
+// the engine is still catching up.
+void LimitSizingRectToCover(RECT* rect,
+                            WPARAM edge,
+                            LONG max_outer_width,
+                            LONG max_outer_height,
+                            LONG min_outer_width,
+                            LONG min_outer_height) {
+  const LONG width = rect->right - rect->left;
+  if (width > max_outer_width) {
+    const LONG clamped = std::max(max_outer_width, min_outer_width);
+    if (edge == WMSZ_LEFT || edge == WMSZ_TOPLEFT ||
+        edge == WMSZ_BOTTOMLEFT) {
+      rect->left = rect->right - clamped;
+    } else {
+      rect->right = rect->left + clamped;
+    }
+  }
+  const LONG height = rect->bottom - rect->top;
+  if (height > max_outer_height) {
+    const LONG clamped = std::max(max_outer_height, min_outer_height);
+    if (edge == WMSZ_TOP || edge == WMSZ_TOPLEFT ||
+        edge == WMSZ_TOPRIGHT) {
+      rect->top = rect->bottom - clamped;
+    } else {
+      rect->bottom = rect->top + clamped;
+    }
+  }
+}
+
+/// Registry key for app theme preference.
+///
+/// A value of 0 indicates apps should use dark mode. A non-zero or missing
+/// value indicates apps should use light mode.
+constexpr const wchar_t kGetPreferredBrightnessRegKey[] =
+  L"Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize";
+constexpr const wchar_t kGetPreferredBrightnessRegValue[] = L"AppsUseLightTheme";
+
+// The number of Win32Window objects that currently exist.
+static int g_active_window_count = 0;
+
+using EnableNonClientDpiScaling = BOOL __stdcall(HWND hwnd);
+
+// Scale helper to convert logical scaler values to physical using passed in
+// scale factor
+int Scale(int source, double scale_factor) {
+  return static_cast<int>(source * scale_factor);
+}
+
+// Dynamically loads the |EnableNonClientDpiScaling| from the User32 module.
+// This API is only needed for PerMonitor V1 awareness mode.
+void EnableFullDpiSupportIfAvailable(HWND hwnd) {
+  HMODULE user32_module = LoadLibraryA("User32.dll");
+  if (!user32_module) {
+    return;
+  }
+  auto enable_non_client_dpi_scaling =
+      reinterpret_cast<EnableNonClientDpiScaling*>(
+          GetProcAddress(user32_module, "EnableNonClientDpiScaling"));
+  if (enable_non_client_dpi_scaling != nullptr) {
+    enable_non_client_dpi_scaling(hwnd);
+  }
+  FreeLibrary(user32_module);
+}
+
+}  // namespace
+
+// Manages the Win32Window's window class registration.
+class WindowClassRegistrar {
+ public:
+  ~WindowClassRegistrar() = default;
+
+  // Returns the singleton registrar instance.
+  static WindowClassRegistrar* GetInstance() {
+    if (!instance_) {
+      instance_ = new WindowClassRegistrar();
+    }
+    return instance_;
+  }
+
+  // Returns the name of the window class, registering the class if it hasn't
+  // previously been registered.
+  const wchar_t* GetWindowClass();
+
+  // Unregisters the window class. Should only be called if there are no
+  // instances of the window.
+  void UnregisterWindowClass();
+
+ private:
+  WindowClassRegistrar() = default;
+
+  static WindowClassRegistrar* instance_;
+
+  bool class_registered_ = false;
+};
+
+WindowClassRegistrar* WindowClassRegistrar::instance_ = nullptr;
+
+const wchar_t* WindowClassRegistrar::GetWindowClass() {
+  if (!class_registered_) {
+    WNDCLASS window_class{};
+    window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    window_class.lpszClassName = kWindowClassName;
+    window_class.style = CS_HREDRAW | CS_VREDRAW;
+    window_class.cbClsExtra = 0;
+    window_class.cbWndExtra = 0;
+    window_class.hInstance = GetModuleHandle(nullptr);
+    window_class.hIcon =
+        LoadIcon(window_class.hInstance, MAKEINTRESOURCE(IDI_APP_ICON));
+    // Match the app's cream surface so the window never flashes white before
+    // Flutter paints its first frame.
+    static HBRUSH background_brush = CreateSolidBrush(RGB(0xF2, 0xF1, 0xDB));
+    window_class.hbrBackground = background_brush;
+    window_class.lpszMenuName = nullptr;
+    window_class.lpfnWndProc = Win32Window::WndProc;
+    RegisterClass(&window_class);
+    class_registered_ = true;
+  }
+  return kWindowClassName;
+}
+
+void WindowClassRegistrar::UnregisterWindowClass() {
+  UnregisterClass(kWindowClassName, nullptr);
+  class_registered_ = false;
+}
+
+Win32Window::Win32Window() {
+  ++g_active_window_count;
+}
+
+Win32Window::~Win32Window() {
+  --g_active_window_count;
+  Destroy();
+}
+
+bool Win32Window::Create(const std::wstring& title,
+                         const Point& origin,
+                         const Size& size) {
+  Destroy();
+
+  const wchar_t* window_class =
+      WindowClassRegistrar::GetInstance()->GetWindowClass();
+
+  const POINT target_point = {static_cast<LONG>(origin.x),
+                              static_cast<LONG>(origin.y)};
+  HMONITOR monitor = MonitorFromPoint(target_point, MONITOR_DEFAULTTONEAREST);
+  UINT dpi = FlutterDesktopGetDpiForMonitor(monitor);
+  double scale_factor = dpi / 96.0;
+
+  HWND window = CreateWindow(
+      window_class, title.c_str(), WS_OVERLAPPEDWINDOW,
+      Scale(origin.x, scale_factor), Scale(origin.y, scale_factor),
+      Scale(size.width, scale_factor), Scale(size.height, scale_factor),
+      nullptr, nullptr, GetModuleHandle(nullptr), this);
+
+  if (!window) {
+    return false;
+  }
+
+  UpdateTheme(window);
+
+  return OnCreate();
+}
+
+bool Win32Window::Show() {
+  return ShowWindow(window_handle_, SW_SHOWNORMAL);
+}
+
+// static
+LRESULT CALLBACK Win32Window::WndProc(HWND const window,
+                                      UINT const message,
+                                      WPARAM const wparam,
+                                      LPARAM const lparam) noexcept {
+  if (message == WM_NCCREATE) {
+    auto window_struct = reinterpret_cast<CREATESTRUCT*>(lparam);
+    SetWindowLongPtr(window, GWLP_USERDATA,
+                     reinterpret_cast<LONG_PTR>(window_struct->lpCreateParams));
+
+    auto that = static_cast<Win32Window*>(window_struct->lpCreateParams);
+    EnableFullDpiSupportIfAvailable(window);
+    that->window_handle_ = window;
+  } else if (Win32Window* that = GetThisFromHandle(window)) {
+    return that->MessageHandler(window, message, wparam, lparam);
+  }
+
+  return DefWindowProc(window, message, wparam, lparam);
+}
+
+LRESULT
+Win32Window::MessageHandler(HWND hwnd,
+                            UINT const message,
+                            WPARAM const wparam,
+                            LPARAM const lparam) noexcept {
+  switch (message) {
+    case WM_DESTROY:
+      ++resize_generation_;
+      KillTimer(hwnd, kResizeFrameWaitTimerId);
+      resize_frame_waiting_ = false;
+      resize_reveal_pending_ = false;
+      HideResizeOverlay();
+      ReleaseResizeOverlay();
+      ReleaseSnapshotSource();
+      window_handle_ = nullptr;
+      Destroy();
+      if (quit_on_close_) {
+        PostQuitMessage(0);
+      }
+      return 0;
+
+    case WM_ENTERSIZEMOVE:
+      in_size_move_ = true;
+      sizing_edge_ = 0;
+      ++resize_generation_;
+      KillTimer(hwnd, kResizeFrameWaitTimerId);
+      resize_frame_waiting_ = false;
+      resize_cover_active_ = false;
+      HideResizeOverlay();
+      ReleaseSnapshotSource();
+      // Refresh the cover for the current UI. If Flutter is between frames,
+      // keep the previous complete frame instead of dropping the cover.
+      CaptureAndCacheFrame();
+      TraceResizeNote("enter", 0, 0, 0, 0);
+      return 0;
+
+    case WM_EXITSIZEMOVE: {
+      in_size_move_ = false;
+
+      // The modal loop can end while the outer frame is still at an earlier
+      // cursor position. Move it to the actual release position before
+      // settling the content.
+      if (sizing_edge_ != 0) {
+        RECT current = {};
+        GetWindowRect(hwnd, &current);
+        RECT target = current;
+        POINT cursor = {};
+        if (GetCursorPos(&cursor)) {
+          const UINT dpi = GetDpiForWindow(hwnd);
+          SnapSizingRectToCursor(&target, sizing_edge_, cursor,
+                                 MulDiv(1024, dpi, 96),
+                                 MulDiv(680, dpi, 96));
+        }
+        TraceResizeNote("exit", static_cast<LONG>(sizing_edge_), current.right,
+                        target.right, cursor.x);
+        if (target.left != current.left || target.top != current.top ||
+            target.right != current.right ||
+            target.bottom != current.bottom) {
+          // Let the WM_SIZE generated by this move use the same cover path.
+          const bool was_in_size_move = in_size_move_;
+          in_size_move_ = true;
+          SetWindowPos(hwnd, nullptr, target.left, target.top,
+                       target.right - target.left,
+                       target.bottom - target.top,
+                       SWP_NOZORDER | SWP_NOACTIVATE);
+          in_size_move_ = was_in_size_move;
+        }
+      }
+
+      RECT client = GetClientArea();
+      POINT origin = {0, 0};
+      ClientToScreen(hwnd, &origin);
+      resize_latest_client_ = client;
+      if (!resize_frame_valid_) {
+        CaptureAndCacheFrame();
+      }
+      if (resize_frame_valid_) {
+        ShowResizeCoverForClient(client, origin);
+      }
+
+      RECT child = {};
+      if (child_content_ != nullptr) {
+        GetClientRect(child_content_, &child);
+      }
+      const bool same_size =
+          child_content_ != nullptr &&
+          child.right - child.left == client.right - client.left &&
+          child.bottom - child.top == client.bottom - client.top;
+      if (resize_frame_waiting_) {
+        // The pending frame callback will hide the cover once the child has
+        // the final frame.
+      } else if (child_content_ != nullptr && !same_size) {
+        if (resize_frame_valid_) {
+          RequestChildResizeToClient(client);
+        } else {
+          ResizeChildAndReveal(client);
+        }
+      } else {
+        FinishResizeCover();
+      }
+      if (child_content_ != nullptr) {
+        SetFocus(child_content_);
+      }
+      sizing_edge_ = 0;
+      return 0;
+    }
+
+    case WM_MOVING: {
+      if (resize_cover_active_ && resize_frame_valid_) {
+        const RECT* target = reinterpret_cast<const RECT*>(lparam);
+        RECT current = {};
+        RECT client = {};
+        GetWindowRect(hwnd, &current);
+        GetClientRect(hwnd, &client);
+        POINT origin = {0, 0};
+        ClientToScreen(hwnd, &origin);
+        origin.x += target->left - current.left;
+        origin.y += target->top - current.top;
+        ShowResizeCoverForClient(client, origin);
+      }
+      break;
+    }
+
+    case WM_DPICHANGED: {
+      auto newRectSize = reinterpret_cast<RECT*>(lparam);
+      LONG newWidth = newRectSize->right - newRectSize->left;
+      LONG newHeight = newRectSize->bottom - newRectSize->top;
+
+      SetWindowPos(hwnd, nullptr, newRectSize->left, newRectSize->top, newWidth,
+                   newHeight, SWP_NOZORDER | SWP_NOACTIVATE);
+
+      return 0;
+    }
+    case WM_GETMINMAXINFO: {
+      auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
+      const UINT dpi = GetDpiForWindow(hwnd);
+      info->ptMinTrackSize.x = MulDiv(1024, dpi, 96);
+      info->ptMinTrackSize.y = MulDiv(680, dpi, 96);
+      return 0;
+    }
+
+    case WM_SIZING: {
+      if (in_size_move_) {
+        RECT* proposed = reinterpret_cast<RECT*>(lparam);
+        sizing_edge_ = wparam;
+        POINT cursor = {};
+        if (GetCursorPos(&cursor)) {
+          const UINT dpi = GetDpiForWindow(hwnd);
+          SnapSizingRectToCursor(proposed, wparam, cursor,
+                                 MulDiv(1024, dpi, 96),
+                                 MulDiv(680, dpi, 96));
+        }
+        if (resize_frame_valid_) {
+          RECT current_outer = {};
+          RECT current_client = {};
+          GetWindowRect(hwnd, &current_outer);
+          GetClientRect(hwnd, &current_client);
+          const LONG border_width =
+              (current_outer.right - current_outer.left) -
+              (current_client.right - current_client.left);
+          const LONG border_height =
+              (current_outer.bottom - current_outer.top) -
+              (current_client.bottom - current_client.top);
+          const UINT dpi = GetDpiForWindow(hwnd);
+          const LONG lead = MulDiv(72, dpi, 96);
+          LimitSizingRectToCover(proposed, wparam,
+                                 resize_frame_width_ + lead + border_width,
+                                 resize_frame_height_ + lead + border_height,
+                                 MulDiv(1024, dpi, 96),
+                                 MulDiv(680, dpi, 96));
+        }
+        TraceResizeNote("sizing", static_cast<LONG>(wparam), cursor.x,
+                        cursor.y, proposed->right);
+
+        if (!resize_frame_valid_) {
+          CaptureAndCacheFrame();
+        }
+        if (resize_frame_valid_ && !resize_cover_active_) {
+          RECT client = GetClientArea();
+          POINT origin = {0, 0};
+          ClientToScreen(hwnd, &origin);
+          ShowResizeCoverForClient(client, origin);
+        }
+      }
+      // Deliberately fall through to DefWindowProc. The outer frame follows the
+      // pointer at full rate; the child is resized asynchronously behind the
+      // 1:1 cover instead of blocking this sizing loop.
+      break;
+    }
+
+    case WM_SIZE: {
+      if (child_content_ == nullptr) {
+        return 0;
+      }
+      if (wparam == SIZE_MINIMIZED) {
+        ++resize_generation_;
+        KillTimer(hwnd, kResizeFrameWaitTimerId);
+        resize_frame_waiting_ = false;
+        HideResizeOverlay();
+        resize_cover_active_ = false;
+        return 0;
+      }
+
+      RECT client = GetClientArea();
+      POINT origin = {0, 0};
+      ClientToScreen(hwnd, &origin);
+      resize_latest_client_ = client;
+
+      if (!resize_frame_valid_) {
+        CaptureAndCacheFrame();
+      }
+      if (resize_frame_valid_) {
+        ShowResizeCoverForClient(client, origin);
+      }
+
+      RECT child = {};
+      GetClientRect(child_content_, &child);
+      const bool same_size =
+          child.right - child.left == client.right - client.left &&
+          child.bottom - child.top == client.bottom - client.top;
+
+      if (resize_frame_waiting_) {
+        // One engine resize is already in flight. Keep the latest client size;
+        // the frame callback will resize again if the pointer moved on.
+        return 0;
+      }
+      if (!same_size) {
+        if (resize_frame_valid_) {
+          RequestChildResizeToClient(client);
+        } else {
+          ResizeChildAndReveal(client);
+        }
+      } else if (!in_size_move_ && resize_cover_active_) {
+        FinishResizeCover();
+      }
+      return 0;
+    }
+
+    case WM_TIMER:
+      if (wparam == kResizeFrameWaitTimerId) {
+        KillTimer(hwnd, kResizeFrameWaitTimerId);
+        if (!resize_frame_waiting_) {
+          return 0;
+        }
+        // Safety net: a frame callback can be dropped while the window loses
+        // its composition target. Capture whatever is available and continue.
+        resize_frame_waiting_ = false;
+        CaptureAndCacheFrame();
+        RECT client = GetClientArea();
+        POINT origin = {0, 0};
+        ClientToScreen(hwnd, &origin);
+        resize_latest_client_ = client;
+        if (resize_frame_valid_) {
+          ShowResizeCoverForClient(client, origin);
+        }
+        if (!in_size_move_) {
+          RECT child = {};
+          GetClientRect(child_content_, &child);
+          if (child.right - child.left == client.right - client.left &&
+              child.bottom - child.top == client.bottom - client.top) {
+            FinishResizeCover();
+          } else if (resize_frame_valid_) {
+            RequestChildResizeToClient(client);
+          } else {
+            ResizeChildAndReveal(client);
+          }
+        }
+        return 0;
+      }
+      break;
+
+    case kResizeFrameReadyMessage:
+      if (wparam == resize_generation_) {
+        OnResizeFrameReady(static_cast<unsigned int>(wparam));
+      }
+      return 0;
+
+    case WM_ACTIVATE:
+      if (child_content_ != nullptr) {
+        SetFocus(child_content_);
+      }
+      return 0;
+
+    case WM_DWMCOLORIZATIONCOLORCHANGED:
+      UpdateTheme(hwnd);
+      return 0;
+  }
+
+  return DefWindowProc(window_handle_, message, wparam, lparam);
+}
+
+void Win32Window::Destroy() {
+  OnDestroy();
+  ReleaseResizeOverlay();
+  ReleaseSnapshotSource();
+
+  if (window_handle_) {
+    DestroyWindow(window_handle_);
+    window_handle_ = nullptr;
+  }
+  if (g_active_window_count == 0) {
+    WindowClassRegistrar::GetInstance()->UnregisterWindowClass();
+  }
+}
+
+Win32Window* Win32Window::GetThisFromHandle(HWND const window) noexcept {
+  return reinterpret_cast<Win32Window*>(
+      GetWindowLongPtr(window, GWLP_USERDATA));
+}
+
+void Win32Window::SetChildContent(HWND content) {
+  child_content_ = content;
+  SetParent(content, window_handle_);
+  RECT frame = GetClientArea();
+
+  MoveWindow(content, frame.left, frame.top, frame.right - frame.left,
+             frame.bottom - frame.top, true);
+
+  SetFocus(child_content_);
+}
+
+void Win32Window::ApplyChildSize(const RECT& rect) {
+  if (child_content_ == nullptr) {
+    return;
+  }
+  MoveWindow(child_content_, rect.left, rect.top, rect.right - rect.left,
+             rect.bottom - rect.top, TRUE);
+}
+
+bool Win32Window::SnapshotLooksBlank() const {
+  if (snapshot_source_bits_ == nullptr || snapshot_source_width_ <= 0 ||
+      snapshot_source_height_ <= 0) {
+    return true;
+  }
+
+  const auto* pixels = static_cast<const unsigned char*>(snapshot_source_bits_);
+  const int width = snapshot_source_width_;
+  const int height = snapshot_source_height_;
+  const int step_x = std::max(1, width / 80);
+  const int step_y = std::max(1, height / 80);
+  int varied = 0;
+  int cream = 0;
+  int sampled = 0;
+  const unsigned char* reference = pixels;
+  for (int y = 2; y < height; y += step_y) {
+    const unsigned char* row = pixels + static_cast<size_t>(y) * width * 4;
+    for (int x = 2; x < width; x += step_x) {
+      const unsigned char* pixel = row + static_cast<size_t>(x) * 4;
+      if (std::abs(static_cast<int>(pixel[0]) - reference[0]) > 12 ||
+          std::abs(static_cast<int>(pixel[1]) - reference[1]) > 12 ||
+          std::abs(static_cast<int>(pixel[2]) - reference[2]) > 12) {
+        ++varied;
+      }
+      // The embedder clears its swap-chain surface to this cream. A frame
+      // that is mostly this color is the transient blank, not the UI.
+      if (std::abs(static_cast<int>(pixel[2]) - 0xF2) <= 8 &&
+          std::abs(static_cast<int>(pixel[1]) - 0xF1) <= 8 &&
+          std::abs(static_cast<int>(pixel[0]) - 0xDB) <= 10) {
+        ++cream;
+      }
+      ++sampled;
+    }
+  }
+  if (sampled == 0) {
+    return true;
+  }
+  return cream * 100 >= sampled * 55 ||
+         varied < std::max(4, sampled / 200);
+}
+
+bool Win32Window::EnsureResizeOverlay() {
+  if (resize_overlay_ != nullptr) {
+    return true;
+  }
+  static bool class_registered = false;
+  if (!class_registered) {
+    WNDCLASSEX window_class = {};
+    window_class.cbSize = sizeof(WNDCLASSEX);
+    window_class.lpfnWndProc = Win32Window::ResizeOverlayProc;
+    window_class.hInstance = GetModuleHandle(nullptr);
+    window_class.hCursor = LoadCursor(nullptr, IDC_ARROW);
+    window_class.lpszClassName = kResizeOverlayClassName;
+    if (RegisterClassEx(&window_class) == 0 &&
+        GetLastError() != ERROR_CLASS_ALREADY_EXISTS) {
+      return false;
+    }
+    class_registered = true;
+  }
+
+  // An owned popup stays above the Flutter DirectComposition child, whose
+  // surface can otherwise be composited over a layered child window.
+  resize_overlay_ = CreateWindowEx(
+      WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_NOACTIVATE | WS_EX_TOOLWINDOW,
+      kResizeOverlayClassName, L"", WS_POPUP, 0, 0, 1, 1,
+      window_handle_, nullptr, GetModuleHandle(nullptr), nullptr);
+  return resize_overlay_ != nullptr;
+}
+
+bool Win32Window::CacheResizeFrame() {
+  if (snapshot_source_dc_ == nullptr || snapshot_source_width_ <= 0 ||
+      snapshot_source_height_ <= 0 ||
+      !EnsureResizeBuffer(resize_frame_dc_, resize_frame_bitmap_,
+                          resize_frame_old_bitmap_,
+                          resize_frame_buffer_width_,
+                          resize_frame_buffer_height_, snapshot_source_width_,
+                          snapshot_source_height_)) {
+    return false;
+  }
+  if (!BitBlt(resize_frame_dc_, 0, 0, snapshot_source_width_,
+              snapshot_source_height_, snapshot_source_dc_, 0, 0, SRCCOPY)) {
+    return false;
+  }
+  resize_frame_width_ = snapshot_source_width_;
+  resize_frame_height_ = snapshot_source_height_;
+  resize_frame_valid_ = true;
+  return true;
+}
+
+bool Win32Window::EnsureResizeBuffer(HDC& dc,
+                                     HBITMAP& bitmap,
+                                     HGDIOBJ& old_bitmap,
+                                     int& buffer_width,
+                                     int& buffer_height,
+                                     int width,
+                                     int height) {
+  if (width <= 0 || height <= 0) {
+    return false;
+  }
+  if (dc != nullptr && bitmap != nullptr && buffer_width >= width &&
+      buffer_height >= height) {
+    return true;
+  }
+
+  HDC reference_dc = GetDC(nullptr);
+  if (reference_dc == nullptr) {
+    return false;
+  }
+  if (dc == nullptr) {
+    dc = CreateCompatibleDC(reference_dc);
+    if (dc == nullptr) {
+      ReleaseDC(nullptr, reference_dc);
+      return false;
+    }
+  }
+
+  const int new_width = std::max(width, buffer_width);
+  const int new_height = std::max(height, buffer_height);
+  BITMAPINFO bitmap_info = {};
+  bitmap_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bitmap_info.bmiHeader.biWidth = new_width;
+  bitmap_info.bmiHeader.biHeight = -new_height;
+  bitmap_info.bmiHeader.biPlanes = 1;
+  bitmap_info.bmiHeader.biBitCount = 32;
+  bitmap_info.bmiHeader.biCompression = BI_RGB;
+  HBITMAP next_bitmap = CreateDIBSection(reference_dc, &bitmap_info,
+                                         DIB_RGB_COLORS, nullptr, nullptr, 0);
+  if (next_bitmap == nullptr) {
+    ReleaseDC(nullptr, reference_dc);
+    return false;
+  }
+
+  HGDIOBJ previous_bitmap = SelectObject(dc, next_bitmap);
+  if (previous_bitmap == nullptr || previous_bitmap == HGDI_ERROR) {
+    DeleteObject(next_bitmap);
+    ReleaseDC(nullptr, reference_dc);
+    return false;
+  }
+  if (bitmap != nullptr) {
+    DeleteObject(bitmap);
+  } else {
+    old_bitmap = previous_bitmap;
+  }
+  bitmap = next_bitmap;
+  buffer_width = new_width;
+  buffer_height = new_height;
+  ReleaseDC(nullptr, reference_dc);
+  return true;
+}
+
+bool Win32Window::UpdateResizeOverlayForSize(int width,
+                                             int height,
+                                             const POINT* screen_origin) {
+  if (!resize_frame_valid_ || resize_frame_dc_ == nullptr || width <= 0 ||
+      height <= 0 || child_content_ == nullptr || !EnsureResizeOverlay() ||
+      !EnsureResizeBuffer(resize_overlay_source_dc_,
+                          resize_overlay_source_bitmap_,
+                          resize_overlay_source_old_bitmap_,
+                          resize_overlay_buffer_width_,
+                          resize_overlay_buffer_height_, width, height)) {
+    return false;
+  }
+  RECT fill = {0, 0, width, height};
+  FillRect(resize_overlay_source_dc_, &fill, GetCreamBrush());
+  const int copy_width = std::min(width, resize_frame_width_);
+  const int copy_height = std::min(height, resize_frame_height_);
+  if (copy_width <= 0 || copy_height <= 0 ||
+      !BitBlt(resize_overlay_source_dc_, 0, 0, copy_width, copy_height,
+              resize_frame_dc_, 0, 0, SRCCOPY)) {
+    return false;
+  }
+
+  SIZE size = {width, height};
+  POINT destination = {};
+  if (screen_origin != nullptr) {
+    destination = *screen_origin;
+  } else if (!ClientToScreen(window_handle_, &destination)) {
+    return false;
+  }
+  POINT source = {0, 0};
+  BLENDFUNCTION blend = {};
+  blend.BlendOp = AC_SRC_OVER;
+  blend.SourceConstantAlpha = 0xFF;
+  blend.AlphaFormat = 0;
+
+  HDC screen_dc = GetDC(nullptr);
+  if (screen_dc == nullptr) {
+    return false;
+  }
+  const BOOL updated = UpdateLayeredWindow(
+      resize_overlay_, screen_dc, &destination, &size, resize_overlay_source_dc_,
+      &source, 0, &blend, ULW_OPAQUE);
+  ReleaseDC(nullptr, screen_dc);
+  if (!updated) {
+    return false;
+  }
+
+  ShowWindow(resize_overlay_, SW_SHOWNOACTIVATE);
+  resize_cover_active_ = true;
+  return true;
+}
+
+void Win32Window::HideResizeOverlay() {
+  if (resize_overlay_ != nullptr) {
+    ShowWindow(resize_overlay_, SW_HIDE);
+  }
+}
+
+void Win32Window::ReleaseResizeOverlay() {
+  if (resize_overlay_ != nullptr) {
+    DestroyWindow(resize_overlay_);
+    resize_overlay_ = nullptr;
+  }
+  resize_cover_active_ = false;
+  resize_reveal_pending_ = false;
+  ReleaseResizeOverlayBuffers();
+}
+
+void Win32Window::ReleaseResizeOverlayBuffers() {
+  const auto release_buffer = [](HDC& dc, HBITMAP& bitmap,
+                                HGDIOBJ& old_bitmap) {
+    if (dc != nullptr) {
+      if (old_bitmap != nullptr) {
+        SelectObject(dc, old_bitmap);
+      }
+      if (bitmap != nullptr) {
+        DeleteObject(bitmap);
+      }
+      DeleteDC(dc);
+    }
+    dc = nullptr;
+    bitmap = nullptr;
+    old_bitmap = nullptr;
+  };
+  release_buffer(resize_frame_dc_, resize_frame_bitmap_,
+                 resize_frame_old_bitmap_);
+  release_buffer(resize_overlay_source_dc_, resize_overlay_source_bitmap_,
+                 resize_overlay_source_old_bitmap_);
+  resize_frame_buffer_width_ = 0;
+  resize_frame_buffer_height_ = 0;
+  resize_frame_width_ = 0;
+  resize_frame_height_ = 0;
+  resize_overlay_buffer_width_ = 0;
+  resize_overlay_buffer_height_ = 0;
+  resize_frame_valid_ = false;
+  last_resize_capture_tick_ = 0;
+}
+
+// static
+LRESULT CALLBACK Win32Window::ResizeOverlayProc(HWND window,
+                                                UINT message,
+                                                WPARAM wparam,
+                                                LPARAM lparam) {
+  switch (message) {
+    case WM_NCHITTEST:
+      return HTTRANSPARENT;
+    case WM_MOUSEACTIVATE:
+      return MA_NOACTIVATE;
+    case WM_ERASEBKGND:
+      return 1;
+  }
+  return DefWindowProc(window, message, wparam, lparam);
+}
+
+void Win32Window::ResizeChildAndReveal(const RECT& rect) {
+  if (child_content_ == nullptr) {
+    return;
+  }
+  ApplyChildSize(rect);
+  InvalidateRect(child_content_, nullptr, FALSE);
+  UpdateWindow(child_content_);
+  FinishResizeCover();
+}
+
+bool Win32Window::CaptureAndCacheFrame() {
+  if (!EnsureResizeSnapshot()) {
+    return false;
+  }
+  bool cached = false;
+  if (!SnapshotLooksBlank()) {
+    cached = CacheResizeFrame();
+  }
+  ReleaseSnapshotSource();
+  TraceResizeNote("capture", cached ? resize_frame_width_ : -1,
+                  resize_frame_height_, 0, 0);
+  return cached;
+}
+
+void Win32Window::ShowResizeCoverForClient(const RECT& client,
+                                           const POINT& origin) {
+  if (!resize_frame_valid_ || resize_frame_dc_ == nullptr || window_handle_ == nullptr) {
+    return;
+  }
+  const int width = client.right - client.left;
+  const int height = client.bottom - client.top;
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+  if (UpdateResizeOverlayForSize(width, height, &origin)) {
+    resize_cover_active_ = true;
+  }
+}
+
+void Win32Window::RequestChildResizeToClient(const RECT& client) {
+  if (child_content_ == nullptr || window_handle_ == nullptr ||
+      resize_frame_waiting_) {
+    return;
+  }
+  const int width = client.right - client.left;
+  const int height = client.bottom - client.top;
+  if (width <= 0 || height <= 0) {
+    return;
+  }
+
+  RECT child = {};
+  GetClientRect(child_content_, &child);
+  if (child.right - child.left == width &&
+      child.bottom - child.top == height) {
+    if (!in_size_move_) {
+      FinishResizeCover();
+    }
+    return;
+  }
+
+  resize_latest_client_ = client;
+  POINT origin = {0, 0};
+  ClientToScreen(window_handle_, &origin);
+  if (resize_frame_valid_) {
+    ShowResizeCoverForClient(client, origin);
+  }
+
+  resize_frame_waiting_ = true;
+  resize_frame_requested_tick_ = GetTickCount64();
+  ++resize_generation_;
+  const unsigned int generation = resize_generation_;
+  MoveWindow(child_content_, 0, 0, width, height, TRUE);
+  KillTimer(window_handle_, kResizeFrameWaitTimerId);
+  SetTimer(window_handle_, kResizeFrameWaitTimerId, kResizeFrameWaitTimeoutMs,
+           nullptr);
+  TraceResizeNote("child_resize", width, height, 0, 0);
+  const HWND hwnd = window_handle_;
+  RequestNextContentFrame([hwnd, generation]() {
+    if (hwnd != nullptr) {
+      PostMessage(hwnd, kResizeFrameReadyMessage,
+                  static_cast<WPARAM>(generation), 0);
+    }
+  });
+}
+
+void Win32Window::OnResizeFrameReady(unsigned int generation) {
+  if (window_handle_ == nullptr || child_content_ == nullptr ||
+      generation != resize_generation_) {
+    return;
+  }
+  KillTimer(window_handle_, kResizeFrameWaitTimerId);
+  resize_frame_waiting_ = false;
+
+  // The child has drawn a new frame. Capture it (only the visible part if the
+  // window is currently smaller) and replace the cover contents in place.
+  CaptureAndCacheFrame();
+
+  RECT client = GetClientArea();
+  POINT origin = {0, 0};
+  ClientToScreen(window_handle_, &origin);
+  resize_latest_client_ = client;
+  if (resize_frame_valid_) {
+    ShowResizeCoverForClient(client, origin);
+  }
+
+  RECT child = {};
+  GetClientRect(child_content_, &child);
+  const bool same_size =
+      child.right - child.left == client.right - client.left &&
+      child.bottom - child.top == client.bottom - client.top;
+  if (!same_size) {
+    // The pointer kept moving while this frame was in flight. Catch up.
+    RequestChildResizeToClient(client);
+    return;
+  }
+  if (!in_size_move_) {
+    FinishResizeCover();
+  }
+}
+
+void Win32Window::FinishResizeCover() {
+  ++resize_generation_;
+  KillTimer(window_handle_, kResizeFrameWaitTimerId);
+  resize_frame_waiting_ = false;
+  resize_reveal_pending_ = false;
+  resize_cover_active_ = false;
+  HideResizeOverlay();
+  if (child_content_ != nullptr) {
+    SetFocus(child_content_);
+  }
+}
+
+bool Win32Window::EnsureResizeSnapshot() {
+  if (child_content_ == nullptr || window_handle_ == nullptr) {
+    return false;
+  }
+
+  // Diagnostic escape hatch for comparing live Flutter resizing with the
+  // native snapshot path on this machine.
+  wchar_t live_resize[8] = {};
+  if (GetEnvironmentVariableW(L"BILISUB_STUDIO_LIVE_RESIZE", live_resize, 8) >
+      0) {
+    return false;
+  }
+
+  RECT child = {};
+  RECT parent = {};
+  if (!GetClientRect(child_content_, &child) ||
+      !GetClientRect(window_handle_, &parent)) {
+    return false;
+  }
+  // Capture only the part of the child that is visible in the current client.
+  // The child may temporarily be larger than the window while it catches up.
+  const int width = std::min(child.right - child.left, parent.right);
+  const int height = std::min(child.bottom - child.top, parent.bottom);
+  if (width <= 0 || height <= 0) {
+    return false;
+  }
+
+  DwmFlush();
+
+  HDC screen_dc = GetDC(nullptr);
+  if (screen_dc == nullptr) {
+    return false;
+  }
+  HDC capture_dc = CreateCompatibleDC(screen_dc);
+  BITMAPINFO bitmap_info = {};
+  bitmap_info.bmiHeader.biSize = sizeof(BITMAPINFOHEADER);
+  bitmap_info.bmiHeader.biWidth = width;
+  bitmap_info.bmiHeader.biHeight = -height;
+  bitmap_info.bmiHeader.biPlanes = 1;
+  bitmap_info.bmiHeader.biBitCount = 32;
+  bitmap_info.bmiHeader.biCompression = BI_RGB;
+  void* capture_bits = nullptr;
+  HBITMAP capture_bitmap =
+      CreateDIBSection(screen_dc, &bitmap_info, DIB_RGB_COLORS, &capture_bits,
+                       nullptr, 0);
+  if (capture_dc == nullptr || capture_bitmap == nullptr) {
+    if (capture_dc != nullptr) {
+      DeleteDC(capture_dc);
+    }
+    if (capture_bitmap != nullptr) {
+      DeleteObject(capture_bitmap);
+    }
+    ReleaseDC(nullptr, screen_dc);
+    return false;
+  }
+
+  HGDIOBJ old_bitmap = SelectObject(capture_dc, capture_bitmap);
+  // Ask the Flutter view to paint itself. A screen BitBlt would also copy an
+  // always-on-top desktop pet or any overlapping window into the cover.
+  const BOOL captured =
+      PrintWindow(child_content_, capture_dc, PW_RENDERFULLCONTENT);
+  ReleaseDC(nullptr, screen_dc);
+
+  if (!captured) {
+    if (old_bitmap != nullptr) {
+      SelectObject(capture_dc, old_bitmap);
+    }
+    DeleteObject(capture_bitmap);
+    DeleteDC(capture_dc);
+    return false;
+  }
+  GdiFlush();
+
+  ReleaseSnapshotSource();
+  snapshot_source_dc_ = capture_dc;
+  snapshot_source_bitmap_ = capture_bitmap;
+  snapshot_source_old_bitmap_ = old_bitmap;
+  snapshot_source_width_ = width;
+  snapshot_source_height_ = height;
+  snapshot_source_bits_ = capture_bits;
+  return true;
+}
+
+void Win32Window::ReleaseSnapshotSource() {
+  if (snapshot_source_dc_ != nullptr) {
+    if (snapshot_source_old_bitmap_ != nullptr) {
+      SelectObject(snapshot_source_dc_, snapshot_source_old_bitmap_);
+    }
+    if (snapshot_source_bitmap_ != nullptr) {
+      DeleteObject(snapshot_source_bitmap_);
+    }
+    DeleteDC(snapshot_source_dc_);
+  }
+  snapshot_source_dc_ = nullptr;
+  snapshot_source_bitmap_ = nullptr;
+  snapshot_source_old_bitmap_ = nullptr;
+  snapshot_source_width_ = 0;
+  snapshot_source_height_ = 0;
+  snapshot_source_bits_ = nullptr;
+}
+
+RECT Win32Window::GetClientArea() {
+  RECT frame;
+  GetClientRect(window_handle_, &frame);
+  return frame;
+}
+
+HWND Win32Window::GetHandle() {
+  return window_handle_;
+}
+
+void Win32Window::SetQuitOnClose(bool quit_on_close) {
+  quit_on_close_ = quit_on_close;
+}
+
+bool Win32Window::OnCreate() {
+  // No-op; provided for subclasses.
+  return true;
+}
+
+void Win32Window::OnDestroy() {
+  // No-op; provided for subclasses.
+}
+
+void Win32Window::RequestNextContentFrame(std::function<void()> callback) {
+  if (callback) {
+    callback();
+  }
+}
+
+void Win32Window::UpdateTheme(HWND const window) {
+  DWORD light_mode;
+  DWORD light_mode_size = sizeof(light_mode);
+  LSTATUS result = RegGetValue(HKEY_CURRENT_USER, kGetPreferredBrightnessRegKey,
+                               kGetPreferredBrightnessRegValue,
+                               RRF_RT_REG_DWORD, nullptr, &light_mode,
+                               &light_mode_size);
+
+  if (result == ERROR_SUCCESS) {
+    BOOL enable_dark_mode = light_mode == 0;
+    DwmSetWindowAttribute(window, DWMWA_USE_IMMERSIVE_DARK_MODE,
+                          &enable_dark_mode, sizeof(enable_dark_mode));
+  }
+}

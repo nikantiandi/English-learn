@@ -1,0 +1,3032 @@
+{
+  "schemaVersion": 1,
+  "generatedAt": "2026-12-01T03:27:02.214601+00:00",
+  "papers": [
+    {
+      "paperId": "english1_2010",
+      "examType": "english1",
+      "year": 2010,
+      "title": "2010 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2010.json",
+      "sourcePdfRelPath": "英语一\\2010年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2010年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2011",
+      "examType": "english1",
+      "year": 2011,
+      "title": "2011 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2011.json",
+      "sourcePdfRelPath": "英语一\\2011年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2011年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2012",
+      "examType": "english1",
+      "year": 2012,
+      "title": "2012 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2012.json",
+      "sourcePdfRelPath": "英语一\\2012年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2012年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2013",
+      "examType": "english1",
+      "year": 2013,
+      "title": "2013 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2013.json",
+      "sourcePdfRelPath": "英语一\\2013年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2013年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2014",
+      "examType": "english1",
+      "year": 2014,
+      "title": "2014 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2014.json",
+      "sourcePdfRelPath": "英语一\\2014年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2014年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2015",
+      "examType": "english1",
+      "year": 2015,
+      "title": "2015 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2015.json",
+      "sourcePdfRelPath": "英语一\\2015年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2015年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2016",
+      "examType": "english1",
+      "year": 2016,
+      "title": "2016 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2016.json",
+      "sourcePdfRelPath": "英语一\\2016年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2016年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2017",
+      "examType": "english1",
+      "year": 2017,
+      "title": "2017 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2017.json",
+      "sourcePdfRelPath": "英语一\\2017年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2017年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2018",
+      "examType": "english1",
+      "year": 2018,
+      "title": "2018 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2018.json",
+      "sourcePdfRelPath": "英语一\\2018年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2018年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2019",
+      "examType": "english1",
+      "year": 2019,
+      "title": "2019 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2019.json",
+      "sourcePdfRelPath": "英语一\\2019年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2019年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2020",
+      "examType": "english1",
+      "year": 2020,
+      "title": "2020 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2020.json",
+      "sourcePdfRelPath": "英语一\\2020年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2020年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "hand_trans",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2021",
+      "examType": "english1",
+      "year": 2021,
+      "title": "2021 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2021.json",
+      "sourcePdfRelPath": "英语一\\2021年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2021年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2022",
+      "examType": "english1",
+      "year": 2022,
+      "title": "2022 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2022.json",
+      "sourcePdfRelPath": "英语一\\2022年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2022年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2023",
+      "examType": "english1",
+      "year": 2023,
+      "title": "2023 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2023.json",
+      "sourcePdfRelPath": "英语一\\2023年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2023年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2024",
+      "examType": "english1",
+      "year": 2024,
+      "title": "2024 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2024.json",
+      "sourcePdfRelPath": "英语一\\2024年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\逐年解析\\2024年英语一真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2025",
+      "examType": "english1",
+      "year": 2025,
+      "title": "2025 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2025.json",
+      "sourcePdfRelPath": "英语一\\2025年考研英语一真题.pdf",
+      "analysisPdfRelPath": "英语一答案\\2025年英语一答案与解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english1_2026",
+      "examType": "english1",
+      "year": 2026,
+      "title": "2026 年全国硕士研究生招生考试英语（一）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english1_2026.json",
+      "sourcePdfRelPath": "英语一\\2026年考研英语一真题.pdf",
+      "analysisPdfRelPath": null,
+      "hasAnalysisPdf": false,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Part C Translation",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 20.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2010",
+      "examType": "english2",
+      "year": 2010,
+      "title": "2010 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2010.json",
+      "sourcePdfRelPath": "英语二\\2010年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2010年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2011",
+      "examType": "english2",
+      "year": 2011,
+      "title": "2011 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2011.json",
+      "sourcePdfRelPath": "英语二\\2011年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2011年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2012",
+      "examType": "english2",
+      "year": 2012,
+      "title": "2012 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2012.json",
+      "sourcePdfRelPath": "英语二\\2012年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2012年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2013",
+      "examType": "english2",
+      "year": 2013,
+      "title": "2013 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2013.json",
+      "sourcePdfRelPath": "英语二\\2013年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2013年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2014",
+      "examType": "english2",
+      "year": 2014,
+      "title": "2014 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2014.json",
+      "sourcePdfRelPath": "英语二\\2014年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2014年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2015",
+      "examType": "english2",
+      "year": 2015,
+      "title": "2015 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2015.json",
+      "sourcePdfRelPath": "英语二\\2015年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2015年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2016",
+      "examType": "english2",
+      "year": 2016,
+      "title": "2016 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2016.json",
+      "sourcePdfRelPath": "英语二\\2016年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2016年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2017",
+      "examType": "english2",
+      "year": 2017,
+      "title": "2017 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2017.json",
+      "sourcePdfRelPath": "英语二\\2017年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2017年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2018",
+      "examType": "english2",
+      "year": 2018,
+      "title": "2018 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2018.json",
+      "sourcePdfRelPath": "英语二\\2018年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2018年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2019",
+      "examType": "english2",
+      "year": 2019,
+      "title": "2019 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2019.json",
+      "sourcePdfRelPath": "英语二\\2019年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2019年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2020",
+      "examType": "english2",
+      "year": 2020,
+      "title": "2020 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2020.json",
+      "sourcePdfRelPath": "英语二\\2020年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2020年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2021",
+      "examType": "english2",
+      "year": 2021,
+      "title": "2021 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2021.json",
+      "sourcePdfRelPath": "英语二\\2021年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2021年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2022",
+      "examType": "english2",
+      "year": 2022,
+      "title": "2022 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2022.json",
+      "sourcePdfRelPath": "英语二\\2022年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2022年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "ocr_cleaned",
+      "qualityNote": "OCR 清洗版（可点击原卷 PDF 对照）",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2023",
+      "examType": "english2",
+      "year": 2023,
+      "title": "2023 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2023.json",
+      "sourcePdfRelPath": "英语二\\2023年考研英语二真题.pdf",
+      "analysisPdfRelPath": null,
+      "hasAnalysisPdf": false,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2024",
+      "examType": "english2",
+      "year": 2024,
+      "title": "2024 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2024.json",
+      "sourcePdfRelPath": "英语二\\2024年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\逐年解析\\2024年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2025",
+      "examType": "english2",
+      "year": 2025,
+      "title": "2025 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2025.json",
+      "sourcePdfRelPath": "英语二\\2025年考研英语二真题.pdf",
+      "analysisPdfRelPath": "英语二答案\\2025年英语二真题解析.pdf",
+      "hasAnalysisPdf": true,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    },
+    {
+      "paperId": "english2_2026",
+      "examType": "english2",
+      "year": 2026,
+      "title": "2026 年全国硕士研究生招生考试英语（二）",
+      "paperAssetPath": "assets/practice/kaoyan/papers/english2_2026.json",
+      "sourcePdfRelPath": "英语二\\2026年考研英语二真题.pdf",
+      "analysisPdfRelPath": null,
+      "hasAnalysisPdf": false,
+      "sourceQuality": "digital",
+      "qualityNote": "原生电子排版",
+      "objectiveCount": 45,
+      "objectiveMaxScore": 60.0,
+      "subjectiveMaxScore": 40.0,
+      "units": [
+        {
+          "unitId": "cloze",
+          "sectionKind": "cloze",
+          "title": "Section I Use of English",
+          "questionCount": 20,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_1",
+          "sectionKind": "reading",
+          "title": "Text 1",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_2",
+          "sectionKind": "reading",
+          "title": "Text 2",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_3",
+          "sectionKind": "reading",
+          "title": "Text 3",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "reading_4",
+          "sectionKind": "reading",
+          "title": "Text 4",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "part_b",
+          "sectionKind": "partB",
+          "title": "Part B",
+          "questionCount": 5,
+          "maxScore": 10.0,
+          "isObjective": true
+        },
+        {
+          "unitId": "translation",
+          "sectionKind": "translation",
+          "title": "Section III Translation",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_a",
+          "sectionKind": "writingA",
+          "title": "Writing Part A",
+          "questionCount": 1,
+          "maxScore": 10.0,
+          "isObjective": false
+        },
+        {
+          "unitId": "writing_b",
+          "sectionKind": "writingB",
+          "title": "Writing Part B",
+          "questionCount": 1,
+          "maxScore": 15.0,
+          "isObjective": false
+        }
+      ]
+    }
+  ]
+}

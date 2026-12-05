@@ -1,0 +1,673 @@
+import 'dart:async';
+
+import 'package:bilisub_studio/reading/application/reading_controller.dart';
+import 'package:bilisub_studio/reading/data/database.dart';
+import 'package:bilisub_studio/reading/domain/article_source.dart';
+import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/domain/reading_guide.dart';
+import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
+import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
+import 'package:bilisub_studio/reading/services/reading_sample_service.dart';
+import 'package:bilisub_studio/models.dart' show DownloadSettings, ProxyMode;
+import 'package:bilisub_studio/services/word_lookup_service.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeReadingAiService implements ReadingAiService {
+  int translateCalls = 0;
+  int analyzeCalls = 0;
+  int contextCalls = 0;
+  int guideCalls = 0;
+
+  @override
+  Future<String> translate(String text) async {
+    translateCalls++;
+    return '译文：$text';
+  }
+
+  @override
+  Future<String> analyzeSentence(String text) async {
+    analyzeCalls++;
+    return '分析：$text';
+  }
+
+  @override
+  Future<String> explainWordInContext({
+    required String word,
+    required String sentence,
+  }) async {
+    contextCalls++;
+    return '$word 在句中的语境义';
+  }
+
+  @override
+  Future<ReadingArticleGuide> generateArticleGuide({
+    required String title,
+    required List<String> paragraphs,
+  }) async {
+    guideCalls++;
+    return ReadingArticleGuide(
+      paragraphSummaries: [
+        ReadingParagraphSummary(
+          paragraphIndex: 0,
+          mainIdea: '文章开篇点题。',
+          structureRole: '引入',
+        ),
+      ],
+      collocations: const [
+        ReadingCollocation(phrase: 'open new worlds', meaning: '开阔视野'),
+      ],
+      questions: const [
+        ReadingComprehensionQuestion(
+          question: '文章主旨是什么？',
+          options: ['阅读的意义', '天气变化', '旅行计划', '学习方法'],
+          correctOptionIndex: 0,
+          answer: '阅读的意义',
+          explanation: '文章围绕阅读展开。',
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {}
+}
+
+class _ControlledReadingAiService implements ReadingAiService {
+  final List<({String text, Completer<String> completer})> _pending = [];
+  int active = 0;
+  int maxActive = 0;
+  int translateCalls = 0;
+
+  bool get hasPending => _pending.isNotEmpty;
+
+  @override
+  Future<String> translate(String text) async {
+    translateCalls++;
+    active++;
+    if (active > maxActive) maxActive = active;
+    final completer = Completer<String>();
+    _pending.add((text: text, completer: completer));
+    try {
+      return await completer.future;
+    } finally {
+      active--;
+    }
+  }
+
+  void completeNext() {
+    final item = _pending.removeAt(0);
+    item.completer.complete('译文：${item.text}');
+  }
+
+  @override
+  Future<String> analyzeSentence(String text) async => '分析：$text';
+
+  @override
+  Future<String> explainWordInContext({
+    required String word,
+    required String sentence,
+  }) async => '$word 的语境义';
+
+  @override
+  Future<ReadingArticleGuide> generateArticleGuide({
+    required String title,
+    required List<String> paragraphs,
+  }) async => const ReadingArticleGuide(
+    paragraphSummaries: [],
+    collocations: [],
+    questions: [],
+  );
+
+  @override
+  void dispose() {}
+}
+
+void main() {
+  test('阅读控制器支持导入、进度、书签、笔记与语境生词', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: readingDb);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+
+    await reading.init();
+    final article = await reading.importText(
+      title: 'Reading habit',
+      content: 'Reading opens new worlds.\n\nA reader returns tomorrow.',
+    );
+    await reading.openArticle(article.id, paragraphIndex: 1);
+    expect(reading.activeArticle?.id, article.id);
+    expect(reading.initialParagraphIndex, 1);
+
+    await reading.saveProgress(
+      articleId: article.id,
+      paragraphIndex: 1,
+      percent: 0.6,
+    );
+    expect(reading.activeProgress?.percent, 0.6);
+
+    await reading.toggleBookmark(
+      articleId: article.id,
+      paragraphIndex: 1,
+      paragraphText: 'A reader returns tomorrow.',
+    );
+    expect(
+      reading.activeAnnotations.single.kind,
+      ReadingAnnotationKind.bookmark,
+    );
+
+    await reading.saveNote(
+      articleId: article.id,
+      paragraphIndex: 1,
+      paragraphText: 'A reader returns tomorrow.',
+      note: '复习这个表达。',
+    );
+    expect(reading.activeAnnotations, hasLength(2));
+
+    await reading.savePhrase(
+      articleId: article.id,
+      paragraphIndex: 1,
+      text: 'A reader returns tomorrow.',
+    );
+    expect(
+      reading.activeAnnotations.any(
+        (item) => item.kind == ReadingAnnotationKind.phrase,
+      ),
+      isTrue,
+    );
+
+    await reading.saveLookupWord(
+      result: const WordLookupResult(
+        query: 'reader',
+        lemma: 'reader',
+        definition: 'n. 读者',
+        pronunciation: '/ˈriːdər/',
+        source: WordLookupSource.onlineYoudao,
+        partOfSpeech: 'n.',
+      ),
+      sentence: 'A reader returns tomorrow.',
+      paragraphIndex: 1,
+      contextMeaning: '第二天回来的人',
+      note: '结合上下文记忆。',
+    );
+    await reading.saveLookupWord(
+      result: const WordLookupResult(
+        query: 'READER',
+        lemma: 'READER',
+        definition: 'n. 阅读者',
+        pronunciation: '/ˈriːdər/',
+        source: WordLookupSource.onlineYoudao,
+        partOfSpeech: 'n.',
+      ),
+      sentence: 'The reader returns.',
+      paragraphIndex: 1,
+    );
+    expect(reading.activeSavedWords, hasLength(1));
+    expect(reading.activeSavedWords.single.lemma, 'reader');
+    expect(reading.activeSavedWords.single.definition, 'n. 阅读者');
+    expect(reading.activeSavedWords.single.contextMeaning, '第二天回来的人');
+    expect(reading.activeSavedWords.single.note, '结合上下文记忆。');
+    expect(reading.savedWords, hasLength(1));
+    expect(reading.savedWords.single.occurrenceCount, 1);
+    expect(reading.savedAnnotations, hasLength(2));
+
+    final secondArticle = await reading.importText(
+      title: 'Another reader',
+      content: 'The reader reads another chapter.',
+    );
+    await reading.openArticle(secondArticle.id);
+    await reading.saveLookupWord(
+      result: const WordLookupResult(
+        query: 'reader',
+        lemma: 'reader',
+        definition: 'n. 读者',
+        source: WordLookupSource.onlineYoudao,
+      ),
+      sentence: 'The reader reads another chapter.',
+      paragraphIndex: 0,
+    );
+    expect(reading.savedWords, hasLength(2));
+    expect(
+      reading.savedWords.every((entry) => entry.occurrenceCount == 2),
+      isTrue,
+    );
+  });
+
+  test('精选来源支持分类筛选、缓存与强制刷新', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    var feedRequests = 0;
+    final reading = ReadingController(
+      db: readingDb,
+      articleFetchService: ArticleFetchService(
+        httpGet: (uri) async {
+          feedRequests++;
+          return const ArticleHttpResponse(
+            statusCode: 200,
+            contentType: 'application/rss+xml',
+            body: '''<?xml version="1.0"?>
+            <rss version="2.0"><channel>
+            <title>Curated Feed</title><link>https://example.com</link>
+            <item><title>Curated Article</title><link>https://example.com/article</link>
+            <description>Curated summary</description></item>
+            </channel></rss>''',
+          );
+        },
+      ),
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    expect(curatedArticleSources, hasLength(22));
+    expect(
+      curatedArticleSources.map((source) => source.id).toSet(),
+      hasLength(22),
+    );
+    expect(
+      curatedArticleSources.map((source) => source.feedUrl).toSet(),
+      hasLength(22),
+    );
+
+    reading.setArticleCategory(ArticleCategory.science);
+    expect(reading.visibleArticleSources, hasLength(5));
+    expect(
+      reading.visibleArticleSources.every(
+        (source) => source.category == ArticleCategory.science,
+      ),
+      isTrue,
+    );
+    reading.setArticleCategory(ArticleCategory.all);
+
+    final source = curatedArticleSources.first;
+    await reading.openArticleSource(source);
+    expect(reading.activeArticleSource?.id, source.id);
+    expect(reading.activeArticleFeed?.items.single.title, 'Curated Article');
+    expect(reading.articleFeedLoading, isFalse);
+    expect(feedRequests, 1);
+
+    await reading.openArticleSource(source);
+    expect(feedRequests, 1);
+
+    await reading.openArticleSource(source, forceRefresh: true);
+    expect(feedRequests, 2);
+
+    reading.closeArticleSource();
+    expect(reading.activeArticleSource, isNull);
+    expect(reading.activeArticleFeed, isNull);
+  });
+
+  test('阅读活动累计统计并在满十分钟时触发打卡回调', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final checkInSeconds = <int>[];
+    final reading = ReadingController(
+      db: readingDb,
+      onReadingCheckIn: (seconds) async => checkInSeconds.add(seconds),
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    await reading.recordReadingActivity(
+      activeSeconds: 300,
+      wordsRead: 120,
+      articlesCompleted: 0,
+    );
+    expect(reading.todayReadingStats.activeSeconds, 300);
+    expect(reading.todayReadingStats.wordsRead, 120);
+    expect(checkInSeconds, isEmpty);
+
+    await reading.recordReadingActivity(
+      activeSeconds: 301,
+      wordsRead: 80,
+      articlesCompleted: 1,
+    );
+    expect(reading.todayReadingStats.activeSeconds, 601);
+    expect(reading.todayReadingStats.wordsRead, 200);
+    expect(reading.todayReadingStats.articlesCompleted, 1);
+    expect(checkInSeconds, [601]);
+
+    await reading.recordReadingActivity(
+      activeSeconds: 10,
+      wordsRead: 5,
+      articlesCompleted: 0,
+    );
+    expect(checkInSeconds, [601]);
+  });
+
+  test('翻译与难句分析结果会写入缓存并避免重复调用', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final ai = _FakeReadingAiService();
+    final reading = ReadingController(db: readingDb, readingAiService: ai);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    expect(await reading.translateText('Hello world.'), '译文：Hello world.');
+    expect(await reading.translateText('Hello world.'), '译文：Hello world.');
+    expect(ai.translateCalls, 1);
+
+    expect(
+      await reading.analyzeSentence('The experiment was significant.'),
+      '分析：The experiment was significant.',
+    );
+    expect(
+      await reading.analyzeSentence('The experiment was significant.'),
+      '分析：The experiment was significant.',
+    );
+    expect(ai.analyzeCalls, 1);
+  });
+
+  test('段落自动翻译队列并发上限为 2 且按顺序清空', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final ai = _ControlledReadingAiService();
+    final reading = ReadingController(db: readingDb, readingAiService: ai);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+    final article = await reading.importText(
+      title: 'Concurrent translation',
+      content:
+          'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\n'
+          'Fourth paragraph.\n\nFifth paragraph.',
+    );
+    await reading.openArticle(article.id);
+    final paragraphs = article.content.split('\n\n');
+
+    for (var i = 0; i < paragraphs.length; i++) {
+      await reading.translateParagraph(i, paragraphs[i], auto: true);
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(ai.active, 2);
+    expect(ai.translateCalls, 2);
+
+    for (var i = 0; i < paragraphs.length; i++) {
+      await Future<void>.delayed(Duration.zero);
+      if (ai.hasPending) ai.completeNext();
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(ai.maxActive, 2);
+    expect(ai.translateCalls, paragraphs.length);
+    expect(reading.activeTranslations, hasLength(paragraphs.length));
+  });
+
+  test('关闭文章会清空自动翻译待执行队列', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final ai = _ControlledReadingAiService();
+    final reading = ReadingController(db: readingDb, readingAiService: ai);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+    final article = await reading.importText(
+      title: 'Cancelled translation',
+      content:
+          'First paragraph.\n\nSecond paragraph.\n\nThird paragraph.\n\n'
+          'Fourth paragraph.',
+    );
+    await reading.openArticle(article.id);
+    final paragraphs = article.content.split('\n\n');
+    for (var i = 0; i < paragraphs.length; i++) {
+      await reading.translateParagraph(i, paragraphs[i], auto: true);
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(ai.active, 2);
+
+    reading.closeArticle();
+    for (var i = 0; i < 2; i++) {
+      ai.completeNext();
+    }
+    await Future<void>.delayed(Duration.zero);
+    expect(ai.translateCalls, 2);
+    expect(reading.activeTranslations, isEmpty);
+  });
+
+  test('语境义、段落译文与全文导读均走缓存并可跨文章标记生词', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final ai = _FakeReadingAiService();
+    final reading = ReadingController(db: readingDb, readingAiService: ai);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    final first = await reading.importText(
+      title: 'First reader',
+      content: 'A reader opens new worlds.',
+    );
+    await reading.openArticle(first.id);
+    await reading.saveLookupWord(
+      result: const WordLookupResult(
+        query: 'reader',
+        lemma: 'reader',
+        definition: 'n. 读者',
+        source: WordLookupSource.onlineYoudao,
+      ),
+      sentence: 'A reader opens new worlds.',
+      paragraphIndex: 0,
+    );
+    expect(reading.savedLemmaSet, contains('reader'));
+    expect(reading.savedWordFor('readers')?.lemma, 'reader');
+
+    expect(
+      await reading.explainWordInContext(
+        word: 'reader',
+        sentence: 'A reader opens new worlds.',
+      ),
+      'reader 在句中的语境义',
+    );
+    expect(
+      await reading.explainWordInContext(
+        word: 'reader',
+        sentence: 'A reader opens new worlds.',
+      ),
+      'reader 在句中的语境义',
+    );
+    expect(ai.contextCalls, 1);
+
+    await reading.translateParagraph(0, 'A reader opens new worlds.');
+    expect(reading.activeTranslations[0], '译文：A reader opens new worlds.');
+    final guide = await reading.generateArticleGuide(first);
+    expect(guide.paragraphSummaries.single.mainIdea, '文章开篇点题。');
+    await reading.generateArticleGuide(first);
+    expect(ai.guideCalls, 1);
+
+    reading.closeArticle();
+    final second = await reading.importText(
+      title: 'Second reader',
+      content: 'The readers return tomorrow.',
+    );
+    await reading.openArticle(second.id);
+    expect(reading.savedLemmaSet, contains('reader'));
+    expect(reading.savedWordFor('readers')?.articleId, first.id);
+    await reading.translateParagraph(0, 'The readers return tomorrow.');
+    expect(ai.translateCalls, 2);
+
+    reading.closeArticle();
+    await reading.openArticle(first.id);
+    expect(reading.activeTranslations[0], '译文：A reader opens new worlds.');
+    expect(reading.activeGuide?.questions.single.answer, '阅读的意义');
+    expect(ai.translateCalls, 2);
+    expect(ai.guideCalls, 1);
+  });
+
+  test('网页导入预览保留元数据并按标准化 URL 识别重复', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(
+      db: readingDb,
+      articleFetchService: ArticleFetchService(
+        httpGet: (uri) async => const ArticleHttpResponse(
+          statusCode: 200,
+          contentType: 'text/html',
+          body: '''<html><head><title>A Preview Article</title>
+            <meta name="author" content="Jane Doe">
+            <meta property="article:published_time" content="2026-12-04T09:00:00Z">
+            <meta name="description" content="Preview summary"></head><body><article>
+            <h1>A Preview Article</h1>
+            <p>This article contains enough English content to test the import preview and duplicate detection workflow. It includes metadata and a stable source URL.</p>
+            <p>The second paragraph adds more context so the extraction service can identify the complete body without navigation noise.</p>
+            </article></body></html>''',
+        ),
+      ),
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    final preview = await reading.previewWebArticle(
+      'https://example.com/article?utm_source=test',
+    );
+    expect(preview.author, 'Jane Doe');
+    expect(preview.publishedAt, DateTime.utc(2026, 12, 4, 9));
+    expect(preview.summary, 'Preview summary');
+    expect(preview.duplicate, isNull);
+
+    final article = await reading.importPreview(preview);
+    final duplicate = await reading.previewWebArticle(
+      'https://example.com/article?fbclid=123#section',
+    );
+    expect(duplicate.duplicate?.id, article.id);
+  });
+
+  test('文章可重命名、编辑正文并更新文件夹与标签', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: readingDb);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+    final article = await reading.importText(
+      title: 'Before edit',
+      content: 'A short article before editing.',
+    );
+    await reading.updateArticle(
+      id: article.id,
+      title: 'After edit',
+      content: 'A longer edited article with enough words to recalculate reading statistics.',
+      folder: 'Science',
+      tags: const ['space', 'review'],
+    );
+    final updated = await reading.getArticleForEdit(article.id);
+    expect(updated?.title, 'After edit');
+    expect(updated?.content, contains('longer edited article'));
+    expect(updated?.folder, 'Science');
+    expect(updated?.tags, ['space', 'review']);
+    expect(updated?.wordCount, greaterThan(article.wordCount));
+    expect(reading.articles.single.article.title, 'After edit');
+  });
+
+  test('编辑正文会重映射标注、生词与进度并截断越界索引', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: readingDb);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+    final article = await reading.importText(
+      title: 'Remap article',
+      content: 'Alpha paragraph.\n\nBeta reader.\n\nGamma paragraph.',
+    );
+    await reading.openArticle(article.id);
+    await reading.saveProgress(
+      articleId: article.id,
+      paragraphIndex: 1,
+      percent: 0.5,
+    );
+    await reading.saveNote(
+      articleId: article.id,
+      paragraphIndex: 1,
+      paragraphText: 'Beta reader.',
+      note: 'Keep this note.',
+    );
+    await reading.savePhrase(
+      articleId: article.id,
+      paragraphIndex: 1,
+      text: 'Beta reader',
+      startOffset: 0,
+      endOffset: 10,
+    );
+    await reading.saveLookupWord(
+      result: const WordLookupResult(
+        query: 'reader',
+        lemma: 'reader',
+        definition: 'n. 读者',
+        source: WordLookupSource.onlineYoudao,
+      ),
+      sentence: 'Beta reader',
+      paragraphIndex: 1,
+    );
+
+    await reading.updateArticle(
+      id: article.id,
+      title: article.title,
+      content: 'New introduction.\n\nAlpha paragraph.\n\nBeta reader.\n\nGamma paragraph.',
+    );
+
+    expect(reading.activeAnnotations, hasLength(2));
+    expect(
+      reading.activeAnnotations.every((item) => item.paragraphIndex == 2),
+      isTrue,
+    );
+    expect(reading.activeSavedWords.single.paragraphIndex, 2);
+    expect(reading.activeProgress?.paragraphIndex, 2);
+
+    await reading.updateArticle(
+      id: article.id,
+      title: article.title,
+      content: 'Only one paragraph remains.',
+    );
+    expect(
+      reading.activeAnnotations.every((item) => item.paragraphIndex == 0),
+      isTrue,
+    );
+    expect(reading.activeSavedWords.single.paragraphIndex, 0);
+    expect(reading.activeProgress?.paragraphIndex, 0);
+    final remainingLength = reading.activeArticle!.content.length;
+    for (final annotation in reading.activeAnnotations) {
+      expect(annotation.startOffset ?? 0, inInclusiveRange(0, remainingLength));
+      expect(annotation.endOffset ?? 0, inInclusiveRange(0, remainingLength));
+    }
+  });
+
+  test('空库可预置示范文章并持久化自定义订阅与代理配置', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final fetchService = ArticleFetchService();
+    final sampleService = ReadingSampleService(
+      loadString: (path) async {
+        if (path.endsWith('manifest.json')) {
+          return '''[
+            {"id":"sample-one","title":"Sample One","file":"one.md","difficulty":"elementary","folder":"示范文章","tags":["四级"]}
+          ]''';
+        }
+        return 'A short sample article with enough words to be imported into the library.';
+      },
+    );
+    final reading = ReadingController(
+      db: readingDb,
+      articleFetchService: fetchService,
+      sampleService: sampleService,
+      downloadSettingsLoader: () async => const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://127.0.0.1:7890',
+      ),
+      seedSampleArticles: true,
+    );
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    expect(reading.articles, hasLength(1));
+    expect(reading.articles.single.article.title, 'Sample One');
+    expect(reading.articles.single.article.folder, '示范文章');
+    expect(reading.articles.single.article.tags, ['四级']);
+    expect(
+      fetchService.proxyForUri(Uri.parse('https://example.com')),
+      'PROXY 127.0.0.1:7890',
+    );
+
+    final feed = await reading.saveCustomFeed(
+      title: 'Custom Science',
+      feedUrl: 'example.com/feed.xml',
+      category: ArticleCategory.science,
+    );
+    expect(reading.customFeeds.single.id, feed.id);
+    expect(reading.customFeeds.single.feedUrl, 'https://example.com/feed.xml');
+    await reading.deleteCustomFeed(feed.id);
+    expect(reading.customFeeds, isEmpty);
+  });
+}

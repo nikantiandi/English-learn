@@ -1,0 +1,212 @@
+{
+  "generatedAt": "2026-12-01T03:27:02.217090+00:00",
+  "total": 34,
+  "passed": 34,
+  "failed": 0,
+  "items": [
+    {
+      "paperId": "english1_2010",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2011",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2012",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2013",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2014",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2015",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2016",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2017",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2018",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2019",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2020",
+      "status": "PASS",
+      "sourceQuality": "hand_trans",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2021",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2022",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2023",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2024",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2025",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english1_2026",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2010",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2011",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2012",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2013",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2014",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2015",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2016",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2017",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2018",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2019",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2020",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2021",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2022",
+      "status": "PASS",
+      "sourceQuality": "ocr_cleaned",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2023",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2024",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2025",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    },
+    {
+      "paperId": "english2_2026",
+      "status": "PASS",
+      "sourceQuality": "digital",
+      "errors": []
+    }
+  ]
+}

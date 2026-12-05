@@ -1,0 +1,1197 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../application/reading_controller.dart';
+import '../domain/article_source.dart';
+import '../domain/models.dart';
+import '../services/article_fetch_service.dart';
+import '../../theme.dart';
+import 'article_import_preview_dialog.dart';
+
+enum _SourceAccessFilter { all, free, subscription }
+
+class ArticleDiscoverView extends StatefulWidget {
+  const ArticleDiscoverView({super.key});
+
+  @override
+  State<ArticleDiscoverView> createState() => _ArticleDiscoverViewState();
+}
+
+class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
+  final _feedController = TextEditingController();
+  FetchedFeed? _feed;
+  bool _loading = false;
+  String? _error;
+  String? _importingLink;
+  String? _loadedFeedUrl;
+  _SourceAccessFilter _accessFilter = _SourceAccessFilter.all;
+
+  @override
+  void dispose() {
+    _feedController.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadFeed() async {
+    final raw = _feedController.text.trim();
+    if (raw.isEmpty) {
+      setState(() => _error = '请输入 RSS / Atom 订阅地址');
+      return;
+    }
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final feed = await context.read<ReadingController>().discoverFeed(raw);
+      if (!mounted) return;
+      setState(() {
+        _feed = feed;
+        _loadedFeedUrl = raw;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  Future<void> _importItem(FetchedFeedItem item) async {
+    if (_importingLink != null) return;
+    setState(() => _importingLink = item.link);
+    try {
+      final reading = context.read<ReadingController>();
+      final preview = await reading.previewFeedItem(item);
+      if (!mounted) return;
+      final result = await showArticleImportPreviewDialog(context, preview);
+      if (!mounted || result.action == ArticleImportAction.cancel) return;
+      if (result.action == ArticleImportAction.openExisting) {
+        final duplicate = preview.duplicate;
+        if (duplicate != null) await reading.openArticle(duplicate.id);
+      } else {
+        final article = await reading.importPreview(
+          preview,
+          title: result.title,
+          content: result.content,
+        );
+        await reading.openArticle(article.id);
+      }
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('导入失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _importingLink = null);
+    }
+  }
+
+  void _reset() {
+    _feedController.clear();
+    setState(() {
+      _feed = null;
+      _loadedFeedUrl = null;
+      _error = null;
+    });
+  }
+
+  Future<void> _saveCurrentFeed() async {
+    final feed = _feed;
+    final url = _loadedFeedUrl;
+    if (feed == null || url == null) return;
+    await context.read<ReadingController>().saveCustomFeed(
+      title: feed.title,
+      feedUrl: url,
+    );
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已保存为长期订阅源'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _editCustomFeed(ReadingCustomFeed? feed) async {
+    final titleController = TextEditingController(text: feed?.title ?? '');
+    final urlController = TextEditingController(text: feed?.feedUrl ?? '');
+    var category = feed?.category ?? ArticleCategory.society;
+    final saved = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => StatefulBuilder(
+        builder: (context, setDialogState) => AlertDialog(
+          title: Text(feed == null ? '添加自定义订阅' : '编辑订阅源'),
+          content: SizedBox(
+            width: 460,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                TextField(
+                  controller: titleController,
+                  decoration: const InputDecoration(labelText: '显示名称'),
+                ),
+                const SizedBox(height: 10),
+                TextField(
+                  controller: urlController,
+                  decoration: const InputDecoration(labelText: 'RSS / Atom 地址'),
+                ),
+                const SizedBox(height: 10),
+                DropdownButton<ArticleCategory>(
+                  value: category,
+                  isExpanded: true,
+                  items: [
+                    for (final item in ArticleCategory.values)
+                      DropdownMenuItem(value: item, child: Text(item.label)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setDialogState(() => category = value);
+                  },
+                ),
+              ],
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(false),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              child: const Text('保存'),
+            ),
+          ],
+        ),
+      ),
+    );
+    final title = titleController.text;
+    final url = urlController.text;
+    titleController.dispose();
+    urlController.dispose();
+    if (saved != true || !mounted) return;
+    await context.read<ReadingController>().saveCustomFeed(
+      id: feed?.id,
+      title: title,
+      feedUrl: url,
+      category: category,
+    );
+  }
+
+  Future<void> _deleteCustomFeed(ReadingCustomFeed feed) async {
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('删除订阅源？'),
+        content: Text('「${feed.title}」将从长期订阅列表中移除，不影响已导入文章。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('删除'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed == true && mounted) {
+      await context.read<ReadingController>().deleteCustomFeed(feed.id);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<ReadingController>();
+    final source = controller.activeArticleSource;
+    if (source != null) {
+      return _buildSourceFeed(controller, source);
+    }
+
+    final feed = _feed;
+    return SingleChildScrollView(
+      padding: const EdgeInsets.fromLTRB(28, 18, 28, 28),
+      child: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 900),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const Text(
+                '发现英文阅读材料',
+                style: TextStyle(
+                  fontSize: 24,
+                  height: 1.3,
+                  fontWeight: FontWeight.w500,
+                  letterSpacing: 0.8,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 8),
+              const Text(
+                '精选考研常见外刊与新闻源，点击来源读取最新文章；也可以粘贴 RSS / Atom 订阅地址，抓取正文后直接阅读。',
+                style: TextStyle(
+                  fontSize: 13,
+                  height: 1.7,
+                  color: AppColors.inkSoft,
+                ),
+              ),
+              const SizedBox(height: 20),
+              Container(
+                padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(13),
+                  border: Border.all(color: const Color(0xFFDEDCC4)),
+                ),
+                child: Row(
+                  children: [
+                    const SizedBox(width: 4),
+                    const Icon(
+                      Icons.rss_feed,
+                      size: 16,
+                      color: AppColors.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: TextField(
+                        key: const ValueKey('reading-feed-field'),
+                        controller: _feedController,
+                        onSubmitted: (_) => _loadFeed(),
+                        style: const TextStyle(
+                          fontSize: 13.5,
+                          color: AppColors.ink,
+                        ),
+                        decoration: const InputDecoration(
+                          isDense: true,
+                          border: InputBorder.none,
+                          hintText: '粘贴 RSS / Atom 订阅地址，例如 https://example.com/feed.xml',
+                          hintStyle: TextStyle(
+                            fontSize: 13,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (_feedController.text.trim().isNotEmpty)
+                      IconButton(
+                        tooltip: '清除',
+                        onPressed: _reset,
+                        icon: const Icon(Icons.close, size: 15),
+                        color: AppColors.muted,
+                        constraints: const BoxConstraints.tightFor(
+                          width: 28,
+                          height: 28,
+                        ),
+                        padding: EdgeInsets.zero,
+                      ),
+                    const SizedBox(width: 4),
+                    FilledButton(
+                      key: const ValueKey('reading-feed-submit'),
+                      onPressed: _loading ? null : _loadFeed,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.accent,
+                        foregroundColor: Colors.white,
+                        minimumSize: const Size(0, 34),
+                        padding: const EdgeInsets.symmetric(horizontal: 15),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                      ),
+                      child: _loading
+                          ? const SizedBox(
+                              width: 13,
+                              height: 13,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: Colors.white,
+                              ),
+                            )
+                          : const Text('读取订阅'),
+                    ),
+                  ],
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 10),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.dangerSoft,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: const Color(0xFFE8C4BD)),
+                  ),
+                  child: Row(
+                    children: [
+                      const Icon(
+                        Icons.error_outline,
+                        size: 15,
+                        color: AppColors.danger,
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Text(
+                          _error!,
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              if (feed != null) ...[
+                Align(
+                  alignment: Alignment.centerLeft,
+                  child: TextButton.icon(
+                    key: const ValueKey('reading-feed-back'),
+                    onPressed: _reset,
+                    icon: const Icon(Icons.arrow_back, size: 14),
+                    label: const Text('返回精选来源'),
+                    style: TextButton.styleFrom(
+                      foregroundColor: AppColors.inkSoft,
+                      minimumSize: const Size(0, 30),
+                      padding: const EdgeInsets.symmetric(horizontal: 8),
+                      textStyle: const TextStyle(fontSize: 12),
+                    ),
+                  ),
+                ),
+                Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        feed.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      '${feed.items.length} 篇',
+                      style: const TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    OutlinedButton.icon(
+                      key: const ValueKey('reading-save-custom-feed'),
+                      onPressed: _saveCurrentFeed,
+                      icon: const Icon(Icons.bookmark_add_outlined, size: 14),
+                      label: const Text('保存订阅'),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                for (final item in feed.items)
+                  _FeedArticleCard(
+                    item: item,
+                    importing: _importingLink == item.link,
+                    onImport: () => _importItem(item),
+                  ),
+              ] else
+                _buildSourceBrowser(controller),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildSourceBrowser(ReadingController controller) {
+    final allSources = controller.visibleArticleSources;
+    final sources = allSources
+        .where((source) {
+          return switch (_accessFilter) {
+            _SourceAccessFilter.all => true,
+            _SourceAccessFilter.free => !source.requiresSubscription,
+            _SourceAccessFilter.subscription => source.requiresSubscription,
+          };
+        })
+        .toList(growable: false);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            const Text(
+              '精选外刊与新闻源',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const Spacer(),
+            Text(
+              '${sources.length} 个来源',
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 10),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final category in ArticleCategory.values)
+              _CategoryPill(
+                key: ValueKey('reading-category-${category.name}'),
+                label: category.label,
+                selected: controller.articleCategory == category,
+                onTap: () => controller.setArticleCategory(category),
+              ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          children: [
+            for (final entry in const [
+              (_SourceAccessFilter.all, '全部访问'),
+              (_SourceAccessFilter.free, '免费公开源'),
+              (_SourceAccessFilter.subscription, '部分需订阅'),
+            ])
+              _CategoryPill(
+                key: ValueKey('reading-access-${entry.$1.name}'),
+                label: entry.$2,
+                selected: _accessFilter == entry.$1,
+                onTap: () => setState(() => _accessFilter = entry.$1),
+              ),
+          ],
+        ),
+        const SizedBox(height: 14),
+        if (sources.isEmpty)
+          const _DiscoverEmptyState()
+        else
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final columns = constraints.maxWidth >= 720 ? 3 : 2;
+              return GridView.builder(
+                shrinkWrap: true,
+                physics: const NeverScrollableScrollPhysics(),
+                gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                  crossAxisCount: columns,
+                  crossAxisSpacing: 12,
+                  mainAxisSpacing: 12,
+                  mainAxisExtent: 188,
+                ),
+                itemCount: sources.length,
+                itemBuilder: (context, index) {
+                  final source = sources[index];
+                  return _ArticleSourceCard(
+                    key: ValueKey('reading-source-${source.id}'),
+                    source: source,
+                    onTap: () => controller.openArticleSource(source),
+                  );
+                },
+              );
+            },
+          ),
+        const SizedBox(height: 24),
+        Row(
+          children: [
+            const Text(
+              '我的长期订阅',
+              style: TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(width: 8),
+            Text(
+              '${controller.customFeeds.length} 个',
+              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+            const Spacer(),
+            TextButton.icon(
+              key: const ValueKey('reading-add-custom-feed'),
+              onPressed: () => _editCustomFeed(null),
+              icon: const Icon(Icons.add, size: 15),
+              label: const Text('添加订阅'),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        if (controller.customFeeds.isEmpty)
+          Container(
+            padding: const EdgeInsets.all(14),
+            decoration: BoxDecoration(
+              color: AppColors.panelTint,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: const Text(
+              '读取自定义 RSS 后可点「保存订阅」，或在这里手动添加。',
+              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+            ),
+          )
+        else
+          for (final feed in controller.customFeeds)
+            _CustomFeedCard(
+              key: ValueKey('reading-custom-feed-${feed.id}'),
+              feed: feed,
+              onOpen: () => controller.openCustomFeed(feed),
+              onEdit: () => _editCustomFeed(feed),
+              onDelete: () => _deleteCustomFeed(feed),
+            ),
+      ],
+    );
+  }
+
+  Widget _buildSourceFeed(ReadingController controller, ArticleSource source) {
+    final feed = controller.activeArticleFeed;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(28, 12, 28, 14),
+          child: Container(
+            padding: const EdgeInsets.all(16),
+            decoration: BoxDecoration(
+              color: AppColors.panelTint,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    TextButton.icon(
+                      key: const ValueKey('reading-source-back'),
+                      onPressed: controller.closeArticleSource,
+                      icon: const Icon(Icons.arrow_back, size: 15),
+                      label: const Text('返回发现'),
+                      style: TextButton.styleFrom(
+                        foregroundColor: AppColors.inkSoft,
+                        minimumSize: const Size(0, 30),
+                        padding: const EdgeInsets.symmetric(horizontal: 8),
+                        textStyle: const TextStyle(fontSize: 12),
+                      ),
+                    ),
+                    const Spacer(),
+                    IconButton(
+                      key: const ValueKey('reading-source-refresh'),
+                      tooltip: '刷新最新文章',
+                      onPressed: controller.articleFeedLoading
+                          ? null
+                          : () => controller.openArticleSource(
+                              source,
+                              forceRefresh: true,
+                            ),
+                      icon: const Icon(Icons.refresh, size: 17),
+                      color: AppColors.inkSoft,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 32,
+                        height: 32,
+                      ),
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 8),
+                Text(
+                  source.displayTitle,
+                  style: const TextStyle(
+                    fontSize: 20,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  [
+                    source.title,
+                    source.readingTag,
+                    if (feed != null) '已加载 ${feed.items.length} 篇',
+                  ].join(' · '),
+                  style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  source.description,
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    height: 1.65,
+                    color: AppColors.inkSoft,
+                  ),
+                ),
+                if (source.accessNote.isNotEmpty) ...[
+                  const SizedBox(height: 6),
+                  Text(
+                    source.accessNote,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        if (controller.articleFeedError != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 10),
+            child: _SourceErrorBanner(message: controller.articleFeedError!),
+          ),
+        Expanded(
+          child: controller.articleFeedLoading && feed == null
+              ? const Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 22,
+                        height: 22,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: AppColors.green,
+                        ),
+                      ),
+                      SizedBox(height: 10),
+                      Text(
+                        '正在读取最新文章…',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                  ),
+                )
+              : controller.articleFeedError != null && feed == null
+              ? Center(
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          controller.articleFeedError!,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                        const SizedBox(height: 12),
+                        OutlinedButton.icon(
+                          onPressed: () => controller.openArticleSource(
+                            source,
+                            forceRefresh: true,
+                          ),
+                          icon: const Icon(Icons.refresh, size: 14),
+                          label: const Text('重试'),
+                        ),
+                      ],
+                    ),
+                  ),
+                )
+              : feed == null || feed.items.isEmpty
+              ? const Center(
+                  child: Text(
+                    '该来源暂时没有可读取的文章',
+                    style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                  ),
+                )
+              : ListView.separated(
+                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 16),
+                  itemCount: feed.items.length,
+                  separatorBuilder: (_, _) => const SizedBox(height: 10),
+                  itemBuilder: (context, index) {
+                    final item = feed.items[index];
+                    return _FeedArticleCard(
+                      item: item,
+                      importing: _importingLink == item.link,
+                      onImport: () => _importItem(item),
+                    );
+                  },
+                ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CategoryPill extends StatelessWidget {
+  const _CategoryPill({
+    super.key,
+    required this.label,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final String label;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected ? AppColors.greenSoft : AppColors.panelTint,
+      borderRadius: BorderRadius.circular(18),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(18),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: selected ? const Color(0xFFC4D39D) : AppColors.cardBorder,
+            ),
+          ),
+          child: Text(
+            label,
+            style: TextStyle(
+              fontSize: 12,
+              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+              color: selected ? AppColors.greenDeep : AppColors.inkSoft,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArticleSourceCard extends StatelessWidget {
+  const _ArticleSourceCard({
+    super.key,
+    required this.source,
+    required this.onTap,
+  });
+
+  final ArticleSource source;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        hoverColor: const Color(0xFFFAF9F0),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(color: AppColors.cardBorder),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      borderRadius: BorderRadius.circular(11),
+                    ),
+                    child: const Icon(
+                      Icons.menu_book_outlined,
+                      size: 19,
+                      color: AppColors.greenDeep,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          source.displayTitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 3),
+                        Text(
+                          source.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 10.5,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              Text(
+                source.readingTag,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  fontSize: 10.5,
+                  color: AppColors.greenDeep,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Expanded(
+                child: Text(
+                  source.description,
+                  maxLines: 3,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 11,
+                    height: 1.45,
+                    color: AppColors.inkSoft,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 6),
+              Row(
+                children: [
+                  Icon(
+                    source.accessNote.isEmpty
+                        ? Icons.public
+                        : Icons.lock_outline,
+                    size: 12,
+                    color: AppColors.muted,
+                  ),
+                  const SizedBox(width: 4),
+                  Expanded(
+                    child: Text(
+                      source.accessNote.isEmpty ? '公开文章' : '部分需订阅',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ),
+                  const Text(
+                    '读取文章',
+                    style: TextStyle(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.greenDeep,
+                    ),
+                  ),
+                  const Icon(
+                    Icons.chevron_right,
+                    size: 14,
+                    color: AppColors.greenDeep,
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CustomFeedCard extends StatelessWidget {
+  const _CustomFeedCard({
+    super.key,
+    required this.feed,
+    required this.onOpen,
+    required this.onEdit,
+    required this.onDelete,
+  });
+
+  final ReadingCustomFeed feed;
+  final VoidCallback onOpen;
+  final VoidCallback onEdit;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 8),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: ListTile(
+        dense: true,
+        leading: const Icon(Icons.rss_feed, color: AppColors.greenDeep),
+        title: Text(
+          feed.title,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+        subtitle: Text(
+          feed.feedUrl,
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
+          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+        ),
+        onTap: onOpen,
+        trailing: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              tooltip: '刷新',
+              onPressed: onOpen,
+              icon: const Icon(Icons.refresh, size: 15, color: AppColors.muted),
+            ),
+            IconButton(
+              tooltip: '编辑',
+              onPressed: onEdit,
+              icon: const Icon(
+                Icons.edit_outlined,
+                size: 15,
+                color: AppColors.muted,
+              ),
+            ),
+            IconButton(
+              tooltip: '删除',
+              onPressed: onDelete,
+              icon: const Icon(
+                Icons.delete_outline,
+                size: 15,
+                color: AppColors.muted,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SourceErrorBanner extends StatelessWidget {
+  const _SourceErrorBanner({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.dangerSoft,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: const Color(0xFFE8C4BD)),
+      ),
+      child: Row(
+        children: [
+          const Icon(Icons.error_outline, size: 15, color: AppColors.danger),
+          const SizedBox(width: 7),
+          Expanded(
+            child: Text(
+              message,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeedArticleCard extends StatelessWidget {
+  const _FeedArticleCard({
+    required this.item,
+    required this.importing,
+    required this.onImport,
+  });
+
+  final FetchedFeedItem item;
+  final bool importing;
+  final VoidCallback onImport;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      margin: const EdgeInsets.only(bottom: 10),
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  item.title,
+                  style: const TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    height: 1.45,
+                    color: AppColors.ink,
+                  ),
+                ),
+                if (item.summary.isNotEmpty) ...[
+                  const SizedBox(height: 5),
+                  Text(
+                    item.summary,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      height: 1.55,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+                ],
+                const SizedBox(height: 6),
+                Text(
+                  item.publishedAt.isEmpty
+                      ? _host(item.link)
+                      : '${_host(item.link)} · ${item.publishedAt}',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    fontSize: 10.5,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 12),
+          FilledButton.tonalIcon(
+            onPressed: importing ? null : onImport,
+            icon: importing
+                ? const SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(strokeWidth: 1.8),
+                  )
+                : const Icon(Icons.download_outlined, size: 14),
+            label: Text(importing ? '导入中' : '导入阅读'),
+          ),
+        ],
+      ),
+    );
+  }
+
+  String _host(String link) => Uri.tryParse(link)?.host ?? link;
+}
+
+class _DiscoverEmptyState extends StatelessWidget {
+  const _DiscoverEmptyState();
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
+      decoration: BoxDecoration(
+        color: AppColors.panelTint,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        children: [
+          Container(
+            width: 54,
+            height: 54,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(15),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: const Icon(
+              Icons.rss_feed,
+              size: 25,
+              color: AppColors.greenDeep,
+            ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            '从一个订阅源开始',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          const Text(
+            '支持标准 RSS 2.0 与 Atom。常用英语新闻、博客和学习网站都可以提供订阅地址。',
+            textAlign: TextAlign.center,
+            style: TextStyle(
+              fontSize: 12,
+              height: 1.65,
+              color: AppColors.inkSoft,
+            ),
+          ),
+          const SizedBox(height: 18),
+          const Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            alignment: WrapAlignment.center,
+            children: [
+              _FeatureChip(icon: Icons.public, label: '新闻网站'),
+              _FeatureChip(icon: Icons.school_outlined, label: '学习博客'),
+              _FeatureChip(icon: Icons.science_outlined, label: '科技媒体'),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _FeatureChip extends StatelessWidget {
+  const _FeatureChip({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 14, color: AppColors.greenDeep),
+          const SizedBox(width: 6),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+          ),
+        ],
+      ),
+    );
+  }
+}

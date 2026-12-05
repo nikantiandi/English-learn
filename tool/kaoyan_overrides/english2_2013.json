@@ -1,0 +1,27 @@
+{
+  "units": {
+    "cloze": {
+      "paragraphReplacements": [
+        ["the义form", "the [[8]] form"],
+        ["an_l_Q occurrence", "an [[16]] occurrence"],
+        ["to」..2. security", "to [[19]] security"],
+        ["in皿ediate", "immediate"]
+      ]
+    },
+    "reading_3": {
+      "questionPatches": {
+        "33": {
+          "stem": "To reverse the negative influences of snap decisions, we should ____.",
+          "options": [
+            {"label": "A", "text": "trust our first impression"},
+            {"label": "B", "text": "think before we act"},
+            {"label": "C", "text": "do as people usually do"},
+            {"label": "D", "text": "ask for expert advice"}
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      }
+    }
+  }
+}

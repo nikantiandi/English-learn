@@ -1,0 +1,983 @@
+import 'dart:async';
+
+import 'package:bilisub_studio/reading/application/reading_controller.dart';
+import 'package:bilisub_studio/reading/data/database.dart' hide ReadingArticle;
+import 'package:bilisub_studio/reading/domain/article_source.dart';
+import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/domain/reading_guide.dart';
+import 'package:bilisub_studio/reading/presentation/reader_colors.dart';
+import 'package:bilisub_studio/reading/presentation/reading_screen.dart';
+import 'package:bilisub_studio/reading/presentation/reading_tools_sheet.dart';
+import 'package:bilisub_studio/reading/presentation/reading_view.dart';
+import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
+import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
+import 'package:bilisub_studio/reading/services/reading_tts_service.dart';
+import 'package:bilisub_studio/services/word_lookup_service.dart';
+import 'package:bilisub_studio/theme.dart';
+import 'package:bilisub_studio/vocabulary/domain/models.dart';
+import 'package:bilisub_studio/vocabulary/domain/read_models.dart';
+import 'package:bilisub_studio/widgets/study_word_popover.dart';
+import 'package:drift/native.dart';
+import 'package:flutter/foundation.dart';
+import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+
+Future<ReadingController> _createReading({
+  ArticleFetchService? fetchService,
+  ReadingAiService? readingAiService,
+}) async {
+  final readingDb = ReadingDatabase(NativeDatabase.memory());
+  final reading = ReadingController(
+    db: readingDb,
+    articleFetchService: fetchService,
+    readingAiService: readingAiService,
+  );
+  addTearDown(readingDb.close);
+  addTearDown(reading.dispose);
+  await reading.init();
+  return reading;
+}
+
+Widget _wrap(ReadingController reading) {
+  return ChangeNotifierProvider<ReadingController>.value(
+    value: reading,
+    child: MaterialApp(
+      theme: buildAppTheme(),
+      home: const Scaffold(body: ReadingView()),
+    ),
+  );
+}
+
+WordLookupService _lookupServiceFor(String word) {
+  final detail = WordDetail(
+    word: Word(
+      id: 'word-$word',
+      lemma: word,
+      normalizedLemma: word,
+      partOfSpeech: 'n',
+      sourceId: 'test',
+      contentLicense: 'test',
+    ),
+    senses: [
+      Sense(id: 'sense-$word', wordId: 'word-$word', definition: 'n. 测试释义'),
+    ],
+    family: const [],
+  );
+  return WordLookupService(
+    localLookup: (candidates) async =>
+        candidates.contains(word) ? detail : null,
+    disableNetwork: true,
+  );
+}
+
+class _FakeReadingAiService implements ReadingAiService {
+  int translateCalls = 0;
+  int guideCalls = 0;
+
+  @override
+  Future<String> translate(String text) async {
+    translateCalls++;
+    return '译文：$text';
+  }
+
+  @override
+  Future<String> analyzeSentence(String text) async => '分析：$text';
+
+  @override
+  Future<String> explainWordInContext({
+    required String word,
+    required String sentence,
+  }) async => '$word 的语境义';
+
+  @override
+  Future<ReadingArticleGuide> generateArticleGuide({
+    required String title,
+    required List<String> paragraphs,
+  }) async {
+    guideCalls++;
+    return const ReadingArticleGuide(
+      paragraphSummaries: [
+        ReadingParagraphSummary(
+          paragraphIndex: 0,
+          mainIdea: '第一段介绍阅读场景。',
+          structureRole: '引入',
+        ),
+      ],
+      collocations: [
+        ReadingCollocation(phrase: 'opened the window', meaning: '打开窗户'),
+      ],
+      questions: [
+        ReadingComprehensionQuestion(
+          question: '谁打开了窗户？',
+          options: ['读者', '老师', '学生', '作者'],
+          correctOptionIndex: 0,
+          answer: '读者',
+          explanation: '原文明确提到 reader。',
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {}
+}
+
+class _FakeReadingTtsService implements ReadingTtsService {
+  final List<String> calls = [];
+  Completer<ReadingTtsPlaybackResult>? _pending;
+  int stopCalls = 0;
+
+  @override
+  Future<ReadingTtsPlaybackResult> speak(String text, {required double rate}) {
+    calls.add(text);
+    final completer = Completer<ReadingTtsPlaybackResult>();
+    _pending = completer;
+    return completer.future;
+  }
+
+  @override
+  Future<void> stop() async {
+    stopCalls++;
+    final completer = _pending;
+    _pending = null;
+    if (completer != null && !completer.isCompleted) {
+      completer.complete(ReadingTtsPlaybackResult.stopped);
+    }
+  }
+
+  @override
+  void dispose() {
+    unawaited(stop());
+  }
+}
+
+Future<void> _pumpReader(
+  WidgetTester tester,
+  ReadingController reading,
+  ReadingArticle article, {
+  WordLookupService? lookupService,
+  ReadingTtsService? ttsService,
+  Size surfaceSize = const Size(1280, 860),
+}) async {
+  await tester.binding.setSurfaceSize(surfaceSize);
+  addTearDown(() => tester.binding.setSurfaceSize(null));
+  addTearDown(() async {
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+  });
+  await tester.pumpWidget(
+    ChangeNotifierProvider<ReadingController>.value(
+      value: reading,
+      child: MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: ReadingScreen(
+            article: article,
+            lookupService: lookupService,
+            ttsService: ttsService,
+          ),
+        ),
+      ),
+    ),
+  );
+  await tester.pumpAndSettle();
+}
+
+Future<void> _tapWord(WidgetTester tester, String word) async {
+  final sentence = find.byWidgetPredicate(
+    (widget) => widget is InteractiveSentenceText && widget.text.contains(word),
+  );
+  expect(sentence, findsOneWidget);
+  final textFinder = find.descendant(of: sentence, matching: find.byType(Text));
+  final text = tester.widget<Text>(textFinder);
+  final richTextFinder = find.descendant(
+    of: textFinder,
+    matching: find.byType(RichText),
+  );
+  final paragraph = tester.renderObject<RenderParagraph>(richTextFinder);
+  final plainText = text.textSpan!.toPlainText();
+  final start = plainText.indexOf(word);
+  expect(start, greaterThanOrEqualTo(0));
+  final boxes = paragraph.getBoxesForSelection(
+    TextSelection(baseOffset: start, extentOffset: start + word.length),
+  );
+  expect(boxes, isNotEmpty);
+  await tester.tapAt(paragraph.localToGlobal(boxes.first.toRect().center));
+  await tester.pumpAndSettle();
+}
+
+Future<void> _controlShortcut(
+  WidgetTester tester,
+  LogicalKeyboardKey key,
+) async {
+  await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+  await tester.sendKeyEvent(key);
+  await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+  await tester.pumpAndSettle();
+}
+
+Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
+  for (var i = 0; i < 40; i++) {
+    if (finder.evaluate().isNotEmpty) return;
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 25)),
+    );
+    await tester.pump();
+  }
+  expect(finder, findsOneWidget);
+}
+
+void main() {
+  testWidgets('段落按钮固定在侧边空白且悬停不改变正文宽度', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Hover layout',
+      content:
+          'Justin Heath’s detention comes amid audit of Ol Pejeta after '
+          '17 black rhinos die at leading conservation site this year',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    final paragraph = find.byKey(const ValueKey('reading-paragraph-0'));
+    final text = find.descendant(
+      of: paragraph,
+      matching: find.byType(SelectionArea),
+    );
+    expect(text, findsOneWidget);
+    final beforeHover = tester.getRect(text);
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(2, 2));
+    await mouse.moveTo(tester.getCenter(paragraph));
+    await tester.pumpAndSettle();
+
+    final duringHover = tester.getRect(text);
+    expect(duringHover.width, closeTo(beforeHover.width, 0.01));
+    expect(duringHover.left, closeTo(beforeHover.left, 0.01));
+
+    final bookmark = find.descendant(
+      of: paragraph,
+      matching: find.byTooltip('收藏段落'),
+    );
+    expect(bookmark, findsOneWidget);
+    expect(
+      tester.getRect(bookmark).left,
+      greaterThanOrEqualTo(duringHover.right),
+    );
+
+    await mouse.moveTo(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    final afterHover = tester.getRect(text);
+    expect(afterHover.width, closeTo(beforeHover.width, 0.01));
+    expect(afterHover.left, closeTo(beforeHover.left, 0.01));
+  });
+
+  testWidgets('窄窗口固定预留按钮空间且悬停不改变正文宽度', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Narrow hover layout',
+      content:
+          'A narrow reader keeps the paragraph width stable while the '
+          'mouse moves across the text and the fixed action area.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(
+      tester,
+      reading,
+      article,
+      surfaceSize: const Size(900, 700),
+    );
+
+    final paragraph = find.byKey(const ValueKey('reading-paragraph-0'));
+    final text = find.descendant(
+      of: paragraph,
+      matching: find.byType(SelectionArea),
+    );
+    final bookmark = find.descendant(
+      of: paragraph,
+      matching: find.byTooltip('收藏段落'),
+    );
+    expect(text, findsOneWidget);
+    expect(bookmark, findsOneWidget);
+    final beforeHover = tester.getRect(text);
+    expect(
+      tester.getRect(bookmark).left,
+      greaterThanOrEqualTo(beforeHover.right),
+    );
+
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(2, 2));
+    await mouse.moveTo(tester.getCenter(paragraph));
+    await tester.pumpAndSettle();
+    final duringHover = tester.getRect(text);
+    expect(duringHover.width, closeTo(beforeHover.width, 0.01));
+    expect(duringHover.left, closeTo(beforeHover.left, 0.01));
+
+    await mouse.moveTo(const Offset(2, 2));
+    await tester.pumpAndSettle();
+    final afterHover = tester.getRect(text);
+    expect(afterHover.width, closeTo(beforeHover.width, 0.01));
+    expect(afterHover.left, closeTo(beforeHover.left, 0.01));
+  });
+
+  testWidgets('粘贴正文可导入并进入阅读器', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 680));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final reading = await _createReading();
+    await tester.pumpWidget(_wrap(reading));
+    await tester.pumpAndSettle();
+
+    expect(find.text('文本阅读 · 文章库'), findsOneWidget);
+    expect(find.text('还没有阅读文章'), findsOneWidget);
+    expect(find.text('发现精选文章'), findsOneWidget);
+    expect(find.text('导入第一篇文章'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reading-tab-import')));
+    await tester.pumpAndSettle();
+    expect(find.text('文本阅读 · 在线导入'), findsOneWidget);
+    expect(find.text('导入新的阅读材料'), findsOneWidget);
+    expect(find.text('导入来源'), findsOneWidget);
+    expect(find.text('本机解析'), findsOneWidget);
+    expect(find.text('开始阅读'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reading-composer-field')),
+      'A Quiet Morning\n\nThe sun rose over the quiet town.\n\nA reader opened the window.',
+    );
+    await tester.pump();
+    final submit = find.byKey(const ValueKey('reading-composer-submit'));
+    expect(tester.widget<FilledButton>(submit).onPressed, isNotNull);
+    await tester.runAsync(() async {
+      await tester.tap(submit);
+      await Future<void>.delayed(const Duration(milliseconds: 300));
+    });
+    for (var i = 0; i < 20 && !reading.hasActiveArticle; i++) {
+      await tester.pump(const Duration(milliseconds: 50));
+    }
+    await tester.pumpAndSettle();
+
+    expect(reading.error, isNull);
+    expect(reading.hasActiveArticle, isTrue);
+    expect(find.text('A Quiet Morning'), findsWidgets);
+    expect(
+      find.textContaining('The sun rose over the quiet town.'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('发现文章可读取 RSS 并抓取正文导入', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = ArticleFetchService(
+      httpGet: (uri) async {
+        if (uri.path == '/feed.xml') {
+          return const ArticleHttpResponse(
+            statusCode: 200,
+            contentType: 'application/rss+xml',
+            body: '''<?xml version="1.0"?>
+<rss version="2.0"><channel>
+<title>English Reading Feed</title><link>https://example.com</link>
+<item><title>A Useful Article</title><link>https://example.com/article</link>
+<description>Read this article.</description><pubDate>Fri, 04 Dec 2026</pubDate></item>
+</channel></rss>''',
+          );
+        }
+        return const ArticleHttpResponse(
+          statusCode: 200,
+          contentType: 'text/html',
+          body: '''<html><head><title>A Useful Article</title></head><body><article>
+<h1>A Useful Article</h1>
+<p>This is a long English article with enough useful content for the reader. It contains several sentences and ideas that can be imported into the local reading library.</p>
+<p>The second paragraph adds more context so the extraction service can confidently identify the main body of the page without navigation noise.</p>
+</article></body></html>''',
+        );
+      },
+    );
+    final reading = await _createReading(fetchService: service);
+    await tester.pumpWidget(_wrap(reading));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reading-tab-discover')));
+    await tester.pumpAndSettle();
+    expect(find.text('发现英文阅读材料'), findsOneWidget);
+
+    await tester.enterText(
+      find.byKey(const ValueKey('reading-feed-field')),
+      'https://example.com/feed.xml',
+    );
+    await tester.tap(find.byKey(const ValueKey('reading-feed-submit')));
+    await tester.pumpAndSettle();
+    expect(find.text('English Reading Feed'), findsOneWidget);
+    expect(find.text('A Useful Article'), findsOneWidget);
+
+    await tester.tap(find.text('导入阅读'));
+    await _pumpUntilFound(tester, find.text('确认导入文章'));
+    await tester.tap(find.text('导入并阅读'));
+    await tester.pumpAndSettle();
+    expect(find.text('A Useful Article'), findsWidgets);
+    expect(
+      find.textContaining('This is a long English article'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('精选来源支持分类筛选、读取文章并导入阅读', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final guardian = curatedArticleSources.first;
+    var feedRequests = 0;
+    final service = ArticleFetchService(
+      httpGet: (uri) async {
+        if (uri.toString() == guardian.feedUrl) {
+          feedRequests++;
+          return const ArticleHttpResponse(
+            statusCode: 200,
+            contentType: 'application/rss+xml',
+            body: '''<?xml version="1.0"?>
+            <rss version="2.0"><channel>
+            <title>Guardian Reading Feed</title><link>https://www.theguardian.com</link>
+            <item><title>A Guardian Article</title>
+            <link>https://www.theguardian.com/world/2026/dec/04/a-useful-article</link>
+            <description>A useful international story.</description>
+            <pubDate>Fri, 04 Dec 2026</pubDate></item>
+            </channel></rss>''',
+          );
+        }
+        return const ArticleHttpResponse(
+          statusCode: 200,
+          contentType: 'text/html',
+          body: '''<html><head><title>A Guardian Article</title></head><body><article>
+          <h1>A Guardian Article</h1>
+          <p>This Guardian article contains enough English text to be imported into the local reader. It explains an international issue with clear context and useful vocabulary.</p>
+          <p>The second paragraph provides additional detail so the extraction service can identify the complete article body without navigation noise.</p>
+          </article></body></html>''',
+        );
+      },
+    );
+    final reading = await _createReading(fetchService: service);
+    await tester.pumpWidget(_wrap(reading));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reading-tab-discover')));
+    await tester.pumpAndSettle();
+    expect(find.text('精选外刊与新闻源'), findsOneWidget);
+    expect(find.text('《卫报》'), findsOneWidget);
+    expect(find.text('《经济学人》'), findsOneWidget);
+    expect(find.text('《自然》'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reading-category-science')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reading-source-the-guardian')),
+      findsNothing,
+    );
+    final nature = find.byKey(const ValueKey('reading-source-nature'));
+    await tester.ensureVisible(nature);
+    expect(nature, findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('reading-category-all')));
+    await tester.pumpAndSettle();
+    final guardianCard = find.byKey(
+      const ValueKey('reading-source-the-guardian'),
+    );
+    await tester.ensureVisible(guardianCard);
+    await tester.tap(guardianCard);
+    await tester.pumpAndSettle();
+    expect(find.text('A Guardian Article'), findsOneWidget);
+    expect(feedRequests, 1);
+
+    await tester.tap(find.text('导入阅读'));
+    await _pumpUntilFound(tester, find.text('确认导入文章'));
+    await tester.tap(find.text('导入并阅读'));
+    await tester.pumpAndSettle();
+    expect(find.text('A Guardian Article'), findsWidgets);
+    expect(
+      find.textContaining('This Guardian article contains enough English text'),
+      findsOneWidget,
+    );
+  });
+
+  testWidgets('点击已收藏词直接显示已收藏且不重复保存', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      content: 'A reader opened the window.',
+      title: 'Saved word',
+    );
+    await reading.openArticle(article.id);
+    await reading.saveLookupWord(
+      result: const WordLookupResult(
+        query: 'reader',
+        lemma: 'reader',
+        definition: 'n. 读者',
+        source: WordLookupSource.onlineDictionary,
+      ),
+      sentence: 'A reader opened the window.',
+      paragraphIndex: 0,
+    );
+    await _pumpReader(
+      tester,
+      reading,
+      article,
+      lookupService: _lookupServiceFor('reader'),
+    );
+
+    await _tapWord(tester, 'reader');
+
+    expect(find.byType(StudyWordPopover), findsOneWidget);
+    expect(find.text('✓ 已收藏'), findsOneWidget);
+    expect(find.text('+ 收藏到积累本'), findsNothing);
+    expect(reading.activeSavedWords, hasLength(1));
+  });
+
+  testWidgets('Esc 与点击浮层外部都能关闭查词浮层', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      content: 'A reader opened the window.',
+      title: 'Close lookup',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(
+      tester,
+      reading,
+      article,
+      lookupService: _lookupServiceFor('reader'),
+    );
+
+    await _tapWord(tester, 'reader');
+    expect(find.byType(StudyWordPopover), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(StudyWordPopover), findsNothing);
+
+    await _tapWord(tester, 'reader');
+    expect(find.byType(StudyWordPopover), findsOneWidget);
+    await tester.tapAt(const Offset(4, 4));
+    await tester.pumpAndSettle();
+    expect(find.byType(StudyWordPopover), findsNothing);
+  });
+
+  testWidgets('深色主题统一应用到阅读背景和查词浮层', (tester) async {
+    final reading = await _createReading();
+    await reading.updateSettings(
+      reading.settings.copyWith(pageTheme: ReadingPageTheme.dark),
+    );
+    final article = await reading.importText(
+      content: 'A reader opened the window.',
+      title: 'Dark reader',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(
+      tester,
+      reading,
+      article,
+      lookupService: _lookupServiceFor('reader'),
+    );
+
+    final colors = ReaderColors.fromTheme(ReadingPageTheme.dark);
+    expect(
+      find.byWidgetPredicate(
+        (widget) => widget is ColoredBox && widget.color == colors.background,
+      ),
+      findsOneWidget,
+    );
+
+    await _tapWord(tester, 'reader');
+    final popover = find.descendant(
+      of: find.byType(StudyWordPopover),
+      matching: find.byType(Container),
+    );
+    final container = tester.widget<Container>(popover.first);
+    expect((container.decoration! as BoxDecoration).color, colors.panel);
+  });
+
+  testWidgets('深色阅读设置弹窗使用高对比度阅读配色', (tester) async {
+    final reading = await _createReading();
+    await reading.updateSettings(
+      reading.settings.copyWith(pageTheme: ReadingPageTheme.dark),
+    );
+    final article = await reading.importText(
+      content: 'A reader opened the window.',
+      title: 'Dark settings',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    await tester.tap(find.byKey(const ValueKey('reading-settings-button')));
+    await tester.pumpAndSettle();
+    final dialog = find.byType(AlertDialog);
+    expect(dialog, findsOneWidget);
+    final theme = Theme.of(tester.element(dialog));
+    final colors = ReaderColors.fromTheme(ReadingPageTheme.dark);
+    expect(theme.colorScheme.surface, colors.panel);
+    expect(theme.textTheme.bodyMedium?.color, colors.text);
+    final chipLabelColors = tester
+        .widgetList<ChoiceChip>(find.byType(ChoiceChip))
+        .map((chip) => (chip.label as Text).style?.color)
+        .toList();
+    expect(chipLabelColors, isNotEmpty);
+    expect(
+      chipLabelColors.every(
+        (color) => color == colors.text || color == colors.accent,
+      ),
+      isTrue,
+    );
+  });
+
+  testWidgets('同一文章正文更新后阅读器重新切分段落并刷新', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      content: 'Old first paragraph.\n\nOld second paragraph.',
+      title: 'Editable reader',
+    );
+    await reading.openArticle(article.id);
+    await tester.pumpWidget(_wrap(reading));
+    await tester.pumpAndSettle();
+    expect(find.text('Old first paragraph.'), findsOneWidget);
+
+    await reading.updateArticle(
+      id: article.id,
+      title: article.title,
+      content: 'New first paragraph.\n\nNew second paragraph.',
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('New first paragraph.'), findsOneWidget);
+    expect(find.text('New second paragraph.'), findsOneWidget);
+    expect(find.text('Old first paragraph.'), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('重复单词选区按鼠标落点记录第二个匹配偏移', (tester) async {
+    final reading = await _createReading();
+    const content = 'A reader reads. A reader returns.';
+    final article = await reading.importText(
+      content: content,
+      title: 'Repeated selection',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    final sentence = find.byWidgetPredicate(
+      (widget) => widget is InteractiveSentenceText && widget.text == content,
+    );
+    final textFinder = find.descendant(
+      of: sentence,
+      matching: find.byType(Text),
+    );
+    final richTextFinder = find.descendant(
+      of: textFinder,
+      matching: find.byType(RichText),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(richTextFinder);
+    final plainText = paragraph.text.toPlainText();
+    final first = plainText.indexOf('reader');
+    final second = plainText.indexOf('reader', first + 1);
+    expect(second, greaterThan(first));
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: second, extentOffset: second + 'reader'.length),
+    );
+    expect(boxes, isNotEmpty);
+    final secondCenter = paragraph.localToGlobal(boxes.first.toRect().center);
+    final selectionArea = tester.widget<SelectionArea>(
+      find.byType(SelectionArea).first,
+    );
+    selectionArea.onSelectionChanged!(
+      const SelectedContent(plainText: 'reader'),
+    );
+    await tester.pump();
+    final listener = tester.widget<Listener>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('reading-paragraph-0')),
+            matching: find.byType(Listener),
+          )
+          .first,
+    );
+    listener.onPointerUp!(PointerUpEvent(pointer: 1, position: secondCenter));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(ReadingSelectionToolbar), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('reading-selection-highlight')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('柔黄'), warnIfMissed: false);
+    await tester.pumpAndSettle();
+
+    final annotation = reading.activeAnnotations.single;
+    expect(annotation.selectedText, 'reader');
+    expect(annotation.startOffset, second);
+    expect(annotation.endOffset, second + 'reader'.length);
+  });
+
+  testWidgets('按段落索引精准跳转并保持目标段落在视口内', (tester) async {
+    final reading = await _createReading();
+    final content = List.generate(
+      100,
+      (index) =>
+          'Paragraph $index contains enough text to create a tall item. '
+          'It has another sentence so the list can scroll precisely.',
+    ).join('\n\n');
+    final article = await reading.importText(
+      content: content,
+      title: 'Long reader',
+    );
+    await reading.openArticle(article.id, paragraphIndex: 60);
+    await _pumpReader(tester, reading, article);
+
+    final target = find.byKey(const ValueKey('reading-paragraph-60'));
+    expect(target, findsOneWidget);
+    final targetRect = tester.getRect(target);
+    final viewportRect = tester.getRect(find.byType(ScrollablePositionedList));
+    expect(targetRect.top, greaterThanOrEqualTo(viewportRect.top - 1));
+    expect(targetRect.top, lessThan(viewportRect.bottom));
+  });
+
+  testWidgets('桌面端滚动条可拖动并更新阅读位置', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final reading = await _createReading();
+    final content = List.generate(
+      100,
+      (index) =>
+          'Paragraph $index contains enough text to create a tall item. '
+          'It has another sentence so the list can scroll precisely.',
+    ).join('\n\n');
+    final article = await reading.importText(
+      content: content,
+      title: 'Interactive scrollbar',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    final scrollbarFinder = find.byType(Scrollbar);
+    expect(scrollbarFinder, findsOneWidget);
+    final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
+    expect(scrollbar.controller, isNotNull);
+    final controller = scrollbar.controller!;
+    expect(controller.hasClients, isTrue);
+
+    final scrollbarRect = tester.getRect(scrollbarFinder);
+    final beforeOffset = controller.offset;
+    final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
+    addTearDown(mouse.removePointer);
+    await mouse.addPointer(location: const Offset(2, 2));
+    await mouse.moveTo(Offset(scrollbarRect.right - 4, scrollbarRect.top + 12));
+    await tester.pumpAndSettle();
+    await mouse.down(Offset(scrollbarRect.right - 4, scrollbarRect.top + 12));
+    await mouse.moveTo(
+      Offset(scrollbarRect.right - 4, scrollbarRect.top + 220),
+    );
+    await mouse.up();
+    await tester.pumpAndSettle();
+
+    expect(controller.offset, greaterThan(beforeOffset));
+    expect(find.byKey(const ValueKey('reading-paragraph-0')), findsNothing);
+  });
+
+  testWidgets('销毁阅读器会保存防抖期内的最新进度', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+    final reading = await _createReading();
+    final content = List.generate(
+      100,
+      (index) =>
+          'Paragraph $index contains enough text to create a tall item. '
+          'It has another sentence so the list can scroll precisely.',
+    ).join('\n\n');
+    final article = await reading.importText(
+      content: content,
+      title: 'Dispose progress',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    final scrollbarFinder = find.byType(Scrollbar);
+    final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
+    scrollbar.controller!.jumpTo(1200);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 16));
+    expect(scrollbar.controller!.offset, greaterThan(0));
+
+    await tester.pumpWidget(const SizedBox.shrink());
+    await tester.pumpAndSettle();
+
+    expect(reading.activeProgress, isNotNull);
+    expect(reading.activeProgress!.paragraphIndex, greaterThan(0));
+    expect(reading.activeProgress!.percent, greaterThan(0));
+  });
+
+  testWidgets('桌面快捷键支持字号、段落导航与篇内搜索', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      content:
+          'First paragraph has readable text.\n\n'
+          'Second paragraph has more readable text.\n\n'
+          'Third paragraph contains the search target.',
+      title: 'Shortcuts',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    await _controlShortcut(tester, LogicalKeyboardKey.equal);
+    expect(reading.settings.fontSize, 18);
+    await _controlShortcut(tester, LogicalKeyboardKey.minus);
+    expect(reading.settings.fontSize, 17);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyJ);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reading-paragraph-1')), findsOneWidget);
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyK);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reading-paragraph-0')), findsOneWidget);
+
+    await _controlShortcut(tester, LogicalKeyboardKey.keyF);
+    final searchField = find.byKey(const ValueKey('reading-search-field'));
+    expect(searchField, findsOneWidget);
+    await tester.enterText(searchField, 'search target');
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reading-paragraph-2')), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(searchField, findsNothing);
+  });
+
+  testWidgets('右侧精读栏替代底部弹窗并回显缓存分析与导读', (tester) async {
+    final ai = _FakeReadingAiService();
+    final reading = await _createReading(readingAiService: ai);
+    final article = await reading.importText(
+      title: 'Docked reader',
+      content: 'A reader opened the window.\n\nAnother paragraph follows.',
+    );
+    await reading.openArticle(article.id);
+    await reading.analyzeSentence('A reader opened the window.');
+    await reading.translateText('A reader opened the window.');
+    await _pumpReader(tester, reading, article);
+
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadingToolsPanel), findsOneWidget);
+    expect(find.byType(BottomSheet), findsNothing);
+    expect(tester.getSize(find.byType(ReadingToolsPanel)).width, 380);
+    expect(find.text('精读分析'), findsOneWidget);
+    expect(find.text('分析：A reader opened the window.'), findsOneWidget);
+    expect(find.text('译文：A reader opened the window.'), findsOneWidget);
+
+    await tester.tap(find.text('导读 & 自测'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reading-generate-guide')));
+    await tester.pumpAndSettle();
+    expect(find.text('第一段介绍阅读场景。'), findsOneWidget);
+    expect(find.text('opened the window'), findsOneWidget);
+    expect(ai.guideCalls, 1);
+
+    await tester.tap(find.byKey(const ValueKey('reading-tools-close')));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadingToolsPanel), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('导读 & 自测'));
+    await tester.pumpAndSettle();
+    expect(find.text('第一段介绍阅读场景。'), findsOneWidget);
+    expect(ai.guideCalls, 1);
+    await tester.tap(find.text('精读分析'));
+    await tester.pumpAndSettle();
+    expect(find.text('译文：A reader opened the window.'), findsOneWidget);
+    expect(find.text('分析：A reader opened the window.'), findsOneWidget);
+  });
+
+  testWidgets('双语开关按可见段落翻译且关闭后保留缓存', (tester) async {
+    final ai = _FakeReadingAiService();
+    final reading = await _createReading(readingAiService: ai);
+    final article = await reading.importText(
+      title: 'Bilingual reader',
+      content: 'A reader opened the window.\n\nAnother paragraph follows.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-bilingual')));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 349));
+    expect(reading.settings.bilingualMode, isTrue);
+    expect(ai.translateCalls, 0);
+    await tester.pump(const Duration(milliseconds: 1));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reading-paragraph-translation-0')),
+        matching: find.text('译文：A reader opened the window.'),
+      ),
+      findsOneWidget,
+    );
+    final callsAfterFirstVisible = ai.translateCalls;
+    expect(callsAfterFirstVisible, greaterThanOrEqualTo(1));
+
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-bilingual')));
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('reading-paragraph-translation-0')),
+      findsNothing,
+    );
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-bilingual')));
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('reading-paragraph-translation-0')),
+        matching: find.text('译文：A reader opened the window.'),
+      ),
+      findsOneWidget,
+    );
+    expect(ai.translateCalls, callsAfterFirstVisible);
+  });
+
+  testWidgets('全文朗读控制条可停止且返回文章库立即中断', (tester) async {
+    final reading = await _createReading();
+    final tts = _FakeReadingTtsService();
+    final article = await reading.importText(
+      content: 'First sentence. Second sentence.\n\nAnother paragraph.',
+      title: 'Listening reader',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article, ttsService: tts);
+
+    await tester.tap(find.byKey(const ValueKey('reading-read-all')));
+    await tester.pumpAndSettle();
+
+    expect(
+      find.byKey(const ValueKey('reading-tts-play-pause')),
+      findsOneWidget,
+    );
+    expect(find.byKey(const ValueKey('reading-tts-stop')), findsOneWidget);
+    expect(tts.calls, ['First sentence.']);
+    expect(
+      find.byWidgetPredicate(
+        (widget) =>
+            widget is InteractiveSentenceText &&
+            widget.speechHighlightQuery == 'First sentence.',
+      ),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('reading-tts-stop')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('reading-tts-stop')), findsNothing);
+    expect(tts.stopCalls, greaterThanOrEqualTo(1));
+
+    await tester.tap(find.byKey(const ValueKey('reading-read-all')));
+    await tester.pumpAndSettle();
+    expect(tts.calls, hasLength(2));
+    await tester.tap(find.byTooltip('返回文章库'));
+    await tester.pumpAndSettle();
+    expect(reading.hasActiveArticle, isFalse);
+    expect(tts.stopCalls, greaterThanOrEqualTo(2));
+  });
+}

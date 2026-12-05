@@ -1,0 +1,50 @@
+[
+  {
+    "id": "cet4-morning",
+    "title": "A Small Habit for a Better Morning",
+    "file": "cet4-morning.md",
+    "difficulty": "elementary",
+    "folder": "示范文章",
+    "tags": ["四级", "生活", "习惯"]
+  },
+  {
+    "id": "cet6-attention",
+    "title": "The Real Cost of Constant Notifications",
+    "file": "cet6-attention.md",
+    "difficulty": "intermediate",
+    "folder": "示范文章",
+    "tags": ["六级", "科技", "心理"]
+  },
+  {
+    "id": "kaoyan-cities",
+    "title": "Why Walkable Cities Matter",
+    "file": "kaoyan-cities.md",
+    "difficulty": "advanced",
+    "folder": "示范文章",
+    "tags": ["考研", "城市", "社会"]
+  },
+  {
+    "id": "ielts-oceans",
+    "title": "Listening to the Ocean",
+    "file": "ielts-oceans.md",
+    "difficulty": "advanced",
+    "folder": "示范文章",
+    "tags": ["雅思", "环境", "科学"]
+  },
+  {
+    "id": "science-sleep",
+    "title": "What Sleep Builds in the Brain",
+    "file": "science-sleep.md",
+    "difficulty": "intermediate",
+    "folder": "示范文章",
+    "tags": ["科普", "健康", "脑科学"]
+  },
+  {
+    "id": "culture-museums",
+    "title": "The Museum as a Public Conversation",
+    "file": "culture-museums.md",
+    "difficulty": "expert",
+    "folder": "示范文章",
+    "tags": ["文化", "艺术", "论述"]
+  }
+]

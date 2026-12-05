@@ -1,0 +1,19 @@
+{
+  "units": {
+    "cloze": {
+      "questionPatches": {
+        "2": {
+          "stem": "",
+          "options": [
+            {"label": "A", "text": "Emphasize"},
+            {"label": "B", "text": "Identify"},
+            {"label": "C", "text": "Assess"},
+            {"label": "D", "text": "Explain"}
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        }
+      }
+    }
+  }
+}

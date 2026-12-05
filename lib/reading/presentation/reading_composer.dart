@@ -1,0 +1,346 @@
+import 'dart:convert';
+
+import 'package:file_selector/file_selector.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
+import 'package:provider/provider.dart';
+
+import '../application/reading_controller.dart';
+import '../domain/models.dart';
+import '../domain/text_utils.dart';
+import '../services/document_import_service.dart';
+import '../../theme.dart';
+import 'article_import_preview_dialog.dart';
+
+const int maxLocalReadingFileBytes = 50 * 1024 * 1024;
+
+void validateLocalReadingFileSize(int byteLength) {
+  if (byteLength > maxLocalReadingFileBytes) {
+    throw ArgumentError('文件超过 50MB，请拆分后再导入，避免内存不足。');
+  }
+}
+
+class ReadingComposer extends StatefulWidget {
+  const ReadingComposer({super.key});
+
+  @override
+  State<ReadingComposer> createState() => _ReadingComposerState();
+}
+
+class _ReadingComposerState extends State<ReadingComposer> {
+  final _controller = TextEditingController();
+  final _documentImportService = DocumentImportService();
+  XFile? _localFile;
+  bool _loading = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _controller.dispose();
+    super.dispose();
+  }
+
+  bool get _looksLikeUrl {
+    final value = _controller.text.trim();
+    return value.startsWith('http://') ||
+        value.startsWith('https://') ||
+        RegExp(r'^[\w-]+(\.[\w-]+)+(?:/.*)?$').hasMatch(value);
+  }
+
+  bool get _canSubmit =>
+      !_loading && (_localFile != null || _controller.text.trim().isNotEmpty);
+
+  Future<void> _pickFile() async {
+    try {
+      final file = await openFile(
+        acceptedTypeGroups: const [
+          XTypeGroup(
+            label: '阅读文档',
+            extensions: ['txt', 'md', 'markdown', 'epub', 'pdf'],
+          ),
+        ],
+      );
+      if (file == null || !mounted) return;
+      setState(() {
+        _localFile = file;
+        _controller.clear();
+        _error = null;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '无法打开文件选择器：$error');
+    }
+  }
+
+  Future<void> _submit() async {
+    if (!_canSubmit) return;
+    final reading = context.read<ReadingController>();
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final local = _localFile;
+      if (local != null) {
+        validateLocalReadingFileSize(await local.length());
+        final sourceType = sourceTypeForFileName(local.name);
+        final String content;
+        final String title;
+        final List<String> warnings;
+        if (sourceType == ReadingSourceType.epub) {
+          final extracted = await _documentImportService.extractEpub(
+            await local.readAsBytes(),
+          );
+          content = extracted.content;
+          title = extracted.title;
+          warnings = extracted.warnings;
+        } else if (sourceType == ReadingSourceType.pdf) {
+          final extracted = await _documentImportService.extractPdf(
+            await local.readAsBytes(),
+          );
+          content = extracted.content;
+          title = p.basenameWithoutExtension(local.name);
+          warnings = extracted.warnings;
+        } else {
+          content = await local.readAsString(encoding: utf8);
+          title = p.basenameWithoutExtension(local.name);
+          warnings = const [];
+        }
+        final preview = await reading.previewContent(
+          content: content,
+          title: title,
+          sourceType: sourceType,
+          sourceName: local.name,
+          warnings: warnings,
+        );
+        if (!mounted) return;
+        final result = await showArticleImportPreviewDialog(context, preview);
+        if (!mounted || result.action == ArticleImportAction.cancel) return;
+        if (result.action == ArticleImportAction.openExisting) {
+          final duplicate = preview.duplicate;
+          if (duplicate != null) await reading.openArticle(duplicate.id);
+        } else {
+          final article = await reading.importPreview(
+            preview,
+            title: result.title,
+            content: result.content,
+          );
+          await reading.openArticle(article.id);
+        }
+      } else {
+        final raw = _controller.text.trim();
+        if (_looksLikeUrl) {
+          final preview = await reading.previewWebArticle(raw);
+          if (!mounted) return;
+          final result = await showArticleImportPreviewDialog(context, preview);
+          if (!mounted || result.action == ArticleImportAction.cancel) return;
+          if (result.action == ArticleImportAction.openExisting) {
+            final duplicate = preview.duplicate;
+            if (duplicate != null) await reading.openArticle(duplicate.id);
+          } else {
+            final article = await reading.importPreview(
+              preview,
+              title: result.title,
+              content: result.content,
+            );
+            await reading.openArticle(article.id);
+          }
+        } else {
+          final article = await reading.importText(content: raw);
+          await reading.openArticle(article.id);
+        }
+      }
+    } catch (error) {
+      if (!mounted) return;
+      setState(() => _error = '$error');
+    } finally {
+      if (mounted) setState(() => _loading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final local = _localFile;
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white,
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(color: const Color(0xFFDEDCC4)),
+        boxShadow: const [
+          BoxShadow(
+            color: Color(0x0A000000),
+            blurRadius: 10,
+            offset: Offset(0, 3),
+          ),
+        ],
+      ),
+      padding: const EdgeInsets.fromLTRB(14, 6, 12, 10),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          if (local != null)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: _LocalFileChip(
+                  fileName: local.name,
+                  onClear: () => setState(() => _localFile = null),
+                ),
+              ),
+            ),
+          TextField(
+            key: const ValueKey('reading-composer-field'),
+            controller: _controller,
+            minLines: 1,
+            maxLines: 4,
+            textInputAction: TextInputAction.done,
+            onChanged: (_) => setState(() {}),
+            style: const TextStyle(fontSize: 14.5, color: AppColors.ink),
+            decoration: InputDecoration(
+              border: InputBorder.none,
+              isDense: true,
+              contentPadding: const EdgeInsets.symmetric(vertical: 11),
+              hintText: local != null
+                  ? '已选择本地文档，点「开始导入」后可编辑标题并删除噪音段落…'
+                  : '粘贴文章链接 / 英文正文，或选择 TXT / Markdown / EPUB / PDF…',
+              hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
+            ),
+          ),
+          if (_error != null) ...[
+            const SizedBox(height: 4),
+            Text(
+              _error!,
+              style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
+            ),
+          ],
+          const SizedBox(height: 6),
+          Row(
+            children: [
+              IconButton(
+                tooltip: '选择本地 TXT / Markdown / EPUB / PDF',
+                onPressed: _loading ? null : _pickFile,
+                icon: const Icon(Icons.add, size: 20, color: AppColors.inkSoft),
+                constraints: const BoxConstraints.tightFor(
+                  width: 34,
+                  height: 34,
+                ),
+                padding: EdgeInsets.zero,
+              ),
+              const SizedBox(width: 4),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                decoration: BoxDecoration(
+                  color: AppColors.panelTint,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      _looksLikeUrl ? Icons.link : Icons.text_fields,
+                      size: 13,
+                      color: AppColors.inkSoft,
+                    ),
+                    const SizedBox(width: 5),
+                    Text(
+                      _looksLikeUrl ? '识别为文章链接' : '链接 / 正文自动识别',
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.inkSoft,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Spacer(),
+              const Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
+              const SizedBox(width: 5),
+              const Text(
+                '保存到本机',
+                style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+              ),
+              const SizedBox(width: 12),
+              FilledButton.icon(
+                key: const ValueKey('reading-composer-submit'),
+                onPressed: _canSubmit ? _submit : null,
+                icon: _loading
+                    ? const SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: Colors.white,
+                        ),
+                      )
+                    : const Icon(Icons.arrow_upward, size: 15),
+                label: Text(_loading ? '正在导入…' : '开始导入'),
+                style: FilledButton.styleFrom(
+                  backgroundColor: AppColors.accent,
+                  foregroundColor: Colors.white,
+                  minimumSize: const Size(0, 34),
+                  padding: const EdgeInsets.symmetric(horizontal: 14),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(9),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LocalFileChip extends StatelessWidget {
+  const _LocalFileChip({required this.fileName, required this.onClear});
+
+  final String fileName;
+  final VoidCallback onClear;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.fromLTRB(9, 5, 5, 5),
+      decoration: BoxDecoration(
+        color: AppColors.greenSoft,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: const Color(0xFFC4D39D)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const Icon(
+            Icons.description_outlined,
+            size: 14,
+            color: AppColors.greenDeep,
+          ),
+          const SizedBox(width: 6),
+          Flexible(
+            child: Text(
+              fileName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                fontSize: 11.5,
+                color: AppColors.greenDeep,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          InkWell(
+            borderRadius: BorderRadius.circular(5),
+            onTap: onClear,
+            child: const Padding(
+              padding: EdgeInsets.all(3),
+              child: Icon(Icons.close, size: 13, color: AppColors.greenDeep),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

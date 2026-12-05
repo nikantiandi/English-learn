@@ -1,0 +1,281 @@
+import 'package:bilisub_studio/practice/application/practice_controller.dart';
+import 'package:bilisub_studio/practice/data/database.dart';
+import 'package:bilisub_studio/practice/data/kaoyan_asset_repository.dart';
+import 'package:bilisub_studio/practice/data/practice_repository.dart';
+import 'package:bilisub_studio/practice/domain/clock.dart';
+import 'package:bilisub_studio/practice/domain/models.dart';
+import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
+import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
+import 'package:drift/native.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _FakeAssets implements KaoyanAssetRepository {
+  final KaoyanManifest manifest = KaoyanManifest(
+    schemaVersion: 1,
+    generatedAt: DateTime.utc(2026, 12, 1),
+    papers: const [
+      ExamPaperSummary(
+        paperId: 'english1_2024',
+        examType: ExamType.english1,
+        year: 2024,
+        title: '2024 年全国硕士研究生招生考试英语（一）',
+        paperAssetPath: 'assets/practice/kaoyan/papers/english1_2024.json',
+        sourcePdfRelPath: r'英语一\2024年考研英语一真题.pdf',
+        analysisPdfRelPath: r'英语一答案\逐年解析\2024年英语一真题解析.pdf',
+        hasAnalysisPdf: true,
+        sourceQuality: 'digital',
+        qualityNote: '原生电子排版',
+        objectiveCount: 2,
+        objectiveMaxScore: 4.0,
+        subjectiveMaxScore: 20.0,
+        units: [
+          UnitSummary(
+            unitId: 'reading_1',
+            sectionKind: SectionKind.reading,
+            title: 'Text 1',
+            questionCount: 2,
+            maxScore: 4.0,
+            isObjective: true,
+          ),
+          UnitSummary(
+            unitId: 'writing_b',
+            sectionKind: SectionKind.writingB,
+            title: 'Writing Part B',
+            questionCount: 1,
+            maxScore: 20.0,
+            isObjective: false,
+          ),
+        ],
+      ),
+    ],
+  );
+
+  final ExamPaper paper = const ExamPaper(
+    schemaVersion: 1,
+    paperId: 'english1_2024',
+    examType: ExamType.english1,
+    year: 2024,
+    title: '2024 年全国硕士研究生招生考试英语（一）',
+    sourceQuality: 'digital',
+    units: [
+      PracticeUnit(
+        unitId: 'reading_1',
+        sectionKind: SectionKind.reading,
+        title: 'Text 1',
+        directions: 'Read and answer.',
+        paragraphs: ['Sample passage paragraph.'],
+        questions: [
+          ObjectiveQuestion(
+            number: 21,
+            stem: 'Question 21?',
+            options: [
+              OptionItem(label: 'A', text: 'Opt A'),
+              OptionItem(label: 'B', text: 'Opt B'),
+            ],
+            correctOption: 'B',
+            points: 2.0,
+          ),
+          ObjectiveQuestion(
+            number: 22,
+            stem: 'Question 22?',
+            options: [
+              OptionItem(label: 'A', text: 'Opt A'),
+              OptionItem(label: 'B', text: 'Opt B'),
+            ],
+            correctOption: 'A',
+            points: 2.0,
+          ),
+        ],
+      ),
+      PracticeUnit(
+        unitId: 'writing_b',
+        sectionKind: SectionKind.writingB,
+        title: 'Writing Part B',
+        directions: 'Write an essay.',
+        paragraphs: ['52. Directions...'],
+        subjectiveItems: [
+          SubjectiveItem(
+            number: 52,
+            promptText: 'Write an essay.',
+            wordTargetMin: 160,
+            wordTargetMax: 200,
+            maxScore: 20.0,
+          ),
+        ],
+      ),
+    ],
+  );
+
+  @override
+  Future<KaoyanManifest> loadManifest() async => manifest;
+
+  @override
+  Future<ExamPaper> loadPaper(String paperAssetPath) async => paper;
+}
+
+class _FakeAiService implements PracticeAiService {
+  int explainCalls = 0;
+  int gradeCalls = 0;
+
+  @override
+  Future<String> activeModelName() async => 'fake-model';
+
+  @override
+  Future<PracticeAiResponse> explainObjective(
+    ObjectiveExplainRequest request,
+  ) async {
+    explainCalls++;
+    return PracticeAiResponse(
+      modelName: 'fake-model',
+      contentMarkdown: 'Explain #${request.questionNumber} (call $explainCalls)',
+    );
+  }
+
+  @override
+  Future<PracticeAiResponse> gradeSubjective(
+    SubjectiveGradeRequest request,
+  ) async {
+    gradeCalls++;
+    return PracticeAiResponse(
+      modelName: 'fake-model',
+      contentMarkdown: 'Graded call $gradeCalls',
+      suggestedScore: 15.5,
+    );
+  }
+
+  @override
+  void dispose() {}
+}
+
+class _FakePdfLauncher implements PdfLauncherService {
+  @override
+  bool existsPdf({required String sourceRootDir, required String relativePath}) =>
+      true;
+
+  @override
+  Future<PdfLaunchResult> openPdf({
+    required String sourceRootDir,
+    required String relativePath,
+  }) async {
+    return PdfLaunchResult(opened: true, resolvedPath: '$sourceRootDir/$relativePath');
+  }
+}
+
+void main() {
+  late PracticeDatabase db;
+  late FixedPracticeClock clock;
+  late _FakeAiService aiService;
+  late PracticeController controller;
+
+  setUp(() async {
+    db = PracticeDatabase(NativeDatabase.memory());
+    clock = FixedPracticeClock(DateTime.utc(2026, 12, 1, 9, 0));
+    aiService = _FakeAiService();
+    controller = PracticeController(
+      db: db,
+      repository: PracticeRepository(db),
+      assets: _FakeAssets(),
+      aiService: aiService,
+      pdfLauncher: _FakePdfLauncher(),
+      clock: clock,
+    );
+    await controller.init();
+  });
+
+  tearDown(() async {
+    controller.dispose();
+  });
+
+  test('full paper flow: debounced subjective save, submit, wrong book, AI cache, and score adoption', () async {
+    await controller.startFullPaper('english1_2024');
+    expect(controller.activeSession, isNotNull);
+    expect(controller.activeSession!.slices.length, 2);
+
+    await controller.selectObjectiveOption('english1_2024:21', 'reading_1', 'B');
+    await controller.selectObjectiveOption('english1_2024:22', 'reading_1', 'B'); // wrong
+
+    controller.updateSubjectiveAnswer(
+      'english1_2024:52',
+      'writing_b',
+      'My essay draft before exit.',
+    );
+
+    // Exit before 800ms debounce fires -> flushPendingSaves must persist draft!
+    await controller.exitActiveView();
+    expect(controller.activeSession, isNull);
+    expect(controller.latestDraft, isNotNull);
+
+    await controller.resumeAttempt(controller.latestDraft!.id);
+    expect(
+      controller.activeSession!.answers['english1_2024:52']?.answerText,
+      'My essay draft before exit.',
+    );
+
+    await controller.submitActiveAttempt();
+    final submitted = controller.activeSession!.attempt;
+    expect(submitted.status, AttemptStatus.submitted);
+    expect(submitted.objectiveScore, 2.0);
+    expect(submitted.correctObjectiveCount, 1);
+
+    // Wrong question 22 added to wrong book
+    expect(controller.wrongEntries.length, 1);
+    expect(controller.wrongEntries.first.questionNumber, 22);
+    expect(controller.wrongEntries.first.status, WrongEntryStatus.active);
+
+    // AI explanation caches after first call
+    final req = const ObjectiveExplainRequest(
+      questionKey: 'english1_2024:22',
+      examTitle: '2024 英语一',
+      sectionTitle: 'Text 1',
+      contextParagraphs: ['Sample passage paragraph.'],
+      questionNumber: 22,
+      stem: 'Question 22?',
+      options: [],
+      correctOption: 'A',
+      userOption: 'B',
+    );
+    await controller.requestObjectiveAiExplanation(req);
+    await controller.requestObjectiveAiExplanation(req);
+    expect(aiService.explainCalls, 1);
+
+    await controller.requestObjectiveAiExplanation(req, forceRefresh: true);
+    expect(aiService.explainCalls, 2);
+
+    // Subjective AI grading + adopt suggested score
+    final gradeReq = const SubjectiveGradeRequest(
+      questionKey: 'english1_2024:52',
+      examTitle: '2024 英语一',
+      sectionTitle: 'Writing Part B',
+      directions: 'Write an essay.',
+      promptText: '52. Directions...',
+      maxScore: 20.0,
+      userAnswer: 'My essay draft before exit.',
+    );
+    await controller.requestSubjectiveAiGrading(gradeReq);
+    expect(aiService.gradeCalls, 1);
+    await controller.adoptAiSuggestedScore('english1_2024:52', 'writing_b', 15.5, 20.0);
+    expect(controller.activeSession!.attempt.subjectiveScore, 15.5);
+    expect(controller.activeSession!.attempt.totalScore, 17.5);
+  });
+
+  test('wrong retry marks answered-correct entry as mastered and supports countdown continuation', () async {
+    await controller.startSingleUnit('english1_2024', 'reading_1');
+    await controller.selectObjectiveOption('english1_2024:21', 'reading_1', 'A'); // wrong
+    await controller.selectObjectiveOption('english1_2024:22', 'reading_1', 'B'); // wrong
+    await controller.submitActiveAttempt();
+    await controller.exitActiveView();
+
+    expect(controller.wrongEntries.length, 2);
+    await controller.startWrongRetry(controller.wrongEntries);
+    // Answer only Q21 correctly, leave Q22 unanswered
+    await controller.selectObjectiveOption('english1_2024:21', 'reading_1', 'B');
+    await controller.continueAfterTimeout();
+    expect(controller.activeSession!.attempt.timerMode, TimerMode.stopwatch);
+
+    await controller.submitActiveAttempt();
+
+    final byKey = {for (final e in controller.wrongEntries) e.questionKey: e};
+    expect(byKey['english1_2024:21']?.status, WrongEntryStatus.mastered);
+    expect(byKey['english1_2024:22']?.status, WrongEntryStatus.active);
+  });
+}

@@ -1,0 +1,379 @@
+import 'package:bilisub_studio/config.dart';
+import 'package:bilisub_studio/models.dart';
+import 'package:bilisub_studio/practice/application/practice_controller.dart';
+import 'package:bilisub_studio/practice/data/database.dart';
+import 'package:bilisub_studio/practice/data/kaoyan_asset_repository.dart';
+import 'package:bilisub_studio/practice/domain/clock.dart';
+import 'package:bilisub_studio/practice/domain/models.dart';
+import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
+import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
+import 'package:bilisub_studio/screens/settings_view.dart';
+import 'package:bilisub_studio/services/download_settings_store.dart';
+import 'package:bilisub_studio/state/app_state.dart';
+import 'package:bilisub_studio/theme.dart';
+import 'package:drift/native.dart';
+import 'package:file_selector/file_selector.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+class _FakeDownloadSettingsStore implements DownloadSettingsStore {
+  _FakeDownloadSettingsStore([this.current = const DownloadSettings()]);
+
+  DownloadSettings current;
+  final List<DownloadSettings> saved = [];
+
+  @override
+  Future<DownloadSettings> load() async => current;
+
+  @override
+  Future<DownloadSettings> save(DownloadSettings settings) async {
+    if (settings.proxyMode == ProxyMode.custom &&
+        settings.proxyUrl.trim().isEmpty) {
+      throw DownloadSettingsStoreException('自定义代理地址不能为空');
+    }
+    if (settings.cookieMode == CookieMode.file &&
+        settings.cookieFile.trim().isEmpty) {
+      throw DownloadSettingsStoreException('请选择 cookies.txt 文件');
+    }
+    current = settings;
+    saved.add(settings);
+    return current;
+  }
+}
+
+AppState _makeState(_FakeDownloadSettingsStore store) {
+  const config = AppConfig(
+    bilisubRoot: r'D:\__nonexistent_bilisub_for_test__',
+    outputDir: r'D:\__nonexistent_bilisub_for_test__\output',
+    whisperModel: 'large-v3',
+    chatModel: 'deepseek-chat',
+  );
+  final state = AppState(config, downloadSettingsStore: store);
+  state.downloadSettings = store.current;
+  state.aiModels = const AiModelSettings(
+    whisperModel: 'large-v3',
+    providers: [
+      AiProvider(
+        id: 'deepseek',
+        name: 'DeepSeek',
+        baseUrl: 'https://api.deepseek.com',
+        model: 'deepseek-chat',
+        hasKey: true,
+      ),
+    ],
+    activeProviderId: 'deepseek',
+  );
+  state.libraryLoading = false;
+  state.checkInsLoading = false;
+  return state;
+}
+
+class _MemoryPracticeAssets implements KaoyanAssetRepository {
+  @override
+  Future<KaoyanManifest> loadManifest() async => KaoyanManifest(
+    schemaVersion: 1,
+    generatedAt: DateTime.utc(2026, 12, 1),
+    papers: const [],
+  );
+
+  @override
+  Future<ExamPaper> loadPaper(String paperAssetPath) =>
+      Future.error(UnimplementedError());
+}
+
+class _MemoryPracticeAi implements PracticeAiService {
+  @override
+  Future<String> activeModelName() async => 'mock';
+
+  @override
+  Future<PracticeAiResponse> explainObjective(ObjectiveExplainRequest r) =>
+      Future.error(UnimplementedError());
+
+  @override
+  Future<PracticeAiResponse> gradeSubjective(SubjectiveGradeRequest r) =>
+      Future.error(UnimplementedError());
+
+  @override
+  void dispose() {}
+}
+
+class _MemoryPdfLauncher implements PdfLauncherService {
+  @override
+  bool existsPdf({required String sourceRootDir, required String relativePath}) =>
+      false;
+
+  @override
+  Future<PdfLaunchResult> openPdf({
+    required String sourceRootDir,
+    required String relativePath,
+  }) async => const PdfLaunchResult(opened: false);
+}
+
+Widget _wrap(AppState state, Widget child, {PracticeController? practice}) {
+  final practiceController =
+      practice ??
+      (PracticeController(
+        db: PracticeDatabase(NativeDatabase.memory()),
+        assets: _MemoryPracticeAssets(),
+        aiService: _MemoryPracticeAi(),
+        pdfLauncher: _MemoryPdfLauncher(),
+        clock: FixedPracticeClock(DateTime.utc(2026, 12, 1, 9)),
+      )..init());
+  if (practice == null) addTearDown(practiceController.dispose);
+  return MultiProvider(
+    providers: [
+      ChangeNotifierProvider<AppState>.value(value: state),
+      ChangeNotifierProvider<PracticeController>.value(
+        value: practiceController,
+      ),
+    ],
+    child: MaterialApp(
+      theme: buildAppTheme(),
+      home: Scaffold(body: child),
+    ),
+  );
+}
+
+void main() {
+  testWidgets('在基础设置中展示下载与网络卡片并支持切换代理模式与国内直连', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('下载与网络'), findsOneWidget);
+    expect(find.byKey(const ValueKey('network-bypass-cn-switch')), findsOneWidget);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-proxy-mode-custom')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-proxy-mode-custom')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('network-proxy-url-field')), findsOneWidget);
+    await tester.enterText(
+      find.byKey(const ValueKey('network-proxy-url-field')),
+      'http://127.0.0.1:7890',
+    );
+    await tester.tap(find.byKey(const ValueKey('network-proxy-save')));
+    await tester.pumpAndSettle();
+
+    expect(store.current.proxyMode, ProxyMode.custom);
+    expect(store.current.proxyUrl, 'http://127.0.0.1:7890');
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-bypass-cn-switch')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-bypass-cn-switch')));
+    await tester.pumpAndSettle();
+    expect(store.current.bypassCnDirect, isFalse);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-proxy-mode-none')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-proxy-mode-none')));
+    await tester.pumpAndSettle();
+    expect(store.current.proxyMode, ProxyMode.none);
+    expect(find.byKey(const ValueKey('network-bypass-cn-switch')), findsNothing);
+  });
+
+  testWidgets('带凭据的代理显示已保存代理认证提示', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore(
+      const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://127.0.0.1:7890',
+        hasProxyAuth: true,
+      ),
+    );
+    final state = _makeState(store);
+    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpAndSettle();
+
+    expect(find.textContaining('已保存代理认证'), findsOneWidget);
+  });
+
+  testWidgets('支持切换浏览器 Cookie 与选择 cookies.txt 文件', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        SettingsView(
+          onPickCookieFile: () async => XFile(r'D:\cookies.txt'),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-mode-browser')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-cookie-mode-browser')));
+    await tester.pumpAndSettle();
+    expect(store.current.cookieMode, CookieMode.browser);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-browser-firefox')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('network-cookie-browser-firefox')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.current.cookieBrowser, 'firefox');
+    expect(find.textContaining('Firefox'), findsWidgets);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-mode-file')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-cookie-mode-file')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-file-pick')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-cookie-file-pick')));
+    await tester.pumpAndSettle();
+
+    expect(store.current.cookieMode, CookieMode.file);
+    expect(store.current.cookieFile, r'D:\cookies.txt');
+  });
+
+  testWidgets('异步加载或重载网络配置后，代理与 Cookie 分段按钮同步更新且不覆盖未保存代理输入', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore(
+      const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://127.0.0.1:7890',
+        cookieMode: CookieMode.browser,
+        cookieBrowser: 'firefox',
+      ),
+    );
+    final state = _makeState(store);
+    // 模拟界面先于配置异步加载完成挂载（仍处于初始默认值）
+    state.downloadSettings = const DownloadSettings();
+
+    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('network-proxy-url-field')), findsNothing);
+
+    // 异步加载完成后，自定义代理输入框和浏览器芯片应同步显现
+    await state.reloadDownloadSettings();
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('network-proxy-url-field')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('network-cookie-browser-firefox')),
+      findsOneWidget,
+    );
+
+    // 在代理框里输入未保存内容后切换 Cookie 浏览器，不应丢失代理框未保存文本
+    await tester.enterText(
+      find.byKey(const ValueKey('network-proxy-url-field')),
+      'http://127.0.0.1:9999',
+    );
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-browser-chrome')),
+    );
+    await tester.tap(
+      find.byKey(const ValueKey('network-cookie-browser-chrome')),
+    );
+    await tester.pumpAndSettle();
+
+    final field = tester.widget<TextField>(
+      find.byKey(const ValueKey('network-proxy-url-field')),
+    );
+    expect(field.controller?.text, 'http://127.0.0.1:9999');
+  });
+
+  testWidgets('支持同时添加多个 cookies.txt 文件并可单独移除', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    var callCount = 0;
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        SettingsView(
+          onPickCookieFiles: () async {
+            callCount++;
+            if (callCount == 1) {
+              return [XFile(r'D:\douyin_cookies.txt')];
+            }
+            return [XFile(r'D:\youtube_cookies.txt')];
+          },
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-mode-file')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-cookie-mode-file')));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-file-pick')),
+    );
+    await tester.tap(find.byKey(const ValueKey('network-cookie-file-pick')));
+    await tester.pumpAndSettle();
+    expect(store.current.cookieFiles, [r'D:\douyin_cookies.txt']);
+
+    await tester.tap(find.byKey(const ValueKey('network-cookie-file-pick')));
+    await tester.pumpAndSettle();
+    expect(store.current.cookieFiles, [
+      r'D:\douyin_cookies.txt',
+      r'D:\youtube_cookies.txt',
+    ]);
+
+    await tester.tap(
+      find.byKey(const ValueKey('network-cookie-file-remove-0')),
+    );
+    await tester.pumpAndSettle();
+    expect(store.current.cookieFiles, [r'D:\youtube_cookies.txt']);
+  });
+
+  testWidgets('在题目练习设置中支持修改默认科目与计时方式', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    final practice = PracticeController(
+      db: PracticeDatabase(NativeDatabase.memory()),
+      assets: _MemoryPracticeAssets(),
+      aiService: _MemoryPracticeAi(),
+      pdfLauncher: _MemoryPdfLauncher(),
+      clock: FixedPracticeClock(DateTime.utc(2026, 12, 1, 9)),
+    );
+    await practice.init();
+    addTearDown(practice.dispose);
+
+    await tester.pumpWidget(_wrap(state, const SettingsView(), practice: practice));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('settings-nav-practice')));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('英语二'));
+    await tester.pumpAndSettle();
+    expect(practice.settings.defaultExamType, ExamType.english2);
+
+    await tester.tap(find.text('正计时'));
+    await tester.pumpAndSettle();
+    expect(practice.settings.defaultTimerMode, TimerMode.stopwatch);
+  });
+}

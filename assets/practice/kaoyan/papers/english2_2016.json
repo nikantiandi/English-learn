@@ -1,0 +1,1163 @@
+{
+  "schemaVersion": 1,
+  "paperId": "english2_2016",
+  "examType": "english2",
+  "year": 2016,
+  "title": "2016 年全国硕士研究生招生考试英语（二）",
+  "sourceQuality": "ocr_cleaned",
+  "units": [
+    {
+      "unitId": "cloze",
+      "sectionKind": "cloze",
+      "title": "Section I Use of English",
+      "directions": "Choose the best word(s) for each numbered blank.",
+      "paragraphs": [
+        "Section I Use of English",
+        "Directions: Read the following text. Choose the best word(s) for each numbered blank and mark A, B, C or D on the ANSWER SHEET. (lOpoints) Happy people work differently. They're more productive, more creative, and willing to take greater risks. And new research suggests that happiness might influence [[1]] firms work, too. Companies located in places with happier people invest more, according to a recent research paper. [[2]], 伍ms in happy places spend more on R&D (research and development). That's because happiness is linked to the kind of longer-term thinking [[3]] for making investments for the future. The researchers wanted to know if the [[4]] and inclination for risk-taking that come with happiness would [[5]] the way companies invested. So they compared U.S. cities' average happiness [[6]] by Gallup polling with the investment activity of publicly traded firms in those areas. [[7]] enough, fim函investment and R&D intensity were correlated with the happiness of the area in which they were [[8]]. But is it really happiness that's linked to investment, or could something else about happier cities [[9]] why 伍ms there spend more on R&D? To find out, the researchers controlled for various [[10]] that might make 伍ms more likely to invest — like size, industry, and sales — and for indicators that a place was [[11]] to live in, like growth in wages or population. The link between happiness and investment generally [[12]] even after accounting for these things. The correlation between happiness and investment was particularly strong for younger firms, which the authors [[13]] to \"less codified decision making process\" and the possible presence of ''younger and less [[14]] managers who are more likely to be influenced by sentiment.\" The relationship was [[15]] stronger in places where happiness was spread more [[16]]. Firms seem to invest more in places where most people are relatively happy, rather than in places with happiness inequality. [[17]] this doesn't prove that happiness causes firms to invest more or to take a longer-term view, the authors believe it at least [[18]] at that possibility. It's not hard to imagine that local culture and sentiment would help [[19]] how executives think about the future. \"It surely seems plausible that happy people would be more forward-thinking and creative and [[20]] R&D more than the average,\" said one researcher."
+      ],
+      "questions": [
+        {
+          "number": 1,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "why"
+            },
+            {
+              "label": "B",
+              "text": "how"
+            },
+            {
+              "label": "C",
+              "text": "where"
+            },
+            {
+              "label": "D",
+              "text": "when"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 2,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "In return"
+            },
+            {
+              "label": "B",
+              "text": "In particular"
+            },
+            {
+              "label": "C",
+              "text": "In contrast"
+            },
+            {
+              "label": "D",
+              "text": "In conclusion"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 3,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "necessary"
+            },
+            {
+              "label": "B",
+              "text": "famous"
+            },
+            {
+              "label": "C",
+              "text": "perfect"
+            },
+            {
+              "label": "D",
+              "text": "sufficient"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 4,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "individualism"
+            },
+            {
+              "label": "B",
+              "text": "realism"
+            },
+            {
+              "label": "C",
+              "text": "optimism"
+            },
+            {
+              "label": "D",
+              "text": "modernism"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 5,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "miss"
+            },
+            {
+              "label": "B",
+              "text": "echo"
+            },
+            {
+              "label": "C",
+              "text": "spoil"
+            },
+            {
+              "label": "D",
+              "text": "change"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 6,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "imagined"
+            },
+            {
+              "label": "B",
+              "text": "measured"
+            },
+            {
+              "label": "C",
+              "text": "assumed"
+            },
+            {
+              "label": "D",
+              "text": "invented"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 7,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "Sure"
+            },
+            {
+              "label": "B",
+              "text": "Odd"
+            },
+            {
+              "label": "C",
+              "text": "Unfortunate"
+            },
+            {
+              "label": "D",
+              "text": "Often"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 8,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "divided"
+            },
+            {
+              "label": "B",
+              "text": "advertised"
+            },
+            {
+              "label": "C",
+              "text": "overtaxed"
+            },
+            {
+              "label": "D",
+              "text": "headquartered"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 9,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "summarize"
+            },
+            {
+              "label": "B",
+              "text": "overstate"
+            },
+            {
+              "label": "C",
+              "text": "explain"
+            },
+            {
+              "label": "D",
+              "text": "emphasize"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 10,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "factors"
+            },
+            {
+              "label": "B",
+              "text": "stages"
+            },
+            {
+              "label": "C",
+              "text": "levels"
+            },
+            {
+              "label": "D",
+              "text": "methods"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 11,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "desirable"
+            },
+            {
+              "label": "B",
+              "text": "sociable"
+            },
+            {
+              "label": "C",
+              "text": "reliable"
+            },
+            {
+              "label": "D",
+              "text": "reputable"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 12,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "resumed"
+            },
+            {
+              "label": "B",
+              "text": "emerged"
+            },
+            {
+              "label": "C",
+              "text": "held"
+            },
+            {
+              "label": "D",
+              "text": "broke"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 13,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "assign"
+            },
+            {
+              "label": "B",
+              "text": "attribute"
+            },
+            {
+              "label": "C",
+              "text": "transfer"
+            },
+            {
+              "label": "D",
+              "text": "compare"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 14,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "serious"
+            },
+            {
+              "label": "B",
+              "text": "civilized"
+            },
+            {
+              "label": "C",
+              "text": "ambitious"
+            },
+            {
+              "label": "D",
+              "text": "experienced"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 15,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "instead"
+            },
+            {
+              "label": "B",
+              "text": "thus"
+            },
+            {
+              "label": "C",
+              "text": "also"
+            },
+            {
+              "label": "D",
+              "text": "never"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 16,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "rapidly"
+            },
+            {
+              "label": "B",
+              "text": "directly"
+            },
+            {
+              "label": "C",
+              "text": "regularly"
+            },
+            {
+              "label": "D",
+              "text": "equally"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 17,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "While"
+            },
+            {
+              "label": "B",
+              "text": "Until"
+            },
+            {
+              "label": "C",
+              "text": "After"
+            },
+            {
+              "label": "D",
+              "text": "Since"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 18,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "arrives"
+            },
+            {
+              "label": "B",
+              "text": "jumps"
+            },
+            {
+              "label": "C",
+              "text": "hints"
+            },
+            {
+              "label": "D",
+              "text": "strikes"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 19,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "share"
+            },
+            {
+              "label": "B",
+              "text": "rediscover"
+            },
+            {
+              "label": "C",
+              "text": "simplify"
+            },
+            {
+              "label": "D",
+              "text": "shape"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 20,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "pray for"
+            },
+            {
+              "label": "B",
+              "text": "lean towards"
+            },
+            {
+              "label": "C",
+              "text": "send out"
+            },
+            {
+              "label": "D",
+              "text": "give away"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        }
+      ]
+    },
+    {
+      "unitId": "reading_1",
+      "sectionKind": "reading",
+      "title": "Text 1",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "It's true that high-school coding classes aren't essential for learning computer science in college. Students without experience can catch up after a few introductory courses, said Tom Cortina, the assistant dean at Carnegie Mellon's School of Computer Science. However, Cortina said, early exposure is beneficial. When younger kids learn computer science, they learn that it's not just a confusing, endless string of letters and numbers — but a tool to build apps, or create artwork, or test hypotheses. It's not as hard for them to transform their thought processes as it is for older students. Breaking down problems into bite-sized chunks and using code to solve them becomes normal. Giving more children this training could increase the number of people interested in the field and help fill the jobs gap, Cortina said. Students also benefit from learning something about coding before they get to college, where introductory computer-science classes are packed to the brim, which can drive the less-experienced or -determined students away. The Flatiron School, where people pay to learn programming, started as one of the many coding bootcamps that's become popular for adults looking for a career change. The high-schoolers get the same curriculum, but \"we try to gear lessons toward things they're interested in,\" said Victoria Friedman, an instructor. For instance, one of the apps the students are developing suggests movies based on your mood. The students in the Flatiron class probably won't drop out of high school and build the next Facebook. Programming languages have a quick turnover, so the \"Ruby on Rails\" language they learned may not even be relevant by the time they enter the job market. But the skills they learn — how to think logically through a problem and organize the results — apply to any coding language, said Deborah Seehom, an education consultant for the state of North Carolina. Indeed, the Flatiron students might not go into IT at all. But creating a future army of coders is not the sole purpose of the classes. These kids are going to be surrounded by computers — in their pockets, in their offices, in their homes — for the rest of their lives. The younger they learn how computers think, how to 凶埜 the machine into producing what they want — the earlier they learn that they have the power to do that — the better."
+      ],
+      "questions": [
+        {
+          "number": 21,
+          "stem": "Cortina holds that early exposure to computer science makes 1t easier to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "complete future job training"
+            },
+            {
+              "label": "B",
+              "text": "remodel the way of thinking"
+            },
+            {
+              "label": "C",
+              "text": "formulate logical hypotheses"
+            },
+            {
+              "label": "D",
+              "text": "perfect artwork production"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 22,
+          "stem": "In delivering lessons for high-schoolers, Flatiron has considered their .",
+          "options": [
+            {
+              "label": "A",
+              "text": "expenence"
+            },
+            {
+              "label": "B",
+              "text": "interest"
+            },
+            {
+              "label": "C",
+              "text": "career prospects"
+            },
+            {
+              "label": "D",
+              "text": "academic backgrounds"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 23,
+          "stem": "Deborah Seehom believes that the skills learned at Flatiron will",
+          "options": [
+            {
+              "label": "A",
+              "text": "help students learn other computer languages"
+            },
+            {
+              "label": "B",
+              "text": "have to be upgraded when new technologies come"
+            },
+            {
+              "label": "C",
+              "text": "need improving when students look for jobs"
+            },
+            {
+              "label": "D",
+              "text": "enable students to make big quick money"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 24,
+          "stem": "According to the last paragraph, Flatiron students are expected to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "bring forth innovative computer technologies"
+            },
+            {
+              "label": "B",
+              "text": "stay longer in the information technology industry"
+            },
+            {
+              "label": "C",
+              "text": "become better prepared for the digitalized world"
+            },
+            {
+              "label": "D",
+              "text": "compete with a future army of programmers"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 25,
+          "stem": "The word \"coax\" (Line 4, Para. 6) is closest in meaning to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "persuade"
+            },
+            {
+              "label": "B",
+              "text": "frighten"
+            },
+            {
+              "label": "C",
+              "text": "misguide"
+            },
+            {
+              "label": "D",
+              "text": "challenge"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_2",
+      "sectionKind": "reading",
+      "title": "Text 2",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Biologists estimate that as many as 2 million lesser prairie chickens — a kind of bird living on stretching grasslands — once lent red to the often grey landscape of the midwestem and southwestern United States. But just some 22,000 birds remain today, occupying about 16% of the species' historic range. The crash was a major reason the U.S. Fish and Wildlife Service (USFWS) decided to formally list the bird as threatened. \"The lesser prairie chicken is in a desperate situation,\" said USFWS Director Daniel Ashe. Some environmentalists, however, were disappointed. They had pushed the agency to designate the bird as \"endangered,\" a status that gives federal officials greater regulatory power to crack down on threats. But Ashe and others argued that the \"threatened\" tag gave the federal government flexibility to try out new, potentially less confrontational conservation approaches. In particular, they called for forging closer collaborations with western state governments, which are often uneasy with federal action, and with the private landowners who control an estimated 95% of the prairie chicken's habitat. Under the plan, for example, the agency said it would not prosecute landowners or businesses that unintentionally kill, harm, or disturb the bird, as long as they had signed a range-wide management plan to restore prairie chicken habitat. Negotiated by USFWS and the states, the plan requires individuals and businesses that damage habitat as part of their operations to pay into a fund to replace every acre destroyed with 2 new acres of suitable habitat. The fund will also be used to compensate landowners who set aside habitat. USFWS also set an interim goal of restoring prairie chicken populations to an annual average of 67,000 birds over the next 10 years. And it gives the Western Association of Fish and Wildlife Agencies (W AFW A), a coalition of state agencies, the job of monitoring progress. Overall, the idea is to let \"states remain in the driver's seat for managing the species,\" Ashe said. Not everyone buys the win-win rhetoric. Some Congress members are trying to block the plan, and at least a dozen industry groups, four states, and three environmental groups are challenging it in federal court. Not surprisingly, industry groups and states generally argue it goes too far; enviromnentalists say it doesn't go far enough. \"The federal government is giving responsibility for managing the bird to the same industries that are pushing it to extinction,\" says biologist Jay Lininger."
+      ],
+      "questions": [
+        {
+          "number": 26,
+          "stem": "The major reason for listing the lesser prairie chicken as threatened is .",
+          "options": [
+            {
+              "label": "A",
+              "text": "its drastically decreased population"
+            },
+            {
+              "label": "B",
+              "text": "the underestimate of the grassland acreage"
+            },
+            {
+              "label": "C",
+              "text": "a desperate appeal from some biologists"
+            },
+            {
+              "label": "D",
+              "text": "the insistence of private landowners"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 27,
+          "stem": "The \"threatened\" tag disappointed some environmentalists in that it .",
+          "options": [
+            {
+              "label": "A",
+              "text": "was a give-in to governmental pressure"
+            },
+            {
+              "label": "B",
+              "text": "would involve fewer agencies in action"
+            },
+            {
+              "label": "C",
+              "text": "granted less federal regulatory power"
+            },
+            {
+              "label": "D",
+              "text": "went against conservation policies"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 28,
+          "stem": "It can be learned from Paragraph 3 that unintentional harm-doers will not be prosecuted if they",
+          "options": [
+            {
+              "label": "A",
+              "text": "agree to pay a sum for compensation"
+            },
+            {
+              "label": "B",
+              "text": "volunteer to set up an equally big habitat"
+            },
+            {
+              "label": "C",
+              "text": "offer to support the W AFW A monitoringjob"
+            },
+            {
+              "label": "D",
+              "text": "promise to raise funds for USFWS operations"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 29,
+          "stem": "According to Ashe, the leading role in managing the species is .",
+          "options": [
+            {
+              "label": "A",
+              "text": "the federal government"
+            },
+            {
+              "label": "B",
+              "text": "the wildlife agencies"
+            },
+            {
+              "label": "C",
+              "text": "the landowners"
+            },
+            {
+              "label": "D",
+              "text": "the states"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 30,
+          "stem": "Jay Lininger would most likely support .",
+          "options": [
+            {
+              "label": "A",
+              "text": "industry groups"
+            },
+            {
+              "label": "B",
+              "text": "the win-win rhetoric"
+            },
+            {
+              "label": "C",
+              "text": "environmental groups"
+            },
+            {
+              "label": "D",
+              "text": "the plan under challenge"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_3",
+      "sectionKind": "reading",
+      "title": "Text 3",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "That everyone's too busy these days is a cliche. But one specific complaint is made especially mournfully: There's never any time to read. What makes the problem thornier is that the usual time-management techniques don't seem sufficient. The web's full of articles offering tips on making time to read: \"Give up TV\" or \"Carry a book with you at all times.\" But in my experience, using such methods to free up the odd 30 minutes doesn't work. Sit down to read and the flywheel of work-related thoughts keeps spinning - or else you're so exhausted that a challenging book's the last thing you need. The modem mind, Tim Parks, a novelist and critic, writes, \"is overwhelmingly inclined toward con皿unication… It is not simply that one is interrupted; it is that one is actually inclined to interruption.\" Deep reading requires not just time, but a special kind of time which can't be obtained merely by becoming more efficient. In fact, \"becoming more efficient\" is part of the problem. Thinking of time as a resource to be maximised means you approach it instnunentally, judging any given moment as well spent only in so far as it advances progress toward some goal. Immersive reading, by contrast, depends on being willing to risk inefficiency, goallessness, even time-wasting. Try to slot it in as a to-do list item and you'll manage only goal-focused reading — useful, sometimes, but not the most fulfilling kind. \"The future comes at us like empty bottles along an unstoppable and nearly infinite conveyor belt,\" writes Gary Eberle in his book Sacred Time, and ''we feel a pressure to fill these different-sized bottles (days, hours, minutes) as they pass, for if they get by without being filled, we will have wasted them.\" No mind-set could be worse for losing yourself in a book. So what does work? Perhaps surprisingly, scheduling regular times for reading. You'd think this might fuel the efficiency mind-set, but in fact, Eberle notes, such ritualistic behaviour helps us \"step outside time's flow\" into \"soul time.\" You could limit distractions by reading only physical books, or on single-purpose e-readers. \"Carry a book with you at all times\" can actually work, too — providing you dip in often enough, so that reading becomes the default state from which you temporarily surface to take care of business, before dropping back down. On a really good day, it no longer feels as if you're \"making time to read,\" but just reading, and making time for everything else."
+      ],
+      "questions": [
+        {
+          "number": 31,
+          "stem": "The usual time-management techniques don't work because .",
+          "options": [
+            {
+              "label": "A",
+              "text": "what they can offer does not ease the modem mind"
+            },
+            {
+              "label": "B",
+              "text": "what challenging books demand is repetitive reading"
+            },
+            {
+              "label": "C",
+              "text": "what people often forget is carrying a book with them"
+            },
+            {
+              "label": "D",
+              "text": "what deep reading requires cannot be guaranteed"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 32,
+          "stem": "The \"empty bottles\" metaphor illustrates that people feel a pressure to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "update their to-do lists"
+            },
+            {
+              "label": "B",
+              "text": "make passing time fulfilling"
+            },
+            {
+              "label": "C",
+              "text": "carry their plans through"
+            },
+            {
+              "label": "D",
+              "text": "pursue carefree reading"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 33,
+          "stem": "Eberle would agree that scheduling regular times for reading helps .",
+          "options": [
+            {
+              "label": "A",
+              "text": "encourage the efficiency mind-set"
+            },
+            {
+              "label": "B",
+              "text": "develop online reading habits"
+            },
+            {
+              "label": "C",
+              "text": "promote ritualistic reading"
+            },
+            {
+              "label": "D",
+              "text": "achieve immersive reading"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 34,
+          "stem": "\"Carry a book with you at all times\" can work if .",
+          "options": [
+            {
+              "label": "A",
+              "text": "reading becomes your primary business of the day"
+            },
+            {
+              "label": "B",
+              "text": "all the daily business has been promptly dealt with"
+            },
+            {
+              "label": "C",
+              "text": "you are able to drop back to business after reading"
+            },
+            {
+              "label": "D",
+              "text": "time can be evenly split for reading and business"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 35,
+          "stem": "The best title for this text could be",
+          "options": [
+            {
+              "label": "A",
+              "text": "How to Enjoy Easy Reading"
+            },
+            {
+              "label": "B",
+              "text": "How to Find Time to Read"
+            },
+            {
+              "label": "C",
+              "text": "How to Set Reading Goals"
+            },
+            {
+              "label": "D",
+              "text": "How to Read Extensively"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_4",
+      "sectionKind": "reading",
+      "title": "Text 4",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Against a backdrop of drastic changes in economy and population structure, younger Americans are drawing a new 21st-century road map to success, a latest poll has found. Across generational lines, Americans continue to prize many of the same traditional milestones of a successful life, including getting married, having children, owning a home, and retiring in their sixties. But while young and old mostly agree on what constitutes the finish line of a fulfilling life, they off er strikingly different paths for reaching it. Young people who are still getting started in life were more likely than older adults to prioritize personal fulfillment in their work, to believe they will advance their careers most by regularly changing jobs, to favor communities with more public services and a faster pace of life, to agree that couples should be financially secure before getting married or having children, and to maintain that children are best served by two parents working outside the home, the survey found. From career to community and family, these contrasts suggest that in the aftermath of the searing Great Recession, those just starting out in life are defining priorities and expectations that will increasingly spread through virtually all aspects of American life, from consumer preferences to housing patterns to politics. Young and old converge on one key point: Overwhelming majorities of both groups said they believe it is harder for young people today to get started in life than it was for earlier generations. While younger people are somewhat more optimistic than their elders about the prospects for those starting out today, big majorities in both groups believe those \"just getting started in life\" face a tougher climb than earlier generations in reaching such signpost achievements as securing a good-paying job, starting a family, managing debt, and finding affordable housing. Pete Schneider considers the climb tougher today. Schneider, a 27-year-old auto technician from the Chicago suburbs, says he struggled to find a job after graduating from college. Even now that he is working steadily, he said, \"I can't afford to pay my monthly mortgage payments on my own, so I have to rent rooms out to people to make that happen.\" Looking back, he is struck that his parents could provide a comfortable life for their children even though neither had completed college when he was young. \"I still grew up in an upper middle-class home with parents who didn't have college degrees,\" Schneider said. \"I don't think people are capable of that anymore.\""
+      ],
+      "questions": [
+        {
+          "number": 36,
+          "stem": "One cross-generation mark of a successful life is .",
+          "options": [
+            {
+              "label": "A",
+              "text": "trying out different lifestyles"
+            },
+            {
+              "label": "B",
+              "text": "having a family with children"
+            },
+            {
+              "label": "C",
+              "text": "working beyond retirement age"
+            },
+            {
+              "label": "D",
+              "text": "setting up a profitable business"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 37,
+          "stem": "It can be learned from Paragraph 3 that young people tend to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "favor a slower life pace"
+            },
+            {
+              "label": "B",
+              "text": "hold an occupation longer"
+            },
+            {
+              "label": "C",
+              "text": "attach importance to pre-marital finance"
+            },
+            {
+              "label": "D",
+              "text": "give priority to childcare outside the home"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 38,
+          "stem": "The priorities and expectations defined by the young will .",
+          "options": [
+            {
+              "label": "A",
+              "text": "become increasingly clear"
+            },
+            {
+              "label": "B",
+              "text": "focus on materialistic issues"
+            },
+            {
+              "label": "C",
+              "text": "depend largely on political preferences"
+            },
+            {
+              "label": "D",
+              "text": "reach almost all aspects of American life"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 39,
+          "stem": "Both young and old agree that .",
+          "options": [
+            {
+              "label": "A",
+              "text": "good-paying jobs are less available"
+            },
+            {
+              "label": "B",
+              "text": "the old made more life achievements"
+            },
+            {
+              "label": "C",
+              "text": "housing loans today are easy to obtain"
+            },
+            {
+              "label": "D",
+              "text": "getting established is harder for the young"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 40,
+          "stem": "Which of the following is true about Schneider?",
+          "options": [
+            {
+              "label": "A",
+              "text": "He found a dream job after graduating from college."
+            },
+            {
+              "label": "B",
+              "text": "His parents believe working steadily is a must for success."
+            },
+            {
+              "label": "C",
+              "text": "His parents'good life has little to do with a college degree."
+            },
+            {
+              "label": "D",
+              "text": "He thinks his job as a technician quite challenging."
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "part_b",
+      "sectionKind": "partB",
+      "title": "Part B",
+      "directions": "Read the following text and answer the questions by choosing the most suitable subheading from the list A-G for each of the numbered paragraphs (41-45). There are two extra subheadings which you do not need to use. Mark your answers on the ANSWER SHEET. (10 points)",
+      "paragraphs": [],
+      "partBSubtype": "headingMatching",
+      "sequenceSlots": null,
+      "optionPool": [
+        {
+          "label": "A",
+          "text": "Be silly"
+        },
+        {
+          "label": "B",
+          "text": "Have fun"
+        },
+        {
+          "label": "C",
+          "text": "Ask for help"
+        },
+        {
+          "label": "D",
+          "text": "Express your emotions"
+        },
+        {
+          "label": "E",
+          "text": "Don't overthink it"
+        },
+        {
+          "label": "F",
+          "text": "Be easily pleased"
+        },
+        {
+          "label": "G",
+          "text": "Notice things Act Your Shoe Size, Not Your Age As adults, it seems that we are constantly pursuing happiness, often with mixed results. Yet children appear to have it down to an art — and for the most part they don't need self-help books or therapy. Instead, they look after their wellbeing instinctively, and usually more effectively than we do as grownups. Perhaps it's time to learn a few lessons from them."
+        }
+      ],
+      "questions": [
+        {
+          "number": 41,
+          "stem": "What does a child do when he's sad? He cries. When he's angry? He shouts. Scared? Probably a bit of both. As we grow up, we learn to control our emotions so they are manageable and don't dictate our behaviours, which is in many ways a good thing. But too often we take this process too far and end up suppressing emotions, especially negative ones. That's about as effective as brushing dirt under a carpet and can even make us ill. What we need to do is find a way to acknowledge and express what we feel appropriately, and then — again, like children - move on.",
+          "options": [],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 42,
+          "stem": "A couple of Christmases ago, my youngest stepdaughter, who was nine years old at the time, got a Superman T-shirt for Christmas. It cost less than a fiver but she was overjoyed, and couldn't stop talking about it. Too often we believe that a new job, bigger house or better car will be the magic silver bullet that will allow us to finally be content, but the reality is these things have very little lasting impact on our happiness levels. Instead, being grateful for small things every day is a much better way to improve wellbeing.",
+          "options": [],
+          "correctOption": "E",
+          "points": 2.0
+        },
+        {
+          "number": 43,
+          "stem": "Have you ever noticed how much children laugh? If we adults could indulge in a bit of silliness and giggling, we would reduce the stress hormones in our bodies, increase good hormones like endorphins, improve blood flow to our hearts and even have a greater chance of fighting off infection. All of which would, of course, have a positive effect on our happiness levels.",
+          "options": [],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 44,
+          "stem": "The problem with being a grownup is that there's an awful lot of serious stuff to deal with — work, mortgage payments, figuring out what to cook for dinner. But as adults we also have the luxury of being able to control our own diaries and it's important that we schedule in time to enjoy the things we love. Those things might be social, sporting, creative or completely random (dancing around the living room, anyone?) - it doesn't matter, so long as they're enjoyable, and not likely to have negative side effects, such as drinking too much alcohol or going on a wild spending spree if you're on a tight budget.",
+          "options": [],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 45,
+          "stem": "Having said all of the above, it's important to add that we shouldn't try too hard to be happy. Scientists tell us this can backfire and actually have a negative impact on our wellbeing. As the Chinese philosopher Chuang Tzu is reported to have said: \"Happiness is the absence of striving for happiness.\" And in that, once more, we need to look to the example of our children, to whom happiness is not a goal but a natural byproduct of the way they live.",
+          "options": [],
+          "correctOption": "D",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "translation",
+      "sectionKind": "translation",
+      "title": "Section III Translation",
+      "directions": "Translate into Chinese.",
+      "paragraphs": [
+        "Section III Translation",
+        "46. Directions Translate the following text into Chinese. Write your translation on the ANSWER SHEET. (15 points) The supermarket is designed to lure customers into spending as much time as possible within its doors. The reason for this is simple: The longer you stay in the store, the more stuff you'll see, and the more stuff you see, the more you'll buy. And supermarkets contain a lot of stuff. The average supermarket, according to the Food Marketing Institute, carries some 44,000 different items, and many carry tens of thousands more. The sheer volume of available choice is enough to send shoppers into a state of information overload. According to brain-scan experiments, the demands of so much decision-making quickly become too much for us. After about 40 minutes of shopping, most people stop struggling to be rationally selective, and instead begin shopping emotionally — which is the point at which we accumulate the 50 percent of stuff in our cart that we never intended buying."
+      ],
+      "subjectiveItems": [
+        {
+          "number": 46,
+          "promptText": "Section III Translation\n\n46. Directions Translate the following text into Chinese. Write your translation on the ANSWER SHEET. (15 points) The supermarket is designed to lure customers into spending as much time as possible within its doors. The reason for this is simple: The longer you stay in the store, the more stuff you'll see, and the more stuff you see, the more you'll buy. And supermarkets contain a lot of stuff. The average supermarket, according to the Food Marketing Institute, carries some 44,000 different items, and many carry tens of thousands more. The sheer volume of available choice is enough to send shoppers into a state of information overload. According to brain-scan experiments, the demands of so much decision-making quickly become too much for us. After about 40 minutes of shopping, most people stop struggling to be rationally selective, and instead begin shopping emotionally — which is the point at which we accumulate the 50 percent of stuff in our cart that we never intended buying.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 15.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_a",
+      "sectionKind": "writingA",
+      "title": "Writing Part A",
+      "directions": "Part A (Question 47, 10 points)",
+      "paragraphs": [
+        "Section IV Writing\n47. Directions: Suppose you won a translation contest and your friend, Jack, wrote an email to congratulate you and ask for advice on translation. Write him a reply to 1) thank him, and 2) give your advice. You should write about 100 words on the ANSWER SHEET. Do not use your own name. Use \"Li Ming\" instead. Do not write your address. (10 points)"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 47,
+          "promptText": "Section IV Writing\n47. Directions: Suppose you won a translation contest and your friend, Jack, wrote an email to congratulate you and ask for advice on translation. Write him a reply to 1) thank him, and 2) give your advice. You should write about 100 words on the ANSWER SHEET. Do not use your own name. Use \"Li Ming\" instead. Do not write your address. (10 points)",
+          "wordTargetMin": 90,
+          "wordTargetMax": 120,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 10.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_b",
+      "sectionKind": "writingB",
+      "title": "Writing Part B",
+      "directions": "Part B (Question 48, 15 points)",
+      "paragraphs": [
+        "48. Directions: Write an essay based on the chart below. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 150 words on the ANSWER SHEET. (15 points) 其他 培养独立能力 6% 37% 广交朋友 9赞 缓解压力 33%"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 48,
+          "promptText": "48. Directions: Write an essay based on the chart below. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 150 words on the ANSWER SHEET. (15 points) 其他 培养独立能力 6% 37% 广交朋友 9赞 缓解压力 33%",
+          "wordTargetMin": 140,
+          "wordTargetMax": 170,
+          "imageAssetPath": "assets/practice/kaoyan/images/english2_2016_writing_b.png",
+          "visualContext": "Write an essay based on the chart below. In your writing, you should\n1) interpret the chart, and\n2) give your comments.\n其他\n培养独立能力\n6%\n37%\n广交朋友\n9赞\n缓解压力\n33%\n- 14 -",
+          "maxScore": 15.0
+        }
+      ]
+    }
+  ]
+}

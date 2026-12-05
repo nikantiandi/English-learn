@@ -1,0 +1,703 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../application/reading_controller.dart';
+import '../domain/models.dart';
+import '../services/reading_markdown_exporter.dart';
+import '../../theme.dart';
+
+enum _NotebookSort { recent, occurrence }
+
+class SavedWordsView extends StatefulWidget {
+  const SavedWordsView({
+    super.key,
+    required this.onOpenContext,
+    this.markdownExporter = const ReadingMarkdownExporter(),
+  });
+
+  final void Function(ArticleListItem article, int paragraphIndex)
+  onOpenContext;
+  final ReadingMarkdownExporter markdownExporter;
+
+  @override
+  State<SavedWordsView> createState() => _SavedWordsViewState();
+}
+
+class _SavedWordsViewState extends State<SavedWordsView> {
+  final _searchController = TextEditingController();
+  String? _articleId;
+  _NotebookSort _sort = _NotebookSort.recent;
+  int _tabIndex = 0;
+  bool _exporting = false;
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final controller = context.watch<ReadingController>();
+    final query = _searchController.text.trim().toLowerCase();
+    final articles = <String, String>{
+      for (final entry in controller.savedWords)
+        entry.article.article.id: entry.article.article.title,
+      for (final entry in controller.savedAnnotations)
+        entry.article.article.id: entry.article.article.title,
+    };
+    final effectiveArticleId = articles.containsKey(_articleId)
+        ? _articleId
+        : null;
+    final words = _filterWords(
+      controller.savedWords,
+      query,
+      effectiveArticleId,
+    );
+    final annotations = _filterAnnotations(
+      controller.savedAnnotations,
+      query,
+      effectiveArticleId,
+    );
+    final phrases = annotations
+        .where((entry) => entry.annotation.kind == ReadingAnnotationKind.phrase)
+        .toList(growable: false);
+    final notes = annotations
+        .where((entry) => entry.annotation.kind == ReadingAnnotationKind.note)
+        .toList(growable: false);
+
+    return DefaultTabController(
+      length: 3,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(24, 16, 24, 22),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                _SummaryMetric(
+                  value: '${controller.savedWords.length}',
+                  label: '生词',
+                ),
+                _SummaryMetric(
+                  value:
+                      '${controller.savedAnnotations.where((entry) => entry.annotation.kind == ReadingAnnotationKind.phrase).length}',
+                  label: '短语与好句',
+                ),
+                _SummaryMetric(
+                  value:
+                      '${controller.savedAnnotations.where((entry) => entry.annotation.kind == ReadingAnnotationKind.note).length}',
+                  label: '段落笔记',
+                ),
+                const Spacer(),
+                FilledButton.tonalIcon(
+                  key: const ValueKey('reading-export-markdown'),
+                  onPressed:
+                      _exporting ||
+                          controller.savedWords.isEmpty &&
+                              controller.savedAnnotations.isEmpty
+                      ? null
+                      : () => _export(
+                          controller,
+                          effectiveArticleId,
+                          articles[effectiveArticleId],
+                        ),
+                  icon: _exporting
+                      ? const SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : const Icon(Icons.download_outlined, size: 15),
+                  label: Text(_exporting ? '正在导出…' : '导出 Markdown'),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            TextField(
+              controller: _searchController,
+              onChanged: (_) => setState(() {}),
+              decoration: const InputDecoration(
+                hintText: '搜索单词、释义、原句、笔记或文章',
+                prefixIcon: Icon(Icons.search, size: 18),
+                border: OutlineInputBorder(),
+                isDense: true,
+              ),
+            ),
+            const SizedBox(height: 10),
+            TabBar(
+              isScrollable: false,
+              labelColor: AppColors.greenDeep,
+              unselectedLabelColor: AppColors.muted,
+              indicatorColor: AppColors.green,
+              dividerColor: Colors.transparent,
+              onTap: (index) => setState(() => _tabIndex = index),
+              tabs: const [
+                Tab(text: '生词'),
+                Tab(text: '短语与好句'),
+                Tab(text: '段落笔记'),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Row(
+              children: [
+                Expanded(
+                  child: DropdownButtonFormField<String?>(
+                    initialValue: effectiveArticleId,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      labelText: '文章范围',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('全部文章'),
+                      ),
+                      for (final entry in articles.entries)
+                        DropdownMenuItem<String?>(
+                          value: entry.key,
+                          child: SizedBox(
+                            width: 260,
+                            child: Text(
+                              entry.value,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                        ),
+                    ],
+                    onChanged: (value) => setState(() => _articleId = value),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                SizedBox(
+                  width: 170,
+                  child: DropdownButtonFormField<_NotebookSort>(
+                    initialValue: _tabIndex == 0 ? _sort : _NotebookSort.recent,
+                    isDense: true,
+                    decoration: const InputDecoration(
+                      labelText: '排序',
+                      border: OutlineInputBorder(),
+                      isDense: true,
+                    ),
+                    items: [
+                      const DropdownMenuItem(
+                        value: _NotebookSort.recent,
+                        child: Text('收藏时间'),
+                      ),
+                      if (_tabIndex == 0)
+                        const DropdownMenuItem(
+                          value: _NotebookSort.occurrence,
+                          child: Text('跨文章出现频次'),
+                        ),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setState(() => _sort = value);
+                    },
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            Expanded(
+              child: TabBarView(
+                physics: const NeverScrollableScrollPhysics(),
+                children: [
+                  _EntryList(
+                    emptyTitle: words.isEmpty && controller.savedWords.isEmpty
+                        ? '还没有收藏生词'
+                        : '没有匹配的生词',
+                    emptyHint: '阅读时点击单词，选择「收藏到积累本」。',
+                    entries: words,
+                    itemBuilder: (entry) => _SavedWordCard(
+                      entry: entry,
+                      onOpen: () => widget.onOpenContext(
+                        entry.article,
+                        entry.word.paragraphIndex,
+                      ),
+                      onDelete: () => controller.deleteSavedWord(entry.word.id),
+                    ),
+                  ),
+                  _EntryList(
+                    emptyTitle:
+                        phrases.isEmpty && controller.savedAnnotations.isEmpty
+                        ? '还没有短语与好句'
+                        : '没有匹配的短语与好句',
+                    emptyHint: '选中文章中的表达，点击工具栏的收藏按钮。',
+                    entries: phrases,
+                    itemBuilder: (entry) => _SavedAnnotationCard(
+                      entry: entry,
+                      onOpen: () => widget.onOpenContext(
+                        entry.article,
+                        entry.annotation.paragraphIndex,
+                      ),
+                      onDelete: () =>
+                          controller.deleteAnnotation(entry.annotation.id),
+                    ),
+                  ),
+                  _EntryList(
+                    emptyTitle:
+                        notes.isEmpty && controller.savedAnnotations.isEmpty
+                        ? '还没有段落笔记'
+                        : '没有匹配的段落笔记',
+                    emptyHint: '在段落右侧添加笔记，记录理解和疑问。',
+                    entries: notes,
+                    itemBuilder: (entry) => _SavedAnnotationCard(
+                      entry: entry,
+                      onOpen: () => widget.onOpenContext(
+                        entry.article,
+                        entry.annotation.paragraphIndex,
+                      ),
+                      onDelete: () =>
+                          controller.deleteAnnotation(entry.annotation.id),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  List<SavedWordEntry> _filterWords(
+    List<SavedWordEntry> source,
+    String query,
+    String? articleId,
+  ) {
+    final items = source.where((entry) {
+      if (articleId != null && entry.article.article.id != articleId) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      final word = entry.word;
+      return [
+        word.lemma,
+        word.definition,
+        word.pronunciation ?? '',
+        word.contextMeaning ?? '',
+        word.note ?? '',
+        word.sentence,
+        entry.article.article.title,
+      ].join('\n').toLowerCase().contains(query);
+    }).toList();
+    items.sort((a, b) {
+      if (_sort == _NotebookSort.occurrence &&
+          a.occurrenceCount != b.occurrenceCount) {
+        return b.occurrenceCount.compareTo(a.occurrenceCount);
+      }
+      return b.word.createdAt.compareTo(a.word.createdAt);
+    });
+    return items;
+  }
+
+  List<SavedAnnotationEntry> _filterAnnotations(
+    List<SavedAnnotationEntry> source,
+    String query,
+    String? articleId,
+  ) {
+    final items = source.where((entry) {
+      if (articleId != null && entry.article.article.id != articleId) {
+        return false;
+      }
+      if (query.isEmpty) return true;
+      final annotation = entry.annotation;
+      return [
+        annotation.selectedText ?? '',
+        annotation.note ?? '',
+        annotation.meaning ?? '',
+        entry.article.article.title,
+      ].join('\n').toLowerCase().contains(query);
+    }).toList();
+    items.sort(
+      (a, b) => b.annotation.createdAt.compareTo(a.annotation.createdAt),
+    );
+    return items;
+  }
+
+  Future<void> _export(
+    ReadingController controller,
+    String? articleId,
+    String? articleTitle,
+  ) async {
+    setState(() => _exporting = true);
+    try {
+      await widget.markdownExporter.save(
+        words: controller.savedWords,
+        annotations: controller.savedAnnotations,
+        articleId: articleId,
+        articleTitle: articleTitle,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('阅读积累本已导出为 Markdown。'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('导出失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+}
+
+class _EntryList extends StatelessWidget {
+  const _EntryList({
+    required this.emptyTitle,
+    required this.emptyHint,
+    required this.entries,
+    required this.itemBuilder,
+  });
+
+  final String emptyTitle;
+  final String emptyHint;
+  final List<dynamic> entries;
+  final Widget Function(dynamic entry) itemBuilder;
+
+  @override
+  Widget build(BuildContext context) {
+    if (entries.isEmpty) {
+      return Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const Icon(Icons.bookmark_border, size: 42, color: AppColors.muted),
+            const SizedBox(height: 12),
+            Text(
+              emptyTitle,
+              style: const TextStyle(
+                fontSize: 15,
+                fontWeight: FontWeight.w600,
+                color: AppColors.ink,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              emptyHint,
+              textAlign: TextAlign.center,
+              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            ),
+          ],
+        ),
+      );
+    }
+    return ListView.separated(
+      itemCount: entries.length,
+      separatorBuilder: (_, _) => const SizedBox(height: 10),
+      itemBuilder: (context, index) => itemBuilder(entries[index]),
+    );
+  }
+}
+
+class _SummaryMetric extends StatelessWidget {
+  const _SummaryMetric({required this.value, required this.label});
+
+  final String value;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(right: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            value,
+            style: const TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 2),
+          Text(
+            label,
+            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SavedWordCard extends StatelessWidget {
+  const _SavedWordCard({
+    required this.entry,
+    required this.onOpen,
+    required this.onDelete,
+  });
+
+  final SavedWordEntry entry;
+  final VoidCallback onOpen;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final word = entry.word;
+    return Material(
+      color: AppColors.panel,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        Text(
+                          word.lemma,
+                          style: const TextStyle(
+                            fontSize: 16,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        if (word.pronunciation?.isNotEmpty == true)
+                          Text(
+                            word.pronunciation!,
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                              fontFamily: 'Consolas',
+                            ),
+                          ),
+                        _MetaText('跨 ${entry.occurrenceCount} 篇文章'),
+                      ],
+                    ),
+                    const SizedBox(height: 5),
+                    Text(
+                      word.definition,
+                      style: const TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: AppColors.inkSoft,
+                      ),
+                    ),
+                    if (word.contextMeaning?.trim().isNotEmpty == true) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        '语境义：${word.contextMeaning}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.greenDeep,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 7),
+                    Container(
+                      width: double.infinity,
+                      padding: const EdgeInsets.all(9),
+                      decoration: BoxDecoration(
+                        color: AppColors.panelTint,
+                        borderRadius: BorderRadius.circular(8),
+                      ),
+                      child: Text(
+                        word.sentence,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          height: 1.55,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ),
+                    if (word.note?.trim().isNotEmpty == true) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        '笔记：${word.note}',
+                        style: const TextStyle(
+                          fontSize: 11,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '${entry.article.article.title} · 第 ${word.paragraphIndex + 1} 段 · ${_formatDate(word.createdAt)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: '删除收藏',
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 17,
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SavedAnnotationCard extends StatelessWidget {
+  const _SavedAnnotationCard({
+    required this.entry,
+    required this.onOpen,
+    required this.onDelete,
+  });
+
+  final SavedAnnotationEntry entry;
+  final VoidCallback onOpen;
+  final VoidCallback onDelete;
+
+  @override
+  Widget build(BuildContext context) {
+    final annotation = entry.annotation;
+    final isPhrase = annotation.kind == ReadingAnnotationKind.phrase;
+    final title = isPhrase
+        ? annotation.selectedText ?? '未命名句子'
+        : annotation.note ?? '段落笔记';
+    return Material(
+      color: AppColors.panel,
+      borderRadius: BorderRadius.circular(12),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(12),
+        onTap: onOpen,
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Icon(
+                isPhrase ? Icons.format_quote : Icons.note_outlined,
+                size: 18,
+                color: AppColors.greenDeep,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      title,
+                      style: TextStyle(
+                        fontSize: isPhrase ? 14 : 12.5,
+                        height: 1.5,
+                        fontWeight: isPhrase
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    if (annotation.meaning?.trim().isNotEmpty == true) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        '释义：${annotation.meaning}',
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.greenDeep,
+                        ),
+                      ),
+                    ],
+                    if (!isPhrase &&
+                        annotation.selectedText?.isNotEmpty == true) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        annotation.selectedText!,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 11.5,
+                          height: 1.5,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 6),
+                    Text(
+                      '${entry.article.article.title} · 第 ${annotation.paragraphIndex + 1} 段 · ${_formatDate(annotation.createdAt)}',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        fontSize: 10.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              IconButton(
+                tooltip: '删除',
+                onPressed: onDelete,
+                icon: const Icon(
+                  Icons.delete_outline,
+                  size: 17,
+                  color: AppColors.muted,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _MetaText extends StatelessWidget {
+  const _MetaText(this.label);
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      decoration: BoxDecoration(
+        color: AppColors.greenSoft,
+        borderRadius: BorderRadius.circular(9),
+      ),
+      child: Text(
+        label,
+        style: const TextStyle(
+          fontSize: 10,
+          fontWeight: FontWeight.w600,
+          color: AppColors.greenDeep,
+        ),
+      ),
+    );
+  }
+}
+
+String _formatDate(DateTime value) =>
+    '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}';

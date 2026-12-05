@@ -1,0 +1,102 @@
+import 'dart:convert';
+import 'dart:io' as io;
+
+import 'package:archive/archive.dart';
+import 'package:bilisub_studio/reading/services/document_import_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+List<int> _epubBytes() {
+  final archive = Archive();
+  void add(String name, String content) {
+    final bytes = utf8.encode(content);
+    archive.addFile(ArchiveFile(name, bytes.length, bytes));
+  }
+
+  add('mimetype', 'application/epub+zip');
+  add(
+    'META-INF/container.xml',
+    '''<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>''',
+  );
+  add(
+    'OEBPS/content.opf',
+    '''<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Test EPUB Book</dc:title></metadata><manifest><item id="c1" href="chapter1.xhtml" media-type="application/xhtml+xml"/><item id="c2" href="chapter2.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/><itemref idref="c2"/></spine></package>''',
+  );
+  add(
+    'OEBPS/chapter1.xhtml',
+    '''<html><body><h1>First Chapter</h1><p>This is the first chapter body with enough English text to be extracted from the EPUB file.</p><script>noise()</script></body></html>''',
+  );
+  add(
+    'OEBPS/chapter2.xhtml',
+    '''<html><body><h2>Second Chapter</h2><p>The second chapter continues the story and should appear after the first chapter in the imported article.</p></body></html>''',
+  );
+  return ZipEncoder().encode(archive);
+}
+
+List<int> _pdfBytes({required bool compressed}) {
+  final content = compressed
+      ? io.ZLibEncoder().convert(latin1.encode(_pdfContent))
+      : latin1.encode(_pdfContent);
+  final filter = compressed ? ' /Filter /FlateDecode' : '';
+  final header = latin1.encode(
+    '%PDF-1.4\n4 0 obj\n<< /Length ${content.length}$filter >>\nstream\n',
+  );
+  final footer = latin1.encode('\nendstream\nendobj\n%%EOF');
+  return [...header, ...content, ...footer];
+}
+
+const _pdfContent = '''
+BT /F1 12 Tf 72 720 Td
+(This is a readable PDF paragraph with enough text for the lightweight extractor.) Tj
+0 -20 Td
+(A second line confirms that text positioning operators are handled correctly.) Tj
+ET
+''';
+
+void main() {
+  test('EPUB 按 spine 顺序提取 XHTML 正文与标题', () async {
+    final result = await DocumentImportService().extractEpub(_epubBytes());
+    expect(result.title, 'Test EPUB Book');
+    expect(result.content, contains('First Chapter'));
+    expect(result.content, contains('first chapter body'));
+    expect(result.content, contains('Second Chapter'));
+    expect(
+      result.content.indexOf('first chapter body'),
+      lessThan(result.content.indexOf('second chapter')),
+    );
+    expect(result.content, isNot(contains('noise')));
+  });
+
+  test('PDF 支持未压缩与 Flate 压缩文本层', () async {
+    final service = DocumentImportService();
+    final plain = await service.extractPdf(_pdfBytes(compressed: false));
+    final compressed = await service.extractPdf(_pdfBytes(compressed: true));
+    expect(plain.content, contains('readable PDF paragraph'));
+    expect(plain.content, contains('second line'));
+    expect(compressed.content, contains('readable PDF paragraph'));
+    expect(compressed.content, contains('second line'));
+  });
+
+  test('Isolate 文档解析与同步纯函数结果一致', () async {
+    final service = DocumentImportService();
+    final epubBytes = _epubBytes();
+    final syncEpub = DocumentImportService.parseEpub(epubBytes);
+    final backgroundEpub = await service.extractEpub(epubBytes);
+    expect(backgroundEpub.title, syncEpub.title);
+    expect(backgroundEpub.content, syncEpub.content);
+    expect(backgroundEpub.warnings, syncEpub.warnings);
+
+    final pdfBytes = _pdfBytes(compressed: true);
+    final syncPdf = DocumentImportService.parsePdf(pdfBytes);
+    final backgroundPdf = await service.extractPdf(pdfBytes);
+    expect(backgroundPdf.title, syncPdf.title);
+    expect(backgroundPdf.content, syncPdf.content);
+    expect(backgroundPdf.warnings, syncPdf.warnings);
+  });
+
+  test('扫描版 PDF 给出清晰提示', () async {
+    await expectLater(
+      DocumentImportService().extractPdf(latin1.encode('%PDF-1.4\n%%EOF')),
+      throwsA(isA<DocumentImportException>()),
+    );
+  });
+}

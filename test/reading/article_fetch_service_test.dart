@@ -1,0 +1,157 @@
+import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('自动补全 https 并拒绝空链接', () {
+    expect(
+      normalizeArticleUrl('example.com/article').toString(),
+      'https://example.com/article',
+    );
+    expect(
+      () => normalizeArticleUrl(''),
+      throwsA(isA<ArticleFetchException>()),
+    );
+  });
+
+  test('从 HTML 提取标题、正文并移除导航和脚本', () async {
+    final service = ArticleFetchService();
+    final article = await service.parseArticleHtml(
+      '''<html><head><title>Fallback title</title>
+      <meta property="og:title" content="A Better Title">
+      <meta name="author" content="Jane Doe">
+      <meta property="article:published_time" content="2026-12-04T09:00:00Z">
+      <meta name="description" content="A useful summary for the article."></head><body>
+      <nav>Home About Contact</nav><article>
+      <h1>A Better Title</h1>
+      <p>This is the first long paragraph with enough readable content to pass the extraction threshold. It explains the main idea clearly and naturally.</p>
+      <p>This is the second long paragraph with additional context and details. It should remain in the imported article body for the reader.</p>
+      <script>alert('noise')</script></article></body></html>''',
+      sourceUrl: 'https://example.com/article',
+    );
+    expect(article.title, 'A Better Title');
+    expect(article.author, 'Jane Doe');
+    expect(article.publishedAt, DateTime.utc(2026, 12, 4, 9));
+    expect(article.summary, 'A useful summary for the article.');
+    expect(article.content, contains('first long paragraph'));
+    expect(article.content, contains('second long paragraph'));
+    expect(article.content, isNot(contains('Home About Contact')));
+    expect(article.content, isNot(contains('alert')));
+  });
+
+  test('正文密度评分过滤推荐列表与导航噪音', () async {
+    final service = ArticleFetchService();
+    final article = await service.parseArticleHtml(
+      '''<html><head><title>Density test</title></head><body>
+      <nav>Home News Sport Subscribe Login</nav>
+      <main>
+        <article>
+          <p>This is the main article paragraph with enough readable content to be selected by the density score. It explains the subject clearly and provides useful context for learners.</p>
+          <p>Another substantial paragraph continues the article with additional evidence and a natural conclusion. The text should remain in the imported reading material.</p>
+        </article>
+        <section class="recommended">
+          <p><a href="/one">Recommended story one</a> <a href="/two">Recommended story two</a> <a href="/three">Recommended story three</a></p>
+          <p><a href="/four">More related links</a> <a href="/five">Another link</a> <a href="/six">Read more</a></p>
+        </section>
+      </main></body></html>''',
+      sourceUrl: 'https://example.com/density',
+    );
+    expect(article.content, contains('main article paragraph'));
+    expect(article.content, contains('Another substantial paragraph'));
+    expect(article.content, isNot(contains('Recommended story')));
+    expect(article.content, isNot(contains('Home News Sport')));
+  });
+
+  test('Isolate HTML 解析与同步纯函数结果一致', () async {
+    const source = '''<html><head><title>Isolate parsing</title></head>
+      <body><article>
+      <p>This is a substantial article paragraph with enough readable content to verify that background parsing preserves the complete extraction result.</p>
+      <p>A second paragraph adds more context and ensures the selected root remains stable across isolates.</p>
+      </article></body></html>''';
+    const sourceUrl = 'https://example.com/isolate';
+    final sync = ArticleFetchService.parseArticleHtmlSync(
+      source,
+      sourceUrl: sourceUrl,
+    );
+    final background = await ArticleFetchService().parseArticleHtml(
+      source,
+      sourceUrl: sourceUrl,
+    );
+    expect(background.title, sync.title);
+    expect(background.content, sync.content);
+    expect(background.sourceUrl, sync.sourceUrl);
+    expect(background.warnings, sync.warnings);
+  });
+
+  test('代理配置可生成 HttpClient findProxy 指令', () {
+    final service = ArticleFetchService();
+    expect(service.proxyForUri(Uri.parse('https://example.com')), isNull);
+    service.configureProxy(proxyUrl: 'http://127.0.0.1:7890');
+    expect(
+      service.proxyForUri(Uri.parse('https://example.com')),
+      'PROXY 127.0.0.1:7890',
+    );
+    service.configureProxy(direct: true);
+    expect(service.proxyForUri(Uri.parse('https://example.com')), 'DIRECT');
+  });
+
+  test('支持纯文本文章', () async {
+    final service = ArticleFetchService(
+      httpGet: (uri) async => const ArticleHttpResponse(
+        statusCode: 200,
+        contentType: 'text/plain',
+        body:
+            'This is a plain text article with enough content to be imported. '
+            'It has multiple sentences and provides a simple fallback for sites without HTML. '
+            'The reader can still adjust the font size, look up words and save useful context.',
+      ),
+    );
+    final article = await service.fetchArticle('example.com/article.txt');
+    expect(article.content, contains('plain text article'));
+    expect(article.sourceUrl, 'https://example.com/article.txt');
+  });
+
+  test('解析 RSS 订阅条目', () async {
+    final service = ArticleFetchService(
+      httpGet: (uri) async => const ArticleHttpResponse(
+        statusCode: 200,
+        contentType: 'application/rss+xml',
+        body: '''<?xml version="1.0"?><rss version="2.0"><channel>
+        <title>Reading Feed</title><link>https://example.com</link>
+        <item><title>First Article</title><link>https://example.com/first</link>
+        <description>First summary</description><pubDate>Fri, 04 Dec 2026</pubDate></item>
+        </channel></rss>''',
+      ),
+    );
+    final feed = await service.fetchFeed('https://example.com/feed.xml');
+    expect(feed.title, 'Reading Feed');
+    expect(feed.items, hasLength(1));
+    expect(feed.items.single.title, 'First Article');
+    expect(feed.items.single.link, 'https://example.com/first');
+  });
+
+  test('非 200 响应与过短正文会给出明确错误', () async {
+    final badStatus = ArticleFetchService(
+      httpGet: (uri) async => const ArticleHttpResponse(
+        statusCode: 404,
+        contentType: 'text/html',
+        body: '',
+      ),
+    );
+    await expectLater(
+      badStatus.fetchArticle('https://example.com/missing'),
+      throwsA(isA<ArticleFetchException>()),
+    );
+
+    final shortPage = ArticleFetchService(
+      httpGet: (uri) async => const ArticleHttpResponse(
+        statusCode: 200,
+        contentType: 'text/html',
+        body: '<html><body><article><p>Too short.</p></article></body></html>',
+      ),
+    );
+    await expectLater(
+      shortPage.fetchArticle('https://example.com/short'),
+      throwsA(isA<ArticleFetchException>()),
+    );
+  });
+}

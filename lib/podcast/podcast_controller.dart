@@ -1,0 +1,632 @@
+import 'dart:async';
+
+import 'package:flutter/foundation.dart';
+import 'package:media_kit/media_kit.dart';
+
+import '../source_identity.dart';
+import 'podcast_catalog.dart';
+import 'podcast_models.dart';
+import 'podcast_service.dart';
+import 'podcast_subscription_store.dart';
+
+abstract class PreviewAudioPlayer {
+  Stream<bool> get playingStream;
+  Stream<Duration> get positionStream;
+  Stream<Duration> get durationStream;
+  Stream<bool> get bufferingStream;
+  Stream<String> get errorStream;
+
+  Future<void> open(String url, {String? httpProxy});
+  Future<void> play();
+  Future<void> pause();
+  Future<void> seek(Duration position);
+  Future<void> stop();
+  Future<void> dispose();
+}
+
+class MediaKitPreviewAudioPlayer implements PreviewAudioPlayer {
+  MediaKitPreviewAudioPlayer() : _player = Player();
+
+  final Player _player;
+
+  @override
+  Stream<bool> get playingStream => _player.stream.playing;
+
+  @override
+  Stream<Duration> get positionStream => _player.stream.position;
+
+  @override
+  Stream<Duration> get durationStream => _player.stream.duration;
+
+  @override
+  Stream<bool> get bufferingStream => _player.stream.buffering;
+
+  @override
+  Stream<String> get errorStream => _player.stream.error;
+
+  @override
+  Future<void> open(String url, {String? httpProxy}) async {
+    final proxy = httpProxy?.trim() ?? '';
+    try {
+      final platform = _player.platform;
+      if (platform is NativePlayer) {
+        await platform.setProperty('http-proxy', proxy);
+      }
+    } catch (_) {
+      // 忽略属性设置异常，退回直接打开流。
+    }
+    await _player.open(Media(url), play: true);
+  }
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() => _player.pause();
+
+  @override
+  Future<void> seek(Duration position) => _player.seek(position);
+
+  @override
+  Future<void> stop() => _player.stop();
+
+  @override
+  Future<void> dispose() => _player.dispose();
+}
+
+class PodcastController extends ChangeNotifier {
+  PodcastController({
+    required this.service,
+    PodcastSubscriptionStore? subscriptionStore,
+    PreviewAudioPlayer Function()? playerFactory,
+  }) : _subscriptionStore = subscriptionStore ?? FilePodcastSubscriptionStore(),
+       _playerFactory = playerFactory ?? MediaKitPreviewAudioPlayer.new;
+
+  final PodcastService service;
+  final PodcastSubscriptionStore _subscriptionStore;
+  final PreviewAudioPlayer Function() _playerFactory;
+
+  PodcastCategory selectedCategory = PodcastCategory.all;
+  String searchQuery = '';
+  List<PodcastShow> searchResults = const [];
+  List<PodcastEpisode> searchEpisodeResults = const [];
+  List<String> searchTranslatedTerms = const [];
+  bool searching = false;
+  String? searchError;
+
+  List<PodcastShow> subscriptions = const [];
+  bool initialized = false;
+  final Map<String, Set<String>> _seenEpisodeGuids = {};
+  final Map<String, List<PodcastEpisode>> _subscriptionFeeds = {};
+
+  PodcastShow? activeShow;
+  List<PodcastEpisode> activeEpisodes = const [];
+  bool feedLoading = false;
+  bool feedFromCache = false;
+  String? feedError;
+
+  PodcastEpisode? previewEpisode;
+  bool previewPlaying = false;
+  bool previewBuffering = false;
+  Duration previewPosition = Duration.zero;
+  Duration previewDuration = Duration.zero;
+  String? previewError;
+
+  PreviewAudioPlayer? _player;
+  final List<StreamSubscription<dynamic>> _playerSubs = [];
+  int _feedRequestSeq = 0;
+  int _searchRequestSeq = 0;
+  int _previewSeq = 0;
+  Future<void> _previewOpenChain = Future<void>.value();
+  String? _previewProxy;
+  bool _disposed = false;
+
+  bool get isSearchActive => searchQuery.trim().isNotEmpty;
+
+  Future<void> init() async {
+    if (initialized) return;
+    try {
+      final loaded = await _subscriptionStore.load();
+      final seen = await _subscriptionStore.loadSeenEpisodes();
+      _seenEpisodeGuids
+        ..clear()
+        ..addAll(seen);
+      subscriptions = List<PodcastShow>.unmodifiable([
+        for (final sub in loaded)
+          if (sub.artworkUrl.trim().isEmpty)
+            sub.copyWith(artworkUrl: curatedArtworkForFeed(sub.feedUrl) ?? '')
+          else
+            sub,
+      ]);
+      for (final subscription in subscriptions) {
+        final cached = await service.fetchCachedFeed(subscription.feedUrl);
+        if (cached != null) {
+          _subscriptionFeeds[normalizeSourceUrl(subscription.feedUrl)] =
+              cached.episodes;
+        }
+      }
+    } catch (_) {
+      subscriptions = const [];
+    } finally {
+      initialized = true;
+      _notify();
+    }
+  }
+
+  int newEpisodeCount(String feedUrl) {
+    final key = normalizeSourceUrl(feedUrl);
+    final episodes = _subscriptionFeeds[key] ?? const <PodcastEpisode>[];
+    final seen = _seenEpisodeGuids[key] ?? const <String>{};
+    return episodes.where((episode) => !seen.contains(episode.guid)).length;
+  }
+
+  Future<void> markFeedSeen(String feedUrl) async {
+    final key = normalizeSourceUrl(feedUrl);
+    if (key.isEmpty) return;
+    final episodes = _subscriptionFeeds[key] ?? const <PodcastEpisode>[];
+    if (episodes.isEmpty) return;
+    final next = <String>{
+      ...?_seenEpisodeGuids[key],
+      for (final episode in episodes) episode.guid,
+    };
+    _seenEpisodeGuids[key] = next;
+    _notify();
+    try {
+      await _subscriptionStore.saveSeenEpisodes(_seenEpisodeGuids);
+    } catch (_) {
+      // 已见状态保留在本次会话内。
+    }
+  }
+
+  void setCategory(PodcastCategory category) {
+    if (selectedCategory == category) return;
+    selectedCategory = category;
+    _notify();
+  }
+
+  bool isSubscribed(String feedUrl) {
+    final normalized = feedUrl.trim();
+    if (normalized.isEmpty) return false;
+    return subscriptions.any((s) => s.feedUrl.trim() == normalized);
+  }
+
+  List<PodcastShow> get visibleShows {
+    if (selectedCategory == PodcastCategory.subscribed) {
+      return List<PodcastShow>.unmodifiable(subscriptions);
+    }
+
+    final merged = <PodcastShow>[...curatedPodcastShows];
+    final seenFeeds = {for (final s in curatedPodcastShows) s.feedUrl.trim()};
+    for (final sub in subscriptions) {
+      final url = sub.feedUrl.trim();
+      if (url.isNotEmpty && !seenFeeds.contains(url)) {
+        seenFeeds.add(url);
+        merged.add(sub);
+      }
+    }
+
+    if (selectedCategory == PodcastCategory.all) {
+      return List<PodcastShow>.unmodifiable(merged);
+    }
+    return List<PodcastShow>.unmodifiable(
+      merged.where((s) => s.category == selectedCategory),
+    );
+  }
+
+  Future<void> toggleSubscription(PodcastShow show) async {
+    final url = show.feedUrl.trim();
+    if (url.isEmpty) return;
+    final key = normalizeSourceUrl(url);
+    final next = List<PodcastShow>.from(subscriptions);
+    final idx = next.indexWhere((s) => s.feedUrl.trim() == url);
+    if (idx >= 0) {
+      next.removeAt(idx);
+      _seenEpisodeGuids.remove(key);
+    } else {
+      next.insert(0, show);
+      final cached = _subscriptionFeeds[key] ?? const <PodcastEpisode>[];
+      if (cached.isNotEmpty) {
+        _seenEpisodeGuids[key] = <String>{
+          for (final episode in cached) episode.guid,
+        };
+      }
+    }
+    subscriptions = List<PodcastShow>.unmodifiable(next);
+    _notify();
+    try {
+      await _subscriptionStore.save(subscriptions);
+      await _subscriptionStore.saveSeenEpisodes(_seenEpisodeGuids);
+    } catch (_) {
+      // 落盘失败时保留本次会话内状态，不打断浏览。
+    }
+  }
+
+  Future<void> search(String query) async {
+    final trimmed = query.trim();
+    searchQuery = trimmed;
+    searchError = null;
+    searchResults = const [];
+    searchEpisodeResults = const [];
+    searchTranslatedTerms = const [];
+    final seq = ++_searchRequestSeq;
+    if (trimmed.isEmpty) {
+      searching = false;
+      _notify();
+      return;
+    }
+
+    searching = true;
+    _notify();
+    PodcastSearchResult? result;
+    try {
+      result = await service.searchCatalog(trimmed);
+      if (seq != _searchRequestSeq || _disposed) return;
+      searchResults = result.shows;
+      searchEpisodeResults = result.episodes;
+      searchTranslatedTerms = result.translatedTerms;
+      searchError = null;
+    } catch (error) {
+      if (seq != _searchRequestSeq || _disposed) return;
+      searchResults = const [];
+      searchEpisodeResults = const [];
+      searchTranslatedTerms = const [];
+      searchError = '$error';
+    } finally {
+      if (seq == _searchRequestSeq && !_disposed) {
+        searching = false;
+        _notify();
+      }
+    }
+
+    if (result != null &&
+        !result.isEmpty &&
+        seq == _searchRequestSeq &&
+        !_disposed) {
+      unawaited(_enrichSearch(seq, result));
+    }
+  }
+
+  Future<void> _enrichSearch(int seq, PodcastSearchResult baseResult) async {
+    try {
+      final enriched = await service.enrichCatalog(baseResult);
+      if (seq != _searchRequestSeq || _disposed) return;
+      searchResults = enriched.shows.isEmpty
+          ? baseResult.shows
+          : enriched.shows;
+      searchEpisodeResults = enriched.episodes.isEmpty
+          ? baseResult.episodes
+          : enriched.episodes;
+      searchTranslatedTerms = enriched.translatedTerms.isEmpty
+          ? baseResult.translatedTerms
+          : enriched.translatedTerms;
+      _notify();
+    } catch (_) {
+      // 简介与中文译名属于渐进增强；失败时保留已经展示的基础搜索结果。
+    }
+  }
+
+  void clearSearch() {
+    _searchRequestSeq++;
+    searchQuery = '';
+    searchResults = const [];
+    searchEpisodeResults = const [];
+    searchTranslatedTerms = const [];
+    searching = false;
+    searchError = null;
+    _notify();
+  }
+
+  /// 打开播客节目详情与单集列表，永不跳过详情页直接生成精听。
+  Future<void> openShow(PodcastShow show, {bool forceRefresh = false}) async {
+    final seq = ++_feedRequestSeq;
+    activeShow = show;
+    if (!forceRefresh) {
+      activeEpisodes = const [];
+    }
+    feedLoading = true;
+    feedFromCache = false;
+    feedError = null;
+    _notify();
+
+    try {
+      final result = await service.fetchFeed(
+        show.feedUrl,
+        forceRefresh: forceRefresh,
+      );
+      if (seq != _feedRequestSeq || _disposed) return;
+      final fetchedDesc = result.show.description.trim();
+      final mergedDesc = !show.isCurated && fetchedDesc.isNotEmpty
+          ? fetchedDesc
+          : (show.description.isNotEmpty ? show.description : fetchedDesc);
+      final updatedShow = show.copyWith(
+        title: show.title.isNotEmpty ? show.title : result.show.title,
+        author: show.author.isNotEmpty ? show.author : result.show.author,
+        artworkUrl: show.artworkUrl.isNotEmpty
+            ? show.artworkUrl
+            : result.show.artworkUrl,
+        description: mergedDesc,
+        feedUrl: result.show.feedUrl.isNotEmpty
+            ? result.show.feedUrl
+            : show.feedUrl,
+      );
+      activeShow = updatedShow;
+      if (fetchedDesc.isNotEmpty && searchResults.isNotEmpty) {
+        final targetFeed = show.feedUrl.trim();
+        var changed = false;
+        final nextResults = [
+          for (final item in searchResults)
+            if (item.feedUrl.trim() == targetFeed &&
+                item.description.trim().isEmpty)
+              (() {
+                changed = true;
+                return item.copyWith(description: fetchedDesc);
+              })()
+            else
+              item,
+        ];
+        if (changed) {
+          searchResults = List<PodcastShow>.unmodifiable(nextResults);
+        }
+      }
+      activeEpisodes = result.episodes;
+      feedFromCache = result.fromCache;
+      feedError = null;
+      final feedKey = normalizeSourceUrl(show.feedUrl);
+      _subscriptionFeeds[feedKey] = result.episodes;
+      if (isSubscribed(show.feedUrl)) {
+        unawaited(markFeedSeen(show.feedUrl));
+      }
+    } catch (error) {
+      if (seq != _feedRequestSeq || _disposed) return;
+      final cached = await service.fetchCachedFeed(show.feedUrl);
+      if (seq != _feedRequestSeq || _disposed) return;
+      if (cached != null) {
+        activeShow = show.copyWith(
+          title: show.title.isNotEmpty ? show.title : cached.show.title,
+          author: show.author.isNotEmpty ? show.author : cached.show.author,
+          artworkUrl: show.artworkUrl.isNotEmpty
+              ? show.artworkUrl
+              : cached.show.artworkUrl,
+          description: cached.show.description.isNotEmpty
+              ? cached.show.description
+              : show.description,
+          feedUrl: cached.show.feedUrl.isNotEmpty
+              ? cached.show.feedUrl
+              : show.feedUrl,
+        );
+        activeEpisodes = cached.episodes;
+        feedFromCache = true;
+        feedError = null;
+        final feedKey = normalizeSourceUrl(show.feedUrl);
+        _subscriptionFeeds[feedKey] = cached.episodes;
+        if (isSubscribed(show.feedUrl)) {
+          unawaited(markFeedSeen(show.feedUrl));
+        }
+      } else {
+        feedError = '$error';
+      }
+    } finally {
+      if (seq == _feedRequestSeq && !_disposed) {
+        feedLoading = false;
+        _notify();
+      }
+    }
+  }
+
+  /// 解析外部 RSS / Apple Podcasts / 单音频链接：
+  /// 仅当输入为单个音频直链（kind == single_audio）时直接返回单集；播客订阅源一律进入详情与单集界面。
+  Future<PodcastEpisode?> resolveExternalUrl(String url) async {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    final seq = ++_feedRequestSeq;
+    searching = true;
+    searchError = null;
+    _notify();
+
+    try {
+      final result = await service.fetchFeed(trimmed);
+      if (seq != _feedRequestSeq || _disposed) return null;
+      if (result.isSingleAudio && result.episodes.length == 1) {
+        return result.episodes.first;
+      }
+      activeShow = result.show;
+      activeEpisodes = result.episodes;
+      feedFromCache = result.fromCache;
+      feedLoading = false;
+      feedError = null;
+      final feedKey = normalizeSourceUrl(result.show.feedUrl);
+      _subscriptionFeeds[feedKey] = result.episodes;
+      if (isSubscribed(result.show.feedUrl)) {
+        unawaited(markFeedSeen(result.show.feedUrl));
+      }
+      return null;
+    } catch (error) {
+      if (seq != _feedRequestSeq || _disposed) return null;
+      searchError = '$error';
+      return null;
+    } finally {
+      if (seq == _feedRequestSeq && !_disposed) {
+        searching = false;
+        _notify();
+      }
+    }
+  }
+
+  void closeShow() {
+    _feedRequestSeq++;
+    activeShow = null;
+    activeEpisodes = const [];
+    feedLoading = false;
+    feedFromCache = false;
+    feedError = null;
+    _notify();
+  }
+
+  PreviewAudioPlayer _ensurePlayer() {
+    final existing = _player;
+    if (existing != null) return existing;
+    final created = _playerFactory();
+    _player = created;
+    _playerSubs.addAll([
+      created.playingStream.listen((value) {
+        if (previewEpisode == null || previewBuffering) return;
+        previewPlaying = value;
+        _notify();
+      }),
+      created.positionStream.listen((value) {
+        if (previewEpisode == null) return;
+        previewPosition = value;
+        _notify();
+      }),
+      created.durationStream.listen((value) {
+        if (previewEpisode == null) return;
+        previewDuration = value;
+        _notify();
+      }),
+      created.bufferingStream.listen((value) {
+        if (previewEpisode == null) return;
+        previewBuffering = value;
+        _notify();
+      }),
+      created.errorStream.listen((value) {
+        if (value.trim().isEmpty || previewEpisode == null) return;
+        previewError = '在线试听连接失败，可直接点「生成精听」下载到本地';
+        previewPlaying = false;
+        previewBuffering = false;
+        _notify();
+      }),
+    ]);
+    return created;
+  }
+
+  Future<void> _openPreview(PodcastEpisode episode, String? httpProxy) {
+    final seq = ++_previewSeq;
+    _previewProxy = httpProxy;
+    previewEpisode = episode;
+    previewPosition = Duration.zero;
+    previewDuration = episode.duration;
+    previewError = null;
+    previewBuffering = true;
+    previewPlaying = false;
+    _notify();
+
+    final player = _ensurePlayer();
+    final operation = _previewOpenChain.then((_) async {
+      if (seq != _previewSeq || _disposed) return;
+      try {
+        await player.open(episode.audioUrl, httpProxy: httpProxy);
+        if (seq != _previewSeq || _disposed) {
+          try {
+            if (previewEpisode == null) {
+              await player.stop();
+            } else {
+              await player.pause();
+            }
+          } catch (_) {
+            // 过期请求只暂停旧流，不能停止已经切换的新试听。
+          }
+          return;
+        }
+        previewPlaying = true;
+      } catch (_) {
+        if (seq != _previewSeq || _disposed) return;
+        previewError = '在线试听连接失败，可点左侧按钮重试，或直接生成精听';
+        previewPlaying = false;
+      } finally {
+        if (seq == _previewSeq && !_disposed) {
+          previewBuffering = false;
+          _notify();
+        }
+      }
+    });
+    _previewOpenChain = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<void> togglePreview(
+    PodcastEpisode episode, {
+    String? httpProxy,
+  }) async {
+    final current = previewEpisode;
+    if (current != null &&
+        current.audioUrl == episode.audioUrl &&
+        current.guid == episode.guid) {
+      final player = _player;
+      if (player == null || previewBuffering) return;
+      if (previewError != null) {
+        await _openPreview(episode, _previewProxy);
+        return;
+      }
+      if (previewPlaying) {
+        await player.pause();
+      } else {
+        previewError = null;
+        await player.play();
+      }
+      _notify();
+      return;
+    }
+
+    await _openPreview(episode, httpProxy);
+  }
+
+  Future<void> retryPreview() async {
+    final episode = previewEpisode;
+    if (episode == null) return;
+    await _openPreview(episode, _previewProxy);
+  }
+
+  Future<void> seekPreview(Duration position) async {
+    final player = _player;
+    if (player == null) return;
+    final maxMs = previewDuration.inMilliseconds;
+    final clampedMs = maxMs > 0
+        ? position.inMilliseconds.clamp(0, maxMs)
+        : (position.inMilliseconds < 0 ? 0 : position.inMilliseconds);
+    final target = Duration(milliseconds: clampedMs);
+    previewPosition = target;
+    _notify();
+    await player.seek(target);
+  }
+
+  Future<void> skipPreviewBy(Duration delta) {
+    return seekPreview(previewPosition + delta);
+  }
+
+  Future<void> stopPreview() async {
+    final hadActive =
+        previewEpisode != null || previewPlaying || previewBuffering;
+    _previewSeq++;
+    if (!hadActive) return;
+    previewEpisode = null;
+    previewPlaying = false;
+    previewBuffering = false;
+    previewPosition = Duration.zero;
+    previewDuration = Duration.zero;
+    previewError = null;
+    _previewProxy = null;
+    _notify();
+    try {
+      await _player?.stop();
+    } catch (_) {
+      // 忽略释放时的播放器停止异常。
+    }
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    for (final sub in _playerSubs) {
+      sub.cancel().ignore();
+    }
+    _playerSubs.clear();
+    _player?.dispose().ignore();
+    _player = null;
+    super.dispose();
+  }
+}

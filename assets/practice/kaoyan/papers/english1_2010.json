@@ -1,0 +1,1226 @@
+{
+  "schemaVersion": 1,
+  "paperId": "english1_2010",
+  "examType": "english1",
+  "year": 2010,
+  "title": "2010 年全国硕士研究生招生考试英语（一）",
+  "sourceQuality": "hand_trans",
+  "units": [
+    {
+      "unitId": "cloze",
+      "sectionKind": "cloze",
+      "title": "Section I Use of English",
+      "directions": "Read the following text. Choose the best word(s) for each numbered blank and mark [A], [B], [C] or [D] on ANSWER SHEET 1. (10 points)",
+      "paragraphs": [
+        "In 1924 America's National Research Council sent two engineers to supervise a series of industrial experiments at a large telephone-parts factory called the Hawthorne Plant near Chicago. It hoped they would learn how shop-floor lighting [[1]] workers' productivity. Instead, the studies ended [[2]] giving their name to the \"Hawthorne effect\", the extremely influential idea that the very [[3]] of being experimented upon changed subjects' behavior. The idea arose because of the [[4]] behavior of the women in the Hawthorne plant. According to [[5]] of the experiments, their hourly output rose when lighting was increased, but also when it was dimmed. It did not [[6]] what was done in the experiment; [[7]] something was changed, productivity rose. A(n) [[8]] that they were being experimented upon seemed to be [[9]] to alter workers' behavior [[10]] itself. After several decades, the same data were [[11]] to econometric the analysis. The Hawthorne experiments has another surprise store. [[12]] the descriptions on record, no systematic [[13]] was found that levels of productivity were related to changes in lighting. It turns out that peculiar way of conducting the experiments may be have let to [[14]] interpretation of what happened. [[15]], lighting was always changed on a Sunday. When work started again on Monday, output [[16]] rose compared with the previous Saturday and [[17]] to rise for the next couple of days. [[18]], a comparison with data for weeks when there was no experimentation showed that output always went up on Monday, Workers [[19]] to be diligent for the first few days of the week in any case, before [[20]] a plateau and then slackening off. This suggests that the alleged \"Hawthorne effect\" is hard to pin down."
+      ],
+      "questions": [
+        {
+          "number": 1,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "affected"
+            },
+            {
+              "label": "B",
+              "text": "achieved"
+            },
+            {
+              "label": "C",
+              "text": "extracted"
+            },
+            {
+              "label": "D",
+              "text": "restored"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 2,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "at"
+            },
+            {
+              "label": "B",
+              "text": "up"
+            },
+            {
+              "label": "C",
+              "text": "with"
+            },
+            {
+              "label": "D",
+              "text": "off"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 3,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "truth"
+            },
+            {
+              "label": "B",
+              "text": "sight"
+            },
+            {
+              "label": "C",
+              "text": "act"
+            },
+            {
+              "label": "D",
+              "text": "proof"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 4,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "controversial"
+            },
+            {
+              "label": "B",
+              "text": "perplexing"
+            },
+            {
+              "label": "C",
+              "text": "mischievous"
+            },
+            {
+              "label": "D",
+              "text": "ambiguous"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 5,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "requirements"
+            },
+            {
+              "label": "B",
+              "text": "explanations"
+            },
+            {
+              "label": "C",
+              "text": "accounts"
+            },
+            {
+              "label": "D",
+              "text": "assessments"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 6,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "conclude"
+            },
+            {
+              "label": "B",
+              "text": "matter"
+            },
+            {
+              "label": "C",
+              "text": "indicate"
+            },
+            {
+              "label": "D",
+              "text": "work"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 7,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "as far as"
+            },
+            {
+              "label": "B",
+              "text": "for fear that"
+            },
+            {
+              "label": "C",
+              "text": "in case that"
+            },
+            {
+              "label": "D",
+              "text": "so long so"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 8,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "awareness"
+            },
+            {
+              "label": "B",
+              "text": "expectation"
+            },
+            {
+              "label": "C",
+              "text": "sentiment"
+            },
+            {
+              "label": "D",
+              "text": "illusion"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 9,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "suitable"
+            },
+            {
+              "label": "B",
+              "text": "excessive"
+            },
+            {
+              "label": "C",
+              "text": "enough"
+            },
+            {
+              "label": "D",
+              "text": "abundant"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 10,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "about"
+            },
+            {
+              "label": "B",
+              "text": "for"
+            },
+            {
+              "label": "C",
+              "text": "on"
+            },
+            {
+              "label": "D",
+              "text": "by"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 11,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "compared"
+            },
+            {
+              "label": "B",
+              "text": "shown"
+            },
+            {
+              "label": "C",
+              "text": "subjected"
+            },
+            {
+              "label": "D",
+              "text": "conveyed"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 12,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "Contrary to"
+            },
+            {
+              "label": "B",
+              "text": "Consistent with"
+            },
+            {
+              "label": "C",
+              "text": "Parallel with"
+            },
+            {
+              "label": "D",
+              "text": "Peculiar to"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 13,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "evidence"
+            },
+            {
+              "label": "B",
+              "text": "guidance"
+            },
+            {
+              "label": "C",
+              "text": "implication"
+            },
+            {
+              "label": "D",
+              "text": "source"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 14,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "disputable"
+            },
+            {
+              "label": "B",
+              "text": "enlightening"
+            },
+            {
+              "label": "C",
+              "text": "reliable"
+            },
+            {
+              "label": "D",
+              "text": "misleading"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 15,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "In contrast"
+            },
+            {
+              "label": "B",
+              "text": "For example"
+            },
+            {
+              "label": "C",
+              "text": "In consequence"
+            },
+            {
+              "label": "D",
+              "text": "As usual"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 16,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "duly"
+            },
+            {
+              "label": "B",
+              "text": "accidentally"
+            },
+            {
+              "label": "C",
+              "text": "unpredictably"
+            },
+            {
+              "label": "D",
+              "text": "suddenly"
+            }
+          ],
+          "correctOption": "A",
+          "points": 0.5
+        },
+        {
+          "number": 17,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "failed"
+            },
+            {
+              "label": "B",
+              "text": "ceased"
+            },
+            {
+              "label": "C",
+              "text": "started"
+            },
+            {
+              "label": "D",
+              "text": "continued"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        },
+        {
+          "number": 18,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "Therefore"
+            },
+            {
+              "label": "B",
+              "text": "Furthermore"
+            },
+            {
+              "label": "C",
+              "text": "However"
+            },
+            {
+              "label": "D",
+              "text": "Meanwhile"
+            }
+          ],
+          "correctOption": "C",
+          "points": 0.5
+        },
+        {
+          "number": 19,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "attempted"
+            },
+            {
+              "label": "B",
+              "text": "tended"
+            },
+            {
+              "label": "C",
+              "text": "chose"
+            },
+            {
+              "label": "D",
+              "text": "intended"
+            }
+          ],
+          "correctOption": "B",
+          "points": 0.5
+        },
+        {
+          "number": 20,
+          "stem": "",
+          "options": [
+            {
+              "label": "A",
+              "text": "breaking"
+            },
+            {
+              "label": "B",
+              "text": "climbing"
+            },
+            {
+              "label": "C",
+              "text": "surpassing"
+            },
+            {
+              "label": "D",
+              "text": "hitting"
+            }
+          ],
+          "correctOption": "D",
+          "points": 0.5
+        }
+      ]
+    },
+    {
+      "unitId": "reading_1",
+      "sectionKind": "reading",
+      "title": "Text 1",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Of all the changes that have taken place in English-language newspapers during the past quarter-century, perhaps the most far-reaching has been the inexorable decline in the scope and seriousness of their arts coverage. It is difficult to the point of impossibility for the average reader under the age of forty to imagine a time when high-quality arts criticism could be found in most big-city newspapers. Yet a considerable number of the most significant collections of criticism published in the 20th century consisted in large part of newspaper reviews. To read such books today is to marvel at the fact that their learned contents were once deemed suitable for publication in general-circulation dailies. We are even farther removed from the unfocused newspaper reviews published in England between the turn of the 20th century and the eve of World War II, at a time when newsprint was dirt-cheap and stylish arts criticism was considered an ornament to the publications in which it appeared. In those far-off days, it was taken for granted that the critics of major papers would write in detail and at length about the events they covered. Theirs was a serious business, and even those reviewers who wore their learning lightly, like George Bernard Shaw and Ernest Newman, could be trusted to know what they were about. These men believed in journalism as a calling, and were proud to be published in the daily press. “So few authors have brains enough or literary gift enough to keep their own end up in journalism,” Newman wrote, “that I am tempted to define ‘journalism’ as ‘a term of contempt applied by writers who are not read to writers who are.’” Unfortunately, these critics are virtually forgotten. Neville Cardus, who wrote for the Manchester Guardian from 1917 until shortly before his death in 1975, is now known solely as a writer of essays on the game of cricket. During his lifetime, though, he was also one of England’s foremost classical-music critics, a stylist so widely admired that his Autobiography (1947) became a best-seller. He was knighted in 1967, the first music critic to be so honored. Yet only one of his books is now in print, and his vast body of writings on music is unknown save to specialists. Is there any chance that Cardus’s criticism will enjoy a revival? The prospect seems remote. Journalistic tastes had changed long before his death, and postmodern readers have little use for the richly upholstered Vicwardian prose in which he specialized. Moreover, the amateur tradition in music criticism has been in headlong retreat."
+      ],
+      "questions": [
+        {
+          "number": 21,
+          "stem": "It is indicated in Paragraphs 1 and 2 that .",
+          "options": [
+            {
+              "label": "A",
+              "text": "arts criticism has disappeared from big-city newspapers"
+            },
+            {
+              "label": "B",
+              "text": "English-language newspapers used to carry more arts reviews"
+            },
+            {
+              "label": "C",
+              "text": "high-quality newspapers retain a large body of readers"
+            },
+            {
+              "label": "D",
+              "text": "young readers doubt the suitability of criticism on dailies"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 22,
+          "stem": "Newspaper reviews in England before World War II were characterized by .",
+          "options": [
+            {
+              "label": "A",
+              "text": "free themes"
+            },
+            {
+              "label": "B",
+              "text": "casual style"
+            },
+            {
+              "label": "C",
+              "text": "elaborate layout"
+            },
+            {
+              "label": "D",
+              "text": "radical viewpoints"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 23,
+          "stem": "Which of the following would Shaw and Newman most probably agree on?",
+          "options": [
+            {
+              "label": "A",
+              "text": "It is writers’ duty to fulfill journalistic goals."
+            },
+            {
+              "label": "B",
+              "text": "It is contemptible for writers to be journalists."
+            },
+            {
+              "label": "C",
+              "text": "Writers are likely to be tempted into journalism."
+            },
+            {
+              "label": "D",
+              "text": "Not all writers are capable of journalistic writing."
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 24,
+          "stem": "What can be learned about Cardus according to the last two paragraphs?",
+          "options": [
+            {
+              "label": "A",
+              "text": "His music criticism may not appeal to readers today."
+            },
+            {
+              "label": "B",
+              "text": "His reputation as a music critic has long been in dispute."
+            },
+            {
+              "label": "C",
+              "text": "His style caters largely to modern specialists."
+            },
+            {
+              "label": "D",
+              "text": "His writings fail to follow the amateur tradition."
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 25,
+          "stem": "What would be the best title for the text?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Newspapers of the Good Old Days"
+            },
+            {
+              "label": "B",
+              "text": "The Lost Horizon in Newspapers"
+            },
+            {
+              "label": "C",
+              "text": "Mournful Decline of Journalism"
+            },
+            {
+              "label": "D",
+              "text": "Prominent Critics in Memory"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_2",
+      "sectionKind": "reading",
+      "title": "Text 2",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Over the past decade, thousands of patents have been granted for what are called business methods. Amazon.com received one for its \"one-click\" online payment system. Merrill Lynch got legal protection for an asset allocation strategy. One inventor patented a technique for lifting a box. Now the nation's top patent court appears completely ready to scale back on business-method patents, which have been controversial ever since they were first authorized 10 years ago. In a move that has intellectual-property lawyers abuzz the U.S. court of Appeals for the federal circuit said it would use a particular case to conduct a broad review of business-method patents. In re Bilski, as the case is known , is \"a very big deal\", says Dennis D. Crouch of the University of Missouri School of law. It \"has the potential to eliminate an entire class of patents.\" Curbs on business-method claims would be a dramatic about-face, because it was the federal circuit itself that introduced such patents with is 1998 decision in the so-called state Street Bank case, approving a patent on a way of pooling mutual-fund assets. That ruling produced an explosion in business-method patent filings, initially by emerging internet companies trying to stake out exclusive rights to specific types of online transactions. Later, move established companies raced to add such patents to their files, if only as a defensive move against rivals that might beat them to the punch. In 2005, IBM noted in a court filing that it had been issued more than 300 business-method patents despite the fact that it questioned the legal basis for granting them. Similarly, some Wall Street investment films armed themselves with patents for financial products, even as they took positions in court cases opposing the practice. The Bilski case involves a claimed patent on a method for hedging risk in the energy market. The Federal circuit issued an unusual order stating that the case would be heard by all 12 of the court's judges, rather than a typical panel of three, and that one issue it wants to evaluate is whether it should \"reconsider\" its state street Bank ruling. The Federal Circuit's action comes in the wake of a series of recent decisions by the supreme Court that has narrowed the scope of protections for patent holders. Last April, for example the justices signaled that too many patents were being upheld for \"inventions\" that are obvious. The judges on the Federal circuit are \"reacting to the anti-patent trend at the Supreme Court\", says Harold C. Wegner, a patent attorney and professor at George Washington University Law School."
+      ],
+      "questions": [
+        {
+          "number": 26,
+          "stem": "Business-method patents have recently aroused concern because of .",
+          "options": [
+            {
+              "label": "A",
+              "text": "their limited value to business"
+            },
+            {
+              "label": "B",
+              "text": "their connection with asset allocation"
+            },
+            {
+              "label": "C",
+              "text": "the possible restriction on their granting"
+            },
+            {
+              "label": "D",
+              "text": "the controversy over authorization"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 27,
+          "stem": "Which of the following is true of the Bilski case?",
+          "options": [
+            {
+              "label": "A",
+              "text": "Its ruling complies with the court decisions."
+            },
+            {
+              "label": "B",
+              "text": "It involves a very big business transaction."
+            },
+            {
+              "label": "C",
+              "text": "It has been dismissed by the Federal Circuit."
+            },
+            {
+              "label": "D",
+              "text": "It may change the legal practices in the U.S.."
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 28,
+          "stem": "The word “about-face” (Line 1, Para 3) most probably means .",
+          "options": [
+            {
+              "label": "A",
+              "text": "loss of good will"
+            },
+            {
+              "label": "B",
+              "text": "increase of hostility"
+            },
+            {
+              "label": "C",
+              "text": "change of attitude"
+            },
+            {
+              "label": "D",
+              "text": "enhancement of dignity"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 29,
+          "stem": "We learn from the last two paragraphs that business-method patents.",
+          "options": [
+            {
+              "label": "A",
+              "text": "are immune to legal challenges"
+            },
+            {
+              "label": "B",
+              "text": "are often unnecessarily issued"
+            },
+            {
+              "label": "C",
+              "text": "lower the esteem for patent holders"
+            },
+            {
+              "label": "D",
+              "text": "increase the incidence of risks"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 30,
+          "stem": "Which of the following would be the subject of the text?",
+          "options": [
+            {
+              "label": "A",
+              "text": "A looming threat to business-method patents"
+            },
+            {
+              "label": "B",
+              "text": "Protection for business-method patent holders"
+            },
+            {
+              "label": "C",
+              "text": "A legal case regarding business-method patents"
+            },
+            {
+              "label": "D",
+              "text": "A prevailing trend against business-method patents"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_3",
+      "sectionKind": "reading",
+      "title": "Text 3",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "In his book The Tipping Point, Malcolm Gladwell argues that “social epidemics” are driven in large part by the acting of a tiny minority of special individuals, often called influentials, who are unusually informed, persuasive, or well-connected. The idea is intuitively compelling, but it doesn't explain how ideas actually spread. The supposed importance of influentials derives from a plausible-sounding but largely untested theory called the \"two- step flow of communication\": Information flows from the media to the influentials and from them to everyone else. Marketers have embraced the two-step flow because it suggests that if they can just find and influence the influentials, those selected people will do most of the work for them. The theory also seems to explain the sudden and unexpected popularity of certain looks, brands, or neighborhoods. In many such cases, a cursory search for causes finds that some small group of people was wearing, promoting, or developing whatever it is before anyone else paid attention. Anecdotal evidence of this kind fits nicely with the idea that only certain special people can drive trends. In their recent work, however, some researchers have come up with the finding that influentials have far less impact on social epidemics than is generally supposed. In fact, they don't seem to be required of all. The researchers' argument stems from a simple observing about social influence: With the exception of a few celebrities like Oprah Winfrey—whose outsize presence is primarily a function of media, not interpersonal, influence—even the most influential members of a population simply don't interact with that many others. Yet it is precisely these non-celebrity influentials who, according to the two-step-flow theory, are supposed to drive social epidemics, by influencing their friends and colleagues directly. For a social epidemic to occur, however, each person so affected, must then influence his or her own acquaintances, who must in turn influence theirs, and so on; and just how many others pay attention to each of these people has little to do with the initial influential. If people in the network just two degrees removed from the initial influential prove resistant, for example, the cascade of change won't propagate very far or affect many people. Building on the basic truth about interpersonal influence, the researchers studied the dynamics of social influence by conducting thousands of computer simulations of populations, manipulating a number of variables relating to people’s ability to influence others and their tendency to be influenced. They found that the principal requirement for what is called “global cascades”—the widespread propagation of influence through networks—is the presence not of a few influentials but, rather, of a critical mass of easily influenced people."
+      ],
+      "questions": [
+        {
+          "number": 31,
+          "stem": "By citing the book The Tipping Point, the author intends to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "analyze the consequences of social epidemics"
+            },
+            {
+              "label": "B",
+              "text": "discuss influentials’ function in spreading ideas"
+            },
+            {
+              "label": "C",
+              "text": "exemplify people’s intuitive response to social epidemics"
+            },
+            {
+              "label": "D",
+              "text": "describe the essential characteristics of influentials"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 32,
+          "stem": "The author suggests that the “two-step-flow theory” .",
+          "options": [
+            {
+              "label": "A",
+              "text": "serves as a solution to marketing problems"
+            },
+            {
+              "label": "B",
+              "text": "has helped explain certain prevalent trends"
+            },
+            {
+              "label": "C",
+              "text": "has won support from influentials"
+            },
+            {
+              "label": "D",
+              "text": "requires solid evidence for its validity"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 33,
+          "stem": "What the researchers have observed recently shows that .",
+          "options": [
+            {
+              "label": "A",
+              "text": "the power of influence goes with social interactions"
+            },
+            {
+              "label": "B",
+              "text": "interpersonal links can be enhanced through the media"
+            },
+            {
+              "label": "C",
+              "text": "influentials have more channels to reach the public"
+            },
+            {
+              "label": "D",
+              "text": "most celebrities enjoy wide media attention"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 34,
+          "stem": "The underlined phrase “these people” in Paragraph 4 refers to the ones who .",
+          "options": [
+            {
+              "label": "A",
+              "text": "stay outside the network of social influence"
+            },
+            {
+              "label": "B",
+              "text": "have little contact with the source of influence"
+            },
+            {
+              "label": "C",
+              "text": "are influenced and then influence others"
+            },
+            {
+              "label": "D",
+              "text": "are influenced by the initial influential"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 35,
+          "stem": "What is the essential element in the dynamics of social influence?",
+          "options": [
+            {
+              "label": "A",
+              "text": "The eagerness to be accepted."
+            },
+            {
+              "label": "B",
+              "text": "The impulse to influence others."
+            },
+            {
+              "label": "C",
+              "text": "The readiness to be influenced."
+            },
+            {
+              "label": "D",
+              "text": "The inclination to rely on others."
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "reading_4",
+      "sectionKind": "reading",
+      "title": "Text 4",
+      "directions": "Read the text and answer the questions (10 points).",
+      "paragraphs": [
+        "Bankers have been blaming themselves for their troubles in public. Behind the scenes, they have been taking aim at someone else: the accounting standard-setters. Their rules, moan the banks, have forced them to report enormous losses, and it's just not fair. These rules say they must value some assets at the price a third party would pay, not the price managers and regulators would like them to fetch. Unfortunately, banks' lobbying now seems to be working. The details may be unknowable, but the independence of standard-setters, essential to the proper functioning of capital markets, is being compromised. And, unless banks carry toxic assets at prices that attract buyers, reviving the banking system will be difficult. After a bruising encounter with Congress, America's Financial Accounting Standards Board (FASB) rushed through rule changes. These gave banks more freedom to use models to value illiquid assets and more flexibility in recognizing losses on long-term assets in their income statement. Bob Herz, the FASB's chairman, cried out against those who \"question our motives.\" Yet bank shares rose and the changes enhance what one lobby group politely calls \"the use of judgment by management.\" European ministers instantly demanded that the International Accounting Standards Board (IASB) do likewise. The IASB says it does not want to act without overall planning, but the pressure to fold when it completes it reconstruction of rules later this year is strong. Charlie McCreevy, a European commissioner, warned the IASB that it did \"not live in a political vacuum\" but \"in the real word\" and that Europe could yet develop different rules. It was banks that were on the wrong planet, with accounts that vastly overvalued assets. Today they argue that market prices overstate losses, because they largely reflect the temporary illiquidity of markets, not the likely extent of bad debts. The truth will not be known for years. But bank's shares trade below their book value, suggesting that investors are skeptical. And dead markets partly reflect the paralysis of banks which will not sell assets for fear of booking losses, yet are reluctant to buy all those supposed bargains. To get the system working again, losses must be recognized and dealt with. America's new plan to buy up toxic assets will not work unless banks mark assets to levels which buyers find attractive. Successful markets require independent and even combative standard-setters. The FASB and IASB have been exactly that, cleaning up rules on stock options and pensions, for example, against hostility from special interests. But by giving in to critics now they are inviting pressure to make more concessions."
+      ],
+      "questions": [
+        {
+          "number": 36,
+          "stem": "Bankers complained that they were forced to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "follow unfavorable asset evaluation rules"
+            },
+            {
+              "label": "B",
+              "text": "collect payments from third parties"
+            },
+            {
+              "label": "C",
+              "text": "cooperate with the price managers"
+            },
+            {
+              "label": "D",
+              "text": "reevaluate some of their assets"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        },
+        {
+          "number": 37,
+          "stem": "According to the author, the rule changes of the FASB may result in .",
+          "options": [
+            {
+              "label": "A",
+              "text": "the diminishing role of management"
+            },
+            {
+              "label": "B",
+              "text": "the revival of the banking system"
+            },
+            {
+              "label": "C",
+              "text": "the banks’ long-term asset losses"
+            },
+            {
+              "label": "D",
+              "text": "the weakening of its independence"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 38,
+          "stem": "According to Paragraph 4, McCreevy objects to the IASB’s attempt to .",
+          "options": [
+            {
+              "label": "A",
+              "text": "keep away from political influences"
+            },
+            {
+              "label": "B",
+              "text": "evade the pressure from their peers"
+            },
+            {
+              "label": "C",
+              "text": "act on their own in rule-setting"
+            },
+            {
+              "label": "D",
+              "text": "take gradual measures in reform"
+            }
+          ],
+          "correctOption": "C",
+          "points": 2.0
+        },
+        {
+          "number": 39,
+          "stem": "The author thinks the banks were “on the wrong planet” in that they .",
+          "options": [
+            {
+              "label": "A",
+              "text": "misinterpreted market price indicators"
+            },
+            {
+              "label": "B",
+              "text": "exaggerated the real value of their assets"
+            },
+            {
+              "label": "C",
+              "text": "neglected the likely existence of bad debts"
+            },
+            {
+              "label": "D",
+              "text": "denied booking losses in their sale of assets"
+            }
+          ],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 40,
+          "stem": "The author’s attitude towards standard-setters is one of .",
+          "options": [
+            {
+              "label": "A",
+              "text": "satisfaction"
+            },
+            {
+              "label": "B",
+              "text": "skepticism"
+            },
+            {
+              "label": "C",
+              "text": "objectiveness"
+            },
+            {
+              "label": "D",
+              "text": "sympathy"
+            }
+          ],
+          "correctOption": "D",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "part_b",
+      "sectionKind": "partB",
+      "title": "Part B",
+      "directions": "For Questions 41-45, choose the most suitable paragraphs from the list A-G and fill them into the numbered boxes to form a coherent text. Paragraph E has been correctly placed. There is one paragraph which does not fit in with the text. Mark your answers on ANSWER SHEET1. (10 points)",
+      "paragraphs": [
+        "已固定基准段落：C、E（请按顺序将其余段落填入 41–45 空位）"
+      ],
+      "partBSubtype": "paragraphOrdering",
+      "sequenceSlots": [
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 41
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 42
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 43
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 44
+        },
+        {
+          "isFixed": false,
+          "fixedLabel": null,
+          "questionNumber": 45
+        }
+      ],
+      "optionPool": [
+        {
+          "label": "A",
+          "text": "The first and more important is the consumer's growing preference for eating out; the consumption of food and drink in places other than homes has risen from about 32 percent of total consumption in 1995 to 35 percent in 2000 and is expected to approach 38 percent by 2005. This development is boosting wholesale demand from the food service segment by 4 to 5 percent a year across Europe, compared with growth in retail demand of 1 to 2 percent. Meanwhile, as the recession is looming large, people are getting anxious. They tend to keep a tighter hold on their purse and consider eating at home a realistic alternative."
+        },
+        {
+          "label": "B",
+          "text": "Retail sales of food and drink in Europe's largest markets are at a standstill, leaving European grocery retailers hungry for opportunities to grow. Most leading retailers have already tried e-commerce, with limited success, and expansion abroad. But almost all have ignored the big, profitable opportunity in their own backyard: the wholesale food and drink trade, which appears to be just the kind of market retailers need."
+        },
+        {
+          "label": "C",
+          "text": "Will such variations bring about a change in the overall structure of the food and drink market? Definitely not. The functioning of the market is based on flexible trends dominated by potential buyers. In other words, it is up to the buyer, rather than the seller, to decide what to buy .At any rate, this change will ultimately be acclaimed by an ever-growing number of both domestic and international consumers, regardless of how long the current consumer pattern will take hold."
+        },
+        {
+          "label": "D",
+          "text": "All in all, this clearly seems to be a market in which big retailers could profitably apply their scale, existing infrastructure and proven skills in the management of product ranges, logistics, and marketing intelligence. Retailers that master the intricacies of wholesaling in Europe may well expect to rake in substantial profits thereby. At least, that is how it looks as a whole. Closer inspection reveals important differences among the biggest national markets, especially in their customer segments and wholesale structures, as well as the competitive dynamics of individual food and drink categories. Big retailers must understand these differences before they can identify the segments of European wholesaling in which their particular abilities might unseat smaller but entrenched competitors. New skills and unfamiliar business models are needed too."
+        },
+        {
+          "label": "E",
+          "text": "Despite variations in detail, wholesale markets in the countries that have been closely examined—France, Germany, Italy, and Spain—are made out of the same building blocks. Demand comes mainly from two sources: independent mom-and-pop grocery stores which, unlike large retail chains, are two small to buy straight from producers, and food service operators that cater to consumers when they don't eat at home. Such food service operators range from snack machines to large institutional catering ventures, but most of these businesses are known in the trade as \"horeca\": hotels, restaurants, and cafes. Overall, Europe's wholesale market for food and drink is growing at the same sluggish pace as the retail market, but the figures, when added together, mask two opposing trends."
+        },
+        {
+          "label": "F",
+          "text": "For example, wholesale food and drink sales come to $268 billion in France, Germany, Italy, Spain, and the United Kingdom in 2000—more than 40 percent of retail s ales. Moreover, average overall margins are higher in wholesale than in retail; wholesale demand from the food service sector is growing quickly as more Europeans eat out more often; and changes in the competitive dynamics of this fragmented industry are at last making it feasible for wholesalers to consolidate."
+        },
+        {
+          "label": "G",
+          "text": "However, none of these requirements should deter large retailers (and even some large good producers and existing wholesalers) from trying their hand, for those that master the intricacies of wholesaling in Europe stand to reap considerable gains. 41→42→43→44→E→45"
+        }
+      ],
+      "questions": [
+        {
+          "number": 41,
+          "stem": "第 41 顺序位置",
+          "options": [],
+          "correctOption": "B",
+          "points": 2.0
+        },
+        {
+          "number": 42,
+          "stem": "第 42 顺序位置",
+          "options": [],
+          "correctOption": "F",
+          "points": 2.0
+        },
+        {
+          "number": 43,
+          "stem": "第 43 顺序位置",
+          "options": [],
+          "correctOption": "D",
+          "points": 2.0
+        },
+        {
+          "number": 44,
+          "stem": "第 44 顺序位置",
+          "options": [],
+          "correctOption": "G",
+          "points": 2.0
+        },
+        {
+          "number": 45,
+          "stem": "第 45 顺序位置",
+          "options": [],
+          "correctOption": "A",
+          "points": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "translation",
+      "sectionKind": "translation",
+      "title": "Part C Translation",
+      "directions": "Read the following text carefully and then translate the underlined segments into Chinese. Your translation should be written carefully on ANSWER SHEET 2. (10 points)",
+      "paragraphs": [
+        "One basic weakness in a conservation system based wholly on economic motives is that most members of the land community have no economic value. Yet these creatures are members of the biotic community and, if its stability depends on its integrity, they are entitled to continuance. When one of these noneconomic categories is threatened and, if we happen to love it .We invert excuses to give it economic importance. At the beginning of century songbirds were supposed to be disappearing. (46) Scientists jumped to the rescue with some distinctly shaky evidence to the effect that insects would eat us up if birds failed to control them. the evidence had to be economic in order to be valid. It is painful to read these round about accounts today. We have no land ethic yet, (47) but we have at least drawn near the point of admitting that birds should continue as a matter of intrinsic right, regardless of the presence or absence of economic advantage to us. A parallel situation exists in respect of predatory mammals and fish-eating birds. (48) Time was when biologists somewhat over worded the evidence that these creatures preserve the health of game by killing the physically weak, or that they prey only on \"worthless\" species. Some species of tree have been read out of the party by economics-minded foresters because they grow too slowly, or have too low a sale vale to pay as timber crops. (49) In Europe, where forestry is ecologically more advanced, the non-commercial tree species are recognized as members of native forest community, to be preserved as such, within reason. To sum up: a system of conservation based solely on economic self-interest is hopelessly lopsided. (50) It tends to ignore, and thus eventually to eliminate, many elements in the land community that lack commercial value, but that are essential to its healthy functioning. It assumes, falsely, I think, that the economic parts of the biotic clock will function without the uneconomic parts.",
+        "Section IIIWriting"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 46,
+          "promptText": "Scientists jumped to the rescue with some distinctly shaky evidence to the effect that insects would eat us up if birds failed to control them.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 47,
+          "promptText": "but we have at least drawn near the point of admitting that birds should continue as a matter of intrinsic right, regardless of the presence or absence of economic advantage to us.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 48,
+          "promptText": "Time was when biologists somewhat over worded the evidence that these creatures preserve the health of game by killing the physically weak, or that they prey only on \"worthless\" species.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 49,
+          "promptText": "In Europe, where forestry is ecologically more advanced, the non-commercial tree species are recognized as members of native forest community, to be preserved as such, within reason.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        },
+        {
+          "number": 50,
+          "promptText": "It tends to ignore, and thus eventually to eliminate, many elements in the land community that lack commercial value, but that are essential to its healthy functioning.",
+          "wordTargetMin": null,
+          "wordTargetMax": null,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 2.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_a",
+      "sectionKind": "writingA",
+      "title": "Writing Part A",
+      "directions": "Part A (Question 51, 10 points)",
+      "paragraphs": [
+        "51. Directions: You are supposed to write for the postgraduate association a notice to recruit volunteers for an international conference on globalization, you should conclude the basic qualification of applicant and the other information you think relative. You should write about 100 words. Do not sign your own name at the end of the letter. Use \"postgraduate association\" instead."
+      ],
+      "subjectiveItems": [
+        {
+          "number": 51,
+          "promptText": "51. Directions: You are supposed to write for the postgraduate association a notice to recruit volunteers for an international conference on globalization, you should conclude the basic qualification of applicant and the other information you think relative. You should write about 100 words. Do not sign your own name at the end of the letter. Use \"postgraduate association\" instead.",
+          "wordTargetMin": 90,
+          "wordTargetMax": 120,
+          "imageAssetPath": null,
+          "visualContext": null,
+          "maxScore": 10.0
+        }
+      ]
+    },
+    {
+      "unitId": "writing_b",
+      "sectionKind": "writingB",
+      "title": "Writing Part B",
+      "directions": "Part B (Question 52, 20 points)",
+      "paragraphs": [
+        "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1) describe the drawing briefly, 2) explain its intended meaning, and then 3) give your comments. You should write neatly on ANSHWER SHEET 2. (20 points)"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 52,
+          "promptText": "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1) describe the drawing briefly, 2) explain its intended meaning, and then 3) give your comments. You should write neatly on ANSHWER SHEET 2. (20 points)",
+          "wordTargetMin": 160,
+          "wordTargetMax": 200,
+          "imageAssetPath": "assets/practice/kaoyan/images/english1_2010_writing_b.png",
+          "visualContext": "Write an essay of 160-200 words based on the following drawing. In your essay,\nyou should\n1) describe the drawing briefly,\n2) explain its intended meaning, and\n3) give your comments.\n- 14 -",
+          "maxScore": 20.0
+        }
+      ]
+    }
+  ]
+}

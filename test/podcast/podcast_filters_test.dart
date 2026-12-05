@@ -1,0 +1,114 @@
+import 'package:bilisub_studio/podcast/podcast_filters.dart';
+import 'package:bilisub_studio/podcast/podcast_models.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+PodcastEpisode _episode({
+  required int index,
+  required String guid,
+  required String title,
+  required double duration,
+  required DateTime date,
+}) {
+  return PodcastEpisode(
+    index: index,
+    guid: guid,
+    title: title,
+    audioUrl: 'https://cdn.example.com/$guid.mp3',
+    publishedAt: date.toIso8601String(),
+    durationSeconds: duration,
+    summary: '',
+    showTitle: 'Show',
+    feedUrl: 'https://example.com/feed.rss',
+  );
+}
+
+void main() {
+  test('节目筛选支持难度与口音', () {
+    const shows = [
+      PodcastShow(
+        id: 'bbc',
+        title: 'BBC Learning English',
+        author: 'BBC',
+        feedUrl: 'https://example.com/bbc.rss',
+        levelTag: 'Beginner',
+      ),
+      PodcastShow(
+        id: 'cnn',
+        title: 'CNN Advanced American English',
+        author: 'CNN',
+        feedUrl: 'https://example.com/cnn.rss',
+        levelTag: 'Advanced',
+      ),
+    ];
+
+    expect(
+      filterAndSortShows(
+        shows,
+        const PodcastFilterState(
+          difficulty: PodcastDifficulty.beginner,
+          accent: PodcastAccent.british,
+        ),
+      ).map((show) => show.id),
+      ['bbc'],
+    );
+    expect(
+      filterAndSortShows(
+        shows,
+        const PodcastFilterState(
+          difficulty: PodcastDifficulty.advanced,
+          accent: PodcastAccent.american,
+        ),
+      ).map((show) => show.id),
+      ['cnn'],
+    );
+  });
+
+  test('单集筛选支持时长、日期、生成状态并排序', () {
+    final now = DateTime.now();
+    final episodes = [
+      _episode(
+        index: 1,
+        guid: 'short-old',
+        title: 'Short old',
+        duration: 300,
+        date: now.subtract(const Duration(days: 40)),
+      ),
+      _episode(
+        index: 2,
+        guid: 'medium-new',
+        title: 'Medium new',
+        duration: 1200,
+        date: now.subtract(const Duration(days: 2)),
+      ),
+      _episode(
+        index: 3,
+        guid: 'long-new',
+        title: 'Long new',
+        duration: 2400,
+        date: now.subtract(const Duration(days: 1)),
+      ),
+    ];
+
+    final filtered = filterAndSortEpisodes(
+      episodes,
+      const PodcastFilterState(
+        duration: PodcastDurationFilter.medium,
+        date: PodcastDateFilter.week,
+        generation: PodcastGenerationFilter.ungenerated,
+        sort: PodcastSort.newest,
+      ),
+      isGenerated: (episode) => episode.guid == 'short-old',
+    );
+    expect(filtered.map((episode) => episode.guid), ['medium-new']);
+
+    final generated = filterAndSortEpisodes(
+      episodes,
+      const PodcastFilterState(
+        generation: PodcastGenerationFilter.generated,
+        sort: PodcastSort.durationAsc,
+      ),
+      isGenerated: (episode) => episode.guid == 'short-old',
+    );
+    expect(generated.map((episode) => episode.guid), ['short-old']);
+  });
+}

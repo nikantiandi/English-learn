@@ -1,0 +1,482 @@
+import 'dart:async';
+import 'dart:convert';
+import 'dart:io';
+
+import '../domain/models.dart';
+import '../domain/scoring.dart';
+
+class PracticeAiException implements Exception {
+  PracticeAiException(this.message, {this.isConfigMissing = false});
+
+  final String message;
+  final bool isConfigMissing;
+
+  @override
+  String toString() => message;
+}
+
+class ObjectiveExplainRequest {
+  const ObjectiveExplainRequest({
+    required this.questionKey,
+    required this.examTitle,
+    required this.sectionTitle,
+    required this.contextParagraphs,
+    required this.questionNumber,
+    required this.stem,
+    required this.options,
+    required this.correctOption,
+    required this.userOption,
+  });
+
+  final String questionKey;
+  final String examTitle;
+  final String sectionTitle;
+  final List<String> contextParagraphs;
+  final int questionNumber;
+  final String stem;
+  final List<OptionItem> options;
+  final String correctOption;
+  final String userOption;
+}
+
+class SubjectiveGradeRequest {
+  const SubjectiveGradeRequest({
+    required this.questionKey,
+    required this.examTitle,
+    required this.sectionTitle,
+    required this.directions,
+    required this.promptText,
+    this.visualContext,
+    this.wordTargetMin,
+    this.wordTargetMax,
+    required this.maxScore,
+    required this.userAnswer,
+  });
+
+  final String questionKey;
+  final String examTitle;
+  final String sectionTitle;
+  final String directions;
+  final String promptText;
+  final String? visualContext;
+  final int? wordTargetMin;
+  final int? wordTargetMax;
+  final double maxScore;
+  final String userAnswer;
+}
+
+class PracticeAiResponse {
+  const PracticeAiResponse({
+    required this.modelName,
+    required this.contentMarkdown,
+    this.suggestedScore,
+  });
+
+  final String modelName;
+  final String contentMarkdown;
+  final double? suggestedScore;
+}
+
+abstract interface class PracticeAiService {
+  Future<String> activeModelName();
+  Future<PracticeAiResponse> explainObjective(ObjectiveExplainRequest request);
+  Future<PracticeAiResponse> gradeSubjective(SubjectiveGradeRequest request);
+  void dispose();
+}
+
+class _ResolvedProvider {
+  const _ResolvedProvider({
+    required this.baseUrl,
+    required this.model,
+    required this.apiKey,
+  });
+
+  final String baseUrl;
+  final String model;
+  final String apiKey;
+}
+
+class OpenAiPracticeAiService implements PracticeAiService {
+  OpenAiPracticeAiService({
+    required this.configPath,
+    this.timeout = const Duration(seconds: 60),
+    HttpClient? client,
+  }) : _client =
+           client ??
+           (HttpClient()..connectionTimeout = const Duration(seconds: 15));
+
+  final String configPath;
+  final Duration timeout;
+  final HttpClient _client;
+
+  @override
+  Future<String> activeModelName() async {
+    final provider = await _loadActiveProvider(requireApiKey: false);
+    return provider.model;
+  }
+
+  Future<String> completeText({
+    required String systemPrompt,
+    required String userPrompt,
+  }) async {
+    final provider = await _loadActiveProvider(requireApiKey: true);
+    return _chatCompletion(
+      provider: provider,
+      systemPrompt: systemPrompt,
+      userPrompt: userPrompt,
+    );
+  }
+
+  @override
+  Future<PracticeAiResponse> explainObjective(
+    ObjectiveExplainRequest request,
+  ) async {
+    final provider = await _loadActiveProvider(requireApiKey: true);
+    final optionsText = request.options
+        .map((o) => '[${o.label}] ${o.text}')
+        .join('\n');
+    final contextText = request.contextParagraphs.join('\n\n');
+    final userChoice = request.userOption.trim().isEmpty
+        ? '未作答'
+        : request.userOption;
+
+    final userPrompt =
+        '''
+试卷：${request.examTitle}
+板块：${request.sectionTitle}
+题号：${request.questionNumber}
+
+【原文/上下文】
+$contextText
+
+【题干】
+${request.stem.isEmpty ? '（完形填空 / 匹配空位）' : request.stem}
+
+【选项】
+$optionsText
+
+【标准答案】${request.correctOption}
+【用户答案】$userChoice
+
+请用清晰的中文 Markdown 按以下结构讲解本题：
+1. 核心考点与原文定位句
+2. 正解依据（为什么选 ${request.correctOption}）
+3. 干扰项逐项排除（若用户选错，重点剖析误区）
+4. 本题高频词汇与长难句拆解
+''';
+
+    final content = await _chatCompletion(
+      provider: provider,
+      systemPrompt: '你是一名严谨的考研英语名师，擅长用简洁准确的中文剖析真题定位句、干扰项陷阱和长难句。',
+      userPrompt: userPrompt,
+    );
+
+    return PracticeAiResponse(
+      modelName: provider.model,
+      contentMarkdown: content.trim(),
+    );
+  }
+
+  @override
+  Future<PracticeAiResponse> gradeSubjective(
+    SubjectiveGradeRequest request,
+  ) async {
+    final provider = await _loadActiveProvider(requireApiKey: true);
+    final targetRange =
+        (request.wordTargetMin != null && request.wordTargetMax != null)
+        ? '${request.wordTargetMin}-${request.wordTargetMax} 词'
+        : '按真题要求作答';
+    final visualSection =
+        (request.visualContext != null &&
+            request.visualContext!.trim().isNotEmpty)
+        ? '\n【图表/图画文字信息】\n${request.visualContext}\n'
+        : '\n【说明】当前为纯文本批改，未附原图视觉信息。请勿编造图画细节，重点围绕审题指令、语言准确性、篇章结构与论证逻辑进行批改。\n';
+
+    final userPrompt =
+        '''
+试卷：${request.examTitle}
+板块：${request.sectionTitle}
+满分：${request.maxScore} 分
+建议篇幅：$targetRange
+
+【题目要求】
+${request.directions}
+${request.promptText}
+$visualSection
+【考生作答】
+${request.userAnswer}
+
+请严格返回如下 JSON 格式（不要添加多余说明文字）：
+{
+  "suggested_score": 0.0,
+  "summary": "总体评价（2-3句）",
+  "strengths": ["亮点1", "亮点2"],
+  "issues": ["问题与具体修改建议1", "问题与具体修改建议2"],
+  "polished_version": "润色或高分参考版本"
+}
+注意：suggested_score 必须是 0 到 ${request.maxScore} 之间的数字（建议以 0.5 分为步进）。
+''';
+
+    final rawContent = await _chatCompletion(
+      provider: provider,
+      systemPrompt: '你是考研英语阅卷与写作指导专家。请严格按题目满分标准客观评分，并给出可落地的逐句修改建议。',
+      userPrompt: userPrompt,
+    );
+
+    return _parseSubjectiveResponse(
+      rawContent: rawContent,
+      modelName: provider.model,
+      maxScore: request.maxScore,
+    );
+  }
+
+  PracticeAiResponse _parseSubjectiveResponse({
+    required String rawContent,
+    required String modelName,
+    required double maxScore,
+  }) {
+    final stripped = _extractJsonObject(rawContent);
+    if (stripped != null) {
+      try {
+        final decoded = jsonDecode(stripped);
+        if (decoded is Map<String, dynamic>) {
+          final rawScore = decoded['suggested_score'];
+          final suggested = rawScore is num
+              ? clampSubjectiveScore(rawScore.toDouble(), maxScore)
+              : null;
+          final summary = (decoded['summary'] as String? ?? '').trim();
+          final strengths = (decoded['strengths'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+          final issues = (decoded['issues'] as List<dynamic>? ?? const [])
+              .map((e) => e.toString().trim())
+              .where((e) => e.isNotEmpty)
+              .toList();
+          final polished = (decoded['polished_version'] as String? ?? '')
+              .trim();
+
+          final md = StringBuffer();
+          if (summary.isNotEmpty) {
+            md.writeln('### 总体评价');
+            md.writeln(summary);
+            md.writeln();
+          }
+          if (strengths.isNotEmpty) {
+            md.writeln('### 亮点');
+            for (final item in strengths) {
+              md.writeln('- $item');
+            }
+            md.writeln();
+          }
+          if (issues.isNotEmpty) {
+            md.writeln('### 问题与修改建议');
+            for (final item in issues) {
+              md.writeln('- $item');
+            }
+            md.writeln();
+          }
+          if (polished.isNotEmpty) {
+            md.writeln('### 润色参考');
+            md.writeln(polished);
+          }
+
+          final formatted = md.toString().trim();
+          if (formatted.isNotEmpty) {
+            return PracticeAiResponse(
+              modelName: modelName,
+              contentMarkdown: formatted,
+              suggestedScore: suggested,
+            );
+          }
+        }
+      } catch (_) {
+        // 降级为纯文本展示。
+      }
+    }
+
+    return PracticeAiResponse(
+      modelName: modelName,
+      contentMarkdown: rawContent.trim(),
+      suggestedScore: null,
+    );
+  }
+
+  String? _extractJsonObject(String raw) {
+    final trimmed = raw.trim();
+    final fenceMatch = RegExp(
+      r'```(?:json)?\s*([\s\S]*?)\s*```',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    final candidate = fenceMatch != null
+        ? fenceMatch.group(1)!.trim()
+        : trimmed;
+    final start = candidate.indexOf('{');
+    final end = candidate.lastIndexOf('}');
+    if (start < 0 || end <= start) return null;
+    return candidate.substring(start, end + 1);
+  }
+
+  Future<_ResolvedProvider> _loadActiveProvider({
+    required bool requireApiKey,
+  }) async {
+    final file = File(configPath);
+    if (!await file.exists()) {
+      throw PracticeAiException(
+        '未找到 AI 配置文件（$configPath），请先在「设置 → 基础设置」配置模型。',
+        isConfigMissing: true,
+      );
+    }
+
+    final Map<String, dynamic> raw;
+    try {
+      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
+      if (decoded is! Map<String, dynamic>) {
+        throw const FormatException();
+      }
+      raw = decoded;
+    } catch (_) {
+      throw PracticeAiException('AI 配置文件不是有效的 JSON。', isConfigMissing: true);
+    }
+
+    String? baseUrl;
+    String? model;
+    String? apiKey;
+
+    final aiModels = raw['ai_models'];
+    if (aiModels is Map<String, dynamic>) {
+      final rawProviders = aiModels['providers'];
+      final activeId = aiModels['active_provider'] as String?;
+      if (rawProviders is List && rawProviders.isNotEmpty) {
+        Map<String, dynamic>? chosen;
+        for (final item in rawProviders) {
+          if (item is Map<String, dynamic> && item['id'] == activeId) {
+            chosen = item;
+            break;
+          }
+        }
+        chosen ??= rawProviders.first is Map<String, dynamic>
+            ? rawProviders.first as Map<String, dynamic>
+            : null;
+        if (chosen != null) {
+          baseUrl = (chosen['base_url'] as String?)?.trim();
+          model = (chosen['model'] as String?)?.trim();
+          apiKey = (chosen['api_key'] as String?)?.trim();
+        }
+      }
+    }
+
+    if (baseUrl == null || baseUrl.isEmpty || model == null || model.isEmpty) {
+      final ds = raw['deepseek'];
+      if (ds is Map<String, dynamic>) {
+        baseUrl = (ds['base_url'] as String?)?.trim();
+        model = (ds['model'] as String?)?.trim();
+        apiKey = (ds['api_key'] as String?)?.trim();
+      }
+    }
+
+    if (baseUrl == null || baseUrl.isEmpty || model == null || model.isEmpty) {
+      throw PracticeAiException(
+        '尚未配置可用的 AI 模型服务，请先前往「设置 → 基础设置」添加。',
+        isConfigMissing: true,
+      );
+    }
+
+    if (requireApiKey && (apiKey == null || apiKey.isEmpty)) {
+      throw PracticeAiException(
+        '当前 AI 服务尚未填写 API Key，请先在「设置 → 基础设置」中补充。',
+        isConfigMissing: true,
+      );
+    }
+
+    return _ResolvedProvider(
+      baseUrl: baseUrl,
+      model: model,
+      apiKey: apiKey ?? '',
+    );
+  }
+
+  Future<String> _chatCompletion({
+    required _ResolvedProvider provider,
+    required String systemPrompt,
+    required String userPrompt,
+  }) async {
+    final normalizedBase = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
+    final endpoint = normalizedBase.endsWith('/chat/completions')
+        ? Uri.parse(normalizedBase)
+        : Uri.parse('$normalizedBase/chat/completions');
+
+    try {
+      final req = await _client.postUrl(endpoint).timeout(timeout);
+      req.headers.contentType = ContentType.json;
+      req.headers.set(
+        HttpHeaders.authorizationHeader,
+        'Bearer ${provider.apiKey}',
+      );
+      req.write(
+        jsonEncode({
+          'model': provider.model,
+          'temperature': 0.3,
+          'messages': [
+            {'role': 'system', 'content': systemPrompt},
+            {'role': 'user', 'content': userPrompt},
+          ],
+        }),
+      );
+
+      final res = await req.close().timeout(timeout);
+      final body = await utf8.decoder.bind(res).join().timeout(timeout);
+      final safeBody = _redactKey(body, provider.apiKey);
+
+      if (res.statusCode < 200 || res.statusCode >= 300) {
+        throw PracticeAiException(
+          'AI 服务返回错误（HTTP ${res.statusCode}）：${_shortSnippet(safeBody)}',
+        );
+      }
+
+      final decoded = jsonDecode(body);
+      if (decoded is! Map<String, dynamic>) {
+        throw PracticeAiException('AI 返回格式异常，无法解析响应。');
+      }
+      final choices = decoded['choices'];
+      if (choices is! List || choices.isEmpty) {
+        throw PracticeAiException('AI 未返回有效内容。');
+      }
+      final first = choices.first;
+      final msg = first is Map<String, dynamic> ? first['message'] : null;
+      final content = msg is Map<String, dynamic> ? msg['content'] : null;
+      if (content is! String || content.trim().isEmpty) {
+        throw PracticeAiException('AI 返回内容为空。');
+      }
+      return content;
+    } on PracticeAiException {
+      rethrow;
+    } on TimeoutException {
+      throw PracticeAiException('AI 请求超时（60 秒），请检查网络或稍后重试。');
+    } on SocketException catch (e) {
+      throw PracticeAiException(
+        '无法连接到 AI 服务：${_redactKey(e.message, provider.apiKey)}',
+      );
+    } catch (e) {
+      throw PracticeAiException(
+        '调用 AI 服务失败：${_redactKey(e.toString(), provider.apiKey)}',
+      );
+    }
+  }
+
+  String _redactKey(String text, String key) {
+    if (key.isEmpty) return text;
+    return text.replaceAll(key, '***');
+  }
+
+  String _shortSnippet(String text) {
+    final compact = text.replaceAll(RegExp(r'\s+'), ' ').trim();
+    if (compact.length <= 120) return compact;
+    return '${compact.substring(0, 120)}…';
+  }
+
+  @override
+  void dispose() {
+    _client.close(force: true);
+  }
+}

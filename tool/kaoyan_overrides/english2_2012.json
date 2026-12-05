@@ -1,0 +1,10 @@
+{
+  "units": {
+    "cloze": {
+      "paragraphReplacements": [
+        ["abbreviation_]_ Government", "abbreviation [[7]] Government"],
+        ["has_lQ had", "has [[10]] had"]
+      ]
+    }
+  }
+}

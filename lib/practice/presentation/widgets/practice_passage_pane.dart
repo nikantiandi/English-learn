@@ -1,0 +1,823 @@
+import 'package:flutter/gestures.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+
+import '../../../services/word_lookup_service.dart';
+import '../../../theme.dart';
+import '../../../vocabulary/application/vocabulary_controller.dart';
+import '../../../vocabulary/services/pronunciation_service.dart';
+import '../../../widgets/study_word_popover.dart';
+import '../../application/practice_controller.dart';
+import '../../domain/attempt_state.dart';
+import '../../domain/models.dart';
+
+class PracticePassagePane extends StatefulWidget {
+  const PracticePassagePane({
+    super.key,
+    required this.slice,
+    required this.answers,
+    required this.activeQuestionKey,
+    required this.fontSize,
+    required this.lookupEnabled,
+    required this.isSubmitted,
+    this.onTapBlank,
+    this.onOpenSourcePdf,
+    this.wordLookupService,
+  });
+
+  final SessionUnitSlice slice;
+  final Map<String, AttemptAnswer> answers;
+  final String? activeQuestionKey;
+  final double fontSize;
+  final bool lookupEnabled;
+  final bool isSubmitted;
+  final ValueChanged<int>? onTapBlank;
+  final VoidCallback? onOpenSourcePdf;
+  final WordLookupService? wordLookupService;
+
+  @override
+  State<PracticePassagePane> createState() => _PracticePassagePaneState();
+}
+
+class _PracticePassagePaneState extends State<PracticePassagePane> {
+  static final RegExp _blankPattern = RegExp(r'\[\[(\d{1,2})\]\]');
+  static final RegExp _translationNumPattern = RegExp(
+    r'(?:\((4[6-9]|50)\)|(4[6-9]|50)\))',
+  );
+
+  final ScrollController _scrollController = ScrollController();
+  late final WordLookupService _lookupService;
+  late final bool _ownsLookupService;
+  final PronunciationService _pronunciation = SystemPronunciationService();
+
+  int _lookupSeq = 0;
+  String? _lookupQuery;
+  String? _lookupSentenceContext;
+  Offset? _lookupAnchorGlobal;
+  bool _lookupLoading = false;
+  WordLookupResult? _lookupResult;
+  String? _lookupError;
+  bool _lookupSaved = false;
+  bool _lookupSaving = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsLookupService = widget.wordLookupService == null;
+    final vocab = _tryReadVocab(context);
+    _lookupService =
+        widget.wordLookupService ??
+        WordLookupService(
+          localLookup: vocab != null
+              ? vocab.lookupWordByCandidates
+              : (_) async => null,
+        );
+  }
+
+  @override
+  void didUpdateWidget(covariant PracticePassagePane oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.slice.unit.unitId != widget.slice.unit.unitId ||
+        oldWidget.slice.paper.paperId != widget.slice.paper.paperId ||
+        !widget.lookupEnabled) {
+      _closeLookup();
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController.dispose();
+    if (_ownsLookupService) {
+      _lookupService.dispose();
+    }
+    _pronunciation.dispose();
+    super.dispose();
+  }
+
+  VocabularyController? _tryReadVocab(BuildContext ctx) {
+    try {
+      return ctx.read<VocabularyController>();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  void _closeLookup() {
+    if (_lookupQuery == null) return;
+    setState(() {
+      _lookupQuery = null;
+      _lookupResult = null;
+      _lookupError = null;
+      _lookupLoading = false;
+    });
+  }
+
+  Future<void> _onWordTap(
+    String word,
+    String paragraphContext,
+    Offset globalPosition,
+  ) async {
+    final seq = ++_lookupSeq;
+    setState(() {
+      _lookupQuery = word;
+      _lookupSentenceContext = paragraphContext;
+      _lookupAnchorGlobal = globalPosition;
+      _lookupLoading = true;
+      _lookupResult = null;
+      _lookupError = null;
+      _lookupSaved = false;
+      _lookupSaving = false;
+    });
+
+    try {
+      final result = await _lookupService.lookup(word);
+      if (!mounted || seq != _lookupSeq) return;
+      if (result == null) {
+        setState(() {
+          _lookupLoading = false;
+          _lookupError = '暂未查到 “$word” 的释义';
+        });
+        return;
+      }
+      setState(() {
+        _lookupLoading = false;
+        _lookupResult = result;
+        _lookupSaved = result.source == WordLookupSource.localWordbook;
+      });
+    } catch (e) {
+      if (!mounted || seq != _lookupSeq) return;
+      setState(() {
+        _lookupLoading = false;
+        _lookupError = '查词失败：$e';
+      });
+    }
+  }
+
+  Future<void> _saveLookedUpWord() async {
+    final res = _lookupResult;
+    final vocab = _tryReadVocab(context);
+    if (res == null || vocab == null || _lookupSaving || _lookupSaved) return;
+
+    setState(() => _lookupSaving = true);
+    try {
+      final sentence = _lookupSentenceContext ?? res.example;
+      final detail = await vocab.addWordToListeningWordbook(
+        lemma: res.lemma,
+        definition: res.definition,
+        pronunciation: res.pronunciation,
+        partOfSpeech: res.partOfSpeech,
+        example: sentence,
+        exampleTranslation: res.exampleTranslation,
+      );
+      final updated = res.copyWith(
+        source: WordLookupSource.localWordbook,
+        localWordId: detail.word.id,
+        localState: detail.progress?.curriculumState,
+      );
+      _lookupService.putCache(updated);
+      if (!mounted) return;
+      setState(() {
+        _lookupSaving = false;
+        _lookupResult = updated;
+        _lookupSaved = true;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() => _lookupSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('加入单词本失败：$e'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final unit = widget.slice.unit;
+    final paper = widget.slice.paper;
+    final summary = widget.slice.summary;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        return Stack(
+          children: [
+            Scrollbar(
+              controller: _scrollController,
+              child: SingleChildScrollView(
+                controller: _scrollController,
+                padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.greenSoft,
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            '${paper.year} ${paper.examType.displayName} · ${unit.title}',
+                            style: const TextStyle(
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.greenDeep,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        if (summary.sourceQuality == 'ocr_cleaned')
+                          Tooltip(
+                            message: summary.qualityNote,
+                            child: InkWell(
+                              onTap: widget.onOpenSourcePdf,
+                              borderRadius: BorderRadius.circular(6),
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: AppColors.highlight,
+                                  borderRadius: BorderRadius.circular(6),
+                                  border: Border.all(
+                                    color: const Color(0xFFE5D2B5),
+                                  ),
+                                ),
+                                child: const Text(
+                                  'OCR 清洗版 · 对照原卷',
+                                  style: TextStyle(
+                                    fontSize: 11,
+                                    color: Color(0xFF8C5D1B),
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                    if (unit.directions.trim().isNotEmpty) ...[
+                      const SizedBox(height: 12),
+                      Container(
+                        padding: const EdgeInsets.all(12),
+                        decoration: BoxDecoration(
+                          color: AppColors.panelTint,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Text(
+                          unit.directions,
+                          style: TextStyle(
+                            fontSize: (widget.fontSize - 1.5).clamp(12.5, 16.0),
+                            height: 1.55,
+                            color: AppColors.inkSoft,
+                          ),
+                        ),
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    if (unit.sectionKind == SectionKind.partB &&
+                        unit.partBSubtype == PartBSubtype.paragraphOrdering)
+                      _buildOrderingPane(unit, paper.paperId)
+                    else
+                      ..._buildParagraphWidgets(unit, paper),
+                    for (final item in widget.slice.visibleSubjectiveItems)
+                      if (item.imageAssetPath != null) ...[
+                        const SizedBox(height: 14),
+                        _buildWritingImage(context, item.imageAssetPath!),
+                      ],
+                  ],
+                ),
+              ),
+            ),
+            if (_lookupQuery != null && _lookupAnchorGlobal != null)
+              _buildPositionedPopover(constraints),
+          ],
+        );
+      },
+    );
+  }
+
+  List<Widget> _buildParagraphWidgets(PracticeUnit unit, ExamPaper paper) {
+    final textStyle = TextStyle(
+      fontSize: widget.fontSize,
+      height: 1.75,
+      color: AppColors.ink,
+    );
+    final widgets = <Widget>[];
+    for (var i = 0; i < unit.paragraphs.length; i++) {
+      final p = unit.paragraphs[i];
+      if (unit.sectionKind == SectionKind.cloze ||
+          (unit.sectionKind == SectionKind.partB &&
+              unit.partBSubtype == PartBSubtype.gapFilling)) {
+        widgets.add(_buildBlankParagraph(p, paper, unit, textStyle));
+      } else if (unit.sectionKind == SectionKind.translation &&
+          paper.examType == ExamType.english1) {
+        widgets.add(_buildTranslationParagraph(p, textStyle));
+      } else if (widget.lookupEnabled) {
+        widgets.add(
+          InteractiveSentenceText(
+            text: p,
+            style: textStyle,
+            enabled: true,
+            onWordTap: (_, word, pos) => _onWordTap(word, p, pos),
+          ),
+        );
+      } else {
+        widgets.add(SelectableText(p, style: textStyle));
+      }
+      if (i < unit.paragraphs.length - 1) {
+        widgets.add(const SizedBox(height: 14));
+      }
+    }
+    return widgets;
+  }
+
+  Widget _buildBlankParagraph(
+    String paragraph,
+    ExamPaper paper,
+    PracticeUnit unit,
+    TextStyle baseStyle,
+  ) {
+    final parts = <({String? text, InlineSpan? span})>[];
+    var cursor = 0;
+    final questionByNum = {for (final q in unit.questions) q.number: q};
+
+    for (final match in _blankPattern.allMatches(paragraph)) {
+      if (match.start > cursor) {
+        parts.add((text: paragraph.substring(cursor, match.start), span: null));
+      }
+      final qNum = int.parse(match.group(1)!);
+      final qKey = buildQuestionKey(paper.paperId, qNum);
+      final ans = widget.answers[qKey];
+      final selected = ans?.answerText ?? '';
+      final isActive = widget.activeQuestionKey == qKey;
+      final qObj = questionByNum[qNum];
+
+      var chipLabel = '[$qNum]';
+      if (selected.isNotEmpty) {
+        String? wordText;
+        if (unit.sectionKind == SectionKind.cloze && qObj != null) {
+          for (final opt in qObj.options) {
+            if (opt.label == selected) {
+              wordText = opt.text;
+              break;
+            }
+          }
+        }
+        chipLabel = wordText != null ? '[$qNum] $wordText' : '[$qNum] $selected';
+      }
+
+      Color bg = isActive ? AppColors.greenSoft : const Color(0xFFF3F2DF);
+      Color fg = isActive ? AppColors.greenDeep : AppColors.ink;
+      Color border = isActive ? AppColors.green : AppColors.border;
+      if (widget.isSubmitted && ans?.isCorrect != null) {
+        bg = ans!.isCorrect! ? AppColors.greenSoft : AppColors.dangerSoft;
+        fg = ans.isCorrect! ? AppColors.greenDeep : AppColors.danger;
+        border = ans.isCorrect! ? AppColors.green : AppColors.danger;
+      }
+
+      parts.add((
+        text: null,
+        span: WidgetSpan(
+          alignment: PlaceholderAlignment.middle,
+          child: GestureDetector(
+            onTap: () => widget.onTapBlank?.call(qNum),
+            child: Container(
+              margin: const EdgeInsets.symmetric(horizontal: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: border, width: isActive ? 1.5 : 1),
+              ),
+              child: Text(
+                chipLabel,
+                style: TextStyle(
+                  fontSize: (widget.fontSize - 1.5).clamp(12.0, 15.5),
+                  fontWeight: FontWeight.w600,
+                  color: fg,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ));
+      cursor = match.end;
+    }
+    if (cursor < paragraph.length) {
+      parts.add((text: paragraph.substring(cursor), span: null));
+    }
+    return _InteractiveRichParagraph(
+      parts: parts,
+      style: baseStyle,
+      enabled: widget.lookupEnabled,
+      onWordTap: (word, pos) => _onWordTap(word, paragraph, pos),
+    );
+  }
+
+  Widget _buildTranslationParagraph(String paragraph, TextStyle baseStyle) {
+    final parts = <({String? text, InlineSpan? span})>[];
+    var cursor = 0;
+    for (final m in _translationNumPattern.allMatches(paragraph)) {
+      if (m.start > cursor) {
+        parts.add((text: paragraph.substring(cursor, m.start), span: null));
+      }
+      parts.add((
+        text: null,
+        span: TextSpan(
+          text: ' ${m.group(0)} ',
+          style: const TextStyle(
+            backgroundColor: AppColors.greenSoft,
+            color: AppColors.greenDeep,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+      ));
+      cursor = m.end;
+    }
+    if (cursor < paragraph.length) {
+      parts.add((text: paragraph.substring(cursor), span: null));
+    }
+    return _InteractiveRichParagraph(
+      parts: parts,
+      style: baseStyle,
+      enabled: widget.lookupEnabled,
+      onWordTap: (word, pos) => _onWordTap(word, paragraph, pos),
+    );
+  }
+
+  Widget _buildOrderingPane(PracticeUnit unit, String paperId) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (unit.sequenceSlots.isNotEmpty) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              for (var i = 0; i < unit.sequenceSlots.length; i++) ...[
+                if (i > 0)
+                  const Icon(
+                    Icons.arrow_forward,
+                    size: 14,
+                    color: AppColors.muted,
+                  ),
+                _buildSequenceChip(unit.sequenceSlots[i], paperId),
+              ],
+            ],
+          ),
+          const SizedBox(height: 16),
+        ],
+        for (final opt in unit.optionPool) ...[
+          Container(
+            margin: const EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '[${opt.label}]',
+                  style: const TextStyle(
+                    fontSize: 13,
+                    fontWeight: FontWeight.w700,
+                    color: AppColors.greenDeep,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                if (widget.lookupEnabled)
+                  InteractiveSentenceText(
+                    text: opt.text,
+                    style: TextStyle(
+                      fontSize: widget.fontSize,
+                      height: 1.7,
+                      color: AppColors.ink,
+                    ),
+                    enabled: true,
+                    onWordTap: (_, word, pos) =>
+                        _onWordTap(word, opt.text, pos),
+                  )
+                else
+                  SelectableText(
+                    opt.text,
+                    style: TextStyle(
+                      fontSize: widget.fontSize,
+                      height: 1.7,
+                      color: AppColors.ink,
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSequenceChip(SequenceSlot slot, String paperId) {
+    if (slot.isFixed) {
+      return Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: AppColors.navActive,
+          borderRadius: BorderRadius.circular(6),
+        ),
+        child: Text(
+          '固定 ${slot.fixedLabel ?? ''}',
+          style: const TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+      );
+    }
+    final qNum = slot.questionNumber ?? 0;
+    final key = buildQuestionKey(paperId, qNum);
+    final selected = widget.answers[key]?.answerText ?? '';
+    return GestureDetector(
+      onTap: () => widget.onTapBlank?.call(qNum),
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+        decoration: BoxDecoration(
+          color: selected.isNotEmpty ? AppColors.greenSoft : Colors.white,
+          borderRadius: BorderRadius.circular(6),
+          border: Border.all(
+            color: selected.isNotEmpty ? AppColors.green : AppColors.border,
+          ),
+        ),
+        child: Text(
+          selected.isNotEmpty ? '$qNum: $selected' : '$qNum',
+          style: TextStyle(
+            fontSize: 12,
+            fontWeight: FontWeight.w600,
+            color: selected.isNotEmpty ? AppColors.greenDeep : AppColors.muted,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildWritingImage(BuildContext context, String assetPath) {
+    return GestureDetector(
+      onTap: () {
+        showDialog<void>(
+          context: context,
+          builder: (dialogContext) => Dialog(
+            backgroundColor: Colors.white,
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: InteractiveViewer(
+                      child: Image.asset(assetPath, fit: BoxFit.contain),
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextButton(
+                    onPressed: () => Navigator.of(dialogContext).pop(),
+                    child: const Text('关闭'),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+      },
+      child: Container(
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(10),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: Column(
+          children: [
+            ConstrainedBox(
+              constraints: const BoxConstraints(maxHeight: 340),
+              child: Image.asset(
+                assetPath,
+                fit: BoxFit.contain,
+                errorBuilder: (_, _, _) => const Padding(
+                  padding: EdgeInsets.all(20),
+                  child: Text('配图加载失败，请点击打开原卷 PDF 查看。'),
+                ),
+              ),
+            ),
+            const SizedBox(height: 6),
+            const Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              children: [
+                Icon(Icons.zoom_in, size: 14, color: AppColors.muted),
+                SizedBox(width: 4),
+                Text(
+                  '点击图片可放大查看',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+              ],
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Widget _buildPositionedPopover(BoxConstraints constraints) {
+    final box = context.findRenderObject() as RenderBox?;
+    final local = box != null
+        ? box.globalToLocal(_lookupAnchorGlobal!)
+        : const Offset(40, 40);
+    final left = local.dx.clamp(12.0, (constraints.maxWidth - 332).clamp(12.0, 2000.0));
+    final top = (local.dy + 20).clamp(12.0, (constraints.maxHeight - 292).clamp(12.0, 2000.0));
+    return Positioned(
+      left: left,
+      top: top,
+      child: StudyWordPopover(
+        query: _lookupQuery!,
+        loading: _lookupLoading,
+        result: _lookupResult,
+        error: _lookupError,
+        saved: _lookupSaved,
+        saving: _lookupSaving,
+        onSpeak: () {
+          final target = _lookupResult?.lemma ?? _lookupQuery ?? '';
+          if (target.isNotEmpty) {
+            _pronunciation.speak(target);
+          }
+        },
+        onSave: _saveLookedUpWord,
+        onRetry: () {
+          final q = _lookupQuery;
+          final ctx = _lookupSentenceContext ?? '';
+          final pos = _lookupAnchorGlobal ?? Offset.zero;
+          if (q != null) _onWordTap(q, ctx, pos);
+        },
+        onClose: _closeLookup,
+        onPointerEnter: () {},
+        onPointerExit: () {},
+      ),
+    );
+  }
+}
+
+class _InteractiveRichParagraph extends StatefulWidget {
+  const _InteractiveRichParagraph({
+    required this.parts,
+    required this.style,
+    required this.enabled,
+    required this.onWordTap,
+  });
+
+  final List<({String? text, InlineSpan? span})> parts;
+  final TextStyle style;
+  final bool enabled;
+  final void Function(String word, Offset globalPosition) onWordTap;
+
+  @override
+  State<_InteractiveRichParagraph> createState() =>
+      _InteractiveRichParagraphState();
+}
+
+class _InteractiveRichParagraphState extends State<_InteractiveRichParagraph> {
+  final Map<int, TapGestureRecognizer> _recognizers = {};
+  final List<({InlineSpan? span, List<SentenceToken>? tokens})> _compiled = [];
+  int? _hoveredTokenId;
+  Offset _lastTapGlobal = Offset.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuild();
+  }
+
+  @override
+  void didUpdateWidget(covariant _InteractiveRichParagraph oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.enabled != widget.enabled ||
+        oldWidget.parts.length != widget.parts.length ||
+        !_sameTextParts(oldWidget.parts, widget.parts)) {
+      _hoveredTokenId = null;
+      _rebuild();
+    }
+  }
+
+  bool _sameTextParts(
+    List<({String? text, InlineSpan? span})> a,
+    List<({String? text, InlineSpan? span})> b,
+  ) {
+    for (var i = 0; i < a.length; i++) {
+      if (a[i].text != b[i].text) return false;
+    }
+    return true;
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers.values) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _rebuild() {
+    _disposeRecognizers();
+    _compiled.clear();
+    var tokenCounter = 0;
+    for (final part in widget.parts) {
+      if (part.span != null) {
+        _compiled.add((span: part.span, tokens: null));
+        continue;
+      }
+      final raw = part.text ?? '';
+      if (!widget.enabled) {
+        _compiled.add((span: TextSpan(text: raw), tokens: null));
+        continue;
+      }
+      final tokens = tokenizeEnglishSentence(raw);
+      for (final tok in tokens) {
+        final id = tokenCounter++;
+        if (tok.isWord) {
+          final word = tok.text;
+          _recognizers[id] = TapGestureRecognizer()
+            ..onTapDown = (details) {
+              _lastTapGlobal = details.globalPosition;
+            }
+            ..onTap = () => widget.onWordTap(word, _lastTapGlobal);
+        }
+      }
+      _compiled.add((span: null, tokens: tokens));
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final children = <InlineSpan>[];
+    var tokenCounter = 0;
+    for (var pIdx = 0; pIdx < widget.parts.length; pIdx++) {
+      final orig = widget.parts[pIdx];
+      if (orig.span != null) {
+        children.add(orig.span!);
+        continue;
+      }
+      final comp = _compiled[pIdx];
+      final tokens = comp.tokens;
+      if (tokens == null) {
+        children.add(comp.span!);
+        continue;
+      }
+      for (final tok in tokens) {
+        final id = tokenCounter++;
+        if (!tok.isWord) {
+          children.add(TextSpan(text: tok.text));
+          continue;
+        }
+        final isHovered = _hoveredTokenId == id;
+        children.add(
+          TextSpan(
+            text: tok.text,
+            style: isHovered
+                ? const TextStyle(
+                    backgroundColor: AppColors.hover,
+                    decoration: TextDecoration.underline,
+                    decorationColor: AppColors.muted,
+                    decorationStyle: TextDecorationStyle.dotted,
+                  )
+                : null,
+            mouseCursor: SystemMouseCursors.click,
+            recognizer: _recognizers[id],
+            onEnter: (_) {
+              if (_hoveredTokenId != id) {
+                setState(() => _hoveredTokenId = id);
+              }
+            },
+            onExit: (_) {
+              if (_hoveredTokenId == id) {
+                setState(() => _hoveredTokenId = null);
+              }
+            },
+          ),
+        );
+      }
+    }
+    return Text.rich(TextSpan(style: widget.style, children: children));
+  }
+}

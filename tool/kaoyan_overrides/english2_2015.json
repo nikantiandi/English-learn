@@ -1,0 +1,9 @@
+{
+  "units": {
+    "cloze": {
+      "paragraphReplacements": [
+        ["we'll be_]_.", "we'll be [[7]]."]
+      ]
+    }
+  }
+}

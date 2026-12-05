@@ -1,0 +1,11 @@
+{
+  "units": {
+    "cloze": {
+      "paragraphReplacements": [
+        ["maintain a_]_ and", "maintain a [[7]] and"],
+        ["mamtam emot10nal control", "maintain emotional control"],
+        ["stress 1s one", "stress is one"]
+      ]
+    }
+  }
+}

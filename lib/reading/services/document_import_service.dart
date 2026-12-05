@@ -1,0 +1,339 @@
+import 'dart:convert';
+import 'dart:io' as io;
+import 'dart:isolate';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:html/parser.dart' as html;
+import 'package:path/path.dart' as p;
+import 'package:xml/xml.dart';
+
+class DocumentImportException implements Exception {
+  const DocumentImportException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class ExtractedDocument {
+  const ExtractedDocument({
+    required this.title,
+    required this.content,
+    this.warnings = const [],
+  });
+
+  final String title;
+  final String content;
+  final List<String> warnings;
+}
+
+class DocumentImportService {
+  Future<ExtractedDocument> extractEpub(List<int> bytes) =>
+      Isolate.run(() => parseEpub(bytes));
+
+  static ExtractedDocument parseEpub(List<int> bytes) {
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes, verify: false);
+    } catch (_) {
+      throw const DocumentImportException('无法解析 EPUB 文件，请确认文件完整且未加密。');
+    }
+    final container = archive.findFile('META-INF/container.xml');
+    final containerBytes = container?.readBytes();
+    if (containerBytes == null) {
+      throw const DocumentImportException('EPUB 缺少容器信息，无法定位章节。');
+    }
+    final containerXml = XmlDocument.parse(utf8.decode(containerBytes));
+    final rootfile = containerXml
+        .findAllElements('rootfile')
+        .where((element) => element.getAttribute('full-path') != null)
+        .firstOrNull;
+    final opfPath = rootfile?.getAttribute('full-path')?.trim();
+    if (opfPath == null || opfPath.isEmpty) {
+      throw const DocumentImportException('EPUB 容器信息无效。');
+    }
+    final opfBytes = archive.findFile(opfPath)?.readBytes();
+    if (opfBytes == null) {
+      throw const DocumentImportException('EPUB 缺少包定义文件。');
+    }
+    final opf = XmlDocument.parse(utf8.decode(opfBytes));
+    final title =
+        _firstElementByLocalName(opf, 'title')?.innerText.trim() ?? '';
+    final manifest = <String, ({String href, String? mediaType})>{};
+    for (final item in opf.findAllElements('item')) {
+      final id = item.getAttribute('id')?.trim();
+      final href = item.getAttribute('href')?.trim();
+      if (id == null || href == null || id.isEmpty || href.isEmpty) continue;
+      manifest[id] = (href: href, mediaType: item.getAttribute('media-type'));
+    }
+    final spine = opf
+        .findAllElements('itemref')
+        .map((item) => item.getAttribute('idref')?.trim())
+        .whereType<String>()
+        .toList(growable: false);
+    final blocks = <String>[];
+    for (final id in spine) {
+      final entry = manifest[id];
+      if (entry == null) continue;
+      final chapterPath = p.posix
+          .normalize(p.posix.join(p.posix.dirname(opfPath), entry.href))
+          .replaceAll('\\', '/');
+      final chapterBytes = archive.findFile(chapterPath)?.readBytes();
+      if (chapterBytes == null) continue;
+      final document = html.parse(
+        utf8.decode(chapterBytes, allowMalformed: true),
+      );
+      final body = document.body;
+      if (body == null) continue;
+      for (final noise in body.querySelectorAll(
+        'script, style, nav, footer, header, aside, form, iframe, svg',
+      )) {
+        noise.remove();
+      }
+      final chapterBlocks = <String>[];
+      for (final element in body.querySelectorAll(
+        'h1, h2, h3, h4, p, blockquote, li',
+      )) {
+        final text = _cleanText(element.text);
+        if (text.length < 2) continue;
+        final tag = element.localName ?? '';
+        if (tag.startsWith('h')) {
+          final level = tag == 'h1'
+              ? '#'
+              : tag == 'h2'
+              ? '##'
+              : tag == 'h3'
+              ? '###'
+              : '####';
+          chapterBlocks.add('$level $text');
+        } else if (tag == 'blockquote') {
+          chapterBlocks.add('> $text');
+        } else {
+          chapterBlocks.add(text);
+        }
+      }
+      if (chapterBlocks.isEmpty) {
+        final fallback = _cleanText(body.text);
+        if (fallback.length > 20) chapterBlocks.add(fallback);
+      }
+      blocks.addAll(chapterBlocks);
+    }
+    final content = _normalizeText(blocks.join('\n\n'));
+    if (content.length < 80) {
+      throw const DocumentImportException('EPUB 中未提取到足够正文，可能仅包含图片或受版权保护。');
+    }
+    return ExtractedDocument(
+      title: title.isEmpty ? '未命名 EPUB' : title,
+      content: content,
+      warnings: const ['EPUB 章节已按阅读顺序提取，图片与复杂排版不会保留。'],
+    );
+  }
+
+  Future<ExtractedDocument> extractPdf(List<int> bytes) =>
+      Isolate.run(() => parsePdf(bytes));
+
+  static ExtractedDocument parsePdf(List<int> bytes) {
+    final source = latin1.decode(bytes);
+    final streamPattern = RegExp(r'stream\r?\n');
+    final output = StringBuffer();
+    var foundText = false;
+    for (final match in streamPattern.allMatches(source)) {
+      final end = source.indexOf('endstream', match.end);
+      if (end < 0) continue;
+      final dictionaryStart = source.lastIndexOf('<<', match.start);
+      final dictionary = dictionaryStart >= 0
+          ? source.substring(dictionaryStart, match.start)
+          : '';
+      var data = Uint8List.fromList(bytes.sublist(match.end, end));
+      if (dictionary.contains('/FlateDecode')) {
+        try {
+          data = Uint8List.fromList(io.ZLibDecoder().convert(data));
+        } catch (_) {
+          continue;
+        }
+      }
+      final text = _extractPdfStreamText(latin1.decode(data));
+      if (text.trim().isEmpty) continue;
+      foundText = true;
+      output.writeln(text);
+    }
+    final content = _normalizeText(output.toString());
+    if (!foundText || content.length < 40) {
+      throw const DocumentImportException(
+        'PDF 未提取到可读文本，可能是扫描件或复杂排版。请先使用 OCR，或改用 TXT / EPUB。',
+      );
+    }
+    return ExtractedDocument(
+      title: 'PDF 导入文章',
+      content: content,
+      warnings: const ['PDF 按文本层提取，扫描件、表格与双栏排版可能需要手动整理。'],
+    );
+  }
+
+  static String _extractPdfStreamText(String stream) {
+    final output = StringBuffer();
+    final pending = <String>[];
+    var index = 0;
+    while (index < stream.length) {
+      final code = stream.codeUnitAt(index);
+      if (code == 0x28) {
+        final parsed = _readLiteralString(stream, index);
+        pending.add(parsed.text);
+        index = parsed.next;
+        continue;
+      }
+      if (code == 0x3c &&
+          index + 1 < stream.length &&
+          stream.codeUnitAt(index + 1) != 0x3c) {
+        final end = stream.indexOf('>', index + 1);
+        if (end > index) {
+          pending.add(_decodeHexString(stream.substring(index + 1, end)));
+          index = end + 1;
+          continue;
+        }
+      }
+      if (_isPdfTokenStart(code)) {
+        final start = index;
+        index++;
+        while (index < stream.length &&
+            _isPdfTokenStart(stream.codeUnitAt(index))) {
+          index++;
+        }
+        final token = stream.substring(start, index);
+        if (token == 'Tj' || token == 'TJ' || token == "'" || token == '"') {
+          if (pending.isNotEmpty) output.write(pending.join(''));
+          pending.clear();
+        } else if (token == 'Td' ||
+            token == 'TD' ||
+            token == 'T*' ||
+            token == 'ET') {
+          if (pending.isNotEmpty) output.write(pending.join(''));
+          pending.clear();
+          output.write('\n');
+        } else {
+          pending.clear();
+        }
+        continue;
+      }
+      index++;
+    }
+    if (pending.isNotEmpty) output.write(pending.join(''));
+    return output.toString();
+  }
+
+  static ({String text, int next}) _readLiteralString(
+    String source,
+    int start,
+  ) {
+    final buffer = StringBuffer();
+    var depth = 1;
+    var index = start + 1;
+    while (index < source.length && depth > 0) {
+      final code = source.codeUnitAt(index);
+      if (code == 0x5c) {
+        index++;
+        if (index >= source.length) break;
+        final escaped = source.codeUnitAt(index);
+        const escapes = {
+          0x6e: '\n',
+          0x72: '\r',
+          0x74: '\t',
+          0x62: '\b',
+          0x66: '\f',
+          0x28: '(',
+          0x29: ')',
+          0x5c: '\\',
+        };
+        if (escapes.containsKey(escaped)) {
+          buffer.write(escapes[escaped]);
+          index++;
+          continue;
+        }
+        if (escaped >= 0x30 && escaped <= 0x37) {
+          final octalStart = index;
+          while (index < source.length &&
+              index - octalStart < 3 &&
+              source.codeUnitAt(index) >= 0x30 &&
+              source.codeUnitAt(index) <= 0x37) {
+            index++;
+          }
+          buffer.writeCharCode(
+            int.parse(source.substring(octalStart, index), radix: 8),
+          );
+          continue;
+        }
+        if (escaped == 0x0d || escaped == 0x0a) {
+          if (escaped == 0x0d &&
+              index + 1 < source.length &&
+              source.codeUnitAt(index + 1) == 0x0a) {
+            index++;
+          }
+          index++;
+          continue;
+        }
+        buffer.writeCharCode(escaped);
+        index++;
+        continue;
+      }
+      if (code == 0x28) depth++;
+      if (code == 0x29) {
+        depth--;
+        if (depth == 0) break;
+      }
+      buffer.writeCharCode(code);
+      index++;
+    }
+    return (text: buffer.toString(), next: index + 1);
+  }
+
+  static String _decodeHexString(String value) {
+    var hex = value.replaceAll(RegExp(r'\s+'), '');
+    if (hex.length.isOdd) hex = '${hex}0';
+    final bytes = <int>[];
+    for (var i = 0; i < hex.length; i += 2) {
+      bytes.add(int.parse(hex.substring(i, i + 2), radix: 16));
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff) {
+      return String.fromCharCodes([
+        for (var i = 2; i + 1 < bytes.length; i += 2)
+          (bytes[i] << 8) | bytes[i + 1],
+      ]);
+    }
+    return latin1.decode(bytes);
+  }
+
+  static bool _isPdfTokenStart(int code) {
+    return code == 0x54 || // T
+        code == 0x74 || // t
+        code == 0x6a || // j
+        code == 0x4a || // J
+        code == 0x45 || // E
+        code == 0x44 || // D
+        code == 0x64; // d
+  }
+
+  static XmlElement? _firstElementByLocalName(XmlNode node, String localName) {
+    if (node is XmlElement && node.name.local == localName) return node;
+    for (final child in node.children) {
+      final found = _firstElementByLocalName(child, localName);
+      if (found != null) return found;
+    }
+    return null;
+  }
+
+  static String _cleanText(String value) =>
+      value.replaceAll(RegExp(r'\s+'), ' ').trim();
+
+  static String _normalizeText(String value) {
+    return value
+        .replaceAll('\r\n', '\n')
+        .replaceAll('\r', '\n')
+        .split('\n')
+        .map((line) => line.replaceAll(RegExp(r'[ \t]+'), ' ').trim())
+        .join('\n')
+        .replaceAll(RegExp(r'\n{3,}'), '\n\n')
+        .trim();
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "units": {
+    "writing_b": {
+      "directions": "Part B (Question 48, 15 points)",
+      "paragraphs": [
+        "48. Directions:\nWrite an essay based on the chart below. In your writing, you should\n1) interpret the chart, and\n2) give your comments.\nYou should write about 150 words on the ANSWER SHEET. (15 points)"
+      ],
+      "subjectiveItems": [
+        {
+          "number": 48,
+          "promptText": "48. Directions:\nWrite an essay based on the chart below. In your writing, you should\n1) interpret the chart, and\n2) give your comments.\nYou should write about 150 words on the ANSWER SHEET. (15 points)",
+          "wordTargetMin": 140,
+          "wordTargetMax": 170,
+          "imageAssetPath": "assets/practice/kaoyan/images/english2_2023_writing_b.png",
+          "visualContext": "2012-2021年我国居民健康素养水平折线图：2012年8.80%，2013年9.48%，2014年9.79%，2015年10.25%，2016年11.58%，2017年14.18%，2018年17.06%，2019年19.17%，2020年23.15%，2021年25.40%。健康素养(health literacy)指个人获取和理解基本健康信息和服务，并运用这些信息和服务做出正确决策，以维护和促进自身健康的能力；健康素养水平指具备基本健康素养的人在总人群（15—69岁城乡居民）中所占的比例。",
+          "maxScore": 15.0
+        }
+      ]
+    }
+  }
+}

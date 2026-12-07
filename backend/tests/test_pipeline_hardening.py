@@ -1,0 +1,281 @@
+from __future__ import annotations
+
+import json
+import math
+import shutil
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest import mock
+
+ROOT = Path(__file__).resolve().parents[1]
+if str(ROOT) not in sys.path:
+    sys.path.insert(0, str(ROOT))
+
+import main as bilisub_main
+from core import fetch, segment, transcribe, translate
+from core.io_utils import atomic_write_json
+
+
+def _ffmpeg_gen(args: list[str]) -> None:
+    ffmpeg = shutil.which("ffmpeg")
+    assert ffmpeg is not None, "ffmpeg must be installed for audio tests"
+    res = subprocess.run(
+        [ffmpeg, "-y", "-hide_banner", "-loglevel", "error", *args],
+        capture_output=True,
+        text=True,
+        timeout=30,
+    )
+    assert res.returncode == 0, f"ffmpeg failed: {res.stderr}"
+
+
+class TestBiliSubHardening(unittest.TestCase):
+    def test_segment_preserves_degraded_segments_without_words(self) -> None:
+        segs = [
+            {
+                "start": 0.0,
+                "end": 2.0,
+                "text": "Hello world.",
+                "words": [
+                    {"w": "Hello", "s": 0.0, "e": 0.8},
+                    {"w": "world.", "s": 0.9, "e": 1.8},
+                ],
+            },
+            # 模拟某个 30s 窗口词对齐降级：没有 words 字段
+            {
+                "start": 3.0,
+                "end": 6.0,
+                "text": "This fallback segment must not disappear.",
+            },
+            {
+                "start": 7.0,
+                "end": 9.0,
+                "text": "Final sentence.",
+                "words": [
+                    {"w": "Final", "s": 7.0, "e": 7.8},
+                    {"w": "sentence.", "s": 7.9, "e": 8.9},
+                ],
+            },
+        ]
+        sentences = segment.build_sentences(segs, {"max_seconds": 12.0})
+        joined = " ".join(s["text"] for s in sentences)
+        self.assertIn("Hello world.", joined)
+        self.assertIn("This fallback segment must not disappear.", joined)
+        self.assertIn("Final sentence.", joined)
+
+    def test_translate_401_fails_fast_without_retry_storm_or_blank_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "translated.json"
+            sents = [
+                {"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "Hello."},
+                {"v": 4, "index": 2, "start": 1.0, "end": 2.0, "text": "World."},
+            ]
+            resp = mock.MagicMock(status_code=401, text="invalid api key")
+            with mock.patch("core.translate.requests.post", return_value=resp) as post:
+                with self.assertRaises(translate.FatalTranslationError):
+                    translate.translate(
+                        sents,
+                        {
+                            "base_url": "https://api.deepseek.com",
+                            "model": "deepseek-chat",
+                            "api_key": "bad-key",
+                            "batch_size": 10,
+                        },
+                        cache,
+                    )
+            self.assertEqual(post.call_count, 1)
+            self.assertFalse(cache.exists())
+
+    def test_translate_does_not_reuse_blank_zh_cache_and_checkpoints_batches(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "translated.json"
+            atomic_write_json(
+                cache,
+                [
+                    {"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "One.", "zh": "第一句。"},
+                    {"v": 4, "index": 2, "start": 1.0, "end": 2.0, "text": "Two.", "zh": ""},
+                    {"v": 4, "index": 3, "start": 2.0, "end": 3.0, "text": "Three.", "zh": ""},
+                ],
+                indent=1,
+            )
+
+            sents = [
+                {"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "One."},
+                {"v": 4, "index": 2, "start": 1.0, "end": 2.0, "text": "Two."},
+                {"v": 4, "index": 3, "start": 2.0, "end": 3.0, "text": "Three."},
+            ]
+
+            call_idx = 0
+
+            def fake_post(url, headers, json, timeout):
+                nonlocal call_idx
+                call_idx += 1
+                self.assertEqual(url, "http://127.0.0.1:11434/v1/chat/completions")
+                self.assertNotIn("Authorization", headers)
+                if call_idx == 1:
+                    r = mock.MagicMock(status_code=200)
+                    r.json.return_value = {
+                        "choices": [{"message": {"content": "1. 第二句。"}}]
+                    }
+                    return r
+                return mock.MagicMock(status_code=401, text="expired")
+
+            with mock.patch("core.translate.requests.post", side_effect=fake_post):
+                with self.assertRaises(translate.FatalTranslationError):
+                    translate.translate(
+                        sents,
+                        {
+                            "base_url": "http://127.0.0.1:11434/v1/chat/completions",
+                            "model": "qwen",
+                            "api_key": "",
+                            "batch_size": 1,
+                        },
+                        cache,
+                    )
+
+            # 第一批补译结果（"Two." -> "第二句。"）应已作为 checkpoint 原子落盘
+            saved = json.loads(cache.read_text(encoding="utf-8"))
+            self.assertEqual(saved[0]["zh"], "第一句。")
+            self.assertEqual(saved[1]["zh"], "第二句。")
+            self.assertEqual(saved[2]["zh"], "")
+
+    def test_transcribe_recovers_from_corrupt_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "transcript.json"
+            cache.write_text("{truncated-json", encoding="utf-8")
+            audio = Path(tmp) / "audio.wav"
+            audio.write_bytes(b"fake")
+
+            fake_seg = SimpleNamespace(start=0.0, end=1.5, text="Hello again.")
+            fake_info = SimpleNamespace(duration=1.5, language="en")
+            fake_model = mock.MagicMock()
+            fake_model.transcribe.return_value = ([fake_seg], fake_info)
+
+            with (
+                mock.patch("core.transcribe._load_model", return_value=fake_model),
+                mock.patch(
+                    "core.transcribe.align_words_to_audio",
+                    side_effect=lambda _a, segs, _m, **_kw: segs,
+                ),
+            ):
+                data = transcribe.transcribe(audio, {"model": "tiny"}, cache)
+
+            self.assertEqual(data["version"], 4)
+            self.assertEqual(len(data["segments"]), 1)
+            self.assertEqual(data["segments"][0]["text"], "Hello again.")
+            reloaded = json.loads(cache.read_text(encoding="utf-8"))
+            self.assertEqual(reloaded["version"], 4)
+
+    def test_safe_name_handles_trailing_dots_spaces_and_windows_reserved_names(self) -> None:
+        sliced = fetch.safe_name("a" * 19 + " .xyz", limit=20)
+        self.assertFalse(sliced.endswith(" "))
+        self.assertFalse(sliced.endswith("."))
+        self.assertEqual(sliced, "a" * 19)
+
+        self.assertEqual(fetch.safe_name("CON"), "_CON")
+        self.assertEqual(fetch.safe_name("nul.txt"), "_nul.txt")
+        self.assertEqual(fetch.safe_name("com1"), "_com1")
+        self.assertEqual(fetch.safe_name("   ...  "), "untitled")
+
+    def test_series_override_applies_to_web_and_bilibili(self) -> None:
+        root = Path("D:/out")
+        web_meta = {
+            "source_type": "web",
+            "platform": "YouTube",
+            "channel": "BBC",
+            "series": "我的精听合集",
+            "title": "Sample Video",
+        }
+        self.assertEqual(
+            fetch.out_dir_for(web_meta, root),
+            root / "我的精听合集" / "Sample Video",
+        )
+        bili_meta = {
+            "source_type": "bilibili",
+            "series": "自定义B站合集",
+            "main": "原标题",
+            "part": "EP01",
+        }
+        self.assertEqual(
+            fetch.out_dir_for(bili_meta, root),
+            root / "自定义B站合集" / "EP01",
+        )
+
+    def test_clip_subsecond_collision_does_not_double_trim_and_rejects_nan(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            wav_src = base / "clip_test.wav"
+            _ffmpeg_gen(
+                ["-f", "lavfi", "-i", "sine=frequency=440:duration=3", str(wav_src)]
+            )
+            out_root = base / "output"
+            cfg = {
+                "paths": {"output_dir": str(out_root)},
+                "whisper": {"model": "tiny"},
+                "segment": {"max_seconds": 12.0, "start_pad": 0.2, "end_pad": 0.3},
+                "deepseek": {"api_key": ""},
+            }
+
+            with self.assertRaises(ValueError):
+                bilisub_main.run_pipeline(
+                    str(wav_src), cfg, skip_translate=True, clip_start=math.nan
+                )
+            with self.assertRaises(ValueError):
+                bilisub_main.run_pipeline(
+                    str(wav_src), cfg, skip_translate=True, clip_end=math.inf
+                )
+
+            fake_sentences = [
+                {"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "Hello."}
+            ]
+            with (
+                mock.patch("core.align.envelope", return_value=(None, 0.01)),
+                mock.patch(
+                    "core.transcribe.transcribe",
+                    return_value={"segments": []},
+                ),
+                mock.patch(
+                    "core.segment.build_sentences",
+                    return_value=fake_sentences,
+                ),
+                mock.patch("core.segment.apply_pads"),
+            ):
+                html1 = bilisub_main.run_pipeline(
+                    str(wav_src),
+                    cfg,
+                    skip_translate=True,
+                    clip_start=0.5,
+                    clip_end=1.5,
+                )
+                # 第二次用同整数秒前缀但不同起止时间 (0.0, 1.9)，必须进入新目录而非二次裁剪
+                html2 = bilisub_main.run_pipeline(
+                    str(wav_src),
+                    cfg,
+                    skip_translate=True,
+                    clip_start=0.0,
+                    clip_end=1.9,
+                )
+                # 第三次用相同 (0.5, 1.5) 应复用第一个目录
+                html1_retry = bilisub_main.run_pipeline(
+                    str(wav_src),
+                    cfg,
+                    skip_translate=True,
+                    clip_start=0.5,
+                    clip_end=1.5,
+                )
+
+            self.assertNotEqual(html1.parent, html2.parent)
+            self.assertEqual(html1.parent, html1_retry.parent)
+            meta1 = json.loads((html1.parent / "meta.json").read_text(encoding="utf-8"))
+            meta2 = json.loads((html2.parent / "meta.json").read_text(encoding="utf-8"))
+            self.assertGreater(meta1["duration"], 0.8)
+            self.assertLess(meta1["duration"], 1.2)
+            self.assertGreater(meta2["duration"], 1.7)
+            self.assertLess(meta2["duration"], 2.1)
+
+
+if __name__ == "__main__":
+    unittest.main()

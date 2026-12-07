@@ -1,0 +1,17 @@
+# Python runtime & caches
+.venv/
+__pycache__/
+*.py[cod]
+*.pyo
+.pytest_cache/
+
+# Machine-local config, models, media outputs & offline wheel cache
+config.json
+models/
+output/
+wheels/
+
+# Temporary / partial files
+*.tmp
+*.part
+*.bak

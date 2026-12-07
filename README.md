@@ -1,6 +1,6 @@
 # English-learn
 
-Windows 桌面英语精听与阅读工作台，使用 Flutter 构建。应用负责本地音视频播放、精听、阅读、统一积累本、考研练习和播客管理；下载与转写由独立 BiliSub Python 后端完成。
+Windows 桌面英语精听与阅读工作台，使用 Flutter 构建。应用负责本地音视频播放、精听、阅读、统一积累本、考研练习和播客管理；下载与转写由仓库内 `backend/` 目录的 BiliSub Python 后端完成。
 
 ## 功能
 

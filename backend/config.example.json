@@ -1,0 +1,49 @@
+{
+  "deepseek": {
+    "base_url": "https://api.deepseek.com",
+    "model": "deepseek-chat",
+    "temperature": 0.4,
+    "batch_size": 15
+  },
+  "whisper": {
+    "model": "large-v3",
+    "device": "auto",
+    "compute_type": "auto",
+    "download_root": "models",
+    "beam_size": 5,
+    "language": "en",
+    "vad_filter": false
+  },
+  "segment": {
+    "max_seconds": 12.0,
+    "start_pad": 0.22,
+    "end_pad": 0.32
+  },
+  "paths": {
+    "output_dir": "output"
+  },
+  "ai_models": {
+    "whisper_model": "large-v3",
+    "active_provider": "deepseek",
+    "providers": [
+      {
+        "id": "deepseek",
+        "name": "DeepSeek",
+        "base_url": "https://api.deepseek.com",
+        "model": "deepseek-chat",
+        "temperature": 0.4,
+        "batch_size": 15,
+        "has_key": false
+      }
+    ]
+  },
+  "download": {
+    "proxy_mode": "system",
+    "proxy_url": "",
+    "bypass_cn_direct": true,
+    "cookie_mode": "none",
+    "cookie_browser": "edge",
+    "cookie_file": "",
+    "cookie_files": []
+  }
+}

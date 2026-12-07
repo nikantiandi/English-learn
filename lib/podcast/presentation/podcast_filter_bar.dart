@@ -78,16 +78,31 @@ class PodcastFilterBar extends StatelessWidget {
           ),
         ],
         _FilterDropDown<PodcastSort>(
-          label: state.sort.label,
-          value: state.sort,
-          options: const {
-            PodcastSort.recommended: '默认排序',
-            PodcastSort.newest: '最新优先',
-            PodcastSort.oldest: '最早优先',
-            PodcastSort.durationAsc: '时长从短到长',
-            PodcastSort.durationDesc: '时长从长到短',
-            PodcastSort.title: '标题排序',
-          },
+          label:
+              (showEpisodeFilters ||
+                  state.sort == PodcastSort.recommended ||
+                  state.sort == PodcastSort.title)
+              ? state.sort.label
+              : PodcastSort.recommended.label,
+          value:
+              (showEpisodeFilters ||
+                  state.sort == PodcastSort.recommended ||
+                  state.sort == PodcastSort.title)
+              ? state.sort
+              : PodcastSort.recommended,
+          options: showEpisodeFilters
+              ? const {
+                  PodcastSort.recommended: '默认排序',
+                  PodcastSort.newest: '最新优先',
+                  PodcastSort.oldest: '最早优先',
+                  PodcastSort.durationAsc: '时长从短到长',
+                  PodcastSort.durationDesc: '时长从长到短',
+                  PodcastSort.title: '标题排序',
+                }
+              : const {
+                  PodcastSort.recommended: '默认排序',
+                  PodcastSort.title: '标题排序',
+                },
           onChanged: (value) => onChanged(state.copyWith(sort: value)),
         ),
         if (state.hasActiveFilters)

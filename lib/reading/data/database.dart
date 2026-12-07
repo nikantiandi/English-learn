@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 
+import '../../services/app_paths.dart';
 import 'tables.dart';
 
 part 'database.g.dart';
@@ -26,15 +27,21 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 7;
+  int get schemaVersion => 8;
 
   static const _indexes = [
     'CREATE INDEX IF NOT EXISTS idx_reading_articles_updated '
         'ON reading_articles(updated_at)',
+    'CREATE INDEX IF NOT EXISTS idx_reading_articles_deleted_updated '
+        'ON reading_articles(deleted_at, updated_at)',
     'CREATE INDEX IF NOT EXISTS idx_reading_annotations_article '
         'ON reading_annotations(article_id, paragraph_index)',
     'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_article '
         'ON reading_saved_words(article_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_source '
+        'ON reading_saved_words(source_type, source_id, created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_lemma '
+        'ON reading_saved_words(lemma)',
   ];
 
   Future<void> _ensureIndexes() async {
@@ -85,6 +92,9 @@ class ReadingDatabase extends _$ReadingDatabase {
         if (from < 7) {
           await m.addColumn(readingArticles, readingArticles.deletedAt);
         }
+        if (from < 8) {
+          await _migrateSavedWordsToUnifiedNotebook();
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
@@ -93,13 +103,71 @@ class ReadingDatabase extends _$ReadingDatabase {
     );
   }
 
+  Future<void> _migrateSavedWordsToUnifiedNotebook() async {
+    await customStatement('''
+      CREATE TABLE reading_saved_words_v8 (
+        id TEXT NOT NULL PRIMARY KEY,
+        article_id TEXT NULL REFERENCES reading_articles(id) ON DELETE CASCADE,
+        source_type TEXT NOT NULL DEFAULT 'reading',
+        source_id TEXT NULL,
+        source_title TEXT NULL,
+        word_id TEXT NULL,
+        lemma TEXT NOT NULL,
+        definition TEXT NOT NULL,
+        pronunciation TEXT NULL,
+        context_meaning TEXT NULL,
+        note TEXT NULL,
+        sentence TEXT NOT NULL,
+        sentence_translation TEXT NULL,
+        paragraph_index INTEGER NOT NULL,
+        created_at TEXT NOT NULL
+      )
+    ''');
+    await customStatement('''
+      INSERT INTO reading_saved_words_v8 (
+        id,
+        article_id,
+        source_type,
+        source_id,
+        source_title,
+        word_id,
+        lemma,
+        definition,
+        pronunciation,
+        context_meaning,
+        note,
+        sentence,
+        sentence_translation,
+        paragraph_index,
+        created_at
+      )
+      SELECT
+        sw.id,
+        sw.article_id,
+        'reading',
+        sw.article_id,
+        a.title,
+        sw.word_id,
+        sw.lemma,
+        sw.definition,
+        sw.pronunciation,
+        sw.context_meaning,
+        sw.note,
+        sw.sentence,
+        NULL,
+        sw.paragraph_index,
+        sw.created_at
+      FROM reading_saved_words sw
+      LEFT JOIN reading_articles a ON a.id = sw.article_id
+    ''');
+    await customStatement('DROP TABLE reading_saved_words');
+    await customStatement(
+      'ALTER TABLE reading_saved_words_v8 RENAME TO reading_saved_words',
+    );
+  }
+
   static ReadingDatabase open({String? directory}) {
-    final base =
-        directory ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
+    final base = AppPaths.resolveDataDirectory(override: directory);
     Directory(base).createSync(recursive: true);
     final file = File(p.join(base, 'reading.sqlite'));
     return ReadingDatabase(

@@ -4,6 +4,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../models.dart';
+import 'python_process_env.dart';
+
 enum PipelineStatus { success, failure, cancelled }
 
 class PipelineOutcome {
@@ -24,17 +27,27 @@ class PipelineException implements Exception {
 
 /// 调用 D:\BiliSub 的 Python 管线，逐行回传 stdout / stderr。
 class PipelineService {
-  PipelineService({required this.bilisubRoot, this.pythonExeOverride});
+  PipelineService({
+    required this.bilisubRoot,
+    this.configPath,
+    this.pythonExeOverride,
+    this.activeApiKeyLoader,
+    this.rawProxyUrlLoader,
+    this.proxyModeLoader,
+  });
 
   final String bilisubRoot;
+  final String? configPath;
   final String? pythonExeOverride;
+  final Future<String?> Function()? activeApiKeyLoader;
+  final Future<String> Function()? rawProxyUrlLoader;
+  final Future<ProxyMode> Function()? proxyModeLoader;
 
   Process? _process;
-  StreamSubscription<String>? _stdoutSub;
-  StreamSubscription<String>? _stderrSub;
+  bool _running = false;
   bool _cancelled = false;
 
-  bool get isRunning => _process != null;
+  bool get isRunning => _running || _process != null;
 
   String get pythonExe =>
       pythonExeOverride ??
@@ -55,46 +68,35 @@ class PipelineService {
     double? clipEndSeconds,
     bool resume = false,
   }) {
-    final args = <String>['-u', 'main.py', url, '--no-open'];
+    final args = <String>['-u', 'main.py', '--no-open'];
     if (page != null) {
-      args
-        ..add('-p')
-        ..add('$page');
+      args.add('--page=$page');
     }
     if (skipTranslate) args.add('--skip-translate');
     if (phone) args.add('--phone');
     if (directAudio) args.add('--direct-audio');
     if (title != null && title.trim().isNotEmpty) {
-      args
-        ..add('--title')
-        ..add(title.trim());
+      args.add('--title=${title.trim()}');
     }
     if (series != null && series.trim().isNotEmpty) {
-      args
-        ..add('--series')
-        ..add(series.trim());
+      args.add('--series=${series.trim()}');
     }
     if (feedUrl != null && feedUrl.trim().isNotEmpty) {
-      args
-        ..add('--feed-url')
-        ..add(feedUrl.trim());
+      args.add('--feed-url=${feedUrl.trim()}');
     }
     if (guid != null && guid.trim().isNotEmpty) {
-      args
-        ..add('--guid')
-        ..add(guid.trim());
+      args.add('--guid=${guid.trim()}');
     }
     if (clipStartSeconds != null) {
-      args
-        ..add('--start')
-        ..add('$clipStartSeconds');
+      args.add('--start=$clipStartSeconds');
     }
     if (clipEndSeconds != null) {
-      args
-        ..add('--end')
-        ..add('$clipEndSeconds');
+      args.add('--end=$clipEndSeconds');
     }
     if (resume) args.add('--resume');
+    args
+      ..add('--')
+      ..add(url);
     return args;
   }
 
@@ -113,7 +115,7 @@ class PipelineService {
     bool resume = false,
     required void Function(String line, bool isError) onLog,
   }) async {
-    if (_process != null) {
+    if (_running || _process != null) {
       throw PipelineException('已有任务正在运行');
     }
     if (!File(pythonExe).existsSync()) {
@@ -123,95 +125,121 @@ class PipelineService {
       throw PipelineException('找不到 BiliSub 入口：$mainPy');
     }
 
+    _running = true;
     _cancelled = false;
-    final args = buildArgs(
-      url: url,
-      page: page,
-      skipTranslate: skipTranslate,
-      phone: phone,
-      directAudio: directAudio,
-      title: title,
-      series: series,
-      feedUrl: feedUrl,
-      guid: guid,
-      clipStartSeconds: clipStartSeconds,
-      clipEndSeconds: clipEndSeconds,
-      resume: resume,
-    );
-
-    final environment = Map<String, String>.from(Platform.environment)
-      ..['PYTHONIOENCODING'] = 'utf-8'
-      ..['PYTHONUTF8'] = '1'
-      ..['HF_ENDPOINT'] = 'https://hf-mirror.com';
-
-    Process process;
+    StreamSubscription<String>? stdoutSub;
+    StreamSubscription<String>? stderrSub;
     try {
-      process = await Process.start(
-        pythonExe,
-        args,
-        workingDirectory: bilisubRoot,
-        environment: environment,
+      final args = buildArgs(
+        url: url,
+        page: page,
+        skipTranslate: skipTranslate,
+        phone: phone,
+        directAudio: directAudio,
+        title: title,
+        series: series,
+        feedUrl: feedUrl,
+        guid: guid,
+        clipStartSeconds: clipStartSeconds,
+        clipEndSeconds: clipEndSeconds,
+        resume: resume,
       );
-    } catch (error) {
-      throw PipelineException('无法启动 Python 进程：$error');
-    }
-    _process = process;
 
-    final tail = <String>[];
-    final stdoutTail = <String>[];
-    final stdoutDone = Completer<void>();
-    final stderrDone = Completer<void>();
+      final apiKey = skipTranslate ? null : await activeApiKeyLoader?.call();
+      final proxyUrl = await rawProxyUrlLoader?.call();
+      final proxyMode = await proxyModeLoader?.call();
+      if (_cancelled) {
+        return const PipelineOutcome(PipelineStatus.cancelled, '已停止');
+      }
 
-    final stdoutSub = _lines(process.stdout).listen(
-      (line) {
-        stdoutTail.add(line);
-        if (stdoutTail.length > 40) stdoutTail.removeAt(0);
-        onLog(line, false);
-      },
-      onDone: () {
-        if (!stdoutDone.isCompleted) stdoutDone.complete();
-      },
-      onError: (_) {
-        if (!stdoutDone.isCompleted) stdoutDone.complete();
-      },
-    );
-    final stderrSub = _lines(process.stderr).listen(
-      (line) {
-        tail.add(line);
-        if (tail.length > 40) tail.removeAt(0);
-        onLog(line, true);
-      },
-      onDone: () {
-        if (!stderrDone.isCompleted) stderrDone.complete();
-      },
-      onError: (_) {
-        if (!stderrDone.isCompleted) stderrDone.complete();
-      },
-    );
-    _stdoutSub = stdoutSub;
-    _stderrSub = stderrSub;
-
-    final exitCode = await process.exitCode;
-    await Future.wait([stdoutDone.future, stderrDone.future])
-        .timeout(const Duration(seconds: 2), onTimeout: () => const <void>[]);
-    await stdoutSub.cancel();
-    await stderrSub.cancel();
-    _stdoutSub = null;
-    _stderrSub = null;
-    _process = null;
-
-    if (_cancelled) {
-      return const PipelineOutcome(PipelineStatus.cancelled, '已停止');
-    }
-    if (exitCode != 0) {
-      final message = extractFailureMessage(
-        stdoutTail: stdoutTail,
-        stderrTail: tail,
-        exitCode: exitCode,
+      final environment = buildPythonProcessEnvironment(
+        configPath: configPath,
+        apiKey: apiKey,
+        includeApiKey: !skipTranslate,
+        proxyUrl: proxyUrl,
+        proxyMode: proxyMode,
+        setDefaultHfEndpoint: true,
       );
-      return PipelineOutcome(PipelineStatus.failure, message);
+
+      Process process;
+      try {
+        process = await Process.start(
+          pythonExe,
+          args,
+          workingDirectory: bilisubRoot,
+          environment: environment,
+        );
+      } catch (error) {
+        throw PipelineException('无法启动 Python 进程：$error');
+      }
+      _process = process;
+
+      if (_cancelled) {
+        await _terminateProcess(process);
+        await process.exitCode.timeout(
+          const Duration(seconds: 2),
+          onTimeout: () => -1,
+        );
+        return const PipelineOutcome(PipelineStatus.cancelled, '已停止');
+      }
+
+      final tail = <String>[];
+      final stdoutTail = <String>[];
+      final stdoutDone = Completer<void>();
+      final stderrDone = Completer<void>();
+
+      stdoutSub = _lines(process.stdout).listen(
+        (line) {
+          stdoutTail.add(line);
+          if (stdoutTail.length > 40) stdoutTail.removeAt(0);
+          onLog(line, false);
+        },
+        onDone: () {
+          if (!stdoutDone.isCompleted) stdoutDone.complete();
+        },
+        onError: (_) {
+          if (!stdoutDone.isCompleted) stdoutDone.complete();
+        },
+      );
+      stderrSub = _lines(process.stderr).listen(
+        (line) {
+          tail.add(line);
+          if (tail.length > 40) tail.removeAt(0);
+          onLog(line, true);
+        },
+        onDone: () {
+          if (!stderrDone.isCompleted) stderrDone.complete();
+        },
+        onError: (_) {
+          if (!stderrDone.isCompleted) stderrDone.complete();
+        },
+      );
+
+      final exitCode = await process.exitCode;
+      final drainTimeout = _cancelled
+          ? const Duration(milliseconds: 100)
+          : const Duration(seconds: 2);
+      await Future.wait([stdoutDone.future, stderrDone.future])
+          .timeout(drainTimeout, onTimeout: () => const <void>[]);
+
+      if (_cancelled) {
+        return const PipelineOutcome(PipelineStatus.cancelled, '已停止');
+      }
+      if (exitCode != 0) {
+        final message = extractFailureMessage(
+          stdoutTail: stdoutTail,
+          stderrTail: tail,
+          exitCode: exitCode,
+        );
+        return PipelineOutcome(PipelineStatus.failure, message);
+      }
+      return const PipelineOutcome(PipelineStatus.success);
+    } finally {
+      await stdoutSub?.cancel();
+      await stderrSub?.cancel();
+      _process = null;
+      _running = false;
     }
-    return const PipelineOutcome(PipelineStatus.success);
   }
 
   /// 优先提取后端翻译好的 `[失败]` 中文摘要，其次回退到 stderr 末尾或退出码。
@@ -238,6 +266,10 @@ class PipelineService {
     _cancelled = true;
     final process = _process;
     if (process == null) return;
+    await _terminateProcess(process);
+  }
+
+  Future<void> _terminateProcess(Process process) async {
     try {
       await Process.run('taskkill', [
         '/PID',
@@ -253,8 +285,6 @@ class PipelineService {
     } catch (_) {
       // 进程可能已结束。
     }
-    await _stdoutSub?.cancel();
-    await _stderrSub?.cancel();
   }
 
   /// Python 的翻译进度用 \r 刷新，这里同时按 \r 和 \n 切行。

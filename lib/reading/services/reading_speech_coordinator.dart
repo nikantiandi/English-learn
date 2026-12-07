@@ -1,7 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import '../application/reading_tts_controller.dart';
-import '../../vocabulary/services/pronunciation_service.dart';
+import '../../services/pronunciation_service.dart';
 
 /// 协调查词、选区和全文朗读，避免它们同时占用系统发音通道。
 class ReadingSpeechCoordinator {

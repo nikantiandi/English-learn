@@ -37,6 +37,7 @@ class AppState extends ChangeNotifier {
     TrashService? trashService,
     AiModelStore? aiModelStore,
     DownloadSettingsStore? downloadSettingsStore,
+    PipelineService? pipelineService,
     LibraryViewService? libraryViewService,
     ListeningProgressService? listeningProgressService,
     CheckInStore? checkInStore,
@@ -48,6 +49,12 @@ class AppState extends ChangeNotifier {
        _downloadSettingsStore =
            downloadSettingsStore ??
            BiliSubDownloadSettingsStore(configPath: config.configFile),
+       _pipelineService =
+           pipelineService ??
+           PipelineService(
+             bilisubRoot: config.bilisubRoot,
+             configPath: config.configFile,
+           ),
        _libraryViewService = libraryViewService ?? LibraryViewService(),
        _listeningProgressService =
            listeningProgressService ?? ListeningProgressService(),
@@ -63,11 +70,9 @@ class AppState extends ChangeNotifier {
   final ListeningProgressService _listeningProgressService;
   final CheckInStore _checkInStore;
   final TaskHistoryService _taskHistoryService;
+  final PipelineService _pipelineService;
   late final LibraryService _libraryService = LibraryService(
     outputRoot: config.outputDir,
-  );
-  late final PipelineService _pipelineService = PipelineService(
-    bilisubRoot: config.bilisubRoot,
   );
 
   List<Episode> episodes = const [];
@@ -85,7 +90,11 @@ class AppState extends ChangeNotifier {
   String? _activeTaskHistoryId;
   Map<DateTime, Set<CheckInSource>> _checkInRecords =
       <DateTime, Set<CheckInSource>>{};
+  Map<DateTime, Set<CheckInSource>> _persistedCheckInRecords =
+      <DateTime, Set<CheckInSource>>{};
+  Future<void>? _checkInsLoadFuture;
   Future<void> _checkInSaveChain = Future<void>.value();
+  int _pendingCheckInWrites = 0;
   bool checkInsLoading = true;
   String? checkInError;
 
@@ -95,12 +104,13 @@ class AppState extends ChangeNotifier {
       Set<DateTime>.unmodifiable(_checkInRecords.keys);
 
   set checkedDays(Set<DateTime> value) {
-    _checkInRecords = <DateTime, Set<CheckInSource>>{
+    _checkInRecords = _freezeCheckInRecords(<DateTime, Set<CheckInSource>>{
       for (final date in value)
         normalizeCheckInDate(date):
             _checkInRecords[normalizeCheckInDate(date)] ??
             const <CheckInSource>{},
-    };
+    });
+    _persistedCheckInRecords = _checkInRecords;
   }
 
   Set<CheckInSource> checkInSourcesFor(DateTime date) {
@@ -531,29 +541,68 @@ class AppState extends ChangeNotifier {
     await _persistListeningProgress();
   }
 
-  Future<void> _loadCheckIns({bool notify = true}) async {
-    try {
-      final loaded = await _checkInStore.loadRecords();
-      final merged = <DateTime, Set<CheckInSource>>{};
-      for (final entry in loaded.entries) {
-        merged[normalizeCheckInDate(entry.key)] = Set<CheckInSource>.from(
-          entry.value,
-        );
+  Future<void> _loadCheckIns({bool notify = true}) {
+    final existingLoad = _checkInsLoadFuture;
+    if (existingLoad != null) return existingLoad;
+
+    final loadFuture = () async {
+      var needsPersistMerged = false;
+      Map<DateTime, Set<CheckInSource>>? mergedSnapshot;
+      try {
+        final loaded = await _checkInStore.loadRecords();
+        final merged = <DateTime, Set<CheckInSource>>{};
+        for (final entry in loaded.entries) {
+          merged[normalizeCheckInDate(entry.key)] = Set<CheckInSource>.from(
+            entry.value,
+          );
+        }
+        // 保留加载前可能已写入内存的打卡，避免并发覆盖，并在有新增时写回磁盘。
+        for (final entry in _checkInRecords.entries) {
+          final day = normalizeCheckInDate(entry.key);
+          final target = merged[day];
+          if (target == null) {
+            merged[day] = Set<CheckInSource>.from(entry.value);
+            needsPersistMerged = true;
+          } else {
+            final beforeLen = target.length;
+            target.addAll(entry.value);
+            if (target.length != beforeLen) {
+              needsPersistMerged = true;
+            }
+          }
+        }
+        final frozenLoaded = _freezeCheckInRecords(loaded);
+        mergedSnapshot = _freezeCheckInRecords(merged);
+        _checkInRecords = mergedSnapshot;
+        _persistedCheckInRecords = frozenLoaded;
+        checkInError = null;
+      } catch (error, stack) {
+        AppLogger.write('AppState.loadCheckIns', error, stack);
+        checkInError = '打卡记录读取失败';
+      } finally {
+        checkInsLoading = false;
+        _checkInsLoadFuture = null;
+        if (notify) notifyListeners();
       }
-      // 保留加载期间可能已经写入内存的自动打卡，避免并发覆盖。
-      for (final entry in _checkInRecords.entries) {
-        final day = normalizeCheckInDate(entry.key);
-        merged.putIfAbsent(day, () => <CheckInSource>{}).addAll(entry.value);
+
+      if (needsPersistMerged && mergedSnapshot != null) {
+        final snapshot = mergedSnapshot;
+        _pendingCheckInWrites += 1;
+        final saveFuture = _checkInSaveChain.then((_) async {
+          try {
+            await _checkInStore.saveRecords(snapshot);
+            _persistedCheckInRecords = snapshot;
+          } catch (error, stack) {
+            AppLogger.write('AppState.loadCheckIns.persistMerged', error, stack);
+          }
+        });
+        _checkInSaveChain = saveFuture;
+        await saveFuture;
+        _pendingCheckInWrites -= 1;
       }
-      _checkInRecords = _freezeCheckInRecords(merged);
-      checkInError = null;
-    } catch (error, stack) {
-      AppLogger.write('AppState.loadCheckIns', error, stack);
-      checkInError = '打卡记录读取失败';
-    } finally {
-      checkInsLoading = false;
-      if (notify) notifyListeners();
-    }
+    }();
+    _checkInsLoadFuture = loadFuture;
+    return loadFuture;
   }
 
   Future<void> _syncListeningAutoCheckIn({DateTime? now}) async {
@@ -577,6 +626,11 @@ class AppState extends ChangeNotifier {
     final today = normalizeCheckInDate(now ?? DateTime.now());
     if (source == CheckInSource.manual && checkInsLoading) return false;
 
+    final pendingLoad = _checkInsLoadFuture;
+    if (pendingLoad != null) {
+      await pendingLoad;
+    }
+
     final existing = _checkInRecords[today];
     final isFirstForDay = existing == null;
     if (!isFirstForDay) {
@@ -585,7 +639,6 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    final previous = _checkInRecords;
     final next = <DateTime, Set<CheckInSource>>{
       for (final entry in _checkInRecords.entries)
         entry.key: Set<CheckInSource>.from(entry.value),
@@ -598,19 +651,24 @@ class AppState extends ChangeNotifier {
 
     final snapshot = _checkInRecords;
     var failed = false;
-    _checkInSaveChain = _checkInSaveChain.then((_) async {
+    _pendingCheckInWrites += 1;
+    final saveFuture = _checkInSaveChain.then((_) async {
       try {
         await _checkInStore.saveRecords(snapshot);
+        _persistedCheckInRecords = snapshot;
       } catch (error, stack) {
         failed = true;
         AppLogger.write('AppState.recordCheckIn', error, stack);
       }
     });
-    await _checkInSaveChain;
+    _checkInSaveChain = saveFuture;
+    await saveFuture;
+    _pendingCheckInWrites -= 1;
 
     if (failed) {
-      if (identical(_checkInRecords, snapshot)) {
-        _checkInRecords = previous;
+      if (_pendingCheckInWrites == 0 &&
+          !identical(_checkInRecords, _persistedCheckInRecords)) {
+        _checkInRecords = _persistedCheckInRecords;
       }
       if (source == CheckInSource.manual) {
         checkInError = '打卡保存失败，请重试';
@@ -1142,21 +1200,35 @@ class AppState extends ChangeNotifier {
     if (normalizedGuid.isEmpty && normalizedUrl.isEmpty) {
       return null;
     }
+    Episode? clipFallback;
     for (final episode in episodes) {
       final episodeGuid = normalizeSourceGuid(episode.sourceGuid ?? '');
       final episodeUrl = normalizeSourceUrl(episode.sourceUrl ?? '');
-      if (normalizedGuid.isNotEmpty &&
-          episodeGuid.isNotEmpty &&
-          episodeGuid == normalizedGuid) {
-        return episode;
-      }
-      if (normalizedUrl.isNotEmpty &&
-          episodeUrl.isNotEmpty &&
-          episodeUrl == normalizedUrl) {
-        return episode;
-      }
+      final matched =
+          (normalizedGuid.isNotEmpty &&
+              episodeGuid.isNotEmpty &&
+              episodeGuid == normalizedGuid) ||
+          (normalizedUrl.isNotEmpty &&
+              episodeUrl.isNotEmpty &&
+              episodeUrl == normalizedUrl);
+      if (!matched) continue;
+      if (!episode.isClip) return episode;
+      clipFallback ??= episode;
     }
-    return null;
+    return clipFallback;
+  }
+
+  /// 恢复全量备份后重新加载所有保存在用户数据目录中的状态。
+  Future<void> reloadUserData() async {
+    await Future.wait([
+      _loadPreferences(notify: false),
+      _loadLibraryView(notify: false),
+      _loadListeningProgress(notify: false),
+      _loadCheckIns(notify: false),
+      _loadTaskHistory(notify: false),
+    ]);
+    await _syncListeningAutoCheckIn();
+    notifyListeners();
   }
 
   Future<void> startTask({

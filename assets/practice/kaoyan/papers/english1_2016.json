@@ -1025,9 +1025,11 @@
       "unitId": "part_b",
       "sectionKind": "partB",
       "title": "Part B",
-      "directions": "Read the following text and answer the questions by choosing the most suitable subheading from the list A-G for each of the numbered paragraphs (41-45).There are two extra subheadings.Mark your answers on",
+      "directions": "Read the following text and answer the questions by choosing the most suitable subheading from the list A-G for each of the numbered paragraphs (41-45). There are two extra subheadings. Mark your answers on the ANSWER SHEET. (10 points)",
       "paragraphs": [
-        "ANSER SHEET.(10 point)"
+        "No matter how formal or informal the work environment, the way you present yourself has an impact. This is especially true in first impressions. According to research from Princeton University, people assess your competence, trustworthiness, and likeability in just a tenth of a second, solely based on the way you look.",
+        "The difference between today's workplace and the \"dress for success\" era is that the range of options is so much broader. Norms have evolved and fragmented. In some settings, red sneakers or dress T-shirts can convey status; in others not so much. Plus, whatever image we present is magnified by social-media services like LinkedIn. Chances are, your headshots are seen much more often now than a decade or two ago. Millennials, it seems, face the paradox of being the least formal generation yet the most conscious of style and personal branding. It can be confusing.",
+        "So how do we navigate this? How do we know when to invest in an upgrade? And what's the best way to pull off one that enhances our goals? Here are some tips:"
       ],
       "partBSubtype": "headingMatching",
       "sequenceSlots": null,
@@ -1038,11 +1040,11 @@
         },
         {
           "label": "B",
-          "text": "Decide if the time is right"
+          "text": "Have confidence in yourself"
         },
         {
           "label": "C",
-          "text": "Have confidence in yourself"
+          "text": "Decide if the time is right"
         },
         {
           "label": "D",
@@ -1054,45 +1056,45 @@
         },
         {
           "label": "F",
-          "text": "Make it efficient"
+          "text": "Know your goals"
         },
         {
           "label": "G",
-          "text": "Know your goals No matter how formal or informal the work environment,the way you present yourself has an impact.This is especially true in the first impressions.According to research from Princeton University ,people assess your competence,trustworthiness,and likeability in just a tenth of a second,solely based on the way you look. The difference between today’s workplace and the “dress for success” era is that the range of options is so much broader.Norms have evolved and fragmented.In some settings,red sneakers or dress T-shirts can convey status; in others not so much.Plus,whatever image we present is magnified by social-media services like LinkedIn.Chances are,your headshots are seen much more often now than a decade or two ago.Millennials, it seems,face the paradox of being the least formal generation yet the most conscious of style and personal branding.It can be confusing. So how do we navigate this? How do we know when to invest in an upgrade? And what’s the best way to pull off one than enhances our goals? Here are some tips: 41_________________________ As an executive coach,I’ve seen image upgrades be particularly helpful during transitions-when looking for a new job,stepping into a new or more public role,or changing work environments.If you’re in a period of change or just feeling stuck and in a rut,now may be a good time.If you’re not sure,ask for honest feedback from trusted friends,colleagues and professionals.Look for cues about how others perceive you.Maybe there’s no need for an upgrade and that’s OK 42________________________ Get clear on what impact you’re hoping to have.Are you looking to refresh your image or pivot it? For one person,the goal may be to be taken more seriously and enhance their professional image.For another,it may be to be perceived as more approachable,or more modern and stylish.For someone moving from finance to advertising,maybe they want to look more “SoHo.” (It’s OK to use characterizations like that ) 43 ________________________ Look at your work environment like an anthropologist.What are the norms of your environment? What conveys status? Who are your most important audiences? How do the people you respect and look up to present themselves? The better you understand the cultural context,the more control you can have over your impact. 44 _______________________ Enlist the support of professionals and share with them your goals and context.Hire a personal stylist,or use the free styling service of a store like J.Crew.Try a hair stylist instead of a barber.Work with a professional photographer instead of your spouse or friend.It’s not as expensive as you might think. 45 ________________________ The point of a style upgrade isn’t to become more vain or to spend more time fussing over what to wear.Instead,use it as an opportunity to reduce decision fatigue.Pick a standard work uniform or a few go-to options.Buy all your clothes at once with a stylist instead of shopping alone,one article of clothing at a time."
+          "text": "Make it efficient"
         }
       ],
       "questions": [
         {
           "number": 41,
-          "stem": "第 41 段 / 第 41 项",
+          "stem": "As an executive coach, I've seen image upgrades be particularly helpful during transitions - when looking for a new job, stepping into a new or more public role, or changing work environments. If you're in a period of change or just feeling stuck and in a rut, now may be a good time. If you're not sure, ask for honest feedback from trusted friends, colleagues and professionals. Look for cues about how others perceive you. Maybe there's no need for an upgrade and that's OK.",
           "options": [],
           "correctOption": "C",
           "points": 2.0
         },
         {
           "number": 42,
-          "stem": "第 42 段 / 第 42 项",
+          "stem": "Get clear on what impact you're hoping to have. Are you looking to refresh your image or pivot it? For one person, the goal may be to be taken more seriously and enhance their professional image. For another, it may be to be perceived as more approachable, or more modern and stylish. For someone moving from finance to advertising, maybe they want to look more \"SoHo.\" (It's OK to use characterizations like that.)",
           "options": [],
           "correctOption": "G",
           "points": 2.0
         },
         {
           "number": 43,
-          "stem": "第 43 段 / 第 43 项",
+          "stem": "Look at your work environment like an anthropologist. What are the norms of your environment? What conveys status? Who are your most important audiences? How do the people you respect and look up to present themselves? The better you understand the cultural context, the more control you can have over your impact.",
           "options": [],
           "correctOption": "D",
           "points": 2.0
         },
         {
           "number": 44,
-          "stem": "第 44 段 / 第 44 项",
+          "stem": "Enlist the support of professionals and share with them your goals and context. Hire a personal stylist, or use the free styling service of a store like J.Crew. Try a hair stylist instead of a barber. Work with a professional photographer instead of your spouse or friend. It's not as expensive as you might think.",
           "options": [],
           "correctOption": "E",
           "points": 2.0
         },
         {
           "number": 45,
-          "stem": "第 45 段 / 第 45 项",
+          "stem": "The point of a style upgrade isn't to become more vain or to spend more time fussing over what to wear. Instead, use it as an opportunity to reduce decision fatigue. Pick a standard work uniform or a few go-to options. Buy all your clothes at once with a stylist instead of shopping alone, one article of clothing at a time.",
           "options": [],
           "correctOption": "F",
           "points": 2.0
@@ -1181,16 +1183,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 52, 20 points)",
       "paragraphs": [
-        "52.Directions: Write an essay of 160-200 words based on the following pictures.In your essay,you should 1) describe the pictures briefly 2) interpret the meaning ,and 3) give your comments You should write neatly on the ANSWER SHEET.(20 points) Do not sign your own name at the end of the letter.Use Li Ming instead. Do not write the address.(10 points)"
+        "52.Directions: Write an essay of 160-200 words based on the following pictures.In your essay,you should 1) describe the pictures briefly 2) interpret the meaning ,and 3) give your comments You should write neatly on the ANSWER SHEET.(20 points)"
       ],
       "subjectiveItems": [
         {
           "number": 52,
-          "promptText": "52.Directions: Write an essay of 160-200 words based on the following pictures.In your essay,you should 1) describe the pictures briefly 2) interpret the meaning ,and 3) give your comments You should write neatly on the ANSWER SHEET.(20 points) Do not sign your own name at the end of the letter.Use Li Ming instead. Do not write the address.(10 points)",
+          "promptText": "52.Directions: Write an essay of 160-200 words based on the following pictures.In your essay,you should 1) describe the pictures briefly 2) interpret the meaning ,and 3) give your comments You should write neatly on the ANSWER SHEET.(20 points)",
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2016_writing_b.png",
-          "visualContext": "Write an essay of 160-200 words based on the following pictures. In your\nessay, you should\n1) describe the pictures briefly,\n2) interpret the meaning, and\n3) give your comments.\nID\n- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

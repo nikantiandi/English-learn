@@ -1216,7 +1216,7 @@
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2017_writing_b.png",
-          "visualContext": "Write an essay of 160-200 words based on the following pictures. In your\nessay, you should\n1 ) describe the pictures briefly,\n2) interpret the meaning, and\n3) give your comments.\n- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

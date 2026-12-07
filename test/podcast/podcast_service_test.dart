@@ -28,7 +28,13 @@ void main() {
     final calls = <List<String>>[];
     final service = BiliSubPodcastService(
       bilisubRoot: tempRoot.path,
-      processRunner: (exe, args, {workingDirectory, environment}) async {
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
         calls.add(args);
         return ProcessResult(
           1,
@@ -71,8 +77,7 @@ void main() {
     expect(calls.single, [
       '-u',
       'main.py',
-      '--podcast-search',
-      '血管',
+      '--podcast-search=血管',
       '--podcast-search-fast',
     ]);
     expect(result.translatedTerms, ['vascular', 'blood vessel']);
@@ -88,11 +93,95 @@ void main() {
     expect(result.episodes.single.showTitle, 'FoundMyFitness');
   });
 
+  test(
+    'passes secure API key and proxy to Python through environment',
+    () async {
+      Map<String, String>? captured;
+      final service = BiliSubPodcastService(
+        bilisubRoot: tempRoot.path,
+        activeApiKeyLoader: () async => 'secure-token',
+        rawProxyUrlLoader: () async => 'http://127.0.0.1:7890',
+        processRunner: (
+          exe,
+          args, {
+          workingDirectory,
+          environment,
+          stdinText,
+        }) async {
+          captured = environment;
+          return ProcessResult(
+            1,
+            0,
+            jsonEncode({'ok': true, 'results': []}),
+            '',
+          );
+        },
+      );
+
+      await service.searchPodcasts('BBC');
+      expect(captured?['DEEPSEEK_API_KEY'], 'secure-token');
+      expect(captured?['ENGLISH_LEARN_PROXY_URL'], 'http://127.0.0.1:7890');
+      expect(captured?.containsKey('HTTP_PROXY'), isFalse);
+      expect(captured?.containsKey('HTTPS_PROXY'), isFalse);
+    },
+  );
+
+  test('fetchFeed 与 listEpisodes 不向子进程暴露 DEEPSEEK_API_KEY', () async {
+    final envs = <Map<String, String>?>[];
+    final service = BiliSubPodcastService(
+      bilisubRoot: tempRoot.path,
+      activeApiKeyLoader: () async => 'secret-llm-key',
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
+        envs.add(environment);
+        if (args.any((a) => a.startsWith('--list-episodes='))) {
+          return ProcessResult(
+            1,
+            0,
+            jsonEncode({'ok': true, 'kind': 'single', 'episodes': []}),
+            '',
+          );
+        }
+        return ProcessResult(
+          1,
+          0,
+          jsonEncode({
+            'ok': true,
+            'feed': {
+              'kind': 'podcast',
+              'title': 'Show',
+              'feed_url': 'https://example.com/feed.rss',
+              'episodes': [],
+            },
+          }),
+          '',
+        );
+      },
+    );
+
+    await service.fetchFeed('https://example.com/feed.rss');
+    await service.listEpisodes('https://example.com/video');
+    expect(envs, hasLength(2));
+    expect(envs[0]?.containsKey('DEEPSEEK_API_KEY'), isFalse);
+    expect(envs[1]?.containsKey('DEEPSEEK_API_KEY'), isFalse);
+  });
+
   test('searchPodcasts 解析 JSON 并返回播客列表', () async {
     final calls = <List<String>>[];
     final service = BiliSubPodcastService(
       bilisubRoot: tempRoot.path,
-      processRunner: (exe, args, {workingDirectory, environment}) async {
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
         calls.add(args);
         return ProcessResult(
           1,
@@ -116,7 +205,7 @@ void main() {
     );
 
     final list = await service.searchPodcasts('BBC 6 minute');
-    expect(calls.single, ['-u', 'main.py', '--podcast-search', 'BBC 6 minute']);
+    expect(calls.single, ['-u', 'main.py', '--podcast-search=BBC 6 minute']);
     expect(list, hasLength(1));
     expect(list.first.title, '6 Minute English');
     expect(
@@ -125,13 +214,21 @@ void main() {
     );
   });
 
-  test('enrichCatalog 发送 JSON 载荷并解析简介与中文译名', () async {
+  test('enrichCatalog 通过 stdin 发送 JSON 载荷并解析简介与中文译名', () async {
     final calls = <List<String>>[];
+    String? capturedStdin;
     final service = BiliSubPodcastService(
       bilisubRoot: tempRoot.path,
-      processRunner: (exe, args, {workingDirectory, environment}) async {
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
         calls.add(args);
-        final payload = jsonDecode(args[3]) as Map<String, dynamic>;
+        capturedStdin = stdinText;
+        final payload = jsonDecode(stdinText!) as Map<String, dynamic>;
         expect(payload['query'], 'vascular');
         expect(payload['translatedTerms'], ['vascular']);
         expect(
@@ -195,7 +292,8 @@ void main() {
     );
 
     final result = await service.enrichCatalog(base);
-    expect(calls.single[2], '--podcast-enrich');
+    expect(calls.single, ['-u', 'main.py', '--podcast-enrich=-']);
+    expect(capturedStdin, isNotNull);
     expect(result.shows.single.titleZh, '耶鲁血管医学评论');
     expect(result.shows.single.description, 'Discussions on vascular surgery.');
     expect(result.episodes.single.titleZh, '蓝莓与血管健康');
@@ -205,7 +303,13 @@ void main() {
     var count = 0;
     final service = BiliSubPodcastService(
       bilisubRoot: tempRoot.path,
-      processRunner: (exe, args, {workingDirectory, environment}) async {
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
         count++;
         return ProcessResult(
           1,
@@ -278,7 +382,13 @@ void main() {
     final service = BiliSubPodcastService(
       bilisubRoot: tempRoot.path,
       feedCacheStore: cache,
-      processRunner: (_, _, {workingDirectory, environment}) async {
+      processRunner: (
+        _,
+        _, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
         throw StateError('offline');
       },
     );
@@ -322,7 +432,13 @@ void main() {
   test('listEpisodes 解析多集并在失败 JSON 时抛出中文异常', () async {
     final service = BiliSubPodcastService(
       bilisubRoot: tempRoot.path,
-      processRunner: (exe, args, {workingDirectory, environment}) async {
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
         if (args.last.contains('fail')) {
           return ProcessResult(
             1,

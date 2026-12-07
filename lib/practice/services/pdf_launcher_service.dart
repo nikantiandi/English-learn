@@ -50,6 +50,12 @@ class WindowsPdfLauncherService implements PdfLauncherService {
     required String sourceRootDir,
     required String relativePath,
   }) async {
+    if (sourceRootDir.trim().isEmpty) {
+      return const PdfLaunchResult(
+        opened: false,
+        errorMessage: '尚未设置考研真题 PDF 目录，请先在「设置 → 题目练习」中选择目录。',
+      );
+    }
     final resolved = _resolve(sourceRootDir, relativePath);
     if (!File(resolved).existsSync()) {
       return PdfLaunchResult(

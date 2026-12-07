@@ -1,0 +1,182 @@
+import 'dart:async';
+
+import 'package:material_ui/material_ui.dart';
+import 'package:package_info_plus/package_info_plus.dart';
+import 'package:provider/provider.dart';
+
+import '../services/app_http_client.dart';
+import '../services/update_service.dart';
+import '../theme.dart';
+import 'settings_card.dart';
+
+class UpdateControls extends StatefulWidget {
+  const UpdateControls({super.key, this.service});
+
+  final UpdateService? service;
+
+  @override
+  State<UpdateControls> createState() => _UpdateControlsState();
+}
+
+class _UpdateControlsState extends State<UpdateControls> {
+  late final UpdateService _service;
+  late final bool _ownsService;
+  String _currentVersion = '读取中…';
+  bool _versionLoaded = false;
+  bool _checking = false;
+  bool _downloading = false;
+  String? _message;
+  bool _messageIsError = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _ownsService = widget.service == null;
+    AppHttpClientFactory? factory;
+    try {
+      factory = context.read<AppHttpClientFactory>();
+    } catch (_) {
+      factory = null;
+    }
+    _service = widget.service ?? UpdateService(httpClientFactory: factory);
+    unawaited(_loadVersion());
+  }
+
+  Future<void> _loadVersion() async {
+    try {
+      final info = await PackageInfo.fromPlatform();
+      if (!mounted) return;
+      setState(() {
+        _currentVersion = info.version;
+        _versionLoaded = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _currentVersion = '未知';
+        _versionLoaded = false;
+      });
+    }
+  }
+
+  Future<void> _check() async {
+    if (_checking || _downloading) return;
+    if (!_versionLoaded) {
+      await _loadVersion();
+      if (!mounted) return;
+      if (!_versionLoaded) {
+        setState(() {
+          _message = '无法读取当前应用版本号，请稍后重试。';
+          _messageIsError = true;
+        });
+        return;
+      }
+    }
+    setState(() {
+      _checking = true;
+      _message = null;
+      _messageIsError = false;
+    });
+    try {
+      final update = await _service.checkForUpdate(_currentVersion);
+      if (!mounted) return;
+      if (update == null) {
+        setState(() => _message = '当前已是最新版本。');
+        return;
+      }
+      final confirmed = await showDialog<bool>(
+        context: context,
+        builder: (context) => AlertDialog(
+          title: Text('发现新版本 ${update.version}'),
+          content: SizedBox(
+            width: 520,
+            child: SingleChildScrollView(
+              child: Text(update.notes.isEmpty ? '暂无更新说明。' : update.notes),
+            ),
+          ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('稍后'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('下载并安装'),
+            ),
+          ],
+        ),
+      );
+      if (confirmed != true || !mounted) return;
+      await _downloadAndInstall(update);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = '$error';
+        _messageIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _checking = false);
+    }
+  }
+
+  Future<void> _downloadAndInstall(UpdateInfo update) async {
+    setState(() {
+      _downloading = true;
+      _message = '正在下载并校验安装包…';
+      _messageIsError = false;
+    });
+    try {
+      final installer = await _service.downloadInstaller(update);
+      if (!mounted) return;
+      setState(() => _message = '安装包已校验，正在启动安装程序…');
+      await _service.launchInstaller(installer);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = '$error';
+        _messageIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _downloading = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        SettingsInfoRow('当前版本', _currentVersion),
+        if (_message != null) ...[
+          const SizedBox(height: 4),
+          Text(
+            _message!,
+            style: TextStyle(
+              fontSize: 11.5,
+              height: 1.5,
+              color: _messageIsError ? AppColors.danger : AppColors.greenDeep,
+            ),
+          ),
+          const SizedBox(height: 8),
+        ],
+        if (_checking || _downloading) ...[
+          const LinearProgressIndicator(minHeight: 3),
+          const SizedBox(height: 10),
+        ],
+        SoftActionButton(
+          icon: Icons.system_update_alt,
+          label: _checking ? '正在检查更新…' : '检查更新',
+          onTap: _checking || _downloading ? () {} : _check,
+        ),
+      ],
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_ownsService) {
+      _service.dispose();
+    }
+    super.dispose();
+  }
+}

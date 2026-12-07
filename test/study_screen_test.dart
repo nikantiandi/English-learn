@@ -6,7 +6,7 @@ import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart' as reading_db;
 import 'package:bilisub_studio/reading/domain/models.dart'
-    show ReadingSourceType;
+    show ReadingSourceType, SavedWordSourceType;
 import 'package:bilisub_studio/screens/shell_screen.dart';
 import 'package:bilisub_studio/screens/study_screen.dart';
 import 'package:bilisub_studio/services/ai_model_store.dart';
@@ -16,9 +16,6 @@ import 'package:bilisub_studio/services/preferences_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
-import 'package:bilisub_studio/vocabulary/application/vocabulary_controller.dart';
-import 'package:bilisub_studio/vocabulary/data/database.dart';
-import 'package:bilisub_studio/vocabulary/domain/clock.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -214,17 +211,20 @@ void main() {
   }
 
   Widget wrap(AppState state, {ReadingController? reading}) {
-    final vocab = VocabularyController(
-      db: VocabularyDatabase(NativeDatabase.memory()),
-      clock: FixedClock(DateTime(2026, 11, 27, 15)),
-    );
-    addTearDown(vocab.dispose);
+    late final ReadingController readingController;
+    if (reading != null) {
+      readingController = reading;
+    } else {
+      final db = reading_db.ReadingDatabase(NativeDatabase.memory());
+      readingController = ReadingController(db: db);
+      addTearDown(readingController.dispose);
+    }
     return MultiProvider(
       providers: [
         ChangeNotifierProvider<AppState>.value(value: state),
-        ChangeNotifierProvider<VocabularyController>.value(value: vocab),
-        if (reading != null)
-          ChangeNotifierProvider<ReadingController>.value(value: reading),
+        ChangeNotifierProvider<ReadingController>.value(
+          value: readingController,
+        ),
       ],
       child: MaterialApp(
         theme: buildAppTheme(),
@@ -591,30 +591,33 @@ void main() {
     expect(find.text('第 36 / 60 句'), findsOneWidget);
   });
 
-  testWidgets('点击句子中的本地词库单词弹出释义卡，Esc 先关闭卡片再退出精听页', (tester) async {
+  testWidgets('点击句子中的积累本单词弹出释义卡，Esc 先关闭卡片再退出精听页', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final state = createState();
     state.openEpisode(episode);
-    final vocab = VocabularyController(
-      db: VocabularyDatabase(NativeDatabase.memory()),
-      clock: FixedClock(DateTime(2026, 11, 27, 15)),
+    final reading = ReadingController(
+      db: reading_db.ReadingDatabase(NativeDatabase.memory()),
     );
-    addTearDown(vocab.dispose);
+    addTearDown(reading.dispose);
+    await reading.init();
 
-    await vocab.addWordToListeningWordbook(
+    await reading.saveExternalWord(
+      sourceType: SavedWordSourceType.listening,
+      sourceId: episode.dirPath,
+      sourceTitle: episode.title,
       lemma: 'First',
       definition: 'adv. 首先；第一',
       pronunciation: '/fɜːrst/',
-      partOfSpeech: 'adv.',
+      sentence: 'First sentence here.',
     );
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<AppState>.value(value: state),
-          ChangeNotifierProvider<VocabularyController>.value(value: vocab),
+          ChangeNotifierProvider<ReadingController>.value(value: reading),
         ],
         child: MaterialApp(
           theme: buildAppTheme(),
@@ -640,8 +643,8 @@ void main() {
     expect(find.byKey(const ValueKey('study-word-popover')), findsOneWidget);
     expect(find.text('/fɜːrst/'), findsOneWidget);
     expect(find.text('首先；第一'), findsOneWidget);
-    expect(find.text('本地词库'), findsOneWidget);
-    expect(find.text('✓ 已在词库'), findsOneWidget);
+    expect(find.text('积累本'), findsOneWidget);
+    expect(find.text('✓ 已收藏'), findsOneWidget);
 
     await tester.sendKeyEvent(LogicalKeyboardKey.escape);
     await tester.pumpAndSettle();
@@ -650,20 +653,20 @@ void main() {
     expect(state.view, AppView.study);
   });
 
-  testWidgets('在线查词后可一键加入精听生词本并带入当前例句', (tester) async {
+  testWidgets('在线查词后可一键收藏到统一积累本并带入当前例句与译文', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final state = createState();
     state.openEpisode(episode);
-    final vocab = VocabularyController(
-      db: VocabularyDatabase(NativeDatabase.memory()),
-      clock: FixedClock(DateTime(2026, 11, 27, 15)),
+    final reading = ReadingController(
+      db: reading_db.ReadingDatabase(NativeDatabase.memory()),
     );
-    addTearDown(vocab.dispose);
+    addTearDown(reading.dispose);
+    await reading.init();
 
     final lookupService = WordLookupService(
-      localLookup: vocab.lookupWordByCandidates,
+      localLookup: reading.lookupSavedWordByCandidates,
       httpGet: (uri) async {
         if (uri.host == 'dict.youdao.com' && uri.path == '/jsonapi') {
           return jsonEncode({
@@ -699,7 +702,7 @@ void main() {
       MultiProvider(
         providers: [
           ChangeNotifierProvider<AppState>.value(value: state),
-          ChangeNotifierProvider<VocabularyController>.value(value: vocab),
+          ChangeNotifierProvider<ReadingController>.value(value: reading),
         ],
         child: MaterialApp(
           theme: buildAppTheme(),
@@ -726,17 +729,19 @@ void main() {
     expect(find.byKey(const ValueKey('study-word-popover')), findsOneWidget);
     expect(find.text('在线词典'), findsOneWidget);
     expect(find.text('句子；判决'), findsOneWidget);
-    expect(find.text('+ 加入生词本'), findsOneWidget);
+    expect(find.text('+ 收藏到积累本'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('study-word-save')));
     await tester.pumpAndSettle();
 
-    expect(find.text('✓ 已在词库'), findsOneWidget);
-    expect(vocab.deckSummaries.any((deck) => deck.name == '精听生词本'), isTrue);
-    final savedDetail = await vocab.lookupWordByCandidates(['sentence']);
-    expect(savedDetail, isNotNull);
-    expect(savedDetail!.senses.first.example, 'First sentence here.');
-    expect(savedDetail.senses.first.exampleTranslation, '第一句翻译。');
+    expect(find.text('✓ 已收藏'), findsOneWidget);
+    final savedEntry = reading.savedWords
+        .where((e) => e.word.lemma == 'sentence')
+        .firstOrNull;
+    expect(savedEntry, isNotNull);
+    expect(savedEntry!.sourceType, SavedWordSourceType.listening);
+    expect(savedEntry.word.sentence, 'First sentence here.');
+    expect(savedEntry.word.sentenceTranslation, '第一句翻译。');
   });
 
   testWidgets('鼠标悬停英文单词自动弹出释义卡，关闭实时查词后不再拦截点击', (tester) async {
@@ -745,23 +750,27 @@ void main() {
 
     final state = createState();
     state.openEpisode(episode);
-    final vocab = VocabularyController(
-      db: VocabularyDatabase(NativeDatabase.memory()),
-      clock: FixedClock(DateTime(2026, 11, 27, 15)),
+    final reading = ReadingController(
+      db: reading_db.ReadingDatabase(NativeDatabase.memory()),
     );
-    addTearDown(vocab.dispose);
+    addTearDown(reading.dispose);
+    await reading.init();
 
-    await vocab.addWordToListeningWordbook(
+    await reading.saveExternalWord(
+      sourceType: SavedWordSourceType.listening,
+      sourceId: episode.dirPath,
+      sourceTitle: episode.title,
       lemma: 'Third',
       definition: 'num. 第三',
       pronunciation: '/θɜːrd/',
+      sentence: 'Third sentence with notes.',
     );
 
     await tester.pumpWidget(
       MultiProvider(
         providers: [
           ChangeNotifierProvider<AppState>.value(value: state),
-          ChangeNotifierProvider<VocabularyController>.value(value: vocab),
+          ChangeNotifierProvider<ReadingController>.value(value: reading),
         ],
         child: MaterialApp(
           theme: buildAppTheme(),

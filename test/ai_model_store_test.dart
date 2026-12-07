@@ -3,12 +3,16 @@ import 'dart:io';
 
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/services/ai_model_store.dart';
+import 'package:bilisub_studio/services/secret_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/memory_secret_store.dart';
 
 void main() {
   late Directory dir;
   late File configFile;
   late BiliSubAiModelStore store;
+  late MemorySecretStore secrets;
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('bilisub_models_');
@@ -28,7 +32,11 @@ void main() {
       }),
       encoding: utf8,
     );
-    store = BiliSubAiModelStore(configPath: configFile.path);
+    secrets = MemorySecretStore();
+    store = BiliSubAiModelStore(
+      configPath: configFile.path,
+      secretStore: secrets,
+    );
   });
 
   tearDown(() async {
@@ -40,7 +48,7 @@ void main() {
         as Map<String, dynamic>;
   }
 
-  test('迁移现有 deepseek 配置，读取不写回配置', () async {
+  test('迁移现有 deepseek 密钥到安全存储且配置文件不再明文保存', () async {
     final settings = await store.load();
 
     expect(settings.whisperModel, 'large-v3');
@@ -50,18 +58,32 @@ void main() {
     expect(provider.name, 'DeepSeek');
     expect(provider.model, 'deepseek-chat');
     expect(provider.hasKey, isTrue);
+    expect(
+      await secrets.read(aiProviderSecretKey('deepseek')),
+      'sk-test-original',
+    );
+    expect(await store.loadActiveApiKey(), 'sk-test-original');
 
     final raw = await readRaw();
-    expect(raw.containsKey('ai_models'), isFalse);
+    expect(raw.containsKey('ai_models'), isTrue);
+    expect((raw['deepseek'] as Map).containsKey('api_key'), isFalse);
+    final providers = (raw['ai_models'] as Map)['providers'] as List;
+    expect((providers.single as Map).containsKey('api_key'), isFalse);
   });
 
-  test('切换 Whisper 模型并同步旧字段', () async {
+  test('切换 Whisper 模型并同步旧字段，且不会丢失尚未迁移的明文 API Key', () async {
     final settings = await store.setWhisperModel('medium');
 
     expect(settings.whisperModel, 'medium');
+    expect(settings.providers.single.hasKey, isTrue);
+    expect(
+      await secrets.read(aiProviderSecretKey('deepseek')),
+      'sk-test-original',
+    );
     final raw = await readRaw();
     expect((raw['whisper'] as Map)['model'], 'medium');
     expect((raw['ai_models'] as Map)['whisper_model'], 'medium');
+    expect((raw['deepseek'] as Map).containsKey('api_key'), isFalse);
   });
 
   test('添加服务、切换当前服务并保留配置中其他字段', () async {
@@ -88,7 +110,11 @@ void main() {
     final deepseek = raw['deepseek'] as Map;
     expect(deepseek['base_url'], 'https://api.openai.com/v1');
     expect(deepseek['model'], 'gpt-4o-mini');
-    expect(deepseek['api_key'], 'sk-test-new');
+    expect(deepseek.containsKey('api_key'), isFalse);
+    expect(
+      await secrets.read(aiProviderSecretKey(newProvider.id)),
+      'sk-test-new',
+    );
     expect(raw['custom_flag'], 'keep-me');
     expect((raw['paths'] as Map)['output_dir'], 'D:/BiliSub/output');
   });
@@ -107,9 +133,13 @@ void main() {
     );
 
     final raw = await readRaw();
-    expect((raw['deepseek'] as Map)['api_key'], 'sk-test-original');
+    expect((raw['deepseek'] as Map).containsKey('api_key'), isFalse);
     final providers = (raw['ai_models'] as Map)['providers'] as List;
-    expect((providers.single as Map)['api_key'], 'sk-test-original');
+    expect((providers.single as Map).containsKey('api_key'), isFalse);
+    expect(
+      await secrets.read(aiProviderSecretKey(provider.id)),
+      'sk-test-original',
+    );
   });
 
   test('当前服务和最后一个服务不能删除', () async {
@@ -139,6 +169,20 @@ void main() {
     final after = await store.deleteProvider(local.id);
     expect(after.providers, hasLength(1));
     expect(after.activeProviderId, 'deepseek');
+  });
+
+  test('非本机 HTTP 服务被拒绝以防止密钥明文传输', () async {
+    await expectLater(
+      store.saveProvider(
+        const AiProviderDraft(
+          name: 'Insecure',
+          baseUrl: 'http://example.com/v1',
+          model: 'some-model',
+          apiKey: 'secret',
+        ),
+      ),
+      throwsA(isA<AiModelStoreException>()),
+    );
   });
 
   test('接口地址非法时拒绝保存', () async {

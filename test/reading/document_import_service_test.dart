@@ -147,4 +147,29 @@ void main() {
       throwsA(isA<DocumentImportException>()),
     );
   });
+
+  test('含 XMP XML 元数据流和非十六进制尖括号的 PDF 回退解析不崩溃', () async {
+    final pdfWithXmp = '''%PDF-1.4
+1 0 obj
+<< /Type /Metadata /Subtype /XML /Length 92 >>
+stream
+<?xpacket begin="" id="W5M0MpCehiHzreSzNTczkc9d"?><x:xmpmeta><dc:title>Demo</dc:title></x:xmpmeta>
+endstream
+endobj
+2 0 obj
+<< /Length 120 >>
+stream
+BT
+/F1 12 Tf
+<not-hex-xml-tag>
+(Modern English reading requires steady practice across real articles and podcasts every single day.) Tj
+ET
+endstream
+endobj
+%%EOF''';
+
+    final doc = DocumentImportService.parsePdf(latin1.encode(pdfWithXmp));
+    expect(doc.content, contains('Modern English reading requires steady practice'));
+    expect(doc.content, isNot(contains('xmpmeta')));
+  });
 }

@@ -3,12 +3,16 @@ import 'dart:io';
 
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/services/download_settings_store.dart';
+import 'package:bilisub_studio/services/secret_store.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+import 'support/memory_secret_store.dart';
 
 void main() {
   late Directory dir;
   late File configFile;
   late BiliSubDownloadSettingsStore store;
+  late MemorySecretStore secrets;
 
   setUp(() async {
     dir = await Directory.systemTemp.createTemp('bilisub_download_cfg_');
@@ -26,7 +30,11 @@ void main() {
       }),
       encoding: utf8,
     );
-    store = BiliSubDownloadSettingsStore(configPath: configFile.path);
+    secrets = MemorySecretStore();
+    store = BiliSubDownloadSettingsStore(
+      configPath: configFile.path,
+      secretStore: secrets,
+    );
   });
 
   tearDown(() async {
@@ -104,8 +112,10 @@ void main() {
     expect(saved.hasProxyAuth, isTrue);
 
     final raw1 = await readRaw();
+    expect((raw1['download'] as Map)['proxy_url'], 'http://127.0.0.1:7890');
+    expect((raw1['download'] as Map)['has_proxy_auth'], isTrue);
     expect(
-      (raw1['download'] as Map)['proxy_url'],
+      await secrets.read(proxyUrlSecretKey),
       'http://alice:secret@127.0.0.1:7890',
     );
 
@@ -114,10 +124,19 @@ void main() {
     expect(updated.proxyUrl, 'http://127.0.0.1:7890');
     expect(updated.hasProxyAuth, isTrue);
     final raw2 = await readRaw();
-    expect(
-      (raw2['download'] as Map)['proxy_url'],
-      'http://alice:secret@127.0.0.1:7890',
+    expect((raw2['download'] as Map)['proxy_url'], 'http://127.0.0.1:7890');
+    expect((raw2['download'] as Map)['has_proxy_auth'], isTrue);
+
+    // 切换到不使用代理时保留凭据，重新启用同一代理时可继续使用。
+    final disabled = await store.save(
+      updated.copyWith(proxyMode: ProxyMode.none),
     );
+    expect(disabled.hasProxyAuth, isTrue);
+    final reenabled = await store.save(
+      disabled.copyWith(proxyMode: ProxyMode.custom),
+    );
+    expect(reenabled.hasProxyAuth, isTrue);
+    expect(await store.loadRawProxyUrl(), 'http://alice:secret@127.0.0.1:7890');
 
     // 更改端口后，旧凭据清除
     final changedHost = await store.save(
@@ -140,6 +159,27 @@ void main() {
     final ui = await store.load();
     expect(ui.proxyUrl, 'http://127.0.0.1:7890');
     expect(ui.hasProxyAuth, isTrue);
+  });
+
+  test('旧版代理凭据迁移到安全存储且配置文件只保留脱敏地址', () async {
+    await configFile.writeAsString(
+      jsonEncode({
+        'download': {
+          'proxy_mode': 'custom',
+          'proxy_url': 'http://alice:secret@127.0.0.1:7890',
+        },
+      }),
+      encoding: utf8,
+    );
+
+    final loaded = await store.load();
+    expect(loaded.proxyUrl, 'http://127.0.0.1:7890');
+    expect(loaded.hasProxyAuth, isTrue);
+    expect(await store.loadRawProxyUrl(), 'http://alice:secret@127.0.0.1:7890');
+
+    final raw = await readRaw();
+    expect((raw['download'] as Map)['proxy_url'], 'http://127.0.0.1:7890');
+    expect((raw['download'] as Map)['has_proxy_auth'], isTrue);
   });
 
   test('校验非法代理地址和空 Cookie 文件路径', () async {
@@ -191,5 +231,35 @@ void main() {
       r'D:\youtube_cookies.txt',
     ]);
     expect((raw['download'] as Map)['cookie_file'], r'D:\douyin_cookies.txt');
+  });
+
+  test('非自定义模式下清空或填写非法代理地址不会抛出 FormatException 并清理旧凭据', () async {
+    await store.save(
+      const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://alice:secret@127.0.0.1:7890',
+      ),
+    );
+    expect(await store.loadRawProxyUrl(), 'http://alice:secret@127.0.0.1:7890');
+
+    final cleared = await store.save(
+      const DownloadSettings(proxyMode: ProxyMode.none, proxyUrl: ''),
+    );
+    expect(cleared.hasProxyAuth, isFalse);
+    expect(await store.loadRawProxyUrl(), isEmpty);
+
+    await store.save(
+      const DownloadSettings(
+        proxyMode: ProxyMode.custom,
+        proxyUrl: 'http://alice:secret@127.0.0.1:7890',
+      ),
+    );
+    final malformed = await store.save(
+      const DownloadSettings(
+        proxyMode: ProxyMode.system,
+        proxyUrl: 'http://[::invalid',
+      ),
+    );
+    expect(malformed.hasProxyAuth, isFalse);
   });
 }

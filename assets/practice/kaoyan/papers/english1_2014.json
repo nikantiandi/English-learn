@@ -1216,7 +1216,7 @@
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2014_writing_b.png",
-          "visualContext": ",..­--- .., ... - - - .. --\n- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

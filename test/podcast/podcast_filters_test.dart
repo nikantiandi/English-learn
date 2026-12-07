@@ -111,4 +111,48 @@ void main() {
     );
     expect(generated.map((episode) => episode.guid), ['short-old']);
   });
+
+  test('缺少发布日期的单集在最新优先和最早优先排序中均固定沉底', () {
+    final episodes = [
+      const PodcastEpisode(
+        index: 1,
+        guid: 'undated',
+        title: 'Undated Episode',
+        audioUrl: 'https://cdn.example.com/u.mp3',
+        publishedAt: '',
+        durationSeconds: 300,
+        summary: '',
+        showTitle: 'Show',
+        feedUrl: 'https://example.com/feed.rss',
+      ),
+      _episode(
+        index: 2,
+        guid: 'older',
+        title: 'Older Episode',
+        duration: 300,
+        date: DateTime(2026, 10, 1),
+      ),
+      _episode(
+        index: 3,
+        guid: 'newer',
+        title: 'Newer Episode',
+        duration: 300,
+        date: DateTime(2026, 11, 1),
+      ),
+    ];
+
+    final newest = filterAndSortEpisodes(
+      episodes,
+      const PodcastFilterState(sort: PodcastSort.newest),
+      isGenerated: (_) => false,
+    );
+    expect(newest.map((e) => e.guid), ['newer', 'older', 'undated']);
+
+    final oldest = filterAndSortEpisodes(
+      episodes,
+      const PodcastFilterState(sort: PodcastSort.oldest),
+      isGenerated: (_) => false,
+    );
+    expect(oldest.map((e) => e.guid), ['older', 'newer', 'undated']);
+  });
 }

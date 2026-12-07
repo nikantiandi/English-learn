@@ -2,8 +2,12 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import 'generation_models.dart';
+import 'models.dart';
 import 'state/app_state.dart';
+import 'theme.dart';
 import 'widgets/generation_options_dialog.dart';
+
+enum _ExistingClipAction { cancel, openExisting, configureNew }
 
 Future<void> launchGeneration(
   BuildContext context, {
@@ -16,8 +20,20 @@ Future<void> launchGeneration(
     sourceGuid: request.guid,
   );
   if (existing != null && !forceRegenerate) {
-    app.openEpisode(existing);
-    return;
+    if (!existing.isClip) {
+      app.openEpisode(existing);
+      return;
+    }
+    final action = await _confirmExistingClipAction(context, existing);
+    if (action == null ||
+        action == _ExistingClipAction.cancel ||
+        !context.mounted) {
+      return;
+    }
+    if (action == _ExistingClipAction.openExisting) {
+      app.openEpisode(existing);
+      return;
+    }
   }
 
   final options = await showGenerationOptionsDialog(context, request: request);
@@ -36,5 +52,44 @@ Future<void> launchGeneration(
     withPhone: options.withPhone,
     clipStartSeconds: options.startSeconds,
     clipEndSeconds: options.endSeconds,
+  );
+}
+
+Future<_ExistingClipAction?> _confirmExistingClipAction(
+  BuildContext context,
+  Episode existing,
+) {
+  return showDialog<_ExistingClipAction>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: const Text('已存在该来源的片段'),
+      content: Text(
+        '已生成片段「${existing.title}」。你可以直接打开已有片段，或重新配置生成完整版 / 其他时间段。',
+        style: const TextStyle(
+          fontSize: 13,
+          height: 1.6,
+          color: AppColors.inkSoft,
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () =>
+              Navigator.of(dialogContext).pop(_ExistingClipAction.cancel),
+          child: const Text('取消'),
+        ),
+        OutlinedButton(
+          key: const ValueKey('clip-reconfigure-generation'),
+          onPressed: () =>
+              Navigator.of(dialogContext).pop(_ExistingClipAction.configureNew),
+          child: const Text('生成完整版 / 新片段'),
+        ),
+        FilledButton(
+          key: const ValueKey('clip-open-existing'),
+          onPressed: () =>
+              Navigator.of(dialogContext).pop(_ExistingClipAction.openExisting),
+          child: const Text('打开已有片段'),
+        ),
+      ],
+    ),
   );
 }

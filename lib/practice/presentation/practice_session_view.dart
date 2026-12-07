@@ -73,6 +73,26 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     final activeKey = buildQuestionKey(pid, activeQ.number);
 
     final logical = event.logicalKey;
+    final validLabels = slice.unit.sectionKind == SectionKind.partB
+        ? slice.unit.optionPool.map((o) => o.label.toUpperCase()).toSet()
+        : activeQ.options.map((o) => o.label.toUpperCase()).toSet();
+
+    if (logical == LogicalKeyboardKey.keyM ||
+        (logical == LogicalKeyboardKey.keyF && !validLabels.contains('F'))) {
+      controller.toggleFlag(activeKey, slice.unit.unitId);
+      return KeyEventResult.handled;
+    }
+    if (logical == LogicalKeyboardKey.arrowDown) {
+      final nextIdx = (activeIndex + 1).clamp(0, questions.length - 1);
+      controller.focusQuestion(buildQuestionKey(pid, questions[nextIdx].number));
+      return KeyEventResult.handled;
+    }
+    if (logical == LogicalKeyboardKey.arrowUp) {
+      final prevIdx = (activeIndex - 1).clamp(0, questions.length - 1);
+      controller.focusQuestion(buildQuestionKey(pid, questions[prevIdx].number));
+      return KeyEventResult.handled;
+    }
+
     String? chosenOption;
     if (logical == LogicalKeyboardKey.digit1 || logical == LogicalKeyboardKey.keyA) {
       chosenOption = 'A';
@@ -82,31 +102,23 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
       chosenOption = 'C';
     } else if (logical == LogicalKeyboardKey.digit4 || logical == LogicalKeyboardKey.keyD) {
       chosenOption = 'D';
-    } else if (logical == LogicalKeyboardKey.keyF) {
-      controller.toggleFlag(activeKey, slice.unit.unitId);
-      return KeyEventResult.handled;
-    } else if (logical == LogicalKeyboardKey.arrowDown) {
-      final nextIdx = (activeIndex + 1).clamp(0, questions.length - 1);
-      controller.focusQuestion(buildQuestionKey(pid, questions[nextIdx].number));
-      return KeyEventResult.handled;
-    } else if (logical == LogicalKeyboardKey.arrowUp) {
-      final prevIdx = (activeIndex - 1).clamp(0, questions.length - 1);
-      controller.focusQuestion(buildQuestionKey(pid, questions[prevIdx].number));
-      return KeyEventResult.handled;
+    } else if (logical == LogicalKeyboardKey.digit5 || logical == LogicalKeyboardKey.keyE) {
+      chosenOption = 'E';
+    } else if (logical == LogicalKeyboardKey.digit6 || logical == LogicalKeyboardKey.keyF) {
+      chosenOption = 'F';
+    } else if (logical == LogicalKeyboardKey.digit7 || logical == LogicalKeyboardKey.keyG) {
+      chosenOption = 'G';
+    } else if (logical == LogicalKeyboardKey.keyT) {
+      chosenOption = 'T';
     }
 
-    if (chosenOption != null) {
-      final validLabels = slice.unit.sectionKind == SectionKind.partB
-          ? slice.unit.optionPool.map((o) => o.label).toSet()
-          : activeQ.options.map((o) => o.label).toSet();
-      if (validLabels.contains(chosenOption)) {
-        controller.selectObjectiveOption(
-          activeKey,
-          slice.unit.unitId,
-          chosenOption,
-        );
-        return KeyEventResult.handled;
-      }
+    if (chosenOption != null && validLabels.contains(chosenOption)) {
+      controller.selectObjectiveOption(
+        activeKey,
+        slice.unit.unitId,
+        chosenOption,
+      );
+      return KeyEventResult.handled;
     }
     return KeyEventResult.ignored;
   }

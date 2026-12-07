@@ -18,9 +18,6 @@ import 'package:bilisub_studio/services/listening_progress_service.dart';
 import 'package:bilisub_studio/services/preferences_service.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
-import 'package:bilisub_studio/vocabulary/application/vocabulary_controller.dart';
-import 'package:bilisub_studio/vocabulary/data/database.dart';
-import 'package:bilisub_studio/vocabulary/domain/clock.dart';
 import 'package:bilisub_studio/widgets/composer.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
@@ -78,34 +75,6 @@ AppState _stateWithDemoData({
   return state;
 }
 
-const _testSeed = '''
-{
-  "version": 1,
-  "name": "测试词书",
-  "description": "test",
-  "license": "original",
-  "words": [
-    {
-      "lemma": "abandon",
-      "pronunciation": "/əˈbændən/",
-      "part_of_speech": "v.",
-      "frequency_rank": 1200,
-      "senses": [{"definition": "放弃", "example": "They abandon it.", "example_translation": "他们放弃它。"}]
-    }
-  ]
-}
-''';
-
-Future<VocabularyController> _initializedVocabulary() async {
-  final controller = VocabularyController(
-    db: VocabularyDatabase(NativeDatabase.memory()),
-    clock: FixedClock(DateTime(2026, 11, 21, 9)),
-  );
-  await controller.init();
-  await controller.importWordbook(fileName: '测试词书.json', content: _testSeed);
-  return controller;
-}
-
 class _MemoryPracticeAssets implements KaoyanAssetRepository {
   @override
   Future<KaoyanManifest> loadManifest() async => KaoyanManifest(
@@ -151,17 +120,9 @@ class _MemoryPdfLauncher implements PdfLauncherService {
 
 Widget _app(
   AppState state, {
-  VocabularyController? vocabulary,
   PracticeController? practice,
   ReadingController? reading,
 }) {
-  final controller =
-      vocabulary ??
-      VocabularyController(
-        db: VocabularyDatabase(NativeDatabase.memory()),
-        clock: FixedClock(DateTime(2026, 11, 21, 9)),
-      );
-  if (vocabulary == null) addTearDown(controller.dispose);
   final practiceController =
       practice ??
       (PracticeController(
@@ -184,7 +145,6 @@ Widget _app(
   return MultiProvider(
     providers: [
       ChangeNotifierProvider<AppState>.value(value: state),
-      ChangeNotifierProvider<VocabularyController>.value(value: controller),
       ChangeNotifierProvider<PracticeController>.value(
         value: practiceController,
       ),
@@ -806,9 +766,7 @@ void main() {
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
     final state = _stateWithDemoData();
-    final vocabulary = await _initializedVocabulary();
-    addTearDown(vocabulary.dispose);
-    await tester.pumpWidget(_app(state, vocabulary: vocabulary));
+    await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
 
     expect(state.view, AppView.overview);

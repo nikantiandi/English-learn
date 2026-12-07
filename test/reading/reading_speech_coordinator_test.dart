@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:bilisub_studio/reading/application/reading_tts_controller.dart';
 import 'package:bilisub_studio/reading/services/reading_speech_coordinator.dart';
 import 'package:bilisub_studio/reading/services/reading_tts_service.dart';
-import 'package:bilisub_studio/vocabulary/services/pronunciation_service.dart';
+import 'package:bilisub_studio/services/pronunciation_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakePronunciationService implements PronunciationService {

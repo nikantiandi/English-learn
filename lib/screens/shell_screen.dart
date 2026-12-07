@@ -4,6 +4,7 @@ import 'package:window_manager/window_manager.dart';
 
 import '../models.dart';
 import '../podcast/podcast_controller.dart';
+import '../practice/application/practice_controller.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/app_caption.dart';
@@ -138,6 +139,27 @@ class _ShellContentState extends State<_ShellContent> {
           context.read<PodcastController>().stopPreview();
         } catch (_) {
           // 独立测试环境可能未挂载 PodcastController。
+        }
+      });
+    }
+    if (_lastView == AppView.practice && selection.view != AppView.practice) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          context.read<PracticeController>().pauseForNavigation();
+        } catch (_) {
+          // 独立测试环境可能未挂载 PracticeController。
+        }
+      });
+    } else if (_lastView != null &&
+        _lastView != AppView.practice &&
+        selection.view == AppView.practice) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        try {
+          context.read<PracticeController>().resumeFromNavigation();
+        } catch (_) {
+          // 独立测试环境可能未挂载 PracticeController。
         }
       });
     }

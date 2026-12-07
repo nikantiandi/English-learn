@@ -48,6 +48,31 @@ OCR_CHAR_FIXES = [
     ("5 0.", "50."),
     ("4 1-", "41-"),
     ("4 1—", "41-"),
+    # Systematic OCR CJK-in-English ligature/punctuation fixes
+    ("聽", " "),
+    ("con皿", "comm"),
+    ("confi皿", "confirm"),
+    ("e呻anc", "enhanc"),
+    ("gree呻ouse", "greenhouse"),
+    ("U呻ealthy", "Unhealthy"),
+    ("fim函investment", "firm investment"),
+    ("the伍m", "the firm"),
+    ("伍ms", "firms"),
+    ("him小er", "him/her"),
+    ("him加r", "him/her"),
+    ("perforn记d", "performed"),
+    ("detern血es", "determines"),
+    ("warn血g", "warming"),
+    ("Fu门her", "Further"),
+    ("buz研ord", "buzzword"),
+    ("lifi. 动ack", "life-hack"),
+    ("tern飞", "terms"),
+    ("cu订ent", "current"),
+    ("writing一and", "writing—and"),
+    ("patterns一this", "patterns—this"),
+    ("Dtretlons", "Directions"),
+    ("(20 poins)", "(20 points)"),
+    ("write nealy", "write neatly"),
 ]
 
 
@@ -86,7 +111,7 @@ def clean_ocr_noise(text: str) -> str:
 
 
 def strip_page_chrome(text: str) -> str:
-    """Remove exam header/footer lines (page numbers only near top/bottom of page)."""
+    """Remove exam header/footer lines and third-party watermarks."""
     raw_lines = text.splitlines()
     non_empty_indices = [idx for idx, l in enumerate(raw_lines) if l.strip()]
     edge_indices = set(non_empty_indices[:2] + non_empty_indices[-2:])
@@ -96,15 +121,31 @@ def strip_page_chrome(text: str) -> str:
         if not s:
             out.append("")
             continue
+        # Strip inline third-party promotional watermarks & year-prefixed page footers
+        s = re.sub(r"\s*公众号\s*[:：]\s*\[.*?\]\s*持续免费分享各种考研干货\s*", " ", s).strip()
+        s = re.sub(
+            r"\s*20\d{2}\s*年\s*英语\s*[（(]?\s*[一二]\s*[）)]?\s*试题\s*第\s*[\d\s]+页\s*共\s*[\d\s]+页\s*",
+            " ",
+            s,
+        ).strip()
+        s = re.sub(
+            r"\s*英语\s*[（(]?\s*[一二]\s*[）)]?\s*[试诚]题\s*[.,·\-]?\s*\d+\s*[.,·]?\s*[（(]?\s*共\s*[\d\s]+页\s*[）)]?\s*",
+            " ",
+            s,
+        ).strip()
+        if not s:
+            continue
         if idx in edge_indices and (re.fullmatch(r"\d{1,2}", s) or re.fullmatch(r"-\s*\d{1,2}\s*-", s)):
             continue
         if re.match(r"^-\s*\d{1,2}\s*-$", s):
             continue
         if re.match(r"^20\d{2}\s*年全国硕士研究生.*(?:真题|试题).*$", s):
             continue
-        if re.match(r"^英语\s*[（(]?[一二][）)]?\s*试题.*$", s):
+        if re.match(r"^(?:20\d{2}\s*年\s*)?英语\s*[（(]?[一二][）)]?\s*试题.*$", s):
             continue
-        if re.match(r"^·?\s*第?\s*\d+\s*页\s*（?共\s*\d+\s*页）?.*$", s):
+        if re.match(r"^·?\s*第?\s*\d+\s*页\s*[（(]?共\s*[\d\s]+页[）)]?.*$", s):
+            continue
+        if "公众号" in s and "考研" in s:
             continue
         out.append(s)
     return "\n".join(out)
@@ -486,28 +527,42 @@ def parse_reading_section(text: str, start_q: int) -> tuple[str, list[str], list
     return "", paragraphs, questions
 
 
-def parse_labeled_options_ag(text: str) -> list[dict[str, str]]:
-    """Extract A..G option pool items from Part B text."""
+def parse_labeled_options_ag(
+    text: str, *, single_line_last: bool = False
+) -> tuple[list[dict[str, str]], str]:
+    """Extract A..G option pool items from Part B text.
+
+    Returns (items, trailing_after_last) where trailing_after_last captures
+    any passage title/intro that immediately follows a single-line [G] subheading.
+    """
     s = clean_ocr_noise(text)
     # Match [A]..[G] anywhere after whitespace/start, or A. .. G. at line starts
     matches = list(re.finditer(r"(?:(?:^|\s)\[([A-G])\]|(?:^|\n)\s*([A-G])\.)\s*", s))
     if not matches:
-        return []
+        return [], ""
     items: list[dict[str, str]] = []
     seen = set()
+    trailing_after_last = ""
     for idx, m in enumerate(matches):
         label = (m.group(1) or m.group(2)).upper()
         end = matches[idx + 1].start() if idx + 1 < len(matches) else len(s)
-        body = s[m.end() : end].strip()
-        # Drop any trailing next-question line like "43. Birgit Klohs" in interleaved 2-column layouts
-        body = re.sub(r"\n\s*4[1-5]\.\s+.*$", "", body, flags=re.S).strip()
+        raw_body = s[m.end() : end].strip()
+        # Cut any trailing numbered question 41..45 (handles '41. ', '41.___', '(41) ', '41) ')
+        q_cut = re.search(r"\n\s*(?:4[1-5]\s*[\.)]|\(4[1-5]\))", raw_body)
+        body = raw_body[: q_cut.start()].strip() if q_cut else raw_body
+        if single_line_last and idx == len(matches) - 1:
+            body_lines = [ln for ln in body.splitlines() if ln.strip()]
+            if len(body_lines) > 1:
+                first_line = body_lines[0].strip()
+                trailing_after_last = "\n".join(body_lines[1:]).strip()
+                body = first_line
         body_paras = join_wrapped_lines(body.splitlines())
         clean_body = "\n".join(body_paras).strip()
         if label not in seen and clean_body:
             seen.add(label)
             items.append({"label": label, "text": clean_body})
     items.sort(key=lambda o: o["label"])
-    return items
+    return items, trailing_after_last
 
 
 def parse_part_b(text: str, answers: dict[int, str]) -> dict[str, Any]:
@@ -568,7 +623,9 @@ def parse_part_b(text: str, answers: dict[int, str]) -> dict[str, Any]:
             "questions": questions,
         }
 
-    option_pool = parse_labeled_options_ag(body)
+    option_pool, trailing_intro = parse_labeled_options_ag(
+        body, single_line_last=(subtype == "headingMatching")
+    )
     paragraphs: list[str] = []
     sequence_slots: list[dict[str, Any]] | None = None
     questions: list[dict[str, Any]] = []
@@ -610,8 +667,8 @@ def parse_part_b(text: str, answers: dict[int, str]) -> dict[str, Any]:
                 }
             )
     elif subtype == "gapFilling":
-        # Remove option pool lines [A]..[G] from passage
-        m_pool = re.search(r"(?:^|\n)\s*\[A\]\s+", body)
+        # Remove option pool lines [A]..[G] from passage (allow missing space after [A])
+        m_pool = re.search(r"(?:^|\n)\s*\[A\]\s*", body)
         passage_raw = body[: m_pool.start()].strip() if m_pool else body
         for n in range(41, 46):
             passage_raw = re.sub(
@@ -619,10 +676,13 @@ def parse_part_b(text: str, answers: dict[int, str]) -> dict[str, Any]:
                 f" [[{n}]] ",
                 passage_raw,
             )
-        # Also catch "(41)" or "41)" followed by blank or at line end
+        # Also catch "(41)" or "41)" followed by blank or at line end, or OCR "(4.5)"
         for n in range(41, 46):
             if f"[[{n}]]" not in passage_raw:
                 passage_raw = re.sub(rf"(?:\({n}\)|{n}\))\s*(?:_+)?", f" [[{n}]] ", passage_raw, count=1)
+            if f"[[{n}]]" not in passage_raw:
+                d1, d2 = str(n)[0], str(n)[1]
+                passage_raw = re.sub(rf"\(\s*{d1}\.{d2}\s*\)\s*(?:_+)?", f" [[{n}]] ", passage_raw, count=1)
         paragraphs = join_wrapped_lines(passage_raw.splitlines())
         for qn in range(41, 46):
             questions.append(
@@ -636,24 +696,33 @@ def parse_part_b(text: str, answers: dict[int, str]) -> dict[str, Any]:
             )
     else:
         # headingMatching or informationMatching
-        # Questions 41..45 may appear as `41. ____` or `41. Person / Statement` before/after pool
-        parts = re.split(r"(?:^|\n)\s*(41|42|43|44|45)\.\s*", body)
+        # Questions 41..45 may appear as `41. ____`, `(41) Name`, or `41. Person / Statement`
+        parts = re.split(
+            r"(?:^|\n)\s*(?:\(\s*(41|42|43|44|45)\s*\)|(41|42|43|44|45)\s*\.)\s*",
+            body,
+        )
         stems: dict[int, str] = {}
         i = 1
-        while i + 1 < len(parts):
-            qn = int(parts[i])
-            raw_seg = parts[i + 1]
+        while i + 2 < len(parts):
+            qn_str = parts[i] or parts[i + 1]
+            raw_seg = parts[i + 2]
+            i += 3
+            if not qn_str:
+                continue
+            qn = int(qn_str)
             # Cut at next [A] option if pool follows stems
-            cut = re.search(r"(?:^|\n)\s*(?:\[A\]|A\.)\s+", raw_seg)
+            cut = re.search(r"(?:^|\n)\s*(?:\[A\]|A\.)\s*", raw_seg)
             seg = raw_seg[: cut.start()] if cut else raw_seg
-            stems[qn] = re.sub(r"\s+", " ", seg).strip() or f"第 {qn} 题"
-            i += 2
+            cleaned_seg = re.sub(r"^_+\s*", "", seg.strip())
+            stems[qn] = re.sub(r"\s+", " ", cleaned_seg).strip() or f"第 {qn} 题"
 
         # Clean passage paragraphs excluding [A]..[G] option pool
-        m_pool = re.search(r"(?:^|\n)\s*(?:\[A\]|A\.)\s+", body)
+        m_pool = re.search(r"(?:^|\n)\s*(?:\[A\]|A\.)\s*", body)
         if m_pool:
             before_pool = body[: m_pool.start()].strip()
             paragraphs = join_wrapped_lines(before_pool.splitlines())
+        if not paragraphs and trailing_intro:
+            paragraphs = join_wrapped_lines(trailing_intro.splitlines())
         for qn in range(41, 46):
             questions.append(
                 {
@@ -737,8 +806,99 @@ def parse_translation_unit(text: str, exam_type: str) -> dict[str, Any]:
     }
 
 
+def _is_writing_footer_block(rect: pymupdf.Rect, txt: str, page_height: float) -> bool:
+    """Return True if a PDF text block near the bottom edge is a page number or exam footer."""
+    s = txt.strip()
+    if not s:
+        return True
+    if "公众号" in s and "考研" in s:
+        return True
+    if re.search(r"第\s*[\d\s]+页|共\s*[\d\s]+页|(?:20\d{2}\s*年\s*)?英语\s*[（(]?\s*[一二]\s*[）)]?\s*试题", s):
+        return True
+    if rect.y0 >= page_height - 72 and (
+        re.fullmatch(r"\d{1,2}", s) or re.fullmatch(r"-\s*\d{1,2}\s*-", s)
+    ):
+        return True
+    return False
+
+
+def _compute_tight_crop_rect(
+    page: pymupdf.Page,
+    crop_rect: pymupdf.Rect,
+    scale: float = 2.0,
+    pad_px: int = 24,
+) -> tuple[pymupdf.Pixmap, bool]:
+    """Render crop_rect at `scale` and re-render tightened around non-white ink."""
+    mat = pymupdf.Matrix(scale, scale)
+    pix = page.get_pixmap(matrix=mat, clip=crop_rect, alpha=False)
+    w, h, n = pix.width, pix.height, pix.n
+    if w <= 0 or h <= 0 or n < 3:
+        return pix, False
+    samples = memoryview(pix.samples)
+    row_stride = w * n
+    min_y, max_y = h, -1
+    min_x, max_x = w, -1
+    non_white = 0
+    for y in range(0, h, 2):
+        base = y * row_stride
+        row_has_ink = False
+        for x in range(0, w, 2):
+            off = base + x * n
+            if samples[off] < 245 or samples[off + 1] < 245 or samples[off + 2] < 245:
+                non_white += 1
+                row_has_ink = True
+                if x < min_x:
+                    min_x = x
+                if x > max_x:
+                    max_x = x
+        if row_has_ink:
+            if y < min_y:
+                min_y = y
+            if y > max_y:
+                max_y = y
+    if non_white < 40 or max_y < min_y or max_x < min_x:
+        return pix, False
+    x0_px = max(0, min_x - pad_px)
+    y0_px = max(0, min_y - pad_px)
+    x1_px = min(w, max_x + pad_px + 2)
+    y1_px = min(h, max_y + pad_px + 2)
+    if x1_px - x0_px < 40 or y1_px - y0_px < 40:
+        return pix, True
+    tight_rect = pymupdf.Rect(
+        crop_rect.x0 + x0_px / scale,
+        crop_rect.y0 + y0_px / scale,
+        crop_rect.x0 + x1_px / scale,
+        crop_rect.y0 + y1_px / scale,
+    )
+    tight_pix = page.get_pixmap(matrix=mat, clip=tight_rect, alpha=False)
+    return tight_pix, True
+
+
+def _truncate_writing_prompt(prompt: str, *, is_part_b: bool) -> str:
+    """Keep only pure English Directions and strip trailing chart/cartoon text or noise."""
+    s = prompt.strip()
+    if not s:
+        return s
+    if is_part_b:
+        # Stop right after the FIRST '(15 points)' or '(20 points)' (including OCR typo 'poins')
+        m_pts = re.search(r"\(\s*(?:15|20)\s*points?\s*\)", s, re.I)
+        if m_pts:
+            return s[: m_pts.end()].strip()
+        m_sheet = re.search(r"on\s+(?:the\s+)?ANSWER\s*SHEET\s*\.?", s, re.I)
+        if m_sheet:
+            return s[: m_sheet.end()].strip()
+        m_comm = re.search(r"give\s+your\s+comments\s*\.?", s, re.I)
+        if m_comm:
+            return s[: m_comm.end()].strip()
+    else:
+        m_pts = re.search(r"\(\s*10\s*points?\s*\)", s, re.I)
+        if m_pts:
+            return s[: m_pts.end()].strip()
+    return s
+
+
 def crop_writing_part_b_image(doc: pymupdf.Document, out_png: Path) -> tuple[bool, str | None]:
-    """Crop Writing Part B chart/cartoon image at 2x DPI and extract any chart text as visualContext."""
+    """Crop Writing Part B chart/cartoon image at 2x DPI and extract clean chart text as visualContext."""
     target_page = doc[-1]
     page_text = page_blocks_sorted(target_page)
     # Handle 2023 English 2 where p14 is scanned image without text layer for Part B
@@ -750,65 +910,85 @@ def crop_writing_part_b_image(doc: pymupdf.Document, out_png: Path) -> tuple[boo
             target_page.rect.x0 + 18,
             target_page.rect.y0 + 18,
             target_page.rect.x1 - 18,
-            target_page.rect.y1 - 24,
+            target_page.rect.y1 - 48,
         )
-        pix = target_page.get_pixmap(matrix=pymupdf.Matrix(2.0, 2.0), clip=crop_rect, alpha=False)
+        pix, _ = _compute_tight_crop_rect(target_page, crop_rect, scale=2.0, pad_px=24)
         out_png.parent.mkdir(parents=True, exist_ok=True)
         pix.save(str(out_png))
         return True, None
 
-    # Locate bottom of Part B Directions block in display coordinates
+    page_h = target_page.rect.height
     blocks = target_page.get_text("blocks")
     rot_mat = target_page.rotation_matrix
-    y_start = target_page.rect.height * 0.42
-    found_part_b_y = None
-    directions_bottom_y = None
-    chart_texts: list[str] = []
-
-    sorted_blocks = []
+    sorted_blocks: list[tuple[pymupdf.Rect, str]] = []
     for b in blocks:
         if len(b) < 5 or (len(b) >= 7 and b[6] != 0):
             continue
         r = pymupdf.Rect(b[0], b[1], b[2], b[3])
         if target_page.rotation != 0:
             r = r * rot_mat
-        sorted_blocks.append((r, b[4].strip()))
+        txt = b[4].strip()
+        if txt:
+            sorted_blocks.append((r, txt))
     sorted_blocks.sort(key=lambda t: (t[0].y0, t[0].x0))
 
+    # Pass 1: find true bottom of Part B Directions block
+    found_part_b_y: float | None = None
+    directions_bottom_y: float | None = None
+    directions_closed = False
     for r, txt in sorted_blocks:
-        if re.search(r"Part\s*B|\b(?:48|52)\.\s*Directions", txt, re.I):
+        if re.search(r"Part\s*B|\b(?:48|52)\.\s*(?:Directions|Dtretlons)", txt, re.I):
             found_part_b_y = r.y0
             directions_bottom_y = r.y1
+            if re.search(r"\(\s*(?:15|20)\s*points?\s*\)|\(\s*20\s*poins\s*\)", txt, re.I):
+                directions_closed = True
             continue
-        if found_part_b_y is not None:
-            if re.search(r"\(\s*(?:15|20)\s*points\s*\)|ANSWER\s*SHEET", txt, re.I):
-                directions_bottom_y = max(directions_bottom_y or r.y1, r.y1)
-            elif "Yours," in txt or "Dear Li Ming" in txt or "Hi Li Ming" in txt:
-                # Floating Part A email block (like 2024/2025 英一) - exclude from chart crop if possible
-                continue
-            elif r.y0 >= (directions_bottom_y or found_part_b_y) - 4:
-                chart_texts.append(re.sub(r"\s+", " ", txt))
+        if found_part_b_y is None or directions_closed:
+            continue
+        if "Yours," in txt or "Dear Li Ming" in txt or "Hi Li Ming" in txt:
+            continue
+        if _is_writing_footer_block(r, txt, page_h):
+            continue
+        # Stop expanding directions once chart content starts (CJK, %, or standalone numeric labels)
+        if re.search(r"[\u4e00-\u9fff]|%", txt) or re.fullmatch(r"[\d.,\s\-]+", txt):
+            directions_closed = True
+            continue
+        if re.search(
+            r"Write\s+an\s+essay|In\s+your\s+(?:essay|writing)|1\)|2\)|3\)|ANSWER\s*SHEET|\(\s*(?:15|20)\s*poin|should\s+write|give\s+your\s+comments|interpret\s+the|describe\s+the",
+            txt,
+            re.I,
+        ):
+            directions_bottom_y = max(directions_bottom_y or r.y1, r.y1)
+            if re.search(r"\(\s*(?:15|20)\s*poin|ANSWER\s*SHEET", txt, re.I):
+                directions_closed = True
 
+    y_start = page_h * 0.42
     if directions_bottom_y is not None:
-        y_start = min(directions_bottom_y + 4, target_page.rect.height * 0.72)
+        y_start = min(directions_bottom_y + 1, page_h * 0.72)
 
-    # Also check embedded images/drawings below y_start - 20
-    y_end = target_page.rect.height - 28
-    # If floating email block was placed near very bottom below chart, clip above it
+    # Pass 2: determine y_end above footer/page-number/floating email, and collect only chart texts
+    y_end = page_h - 20
+    chart_texts: list[str] = []
     for r, txt in sorted_blocks:
+        if r.y0 < y_start - 4:
+            continue
         if ("Yours," in txt or "Dear Li Ming" in txt or "Hi Li Ming" in txt) and r.y0 > y_start + 80:
             y_end = min(y_end, r.y0 - 6)
+            continue
+        if _is_writing_footer_block(r, txt, page_h):
+            if r.y0 > y_start + 40:
+                y_end = min(y_end, r.y0 - 6)
+            continue
+        cleaned = re.sub(r"\s+", " ", txt).strip()
+        if cleaned:
+            chart_texts.append(cleaned)
 
     if y_end - y_start < 80:
         y_start = max(target_page.rect.y0 + 36, y_end - 260)
 
     crop_rect = pymupdf.Rect(target_page.rect.x0 + 24, y_start, target_page.rect.x1 - 24, y_end)
-    pix = target_page.get_pixmap(matrix=pymupdf.Matrix(2.0, 2.0), clip=crop_rect, alpha=False)
-
-    # Check non-white pixels (mean sample check)
-    samples = pix.samples
-    non_white = sum(1 for i in range(0, len(samples), 15) if samples[i] < 245)
-    if non_white < 40:
+    pix, has_ink = _compute_tight_crop_rect(target_page, crop_rect, scale=2.0, pad_px=24)
+    if not has_ink:
         return False, None
 
     out_png.parent.mkdir(parents=True, exist_ok=True)
@@ -835,16 +1015,21 @@ def parse_writing_units(
     part_a_raw = s[: m_b.start()].strip() if m_b else s
     part_b_raw = s[m_b.start() :].strip() if m_b else ""
 
-    # Clean Part A header
+    # Clean Part A header and truncate trailing noise after (10 points)
     part_a_lines = [
         l for l in part_a_raw.splitlines() if not re.match(r"^(?:Section\s+[IV]+.*Writing|Part\s*A)$", l.strip(), re.I)
     ]
-    part_a_prompt = "\n".join(join_wrapped_lines(part_a_lines)).strip()
+    part_a_prompt = _truncate_writing_prompt(
+        "\n".join(join_wrapped_lines(part_a_lines)).strip(), is_part_b=False
+    )
     if not part_a_prompt:
         part_a_prompt = f"{part_a_num}. Write a practical essay in about 100 words."
 
+    # Clean Part B header and strictly keep only pure English Directions (no chart labels/data)
     part_b_lines = [l for l in part_b_raw.splitlines() if not re.match(r"^Part\s*B$", l.strip(), re.I)]
-    part_b_prompt = "\n".join(join_wrapped_lines(part_b_lines)).strip()
+    part_b_prompt = _truncate_writing_prompt(
+        "\n".join(join_wrapped_lines(part_b_lines)).strip(), is_part_b=True
+    )
     if not part_b_prompt:
         part_b_prompt = f"{part_b_num}. Write an essay based on the picture/chart below."
 
@@ -921,6 +1106,14 @@ def apply_override(paper: dict[str, Any], override: dict[str, Any]) -> dict[str,
                             qs.append(new_q)
                     qs.sort(key=lambda q: q["number"])
                     unit["questions"] = qs
+                elif uk == "subjectiveItemPatches" and isinstance(uv, dict):
+                    subs = unit.get("subjectiveItems", [])
+                    by_num = {it["number"]: it for it in subs}
+                    for sn_str, s_patch in uv.items():
+                        sn = int(sn_str)
+                        if sn in by_num:
+                            by_num[sn].update(s_patch)
+                    unit["subjectiveItems"] = subs
                 else:
                     unit[uk] = uv
     return merged
@@ -1011,6 +1204,19 @@ def validate_paper(paper: dict[str, Any], assets_root: Path | None = None) -> li
             continue
         if q.get("correctOption") not in valid_labels:
             errors.append(f"{pid}: part_b Q{n} answer {q.get('correctOption')} not in {sorted(valid_labels)}")
+        if re.search(r"第\s*\d+\s*段\s*/\s*第\s*\d+\s*项", q.get("stem", "")):
+            errors.append(f"{pid}: part_b Q{n} stem fell back to placeholder")
+    max_opt_len = 1500 if subtype == "paragraphOrdering" else 600
+    for o in pool:
+        if len(o.get("text", "")) > max_opt_len:
+            errors.append(f"{pid}: part_b optionPool[{o.get('label')}] abnormally long ({len(o['text'])} chars)")
+    if subtype == "gapFilling":
+        pb_joined = "\n".join(pb.get("paragraphs", []))
+        for n in range(41, 46):
+            if f"[[{n}]]" not in pb_joined:
+                errors.append(f"{pid}: part_b gapFilling missing blank [[{n}]]")
+    if subtype == "headingMatching" and not pb.get("paragraphs"):
+        errors.append(f"{pid}: part_b headingMatching missing intro paragraphs")
 
     # 4. Translation
     tr = by_id["translation"]
@@ -1031,11 +1237,51 @@ def validate_paper(paper: dict[str, Any], assets_root: Path | None = None) -> li
         errors.append(f"{pid}: writing_a invalid")
     if len(wb_items) != 1 or wb_items[0].get("number") != exp_b or not wb_items[0].get("promptText"):
         errors.append(f"{pid}: writing_b invalid")
+    if wb_items:
+        wb_prompt = wb_items[0].get("promptText", "")
+        if re.search(r"[\u4e00-\u9fff]|%", wb_prompt):
+            errors.append(f"{pid}: writing_b promptText contains chart/CJK text")
+        m_pts = re.search(r"\(\s*(?:15|20)\s*points?\s*\)", wb_prompt, re.I)
+        if m_pts and wb_prompt[m_pts.end() :].strip():
+            errors.append(f"{pid}: writing_b promptText has trailing text after points marker")
+        for p_idx, p_txt in enumerate(by_id["writing_b"].get("paragraphs", [])):
+            if re.search(r"[\u4e00-\u9fff]|%", p_txt):
+                errors.append(f"{pid}: writing_b paragraphs[{p_idx}] contains chart/CJK text")
     img_rel = wb_items[0].get("imageAssetPath") if wb_items else None
     if assets_root is not None and img_rel:
         img_file = assets_root / img_rel.replace("assets/practice/kaoyan/", "")
         if not img_file.exists() or img_file.stat().st_size < 500:
             errors.append(f"{pid}: writing_b image missing/empty at {img_file}")
+
+    # 6. Global content hygiene checks (watermarks, page footers, option bleeding, CJK-in-English OCR noise)
+    def _check_clean_text(where: str, text: str, *, check_cjk_noise: bool = True) -> None:
+        if not text:
+            return
+        if "公众号" in text or "弦姐" in text:
+            errors.append(f"{pid}: {where} contains watermark")
+        if re.search(r"第\s*\d+\s*页|共\s*[\d\s]+页|试题第|英语\s*[（(]?[一二][）)]?\s*[试诚]题", text):
+            errors.append(f"{pid}: {where} contains page footer")
+        if check_cjk_noise and not any(
+            ok in text for ok in ("请对照左侧原文", "已固定基准段落", "True（正确）", "False（错误）")
+        ):
+            if re.search(r"[A-Za-z0-9][\u4e00-\u9fff]|[\u4e00-\u9fff][A-Za-z]{2,}", text):
+                errors.append(f"{pid}: {where} contains CJK-in-English OCR noise")
+
+    for u in units:
+        uid = u["unitId"]
+        for i, para in enumerate(u.get("paragraphs", [])):
+            _check_clean_text(f"{uid}.paragraphs[{i}]", para)
+        for o in u.get("optionPool", []):
+            _check_clean_text(f"{uid}.optionPool[{o.get('label')}]", o.get("text", ""))
+        for q in u.get("questions", []):
+            _check_clean_text(f"{uid}.Q{q.get('number')}.stem", q.get("stem", ""))
+            for o in q.get("options", []):
+                opt_txt = o.get("text", "")
+                _check_clean_text(f"{uid}.Q{q.get('number')}.{o.get('label')}", opt_txt)
+                if re.search(r"\b\d{2}\s*[.\s].*\[[AB]\]", opt_txt):
+                    errors.append(f"{pid}: {uid}.Q{q.get('number')}.{o.get('label')} bleeds into next question")
+        for it in u.get("subjectiveItems", []):
+            _check_clean_text(f"{uid}.sub{it.get('number')}.promptText", it.get("promptText", ""))
 
     return errors
 
@@ -1070,7 +1316,7 @@ def _split_paper_sections(full_text: str) -> dict[str, str]:
     m_t3 = re.search(r"(?:^|\n)\s*Text\s+3\b", s)
     m_t4 = re.search(r"(?:^|\n)\s*Text\s+4\b", s)
     m_pb = re.search(r"(?:^|\n)\s*Part\s+B\b", s)
-    m_tr = re.search(r"(?:^|\n)\s*(?:Part\s+C\b|Section\s+III\s+Translation\b|46\.\s*Directions\b)", s)
+    m_tr = re.search(r"(?:^|\n)\s*(?:Part\s+C\b|Section\s+I{2,3}\s+Translation\b|46\.\s*Directions\b)", s)
     m_wr = re.search(r"(?:^|\n)\s*Section\s+(?:III|IV)\s+Writing\b", s)
 
     # Fallback if Writing header dropped 'Section III'

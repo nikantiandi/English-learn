@@ -15,8 +15,6 @@ import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
 import 'package:bilisub_studio/reading/services/reading_tts_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:bilisub_studio/theme.dart';
-import 'package:bilisub_studio/vocabulary/domain/models.dart';
-import 'package:bilisub_studio/vocabulary/domain/read_models.dart';
 import 'package:bilisub_studio/widgets/study_word_popover.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/foundation.dart';
@@ -55,19 +53,11 @@ Widget _wrap(ReadingController reading) {
 }
 
 WordLookupService _lookupServiceFor(String word) {
-  final detail = WordDetail(
-    word: Word(
-      id: 'word-$word',
-      lemma: word,
-      normalizedLemma: word,
-      partOfSpeech: 'n',
-      sourceId: 'test',
-      contentLicense: 'test',
-    ),
-    senses: [
-      Sense(id: 'sense-$word', wordId: 'word-$word', definition: 'n. 测试释义'),
-    ],
-    family: const [],
+  final detail = LocalWordEntry(
+    id: 'word-$word',
+    lemma: word,
+    definition: 'n. 测试释义',
+    partOfSpeech: 'n.',
   );
   return WordLookupService(
     localLookup: (candidates) async =>

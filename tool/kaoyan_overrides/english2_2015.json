@@ -2,8 +2,18 @@
   "units": {
     "cloze": {
       "paragraphReplacements": [
-        ["we'll be_]_.", "we'll be [[7]]."]
+        [
+          "we'll be_]_.",
+          "we'll be [[7]]."
+        ]
       ]
+    },
+    "writing_b": {
+      "subjectiveItemPatches": {
+        "48": {
+          "visualContext": "饼图《我国某市居民春节假期花销比例》：新年礼物40%，聚会吃饭20%，交通20%，其他20%。"
+        }
+      }
     }
   }
 }

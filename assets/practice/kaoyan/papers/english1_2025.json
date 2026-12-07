@@ -1209,16 +1209,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 52, 20 points)",
       "paragraphs": [
-        "52. Directions: Write an essay of 160-200 based on the following table. In your essay, you should 1) describe the table briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on the ANSWER SHEET. (20 points) 年份 空调(台) 洗衣机(台) 电冰箱(台) 2014 75.2 83.7 85.5 2017 96.1 91.7 95.3 2020 117.7 96.7 101.8 2023 145.9 98.2 103.4 近年来全国居民平均每百户年末主要耐用消费品拥有量"
+        "52. Directions: Write an essay of 160-200 based on the following table. In your essay, you should 1) describe the table briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on the ANSWER SHEET. (20 points)"
       ],
       "subjectiveItems": [
         {
           "number": 52,
-          "promptText": "52. Directions: Write an essay of 160-200 based on the following table. In your essay, you should 1) describe the table briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on the ANSWER SHEET. (20 points) 年份 空调(台) 洗衣机(台) 电冰箱(台) 2014 75.2 83.7 85.5 2017 96.1 91.7 95.3 2020 117.7 96.7 101.8 2023 145.9 98.2 103.4 近年来全国居民平均每百户年末主要耐用消费品拥有量",
+          "promptText": "52. Directions: Write an essay of 160-200 based on the following table. In your essay, you should 1) describe the table briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on the ANSWER SHEET. (20 points)",
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2025_writing_b.png",
-          "visualContext": "Write an essay of 160-200 based on the following table. In your essay, you should\n1) describe the table briefly,\n2) explain its intended meaning, and\n3) give your comments.\n年份 空调（台） 洗衣机（台） 电冰箱（台）\n2014 75.2 83.7 85.5\n2017 96.1 91.7 95.3\n2020 117.7 96.7 101.8\n2023 145.9 98.2 103.4\n近年来全国居民平均每百户年末主要耐用消费品拥有量\n14",
+          "visualContext": "表格《近年来全国居民平均每百户年末主要耐用消费品拥有量（单位：台）》：2014年 空调75.2、洗衣机83.7、电冰箱85.5；2017年 空调96.1、洗衣机91.7、电冰箱95.3；2020年 空调117.7、洗衣机96.7、电冰箱101.8；2023年 空调145.9、洗衣机98.2、电冰箱103.4。",
           "maxScore": 20.0
         }
       ]

@@ -690,4 +690,37 @@ void main() {
     expect(controller.activeEpisodes, hasLength(1));
     expect(controller.searchResults.single.description, fullDescription);
   });
+
+  test('订阅判重与取消订阅按归一化 URL 匹配，避免尾斜杠或协议差异导致重复订阅', () async {
+    final store = _MemorySubscriptionStore();
+    final controller = PodcastController(
+      service: _FakePodcastService(),
+      subscriptionStore: store,
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+    await controller.init();
+
+    const showA = PodcastShow(
+      id: 's1',
+      title: 'Normalized Show',
+      author: 'Host',
+      feedUrl: 'https://example.com/feed.rss',
+    );
+    const showVariant = PodcastShow(
+      id: 's1-var',
+      title: 'Normalized Show',
+      author: 'Host',
+      feedUrl: 'https://EXAMPLE.COM/feed.rss/',
+    );
+
+    await controller.toggleSubscription(showA);
+    expect(controller.isSubscribed(showVariant.feedUrl), isTrue);
+    expect(controller.subscriptions, hasLength(1));
+
+    // 用带尾斜杠和大写域名的变体取消订阅应移除原记录，而不是新增重复项
+    await controller.toggleSubscription(showVariant);
+    expect(controller.subscriptions, isEmpty);
+    expect(controller.isSubscribed(showA.feedUrl), isFalse);
+  });
 }

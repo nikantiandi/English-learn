@@ -1,6 +1,8 @@
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
+import '../../state/app_state.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../../theme.dart';
@@ -37,9 +39,46 @@ class _ReadingViewState extends State<ReadingView> {
     }
   }
 
+  void _openExternalContext(SavedWordEntry entry) {
+    AppState? app;
+    try {
+      app = context.read<AppState>();
+    } catch (_) {
+      return;
+    }
+    if (entry.sourceType == SavedWordSourceType.listening) {
+      final targetPath = entry.word.sourceId?.trim() ?? '';
+      if (targetPath.isNotEmpty) {
+        final match = app.episodes
+            .where((ep) => p.equals(ep.dirPath, targetPath))
+            .firstOrNull;
+        if (match != null) {
+          app.openEpisode(match);
+          return;
+        }
+      }
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('未在当前精听库中找到对应素材，可能已移动或删除。'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    if (entry.sourceType == SavedWordSourceType.practice) {
+      app.openPractice();
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReadingController>();
+    final pendingTab = controller.takePendingTabIndex();
+    if (pendingTab != null && pendingTab != _tab) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) setState(() => _tab = pendingTab);
+      });
+    }
     if (controller.activeArticle case final article?) {
       return ReadingScreen(
         key: ValueKey('reading-screen-${article.id}'),
@@ -74,6 +113,7 @@ class _ReadingViewState extends State<ReadingView> {
                     SavedWordsView(
                       onOpenContext: (article, paragraphIndex) =>
                           _openArticle(article, paragraphIndex: paragraphIndex),
+                      onOpenExternalContext: _openExternalContext,
                     ),
                   ],
                 ),

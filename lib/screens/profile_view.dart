@@ -1,18 +1,150 @@
+import 'dart:io';
+
+import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../podcast/podcast_controller.dart';
+import '../practice/application/practice_controller.dart';
+import '../practice/domain/models.dart';
+import '../reading/application/reading_controller.dart';
+import '../services/app_backup_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/settings_card.dart';
 import '../widgets/top_strip.dart';
 
-class ProfileView extends StatelessWidget {
-  const ProfileView({super.key});
+class ProfileView extends StatefulWidget {
+  const ProfileView({super.key, this.backupService});
+
+  final AppBackupService? backupService;
+
+  @override
+  State<ProfileView> createState() => _ProfileViewState();
+}
+
+class _ProfileViewState extends State<ProfileView> {
+  late final AppBackupService _backupService =
+      widget.backupService ?? AppBackupService();
+  bool _backingUp = false;
+  bool _restoring = false;
+
+  Future<void> _exportBackup() async {
+    if (_backingUp || _restoring) return;
+    final reading = context.read<ReadingController?>();
+    final practice = context.read<PracticeController?>();
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
+    final location = await getSaveLocation(
+      suggestedName: 'English-learn-backup-$stamp.zip',
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'ZIP 备份文件', extensions: ['zip']),
+      ],
+    );
+    if (location == null || !mounted) return;
+
+    setState(() => _backingUp = true);
+    try {
+      final bytes = await _backupService.createBackupBytes(
+        exportReading: reading?.exportAllData,
+        exportPractice: practice?.exportAllData,
+      );
+      await File(location.path).writeAsBytes(bytes, flush: true);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('已备份学习数据至 ${location.path}'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('备份失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _backingUp = false);
+    }
+  }
+
+  Future<void> _restoreBackup() async {
+    if (_backingUp || _restoring) return;
+    final app = context.read<AppState>();
+    final reading = context.read<ReadingController?>();
+    final practice = context.read<PracticeController?>();
+    final podcast = context.read<PodcastController?>();
+
+    final picked = await openFile(
+      acceptedTypeGroups: const [
+        XTypeGroup(label: 'ZIP 备份文件', extensions: ['zip']),
+      ],
+    );
+    if (picked == null || !mounted) return;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        title: const Text('恢复全量学习数据'),
+        content: const Text(
+          '恢复会覆盖当前的阅读文章与积累本、考研练习记录与错题本、精听进度、打卡记录及偏好设置。确认继续？',
+          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('确认恢复'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+
+    setState(() => _restoring = true);
+    try {
+      final bytes = await File(picked.path).readAsBytes();
+      await _backupService.restoreBackupBytes(
+        bytes,
+        importReading: reading?.importAllData,
+        importPractice: practice?.importAllData,
+      );
+      await app.reloadUserData();
+      if (podcast != null) {
+        await podcast.init();
+      }
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('学习数据已恢复。'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('恢复失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _restoring = false);
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
+    final reading = context.watch<ReadingController?>();
+    final practice = context.watch<PracticeController?>();
     final episodes = app.episodes;
     final listening = app.listeningProgress;
     final totalMinutes = listening.totalListenedSeconds ~/ 60;
@@ -27,6 +159,48 @@ class ProfileView extends StatelessWidget {
         latest = episode.updatedAt;
       }
     }
+
+    final readingArticleCount = reading?.articles.length ?? 0;
+    final readingCompletedCount =
+        reading?.articles
+            .where((item) => item.progress?.completedAt != null)
+            .length ??
+        0;
+    final reading30Minutes =
+        (reading?.readingTrend.fold<int>(
+              0,
+              (sum, day) => sum + day.activeSeconds,
+            ) ??
+            0) ~/
+        60;
+    final reading30Words =
+        reading?.readingTrend.fold<int>(0, (sum, day) => sum + day.wordsRead) ??
+        0;
+    final savedWordCount = reading?.savedWords.length ?? 0;
+    final annotationCount = reading?.savedAnnotations.length ?? 0;
+
+    final submittedAttempts =
+        practice?.attemptHistory
+            .where((a) => a.status == AttemptStatus.submitted)
+            .length ??
+        0;
+    final activeWrongCount =
+        practice?.wrongEntries
+            .where((e) => e.status == WrongEntryStatus.active)
+            .length ??
+        0;
+    final totalObj =
+        practice?.sectionStats.fold<int>(
+          0,
+          (sum, s) => sum + s.totalAnswered,
+        ) ??
+        0;
+    final correctObj =
+        practice?.sectionStats.fold<int>(0, (sum, s) => sum + s.correctCount) ??
+        0;
+    final accuracyLabel = totalObj == 0
+        ? '—'
+        : '${(correctObj * 100 / totalObj).round()}%';
 
     return Column(
       children: [
@@ -112,15 +286,98 @@ class ProfileView extends StatelessWidget {
                         ],
                       ),
                     ),
+                    if (reading != null) ...[
+                      const SizedBox(height: 10),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.menu_book_outlined,
+                                label: '阅读文章',
+                                value: '$readingArticleCount',
+                                unit: '篇',
+                                subtitle: '已读完 $readingCompletedCount 篇',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.auto_stories_outlined,
+                                label: '近 30 天阅读',
+                                value: '$reading30Minutes',
+                                unit: '分钟',
+                                subtitle: '累计 $reading30Words 词',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.bookmark_border_rounded,
+                                label: '积累本生词',
+                                value: '$savedWordCount',
+                                unit: '词',
+                                subtitle: '短语与笔记 $annotationCount 条',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (practice != null) ...[
+                      const SizedBox(height: 10),
+                      IntrinsicHeight(
+                        child: Row(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.assignment_turned_in_outlined,
+                                label: '考研练习',
+                                value: '$submittedAttempts',
+                                unit: '次',
+                                subtitle: '已完成提交',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.error_outline,
+                                label: '待复习错题',
+                                value: '$activeWrongCount',
+                                unit: '题',
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: _StatTile(
+                                icon: Icons.insights_outlined,
+                                label: '客观题正确率',
+                                value: accuracyLabel,
+                                subtitle: totalObj == 0
+                                    ? '尚未提交客观题'
+                                    : '$correctObj / $totalObj 题',
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                     const SizedBox(height: 14),
                     SettingsCard(
                       icon: Icons.folder_open,
                       title: '数据与存储',
-                      description: '精听材料保存在输出目录；词库与练习数据存放在系统用户目录。',
+                      description:
+                          '精听素材保存在输出目录；阅读文章、统一积累本、考研练习与打卡记录存放在用户数据目录。',
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
                           SettingsInfoRow('输出目录', app.config.outputDir),
+                          SettingsInfoRow(
+                            '用户数据目录',
+                            _backupService.dataDirectory,
+                          ),
                           SettingsInfoRow(
                             'Python 环境',
                             app.config.hasPython ? '已找到' : '未找到',
@@ -138,6 +395,40 @@ class ProfileView extends StatelessWidget {
                                     openInExplorer(app.config.outputDir),
                               ),
                               SoftActionButton(
+                                icon: Icons.folder_special_outlined,
+                                label: '打开数据目录',
+                                onTap: () => openInExplorer(
+                                  _backupService.dataDirectory,
+                                ),
+                              ),
+                              if (reading != null)
+                                SoftActionButton(
+                                  key: const ValueKey('profile-open-notebook'),
+                                  icon: Icons.bookmark_border,
+                                  label: '查看积累本',
+                                  onTap: () {
+                                    reading.closeArticle();
+                                    reading.requestTab(3);
+                                    app.openReading();
+                                  },
+                                ),
+                              SoftActionButton(
+                                key: const ValueKey('profile-backup-export'),
+                                icon: Icons.archive_outlined,
+                                label: _backingUp ? '正在备份…' : '一键备份 (.zip)',
+                                onTap: _backingUp || _restoring
+                                    ? () {}
+                                    : _exportBackup,
+                              ),
+                              SoftActionButton(
+                                key: const ValueKey('profile-backup-restore'),
+                                icon: Icons.unarchive_outlined,
+                                label: _restoring ? '正在恢复…' : '恢复备份 (.zip)',
+                                onTap: _backingUp || _restoring
+                                    ? () {}
+                                    : _restoreBackup,
+                              ),
+                              SoftActionButton(
                                 icon: Icons.refresh,
                                 label: '刷新档案',
                                 onTap: app.refreshLibrary,
@@ -146,7 +437,7 @@ class ProfileView extends StatelessWidget {
                           ),
                           const SizedBox(height: 12),
                           const Text(
-                            '备份：精听材料直接复制输出目录；阅读文章与笔记保存在系统用户目录的阅读数据库中。',
+                            '备份说明：「一键备份」会打包阅读与积累本、考研练习与错题本、精听进度、打卡和播客订阅；大体积音视频精听素材可直接复制输出目录。',
                             style: TextStyle(
                               fontSize: 11,
                               height: 1.6,
@@ -281,7 +572,7 @@ class ProfileView extends StatelessWidget {
                 ),
                 const SizedBox(height: 8),
                 const Text(
-                  '精听记录、生词和练习都会归档在这台电脑上。',
+                  '精听记录、阅读积累和考研练习都会归档在这台电脑上。',
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.6,

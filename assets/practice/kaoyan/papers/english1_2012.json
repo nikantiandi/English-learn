@@ -1192,7 +1192,7 @@
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2012_writing_b.png",
-          "visualContext": "- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

@@ -1219,7 +1219,7 @@
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2023_writing_b.png",
-          "visualContext": "Write an essay of 160-200 words based on the picture below. In your essay, you\nshould\n1) describe the picture briefly,\n2) interpret the implied meaning, and\n3) give your comments.\n14",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

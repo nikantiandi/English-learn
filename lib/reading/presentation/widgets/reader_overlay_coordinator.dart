@@ -1,0 +1,933 @@
+// ignore_for_file: prefer_initializing_formals
+
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/rendering.dart'
+    show RenderObject, RenderParagraph, SelectedContent;
+import 'package:material_ui/material_ui.dart';
+
+import '../../application/reading_controller.dart';
+import '../../domain/models.dart';
+import '../../domain/text_utils.dart';
+import '../../services/reading_speech_coordinator.dart';
+import '../../../services/word_lookup_service.dart';
+import '../../../widgets/study_word_popover.dart';
+import '../reader_colors.dart';
+import 'reader_selection_toolbar.dart';
+
+enum ReaderOverlayKind { lookup, selectionToolbar, selectionResult, savedWord }
+
+/// 统一管理阅读器浮层的互斥、定位、生命周期与窗口缩放关闭。
+class ReaderOverlayCoordinator extends ChangeNotifier {
+  ReaderOverlayCoordinator({
+    required ReadingController controller,
+    required WordLookupService lookupService,
+    required ReadingSpeechCoordinator speechCoordinator,
+    required this.articleId,
+    required ReaderColors Function() colors,
+  }) : _controller = controller,
+       _lookupService = lookupService,
+       _speechCoordinator = speechCoordinator,
+       _colors = colors;
+
+  final ReadingController _controller;
+  final WordLookupService _lookupService;
+  final ReadingSpeechCoordinator _speechCoordinator;
+  final String articleId;
+  final ReaderColors Function() _colors;
+
+  BuildContext? _hostContext;
+  OverlayEntry? _lookupOverlay;
+  OverlayEntry? _selectionToolbarOverlay;
+  OverlayEntry? _selectionResultOverlay;
+  OverlayEntry? _savedWordHoverOverlay;
+  Timer? _savedWordHoverTimer;
+  Timer? _savedWordHoverCloseTimer;
+  bool _disposed = false;
+
+  List<String> _paragraphs = const [];
+  final Map<int, GlobalKey> _paragraphKeys = {};
+
+  int _lookupSeq = 0;
+  String? _lookupQuery;
+  String? _lookupSentence;
+  int _lookupParagraphIndex = 0;
+  int? _lookupTokenIndex;
+  Offset? _lookupAnchor;
+  bool _lookupLoading = false;
+  bool _lookupSaved = false;
+  bool _lookupSaving = false;
+  WordLookupResult? _lookupResult;
+  String? _lookupError;
+  String? _lookupContextMeaning;
+  bool _lookupContextLoading = false;
+  String? _lookupContextError;
+  bool _lookupContextSaved = false;
+
+  String? _selectedText;
+  int? _selectedParagraphIndex;
+  int? _selectedStartOffset;
+  int? _selectedEndOffset;
+  Offset? _selectionPointerAnchor;
+  Offset? _selectionAnchor;
+  String? _selectionResultTitle;
+  String? _selectionResultText;
+  bool _selectionResultLoading = false;
+
+  bool get hasLookup => _lookupOverlay != null;
+  bool get hasSelectionToolbar => _selectionToolbarOverlay != null;
+  bool get hasSelectionResult => _selectionResultOverlay != null;
+  bool get hasSavedWordHover => _savedWordHoverOverlay != null;
+  bool get hasAnyOverlay =>
+      hasLookup ||
+      hasSelectionToolbar ||
+      hasSelectionResult ||
+      hasSavedWordHover;
+
+  int? activeTokenIndexFor(int paragraphIndex) =>
+      _lookupParagraphIndex == paragraphIndex ? _lookupTokenIndex : null;
+
+  GlobalKey selectionKeyFor(int paragraphIndex) =>
+      _paragraphKeys.putIfAbsent(paragraphIndex, GlobalKey.new);
+
+  void updateParagraphs(List<String> paragraphs) {
+    closeAll();
+    _paragraphs = List<String>.unmodifiable(paragraphs);
+    _paragraphKeys.clear();
+  }
+
+  void _notify() {
+    if (!_disposed) notifyListeners();
+  }
+
+  void _markLookupNeedsBuild() => _lookupOverlay?.markNeedsBuild();
+
+  void _showOverlay(ReaderOverlayKind kind, OverlayEntry entry) {
+    final context = _hostContext;
+    if (context == null || !context.mounted || _disposed) return;
+    _closeOthers(kind);
+    switch (kind) {
+      case ReaderOverlayKind.lookup:
+        _removeLookupOverlay();
+        _lookupOverlay = entry;
+      case ReaderOverlayKind.selectionToolbar:
+        _removeSelectionToolbarOverlay();
+        _selectionToolbarOverlay = entry;
+      case ReaderOverlayKind.selectionResult:
+        _removeSelectionResultOverlay();
+        _selectionResultOverlay = entry;
+      case ReaderOverlayKind.savedWord:
+        _removeSavedWordHoverOverlay();
+        _savedWordHoverOverlay = entry;
+    }
+    Overlay.of(context).insert(entry);
+    _notify();
+  }
+
+  void _closeOthers(ReaderOverlayKind kind) {
+    if (kind != ReaderOverlayKind.lookup) _removeLookupOverlay();
+    if (kind != ReaderOverlayKind.selectionToolbar) {
+      _removeSelectionToolbarOverlay();
+    }
+    if (kind != ReaderOverlayKind.selectionResult) {
+      _removeSelectionResultOverlay();
+    }
+    if (kind != ReaderOverlayKind.savedWord) _removeSavedWordHoverOverlay();
+  }
+
+  void _removeLookupOverlay() {
+    _lookupOverlay?.remove();
+    _lookupOverlay?.dispose();
+    _lookupOverlay = null;
+  }
+
+  void _removeSelectionToolbarOverlay() {
+    _selectionToolbarOverlay?.remove();
+    _selectionToolbarOverlay?.dispose();
+    _selectionToolbarOverlay = null;
+  }
+
+  void _removeSelectionResultOverlay() {
+    _selectionResultOverlay?.remove();
+    _selectionResultOverlay?.dispose();
+    _selectionResultOverlay = null;
+  }
+
+  void _removeSavedWordHoverOverlay() {
+    _savedWordHoverOverlay?.remove();
+    _savedWordHoverOverlay?.dispose();
+    _savedWordHoverOverlay = null;
+  }
+
+  void closeLookup() {
+    final hadLookup = hasLookup || _lookupQuery != null;
+    _lookupSeq++;
+    _removeLookupOverlay();
+    _lookupTokenIndex = null;
+    _lookupSentence = null;
+    _lookupAnchor = null;
+    _lookupQuery = null;
+    _lookupResult = null;
+    _lookupError = null;
+    _lookupLoading = false;
+    _lookupSaved = false;
+    _lookupSaving = false;
+    _lookupContextMeaning = null;
+    _lookupContextLoading = false;
+    _lookupContextError = null;
+    _lookupContextSaved = false;
+    if (hadLookup) _notify();
+  }
+
+  void closeSelectionToolbar() {
+    final hadToolbar = hasSelectionToolbar;
+    _removeSelectionToolbarOverlay();
+    if (hadToolbar) _notify();
+  }
+
+  void closeSelectionResult() {
+    final hadResult = hasSelectionResult;
+    _removeSelectionResultOverlay();
+    _selectionResultTitle = null;
+    _selectionResultText = null;
+    _selectionResultLoading = false;
+    if (hadResult) _notify();
+  }
+
+  void closeSavedWordHover() {
+    _savedWordHoverTimer?.cancel();
+    _savedWordHoverCloseTimer?.cancel();
+    final hadHover = hasSavedWordHover;
+    _removeSavedWordHoverOverlay();
+    if (hadHover) _notify();
+  }
+
+  void closeAll() {
+    closeLookup();
+    closeSelectionToolbar();
+    closeSelectionResult();
+    closeSavedWordHover();
+  }
+
+  Offset _positionForAnchor(
+    Offset anchor,
+    Size size,
+    double width,
+    double height, {
+    required bool preferAbove,
+  }) {
+    final left = (anchor.dx - width / 2)
+        .clamp(8.0, math.max(8.0, size.width - width - 8))
+        .toDouble();
+    var top = preferAbove ? anchor.dy - height - 10 : anchor.dy + 18;
+    if (preferAbove && top < 8) top = anchor.dy + 14;
+    if (!preferAbove && top + height > size.height) {
+      top = anchor.dy - height - 18;
+    }
+    top = top.clamp(8.0, math.max(8.0, size.height - height - 8)).toDouble();
+    return Offset(left, top);
+  }
+
+  void _showMessage(String message) {
+    final context = _hostContext;
+    if (context == null || !context.mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
+  }
+
+  Future<void> onWordTap(
+    BuildContext context,
+    int paragraphIndex,
+    int tokenIndex,
+    String word,
+    Offset globalPosition,
+  ) async {
+    _hostContext = context;
+    closeLookup();
+    closeSavedWordHover();
+    final paragraph = _paragraphs[paragraphIndex];
+    final saved = _controller.savedWordFor(word);
+    final seq = ++_lookupSeq;
+    _lookupQuery = word;
+    _lookupSentence = firstSentenceContaining(paragraph, word);
+    _lookupParagraphIndex = paragraphIndex;
+    _lookupTokenIndex = tokenIndex;
+    _lookupAnchor = globalPosition;
+    _lookupLoading = saved == null;
+    _lookupResult = saved == null
+        ? null
+        : WordLookupResult(
+            query: word,
+            lemma: saved.lemma,
+            definition: saved.definition,
+            pronunciation: saved.pronunciation,
+            source: WordLookupSource.localWordbook,
+            example: saved.sentence,
+          );
+    _lookupError = null;
+    _lookupSaved = saved != null;
+    _lookupSaving = false;
+    _lookupContextMeaning = saved?.contextMeaning;
+    _lookupContextLoading = false;
+    _lookupContextError = null;
+    _lookupContextSaved = saved?.contextMeaning?.isNotEmpty == true;
+    _notify();
+    _insertLookupOverlay();
+    if (saved != null) return;
+    try {
+      final result = await _lookupService.lookup(word);
+      if (_disposed || seq != _lookupSeq) return;
+      _lookupLoading = false;
+      _lookupResult = result;
+      _lookupSaved = result != null && _isSavedLemma(result.lemma);
+      _lookupError = result == null ? '暂未查到 “$word” 的释义' : null;
+      _markLookupNeedsBuild();
+    } catch (error) {
+      if (_disposed || seq != _lookupSeq) return;
+      _lookupLoading = false;
+      _lookupError = '查词失败：$error';
+      _markLookupNeedsBuild();
+    }
+  }
+
+  bool _isSavedLemma(String lemma) =>
+      _controller.savedLemmaSet.contains(normalizeReadingLemma(lemma));
+
+  void _insertLookupOverlay() {
+    final context = _hostContext;
+    if (context == null || !context.mounted) return;
+    final anchor = _lookupAnchor ?? Offset.zero;
+    final position = _positionForAnchor(
+      anchor,
+      MediaQuery.sizeOf(context),
+      320,
+      380,
+      preferAbove: false,
+    );
+    _showOverlay(
+      ReaderOverlayKind.lookup,
+      OverlayEntry(
+        builder: (context) => Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: closeLookup,
+                child: const ColoredBox(color: Colors.transparent),
+              ),
+            ),
+            Positioned(
+              left: position.dx,
+              top: position.dy,
+              child: Material(
+                color: Colors.transparent,
+                child: StudyWordPopover(
+                  query: _lookupQuery ?? '',
+                  loading: _lookupLoading,
+                  result: _lookupResult,
+                  error: _lookupError,
+                  saved: _lookupSaved,
+                  saving: _lookupSaving,
+                  readingMode: true,
+                  readerColors: _colors(),
+                  onSpeak: () {
+                    final text = _lookupResult?.lemma ?? _lookupQuery ?? '';
+                    unawaited(_speechCoordinator.speakShort(text));
+                  },
+                  onSave: _saveLookupWord,
+                  contextMeaning: _lookupContextMeaning,
+                  contextMeaningLoading: _lookupContextLoading,
+                  contextMeaningError: _lookupContextError,
+                  contextMeaningSaved: _lookupContextSaved,
+                  onExplainContext: _explainLookupContext,
+                  onSaveContextMeaning: _saveLookupContextMeaning,
+                  onRetry: _lookupQuery == null
+                      ? null
+                      : () => _onWordTap(
+                          _lookupParagraphIndex,
+                          _lookupTokenIndex ?? 0,
+                          _lookupQuery!,
+                          _lookupAnchor ?? Offset.zero,
+                        ),
+                  onClose: closeLookup,
+                  onPointerEnter: () {},
+                  onPointerExit: () {},
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _onWordTap(
+    int paragraphIndex,
+    int tokenIndex,
+    String word,
+    Offset position,
+  ) {
+    final context = _hostContext;
+    if (context == null) return Future<void>.value();
+    return onWordTap(context, paragraphIndex, tokenIndex, word, position);
+  }
+
+  Future<void> _saveLookupWord() async {
+    final result = _lookupResult;
+    if (result == null || _lookupSaving || _lookupSaved) return;
+    _lookupSaving = true;
+    _markLookupNeedsBuild();
+    try {
+      await _controller.saveLookupWord(
+        result: result,
+        sentence: _lookupSentence ?? result.example ?? '',
+        paragraphIndex: _lookupParagraphIndex,
+        contextMeaning: _lookupContextMeaning,
+      );
+      if (_disposed) return;
+      _lookupSaving = false;
+      _lookupSaved = true;
+      _lookupContextSaved = _lookupContextMeaning?.isNotEmpty == true;
+      _markLookupNeedsBuild();
+    } catch (error) {
+      if (_disposed) return;
+      _lookupSaving = false;
+      _markLookupNeedsBuild();
+      _showMessage('收藏到积累本失败：$error');
+    }
+  }
+
+  Future<void> _explainLookupContext() async {
+    final result = _lookupResult;
+    final sentence = _lookupSentence;
+    if (result == null || sentence == null || _lookupContextLoading) return;
+    _lookupContextLoading = true;
+    _lookupContextError = null;
+    _markLookupNeedsBuild();
+    try {
+      final meaning = await _controller.explainWordInContext(
+        word: result.lemma,
+        sentence: sentence,
+      );
+      if (_disposed || _lookupResult != result) return;
+      _lookupContextMeaning = meaning;
+      _lookupContextLoading = false;
+      _markLookupNeedsBuild();
+    } catch (error) {
+      if (_disposed || _lookupResult != result) return;
+      _lookupContextLoading = false;
+      _lookupContextError = '$error';
+      _markLookupNeedsBuild();
+    }
+  }
+
+  Future<void> _saveLookupContextMeaning() async {
+    final result = _lookupResult;
+    final meaning = _lookupContextMeaning;
+    if (result == null || meaning == null || _lookupContextSaved) return;
+    _lookupSaving = true;
+    _markLookupNeedsBuild();
+    try {
+      await _controller.saveLookupWord(
+        result: result,
+        sentence: _lookupSentence ?? result.example ?? '',
+        paragraphIndex: _lookupParagraphIndex,
+        contextMeaning: meaning,
+      );
+      if (_disposed) return;
+      _lookupSaving = false;
+      _lookupSaved = true;
+      _lookupContextSaved = true;
+      _markLookupNeedsBuild();
+    } catch (error) {
+      if (_disposed) return;
+      _lookupSaving = false;
+      _markLookupNeedsBuild();
+      _showMessage('保存语境义失败：$error');
+    }
+  }
+
+  void onWordHoverEnter(
+    BuildContext context,
+    int paragraphIndex,
+    int tokenIndex,
+    String word,
+    Offset position,
+  ) {
+    _hostContext = context;
+    final saved = _controller.savedWordFor(word);
+    if (saved == null) return;
+    _savedWordHoverTimer?.cancel();
+    _savedWordHoverCloseTimer?.cancel();
+    _savedWordHoverTimer = Timer(const Duration(milliseconds: 450), () {
+      if (!_disposed && context.mounted) {
+        _showSavedWordHover(saved, position);
+      }
+    });
+  }
+
+  void onWordHoverExit(BuildContext context, int tokenIndex) {
+    _savedWordHoverTimer?.cancel();
+    _savedWordHoverCloseTimer?.cancel();
+    _savedWordHoverCloseTimer = Timer(
+      const Duration(milliseconds: 180),
+      closeSavedWordHover,
+    );
+  }
+
+  void _showSavedWordHover(SavedWordContext saved, Offset position) {
+    final context = _hostContext;
+    if (context == null || !context.mounted) return;
+    closeSavedWordHover();
+    final size = MediaQuery.sizeOf(context);
+    const width = 280.0;
+    const height = 170.0;
+    final left = (position.dx + 14)
+        .clamp(8.0, math.max(8.0, size.width - width - 8))
+        .toDouble();
+    var top = position.dy + 14;
+    if (top + height > size.height) top = position.dy - height - 14;
+    top = top.clamp(8.0, math.max(8.0, size.height - height - 8)).toDouble();
+    _showOverlay(
+      ReaderOverlayKind.savedWord,
+      OverlayEntry(
+        builder: (context) => Stack(
+          children: [
+            Positioned(
+              left: left,
+              top: top,
+              child: MouseRegion(
+                onEnter: (_) => _savedWordHoverCloseTimer?.cancel(),
+                onExit: (_) => onWordHoverExit(context, -1),
+                child: ReaderSavedWordHoverCard(
+                  saved: saved,
+                  colors: _colors(),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  void onSelectionChanged(
+    BuildContext context,
+    int paragraphIndex,
+    SelectedContent? content,
+  ) {
+    _hostContext = context;
+    final text = content?.plainText.trim() ?? '';
+    if (text.isEmpty) {
+      closeSelectionToolbar();
+      closeSelectionResult();
+      _selectedText = null;
+      _selectedParagraphIndex = null;
+      _selectedStartOffset = null;
+      _selectedEndOffset = null;
+      _selectionPointerAnchor = null;
+      _selectionAnchor = null;
+      _notify();
+      return;
+    }
+    _selectedText = text;
+    _selectedParagraphIndex = paragraphIndex;
+    _notify();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (_disposed || _selectedText != text || !context.mounted) return;
+      final range = _selectionRangeFor(
+        paragraphIndex,
+        text,
+        _selectionPointerAnchor,
+      );
+      final fallbackStart = _paragraphs[paragraphIndex].indexOf(text);
+      _selectedStartOffset =
+          range?.$1 ?? (fallbackStart < 0 ? null : fallbackStart);
+      _selectedEndOffset =
+          range?.$2 ?? (fallbackStart < 0 ? null : fallbackStart + text.length);
+      final anchor = range?.$3 ?? _selectionPointerAnchor;
+      if (anchor != null) {
+        _selectionAnchor = anchor;
+        _insertSelectionToolbar(anchor);
+      }
+    });
+  }
+
+  void onSelectionPointerUp(
+    BuildContext context,
+    int paragraphIndex,
+    Offset position,
+  ) {
+    _hostContext = context;
+    _selectionPointerAnchor = position;
+    final text = _selectedText;
+    if (!context.mounted ||
+        text == null ||
+        _selectedParagraphIndex != paragraphIndex) {
+      return;
+    }
+    final range = _selectionRangeFor(paragraphIndex, text, position);
+    final fallbackStart = _paragraphs[paragraphIndex].indexOf(text);
+    _selectedStartOffset =
+        range?.$1 ?? (fallbackStart < 0 ? null : fallbackStart);
+    _selectedEndOffset =
+        range?.$2 ?? (fallbackStart < 0 ? null : fallbackStart + text.length);
+    _selectionAnchor = position;
+    _notify();
+    _insertSelectionToolbar(position);
+  }
+
+  (int, int, Offset)? _selectionRangeFor(
+    int paragraphIndex,
+    String selectedText,
+    Offset? pointer,
+  ) {
+    final key = _paragraphKeys[paragraphIndex];
+    final renderObject = key?.currentContext?.findRenderObject();
+    if (renderObject is! RenderObject || paragraphIndex >= _paragraphs.length) {
+      return null;
+    }
+    final renderParagraphs = <RenderParagraph>[];
+    void visit(RenderObject child) {
+      if (child is RenderParagraph) renderParagraphs.add(child);
+      child.visitChildren(visit);
+    }
+
+    renderObject.visitChildren(visit);
+    final blocks = _renderedParagraphBlocks(_paragraphs[paragraphIndex]);
+    (int, int, Offset)? best;
+    var bestDistance = double.infinity;
+    for (final block in blocks) {
+      final renderParagraph = renderParagraphs
+          .where((item) => item.text.toPlainText() == block.text)
+          .firstOrNull;
+      if (renderParagraph == null) continue;
+      var localStart = block.text.indexOf(selectedText);
+      while (localStart >= 0) {
+        final boxes = renderParagraph.getBoxesForSelection(
+          TextSelection(
+            baseOffset: localStart,
+            extentOffset: localStart + selectedText.length,
+          ),
+        );
+        if (boxes.isNotEmpty) {
+          final rect = boxes.first.toRect();
+          final anchor = renderParagraph.localToGlobal(rect.topLeft);
+          final center = renderParagraph.localToGlobal(rect.center);
+          final distance = pointer == null
+              ? localStart.toDouble()
+              : (center - pointer).distance;
+          if (distance < bestDistance) {
+            bestDistance = distance;
+            final rawStart = block.rawOffsets[localStart];
+            final rawEnd =
+                block.rawOffsets[localStart + selectedText.length - 1] + 1;
+            best = (rawStart, rawEnd, anchor);
+          }
+        }
+        localStart = block.text.indexOf(selectedText, localStart + 1);
+      }
+    }
+    return best;
+  }
+
+  List<({String text, List<int> rawOffsets})> _renderedParagraphBlocks(
+    String paragraph,
+  ) {
+    final blocks = <({String text, List<int> rawOffsets})>[];
+    final lines = paragraph.split('\n');
+    var lineStart = 0;
+    for (var i = 0; i < lines.length; i++) {
+      var line = lines[i];
+      final heading = RegExp(r'^(#{1,4})\s+(.*)$').firstMatch(line);
+      if (heading != null) {
+        final content = heading.group(2)!;
+        final start = line.indexOf(content, heading.start);
+        blocks.add(
+          _inlineRenderedBlock(line.substring(start), lineStart + start),
+        );
+        lineStart += line.length + 1;
+        continue;
+      }
+      final quote = RegExp(r'^>\s?').firstMatch(line);
+      if (quote != null) {
+        final buffer = StringBuffer();
+        final offsets = <int>[];
+        var currentLineStart = lineStart;
+        var contentStart = quote.end;
+        var content = line.substring(contentStart);
+        while (true) {
+          _appendInlineRendered(
+            buffer,
+            offsets,
+            content,
+            currentLineStart + contentStart,
+          );
+          if (i + 1 >= lines.length ||
+              !RegExp(r'^>\s?').hasMatch(lines[i + 1])) {
+            break;
+          }
+          i++;
+          currentLineStart += line.length + 1;
+          line = lines[i];
+          final nextQuote = RegExp(r'^>\s?').firstMatch(line)!;
+          contentStart = nextQuote.end;
+          content = line.substring(contentStart);
+          offsets.add(currentLineStart + contentStart - 1);
+          buffer.write('\n');
+        }
+        blocks.add((text: buffer.toString(), rawOffsets: offsets));
+        lineStart = currentLineStart + line.length + 1;
+        continue;
+      }
+      final listItem = RegExp(r'^\s*([-*+]|\d+\.)\s+(.*)$').firstMatch(line);
+      if (listItem != null) {
+        final content = listItem.group(2)!;
+        final start = line.indexOf(content, listItem.start);
+        blocks.add(
+          _inlineRenderedBlock(line.substring(start), lineStart + start),
+        );
+      } else {
+        blocks.add(_inlineRenderedBlock(line, lineStart));
+      }
+      lineStart += line.length + 1;
+    }
+    return blocks;
+  }
+
+  ({String text, List<int> rawOffsets}) _inlineRenderedBlock(
+    String content,
+    int rawStart,
+  ) {
+    final buffer = StringBuffer();
+    final offsets = <int>[];
+    _appendInlineRendered(buffer, offsets, content, rawStart);
+    return (text: buffer.toString(), rawOffsets: offsets);
+  }
+
+  void _appendInlineRendered(
+    StringBuffer buffer,
+    List<int> offsets,
+    String content,
+    int rawStart,
+  ) {
+    final pattern = RegExp(r'\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`');
+    var cursor = 0;
+    for (final match in pattern.allMatches(content)) {
+      for (var i = cursor; i < match.start; i++) {
+        buffer.write(content[i]);
+        offsets.add(rawStart + i);
+      }
+      final group = match.group(1) != null
+          ? 1
+          : match.group(2) != null
+          ? 2
+          : 3;
+      final value = match.group(group)!;
+      final start = content.indexOf(value, match.start);
+      for (var i = 0; i < value.length; i++) {
+        buffer.write(value[i]);
+        offsets.add(rawStart + start + i);
+      }
+      cursor = match.end;
+    }
+    for (var i = cursor; i < content.length; i++) {
+      buffer.write(content[i]);
+      offsets.add(rawStart + i);
+    }
+  }
+
+  void _insertSelectionToolbar(Offset anchor) {
+    final context = _hostContext;
+    if (context == null || !context.mounted) return;
+    final position = _positionForAnchor(
+      anchor,
+      MediaQuery.sizeOf(context),
+      610,
+      52,
+      preferAbove: true,
+    );
+    _showOverlay(
+      ReaderOverlayKind.selectionToolbar,
+      OverlayEntry(
+        builder: (context) => Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: closeSelectionToolbar,
+                child: const ColoredBox(color: Colors.transparent),
+              ),
+            ),
+            Positioned(
+              left: position.dx,
+              top: position.dy,
+              child: ReadingSelectionToolbar(
+                colors: _colors(),
+                onExplain: _explainSelection,
+                onTranslate: _translateSelection,
+                onAnalyze: _analyzeSelection,
+                onSpeak: _speakSelection,
+                onHighlight: _highlightSelection,
+                onSave: _saveSelection,
+                onClose: closeSelectionToolbar,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  String? get _selectedSentence {
+    final text = _selectedText;
+    final paragraphIndex = _selectedParagraphIndex;
+    if (text == null || paragraphIndex == null) return null;
+    return firstSentenceContaining(_paragraphs[paragraphIndex], text);
+  }
+
+  Future<void> _explainSelection() async {
+    final text = _selectedText;
+    final sentence = _selectedSentence;
+    if (text == null || sentence == null) return;
+    await _runSelectionAction(
+      'AI 语境义',
+      () => _controller.explainWordInContext(word: text, sentence: sentence),
+    );
+  }
+
+  Future<void> _translateSelection() async {
+    final text = _selectedText;
+    if (text == null) return;
+    await _runSelectionAction('选区翻译', () => _controller.translateText(text));
+  }
+
+  Future<void> _analyzeSelection() async {
+    final sentence = _selectedSentence;
+    if (sentence == null) return;
+    await _runSelectionAction(
+      '长难句分析',
+      () => _controller.analyzeSentence(sentence),
+    );
+  }
+
+  Future<void> _speakSelection() async {
+    final text = _selectedText;
+    if (text == null) return;
+    closeSelectionToolbar();
+    await _speechCoordinator.speakShort(text);
+  }
+
+  Future<void> _highlightSelection(String color) async {
+    final text = _selectedText;
+    final paragraphIndex = _selectedParagraphIndex;
+    if (text == null || paragraphIndex == null) return;
+    await _controller.savePhrase(
+      articleId: articleId,
+      paragraphIndex: paragraphIndex,
+      text: text,
+      color: color,
+      startOffset: _selectedStartOffset,
+      endOffset: _selectedEndOffset,
+    );
+    if (_disposed) return;
+    closeSelectionToolbar();
+    _showMessage('已添加划线高亮');
+  }
+
+  Future<void> _saveSelection() async {
+    final text = _selectedText;
+    final paragraphIndex = _selectedParagraphIndex;
+    if (text == null || paragraphIndex == null) return;
+    await _controller.savePhrase(
+      articleId: articleId,
+      paragraphIndex: paragraphIndex,
+      text: text,
+      startOffset: _selectedStartOffset,
+      endOffset: _selectedEndOffset,
+    );
+    if (_disposed) return;
+    closeSelectionToolbar();
+    _showMessage('已收藏到本篇短语与句子');
+  }
+
+  Future<void> _runSelectionAction(
+    String title,
+    Future<String> Function() action,
+  ) async {
+    final anchor = _selectionAnchor;
+    closeSelectionToolbar();
+    if (_disposed) return;
+    _selectionResultTitle = title;
+    _selectionResultText = null;
+    _selectionResultLoading = true;
+    _notify();
+    _insertSelectionResult(anchor ?? const Offset(80, 120));
+    try {
+      final result = await action();
+      if (_disposed) return;
+      _selectionResultText = result;
+      _selectionResultLoading = false;
+      _selectionResultOverlay?.markNeedsBuild();
+    } catch (error) {
+      if (_disposed) return;
+      _selectionResultText = '$error';
+      _selectionResultLoading = false;
+      _selectionResultOverlay?.markNeedsBuild();
+    }
+  }
+
+  void _insertSelectionResult(Offset anchor) {
+    final context = _hostContext;
+    if (context == null || !context.mounted) return;
+    final position = _positionForAnchor(
+      anchor,
+      MediaQuery.sizeOf(context),
+      360,
+      300,
+      preferAbove: true,
+    );
+    _showOverlay(
+      ReaderOverlayKind.selectionResult,
+      OverlayEntry(
+        builder: (context) => Stack(
+          children: [
+            Positioned.fill(
+              child: GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: closeSelectionResult,
+                child: const ColoredBox(color: Colors.transparent),
+              ),
+            ),
+            Positioned(
+              left: position.dx,
+              top: position.dy,
+              child: ReaderSelectionResultCard(
+                title: _selectionResultTitle ?? '精读结果',
+                text: _selectionResultText,
+                loading: _selectionResultLoading,
+                colors: _colors(),
+                onClose: closeSelectionResult,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _savedWordHoverTimer?.cancel();
+    _savedWordHoverCloseTimer?.cancel();
+    _removeLookupOverlay();
+    _removeSelectionToolbarOverlay();
+    _removeSelectionResultOverlay();
+    _removeSavedWordHoverOverlay();
+    super.dispose();
+  }
+}

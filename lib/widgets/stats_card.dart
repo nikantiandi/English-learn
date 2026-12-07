@@ -558,7 +558,7 @@ class _CheckInButton extends StatelessWidget {
         ? '正在读取打卡记录'
         : checked
         ? (sourceSummary.isEmpty ? '今日已打卡' : '今日已打卡 · $sourceSummary')
-        : '手动补打今天（精听满 10 分钟、完成 1 组单词或提交 1 次练习会自动打卡）';
+        : '手动补打今天（精听满 10 分钟、完成文本阅读或提交 1 次练习会自动打卡）';
     return Tooltip(
       message: tooltip,
       waitDuration: const Duration(milliseconds: 350),
@@ -617,9 +617,9 @@ class _AutoCheckInStatusStrip extends StatelessWidget {
       final listenedText = todayListenedSeconds >= 60
           ? '${todayListenedSeconds ~/ 60}/$targetMinutes 分钟'
           : '$todayListenedSeconds 秒/$targetMinutes 分钟';
-      text = '自动打卡：精听 $listenedText · 或完成 1 组单词 / 提交 1 次练习';
+      text = '自动打卡：精听 $listenedText · 或完成文本阅读 / 提交 1 次练习';
     } else {
-      text = '自动打卡：精听满 $targetMinutes 分钟、完成 1 组单词或提交 1 次练习自动点亮';
+      text = '自动打卡：精听满 $targetMinutes 分钟、完成文本阅读或提交 1 次练习自动点亮';
     }
 
     return Container(

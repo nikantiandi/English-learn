@@ -152,7 +152,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                 ),
                 SizedBox(height: 3),
                 Text(
-                  '管理 OpenAI 兼容接口；密钥只保存在本机 config.json，不会显示。',
+                  '管理 OpenAI 兼容接口；密钥保存在 Windows 安全存储，不写入 config.json，也不会回显。',
                   style: TextStyle(
                     fontSize: 11,
                     height: 1.5,
@@ -423,7 +423,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
             ),
           ),
           content: Text(
-            '会从 config.json 中移除「${provider.name}」及其保存的密钥。',
+            '会移除「${provider.name}」的配置，并清除保存在 Windows 安全存储中的对应密钥。',
             style: const TextStyle(
               fontSize: 12.5,
               height: 1.7,
@@ -660,8 +660,8 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                     const SizedBox(height: 4),
                     Text(
                       widget.provider?.hasKey == true
-                          ? '密钥已保存在 config.json；留空不会覆盖原值。'
-                          : '密钥只写入 config.json，界面不会回显。',
+                          ? '密钥已保存在 Windows 安全存储；留空不会覆盖原值。'
+                          : '密钥保存在 Windows 安全存储，不写入 config.json，也不会回显。',
                       style: const TextStyle(
                         fontSize: 10.5,
                         color: AppColors.muted,

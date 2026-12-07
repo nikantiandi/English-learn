@@ -19,6 +19,7 @@ import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/study_word_popover.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/rendering.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -423,4 +424,132 @@ void main() {
       expect(tappedBlank, 1);
     },
   );
+
+  testWidgets('Part B 键盘支持 E/F/G 选答案且 F 优先选 F、M 标星不冲突', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final partBPaper = const ExamPaper(
+      schemaVersion: 1,
+      paperId: 'english1_partb',
+      examType: ExamType.english1,
+      year: 2026,
+      title: '2026 英语一 Part B',
+      sourceQuality: 'digital',
+      units: [
+        PracticeUnit(
+          unitId: 'part_b',
+          sectionKind: SectionKind.partB,
+          title: 'Part B',
+          directions: 'Choose from A-G.',
+          paragraphs: ['Intro paragraph [[41]] end.'],
+          partBSubtype: PartBSubtype.gapFilling,
+          optionPool: [
+            OptionItem(label: 'A', text: 'Opt A'),
+            OptionItem(label: 'B', text: 'Opt B'),
+            OptionItem(label: 'C', text: 'Opt C'),
+            OptionItem(label: 'D', text: 'Opt D'),
+            OptionItem(label: 'E', text: 'Opt E'),
+            OptionItem(label: 'F', text: 'Opt F'),
+            OptionItem(label: 'G', text: 'Opt G'),
+          ],
+          questions: [
+            ObjectiveQuestion(
+              number: 41,
+              stem: 'Blank 41',
+              options: [],
+              correctOption: 'F',
+              points: 2.0,
+            ),
+          ],
+        ),
+      ],
+    );
+
+    final db = PracticeDatabase(NativeDatabase.memory());
+    final controller = PracticeController(
+      db: db,
+      repository: PracticeRepository(db),
+      assets: _SinglePaperAssets(partBPaper),
+      aiService: _TestAi(),
+      pdfLauncher: _TestPdf(),
+      clock: FixedPracticeClock(DateTime.utc(2026, 12, 1, 10, 0)),
+    );
+    addTearDown(controller.dispose);
+    await controller.init();
+    await controller.startSingleUnit('english1_partb', 'part_b');
+
+    await tester.pumpWidget(wrap(controller));
+    await tester.pumpAndSettle();
+
+    // 按 F 应选择选项 F，而不是触发标星
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyF);
+    await tester.pumpAndSettle();
+    expect(
+      controller.activeSession!.answers['english1_partb:41']?.answerText,
+      'F',
+    );
+    expect(
+      controller.activeSession!.answers['english1_partb:41']?.isFlagged,
+      isFalse,
+    );
+
+    // 按 G 应选择选项 G
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyG);
+    await tester.pumpAndSettle();
+    expect(
+      controller.activeSession!.answers['english1_partb:41']?.answerText,
+      'G',
+    );
+
+    // 按 M 应触发标星
+    await tester.sendKeyEvent(LogicalKeyboardKey.keyM);
+    await tester.pumpAndSettle();
+    expect(
+      controller.activeSession!.answers['english1_partb:41']?.isFlagged,
+      isTrue,
+    );
+  });
+}
+
+class _SinglePaperAssets implements KaoyanAssetRepository {
+  _SinglePaperAssets(this.paper);
+
+  final ExamPaper paper;
+
+  @override
+  Future<KaoyanManifest> loadManifest() async => KaoyanManifest(
+    schemaVersion: 1,
+    generatedAt: DateTime.utc(2026, 12, 1),
+    papers: [
+      ExamPaperSummary(
+        paperId: paper.paperId,
+        examType: paper.examType,
+        year: paper.year,
+        title: paper.title,
+        paperAssetPath: 'fake/${paper.paperId}.json',
+        sourcePdfRelPath: '',
+        analysisPdfRelPath: null,
+        hasAnalysisPdf: false,
+        sourceQuality: 'digital',
+        qualityNote: 'ok',
+        objectiveCount: 1,
+        objectiveMaxScore: 2.0,
+        subjectiveMaxScore: 0.0,
+        units: [
+          UnitSummary(
+            unitId: paper.units.first.unitId,
+            sectionKind: paper.units.first.sectionKind,
+            title: paper.units.first.title,
+            questionCount: paper.units.first.questions.length,
+            maxScore: 2.0,
+            isObjective: true,
+          ),
+        ],
+      ),
+    ],
+  );
+
+  @override
+  Future<ExamPaper> loadPaper(String paperAssetPath) async => paper;
 }

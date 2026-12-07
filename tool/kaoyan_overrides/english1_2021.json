@@ -5,10 +5,22 @@
         "17": {
           "stem": "",
           "options": [
-            {"label": "A", "text": "change"},
-            {"label": "B", "text": "watch"},
-            {"label": "C", "text": "count"},
-            {"label": "D", "text": "take"}
+            {
+              "label": "A",
+              "text": "change"
+            },
+            {
+              "label": "B",
+              "text": "watch"
+            },
+            {
+              "label": "C",
+              "text": "count"
+            },
+            {
+              "label": "D",
+              "text": "take"
+            }
           ],
           "correctOption": "A",
           "points": 0.5
@@ -16,13 +28,32 @@
         "18": {
           "stem": "",
           "options": [
-            {"label": "A", "text": "well-being"},
-            {"label": "B", "text": "process"},
-            {"label": "C", "text": "formation"},
-            {"label": "D", "text": "coordination"}
+            {
+              "label": "A",
+              "text": "well-being"
+            },
+            {
+              "label": "B",
+              "text": "process"
+            },
+            {
+              "label": "C",
+              "text": "formation"
+            },
+            {
+              "label": "D",
+              "text": "coordination"
+            }
           ],
           "correctOption": "D",
           "points": 0.5
+        }
+      }
+    },
+    "writing_b": {
+      "subjectiveItemPatches": {
+        "52": {
+          "visualContext": "漫画对话：身穿戏服的小孩说“爸爸，很多同学觉得学唱戏不好玩。”爸爸笑着回答“你自己不是喜欢吗？那就足够了。”"
         }
       }
     }

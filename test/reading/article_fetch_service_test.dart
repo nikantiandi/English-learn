@@ -1,4 +1,5 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -190,6 +191,73 @@ void main() {
     await expectLater(
       shortPage.fetchArticle('https://example.com/short'),
       throwsA(isA<ArticleFetchException>()),
+    );
+  });
+
+  test('SSRF 校验拦截本机、内网、链路本地与 DNS 解析到的私网地址', () async {
+    final service = ArticleFetchService(
+      hostLookup: (host) async {
+        if (host == 'evil-internal.example') {
+          return [InternetAddress('10.0.0.8')];
+        }
+        return [InternetAddress('93.184.216.34')];
+      },
+    );
+
+    for (final blocked in [
+      'http://127.0.0.1/secret',
+      'http://localhost:8080/admin',
+      'http://169.254.169.254/latest/meta-data/',
+      'http://192.168.1.1/',
+      'http://[::1]/',
+      'https://evil-internal.example/article',
+    ]) {
+      await expectLater(
+        service.validateTargetUri(Uri.parse(blocked)),
+        throwsA(
+          isA<ArticleFetchException>().having(
+            (e) => e.message,
+            'message',
+            contains('内网'),
+          ),
+        ),
+      );
+    }
+
+    await service.validateTargetUri(Uri.parse('https://example.com/ok'));
+  });
+
+  test('超过 3MB 的响应立即中止而不等待完整流传输', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((request) async {
+      request.response.headers.contentType = ContentType.text;
+      final chunk = List<int>.filled(256 * 1024, 65);
+      try {
+        for (var i = 0; i < 40; i++) {
+          request.response.add(chunk);
+          await request.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 5));
+        }
+        await request.response.close();
+      } catch (_) {
+        // 客户端主动断开时会抛异常，属预期行为。
+      }
+    });
+
+    final service = ArticleFetchService(
+      allowPrivateHosts: true,
+      timeout: const Duration(seconds: 5),
+    );
+    await expectLater(
+      service.fetchArticle('http://127.0.0.1:${server.port}/huge'),
+      throwsA(
+        isA<ArticleFetchException>().having(
+          (e) => e.message,
+          'message',
+          contains('过大'),
+        ),
+      ),
     );
   });
 }

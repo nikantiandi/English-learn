@@ -20,4 +20,29 @@ void main() {
     expect(text, contains('boom'));
     expect(text, contains('app_logger_test.dart'));
   });
+
+  test('写入日志前脱敏代理凭据、Bearer Token 与 API Key', () {
+    final directory = Directory.systemTemp.createTempSync('english_learn_log_');
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+
+    final logger = AppLogger(baseDir: directory.path);
+    logger.log(
+      'Net',
+      StateError(
+        'Proxy http://alice:superpass@127.0.0.1:7890 failed with '
+        'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload and sk-1234567890abcdef',
+      ),
+    );
+
+    final text = File(logger.logPath).readAsStringSync();
+    expect(text, isNot(contains('superpass')));
+    expect(text, isNot(contains('alice:')));
+    expect(text, isNot(contains('eyJhbGciOiJIUzI1NiJ9')));
+    expect(text, isNot(contains('sk-1234567890abcdef')));
+    expect(text, contains('http://***@127.0.0.1:7890'));
+    expect(text, contains('Bearer ***'));
+    expect(text, contains('sk-***'));
+  });
 }

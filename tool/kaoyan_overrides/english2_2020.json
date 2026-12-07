@@ -2,10 +2,26 @@
   "units": {
     "cloze": {
       "paragraphReplacements": [
-        ["maintain a_]_ and", "maintain a [[7]] and"],
-        ["mamtam emot10nal control", "maintain emotional control"],
-        ["stress 1s one", "stress is one"]
+        [
+          "maintain a_]_ and",
+          "maintain a [[7]] and"
+        ],
+        [
+          "mamtam emot10nal control",
+          "maintain emotional control"
+        ],
+        [
+          "stress 1s one",
+          "stress is one"
+        ]
       ]
+    },
+    "writing_b": {
+      "subjectiveItemPatches": {
+        "48": {
+          "visualContext": "饼图《某高校学生手机阅读目的调查》：学习知识59.5%，消磨时间21.3%，获取信息17.0%，其他2.2%。"
+        }
+      }
     }
   }
 }

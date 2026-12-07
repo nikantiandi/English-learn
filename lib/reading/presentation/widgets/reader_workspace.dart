@@ -1,0 +1,410 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
+import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+
+import '../../application/reading_controller.dart';
+import '../../application/reading_tts_controller.dart';
+import '../../domain/models.dart';
+import '../../services/reading_speech_coordinator.dart';
+import '../reader_colors.dart';
+import 'reader_navigation.dart';
+import 'reader_overlay_coordinator.dart';
+import 'reader_paragraph_block.dart';
+import 'reader_search_bar.dart';
+import 'reader_toolbar.dart';
+
+class ReaderWorkspaceCallbacks {
+  const ReaderWorkspaceCallbacks({
+    required this.onScrollNotification,
+    required this.onSearchChanged,
+    required this.onCloseSearch,
+    required this.onPreviousSearch,
+    required this.onNextSearch,
+    required this.onOpenParagraphTools,
+    required this.onToolsTabChanged,
+    required this.onCloseTools,
+    required this.onTranslateParagraph,
+    required this.onToggleBookmark,
+    required this.onEditNote,
+    required this.onEditAnnotation,
+    required this.onEditWord,
+    required this.onPlayFrom,
+    required this.onSpeakShort,
+    required this.onUpdateSettings,
+    required this.onToolsResizeStart,
+    required this.onToolsResizeUpdate,
+    required this.onToolsResizeEnd,
+  });
+
+  final bool Function(ScrollNotification) onScrollNotification;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onCloseSearch;
+  final VoidCallback onPreviousSearch;
+  final VoidCallback onNextSearch;
+  final ValueChanged<int> onOpenParagraphTools;
+  final ValueChanged<int> onToolsTabChanged;
+  final VoidCallback onCloseTools;
+  final void Function(int paragraphIndex, String text) onTranslateParagraph;
+  final void Function(int paragraphIndex, String text) onToggleBookmark;
+  final void Function(int paragraphIndex, String text) onEditNote;
+  final ValueChanged<ReadingAnnotation> onEditAnnotation;
+  final ValueChanged<SavedWordContext> onEditWord;
+  final ValueChanged<int> onPlayFrom;
+  final ValueChanged<String> onSpeakShort;
+  final ValueChanged<ReadingSettings> onUpdateSettings;
+  final GestureDragStartCallback onToolsResizeStart;
+  final GestureDragUpdateCallback onToolsResizeUpdate;
+  final GestureDragEndCallback onToolsResizeEnd;
+}
+
+class ReaderWorkspace extends StatelessWidget {
+  const ReaderWorkspace({
+    super.key,
+    required this.article,
+    required this.paragraphs,
+    required this.metadata,
+    required this.settings,
+    required this.colors,
+    required this.itemScrollController,
+    required this.itemPositionsListener,
+    required this.progressNotifier,
+    required this.ttsController,
+    required this.speechCoordinator,
+    required this.overlayCoordinator,
+    required this.activeAnnotations,
+    required this.savedLemmas,
+    required this.showTools,
+    required this.toolsPanelWidth,
+    required this.focusedParagraphIndex,
+    required this.toolsTabIndex,
+    required this.toolsPanel,
+    required this.showSearch,
+    required this.searchQuery,
+    required this.searchMatches,
+    required this.searchMatchIndex,
+    required this.searchController,
+    required this.searchFocusNode,
+    required this.callbacks,
+  });
+
+  final ReadingArticle article;
+  final List<String> paragraphs;
+  final String metadata;
+  final ReadingSettings settings;
+  final ReaderColors colors;
+  final ItemScrollController itemScrollController;
+  final ItemPositionsListener itemPositionsListener;
+  final ValueNotifier<double> progressNotifier;
+  final ReadingTtsController ttsController;
+  final ReadingSpeechCoordinator speechCoordinator;
+  final ReaderOverlayCoordinator overlayCoordinator;
+  final List<ReadingAnnotation> activeAnnotations;
+  final Set<String> savedLemmas;
+  final bool showTools;
+  final double toolsPanelWidth;
+  final int focusedParagraphIndex;
+  final int toolsTabIndex;
+  final Widget toolsPanel;
+  final bool showSearch;
+  final String searchQuery;
+  final List<ReaderSearchMatch> searchMatches;
+  final int searchMatchIndex;
+  final TextEditingController searchController;
+  final FocusNode searchFocusNode;
+  final ReaderWorkspaceCallbacks callbacks;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final reader = Stack(
+          children: [
+            Positioned.fill(
+              child: NotificationListener<ScrollNotification>(
+                onNotification: callbacks.onScrollNotification,
+                child: ScrollablePositionedList.builder(
+                  itemScrollController: itemScrollController,
+                  itemPositionsListener: itemPositionsListener,
+                  itemCount: paragraphs.length + 2,
+                  padding: EdgeInsets.zero,
+                  itemBuilder: (context, index) {
+                    final isParagraph = index > 0 && index <= paragraphs.length;
+                    Widget child;
+                    if (index == 0) {
+                      child = Padding(
+                        padding: const EdgeInsets.only(top: 26),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            Text(
+                              article.title,
+                              style: TextStyle(
+                                fontSize: 25,
+                                height: 1.35,
+                                fontWeight: FontWeight.w600,
+                                fontFamily: settings.font.fontFamily,
+                                color: colors.text,
+                              ),
+                            ),
+                            const SizedBox(height: 8),
+                            Text(
+                              metadata,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: colors.muted,
+                              ),
+                            ),
+                            const SizedBox(height: 26),
+                          ],
+                        ),
+                      );
+                    } else if (index <= paragraphs.length) {
+                      final paragraphIndex = index - 1;
+                      final currentSearchMatch =
+                          showSearch && searchMatchIndex < searchMatches.length
+                          ? searchMatches[searchMatchIndex]
+                          : null;
+                      child =
+                          Selector<
+                            ReadingController,
+                            ({String? translation, bool loading, String? error})
+                          >(
+                            selector: (context, value) => (
+                              translation:
+                                  value.activeTranslations[paragraphIndex],
+                              loading: value.translationLoading.contains(
+                                paragraphIndex,
+                              ),
+                              error: value.translationErrors[paragraphIndex],
+                            ),
+                            builder: (context, state, _) =>
+                                ReaderParagraphBlock(
+                                  key: ValueKey(
+                                    'reading-paragraph-$paragraphIndex',
+                                  ),
+                                  index: paragraphIndex,
+                                  text: paragraphs[paragraphIndex],
+                                  fontSize: settings.fontSize,
+                                  lineHeight: settings.lineHeight,
+                                  fontFamily: settings.font.fontFamily,
+                                  colors: colors,
+                                  focusMode: settings.focusMode,
+                                  contentWidth: settings.contentWidth,
+                                  lookupEnabled: settings.lookupEnabled,
+                                  activeTokenIndex: overlayCoordinator
+                                      .activeTokenIndexFor(paragraphIndex),
+                                  highlightQuery:
+                                      showSearch && searchQuery.isNotEmpty
+                                      ? searchQuery
+                                      : null,
+                                  highlightMatchIndex:
+                                      currentSearchMatch?.paragraphIndex ==
+                                          paragraphIndex
+                                      ? currentSearchMatch!.occurrenceIndex
+                                      : null,
+                                  speechHighlightQuery:
+                                      ttsController.hasActiveSession &&
+                                          ttsController.currentParagraphIndex ==
+                                              paragraphIndex
+                                      ? ttsController.currentSentenceText
+                                      : null,
+                                  bilingualMode: settings.bilingualMode,
+                                  translation: state.translation,
+                                  translationLoading: state.loading,
+                                  translationError: state.error,
+                                  onTranslate: () =>
+                                      callbacks.onTranslateParagraph(
+                                        paragraphIndex,
+                                        paragraphs[paragraphIndex],
+                                      ),
+                                  annotations: activeAnnotations
+                                      .where(
+                                        (item) =>
+                                            item.paragraphIndex ==
+                                            paragraphIndex,
+                                      )
+                                      .toList(growable: false),
+                                  savedLemmas: savedLemmas,
+                                  highlightSavedWords:
+                                      settings.highlightSavedWords,
+                                  selectionKey: overlayCoordinator
+                                      .selectionKeyFor(paragraphIndex),
+                                  onAnnotationTap: callbacks.onEditAnnotation,
+                                  onWordHoverEnter:
+                                      (tokenIndex, word, position) =>
+                                          overlayCoordinator.onWordHoverEnter(
+                                            context,
+                                            paragraphIndex,
+                                            tokenIndex,
+                                            word,
+                                            position,
+                                          ),
+                                  onWordHoverExit: (tokenIndex) =>
+                                      overlayCoordinator.onWordHoverExit(
+                                        context,
+                                        tokenIndex,
+                                      ),
+                                  onWordTap: (tokenIndex, word, position) =>
+                                      overlayCoordinator.onWordTap(
+                                        context,
+                                        paragraphIndex,
+                                        tokenIndex,
+                                        word,
+                                        position,
+                                      ),
+                                  onToggleBookmark: () =>
+                                      callbacks.onToggleBookmark(
+                                        paragraphIndex,
+                                        paragraphs[paragraphIndex],
+                                      ),
+                                  onEditNote: () => callbacks.onEditNote(
+                                    paragraphIndex,
+                                    paragraphs[paragraphIndex],
+                                  ),
+                                  onSpeak: () =>
+                                      callbacks.onPlayFrom(paragraphIndex),
+                                  onOpenTools: () => callbacks
+                                      .onOpenParagraphTools(paragraphIndex),
+                                  onSelectionChanged: (content) =>
+                                      overlayCoordinator.onSelectionChanged(
+                                        context,
+                                        paragraphIndex,
+                                        content,
+                                      ),
+                                  onSelectionPointerUp: (position) =>
+                                      overlayCoordinator.onSelectionPointerUp(
+                                        context,
+                                        paragraphIndex,
+                                        position,
+                                      ),
+                                ),
+                          );
+                    } else {
+                      child = const SizedBox(height: 80);
+                    }
+                    return Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 28),
+                      child: isParagraph
+                          ? child
+                          : Center(
+                              child: ConstrainedBox(
+                                constraints: BoxConstraints(
+                                  maxWidth: settings.contentWidth,
+                                ),
+                                child: child,
+                              ),
+                            ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            if (paragraphs.length > 1)
+              Positioned(
+                top: 76,
+                bottom: 76,
+                right: 2,
+                width: 18,
+                child: ReaderParagraphLocator(
+                  key: const ValueKey('reading-paragraph-locator'),
+                  progress: progressNotifier,
+                  colors: colors,
+                  onJump: (fraction) {
+                    if (paragraphs.isEmpty) return;
+                    final index =
+                        (fraction.clamp(0.0, 1.0) * (paragraphs.length - 1))
+                            .round();
+                    itemScrollController.jumpTo(index: index + 1, alignment: 0);
+                  },
+                ),
+              ),
+            if (showSearch)
+              Positioned(
+                top: 8,
+                left: 28,
+                right: settings.focusMode ? 76 : 28,
+                child: Center(
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 560),
+                    child: ReaderSearchBar(
+                      controller: searchController,
+                      focusNode: searchFocusNode,
+                      colors: colors,
+                      query: searchQuery,
+                      matchCount: searchMatches.length,
+                      currentMatch: searchMatchIndex,
+                      onChanged: callbacks.onSearchChanged,
+                      onClose: callbacks.onCloseSearch,
+                      onPrevious: callbacks.onPreviousSearch,
+                      onNext: callbacks.onNextSearch,
+                    ),
+                  ),
+                ),
+              ),
+            if (settings.focusMode)
+              Positioned(
+                top: 12,
+                right: 12,
+                child: ReaderFocusExitButton(
+                  colors: colors,
+                  onPressed: () => callbacks.onUpdateSettings(
+                    settings.copyWith(focusMode: false),
+                  ),
+                ),
+              ),
+          ],
+        );
+        final panelWidth = toolsPanelWidth.clamp(300.0, 560.0).toDouble();
+        if (constraints.maxWidth < 1080) {
+          return Stack(
+            children: [
+              Positioned.fill(child: reader),
+              if (showTools)
+                Positioned(
+                  top: 0,
+                  bottom: 0,
+                  right: 0,
+                  width: panelWidth,
+                  child: DecoratedBox(
+                    decoration: const BoxDecoration(
+                      boxShadow: [
+                        BoxShadow(
+                          color: Color(0x33000000),
+                          blurRadius: 18,
+                          offset: Offset(-4, 0),
+                        ),
+                      ],
+                    ),
+                    child: toolsPanel,
+                  ),
+                ),
+            ],
+          );
+        }
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Expanded(child: reader),
+            if (showTools) ...[
+              MouseRegion(
+                cursor: SystemMouseCursors.resizeColumn,
+                child: GestureDetector(
+                  key: const ValueKey('reading-tools-resizer'),
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragStart: callbacks.onToolsResizeStart,
+                  onHorizontalDragUpdate: callbacks.onToolsResizeUpdate,
+                  onHorizontalDragEnd: callbacks.onToolsResizeEnd,
+                  child: SizedBox(
+                    width: 8,
+                    child: ColoredBox(color: colors.border),
+                  ),
+                ),
+              ),
+              SizedBox(width: panelWidth, child: toolsPanel),
+            ],
+          ],
+        );
+      },
+    );
+  }
+}

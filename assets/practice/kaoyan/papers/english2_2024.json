@@ -1145,16 +1145,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 48, 15 points)",
       "paragraphs": [
-        "48. Directions: Write an essay based on the chart below. In your writing, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points) 提升了动手能力 84.80% 学习了相关知识 91.30% 提升了合作能力 32.60% 感觉到心情舒畅 54.40% 0% 20% 40% 60% 80% 100% 某高校劳动实践课学生主要收获调查"
+        "48. Directions: Write an essay based on the chart below. In your writing, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points)"
       ],
       "subjectiveItems": [
         {
           "number": 48,
-          "promptText": "48. Directions: Write an essay based on the chart below. In your writing, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points) 提升了动手能力 84.80% 学习了相关知识 91.30% 提升了合作能力 32.60% 感觉到心情舒畅 54.40% 0% 20% 40% 60% 80% 100% 某高校劳动实践课学生主要收获调查",
+          "promptText": "48. Directions: Write an essay based on the chart below. In your writing, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points)",
           "wordTargetMin": 140,
           "wordTargetMax": 170,
           "imageAssetPath": "assets/practice/kaoyan/images/english2_2024_writing_b.png",
-          "visualContext": "Write an essay based on the chart below. In your writing, you should\n1) describe and interpret the chart, and\n2) give your comments.\n84.80%\n提升了动手能力\n91.30%\n学习了相关知识\n32.60%\n提升了合作能力\n54.40%\n感觉到心情舒畅\n0% 20% 40% 60% 80% 100%\n某高校劳动实践课学生主要收获调查\n14",
+          "visualContext": "条形图《某高校劳动实践课学生主要收获调查》：学习了相关知识91.30%，提升了动手能力84.80%，感觉到心情舒畅54.40%，提升了合作能力32.60%。",
           "maxScore": 15.0
         }
       ]

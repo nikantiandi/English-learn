@@ -779,4 +779,46 @@ void main() {
     await reading.deleteCustomFeed(feed.id);
     expect(reading.customFeeds, isEmpty);
   });
+
+  test('已读完文章向上回翻不清除 completedAt，关闭文章后仍可更新笔记', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: readingDb);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    final article = await reading.importText(
+      title: 'Completion persistence',
+      content: 'First paragraph.\n\nSecond paragraph.',
+    );
+    await reading.openArticle(article.id);
+    await reading.saveProgress(
+      articleId: article.id,
+      paragraphIndex: 1,
+      percent: 0.98,
+    );
+    final completedAt = reading.activeProgress?.completedAt;
+    expect(completedAt, isNotNull);
+
+    // 向上回翻到 30% 不应抹掉已完成时间
+    await reading.saveProgress(
+      articleId: article.id,
+      paragraphIndex: 0,
+      percent: 0.30,
+    );
+    expect(reading.activeProgress?.completedAt, completedAt);
+
+    await reading.saveNote(
+      articleId: article.id,
+      paragraphIndex: 0,
+      paragraphText: 'First paragraph.',
+      note: '原笔记',
+    );
+    final noteId = reading.activeAnnotations.single.id;
+    reading.closeArticle();
+    expect(reading.activeArticle, isNull);
+
+    await reading.updateAnnotation(id: noteId, note: '更新后的笔记');
+    expect(reading.savedAnnotations.single.annotation.note, '更新后的笔记');
+  });
 }

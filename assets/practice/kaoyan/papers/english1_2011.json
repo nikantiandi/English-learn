@@ -949,7 +949,7 @@
         },
         {
           "number": 38,
-          "stem": "It is suggested in Paragraph 3 that 聽childless folks",
+          "stem": "It is suggested in Paragraph 3 that childless folks",
           "options": [
             {
               "label": "A",
@@ -1209,16 +1209,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 52, 20 points)",
       "paragraphs": [
-        "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1) describe the drawing briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on ANSWER SHEET 2. (20 points) 旅程之“余”"
+        "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1) describe the drawing briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on ANSWER SHEET 2. (20 points)"
       ],
       "subjectiveItems": [
         {
           "number": 52,
-          "promptText": "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1) describe the drawing briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on ANSWER SHEET 2. (20 points) 旅程之“余”",
+          "promptText": "52. Directions: Write an essay of 160-200 words based on the following drawing. In your essay, you should 1) describe the drawing briefly, 2) explain its intended meaning, and 3) give your comments. You should write neatly on ANSWER SHEET 2. (20 points)",
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2011_writing_b.png",
-          "visualContext": "- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

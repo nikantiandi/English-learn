@@ -2,6 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'app_paths.dart';
+
 /// 把未处理的界面/异步错误写到用户目录，避免闪退后没有任何线索。
 ///
 /// 只记录异常和堆栈，不记录配置内容，避免把 API Key 等敏感信息写进日志。
@@ -14,17 +16,30 @@ class AppLogger {
   final String? baseDir;
 
   String get logPath {
-    final base =
-        baseDir ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
+    final base = AppPaths.resolveDataDirectory(override: baseDir);
     return p.join(base, 'logs', 'app.log');
   }
 
   static void write(String source, Object error, [StackTrace? stack]) {
     instance.log(source, error, stack);
+  }
+
+  static final RegExp _proxyCredentialPattern = RegExp(
+    r'((?:https?|socks4a?|socks5h?)://)([^@\s/]+@)',
+    caseSensitive: false,
+  );
+  static final RegExp _bearerTokenPattern = RegExp(
+    r'(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}',
+    caseSensitive: false,
+  );
+  static final RegExp _apiKeyPattern = RegExp(r'\bsk-[A-Za-z0-9_-]{8,}');
+
+  /// 清理日志文本中的代理凭据、Bearer Token 与常见 API Key。
+  static String redactSensitive(String input) {
+    return input
+        .replaceAllMapped(_proxyCredentialPattern, (m) => '${m[1]}***@')
+        .replaceAllMapped(_bearerTokenPattern, (m) => '${m[1]}***')
+        .replaceAll(_apiKeyPattern, 'sk-***');
   }
 
   void log(String source, Object error, [StackTrace? stack]) {
@@ -36,8 +51,9 @@ class AppLogger {
       }
       _rotateIfNeeded(file);
       final time = DateTime.now().toIso8601String();
-      final buffer = StringBuffer()..writeln('[$time] [$source] $error');
-      if (stack != null) buffer.writeln(stack);
+      final safeError = redactSensitive('$error');
+      final buffer = StringBuffer()..writeln('[$time] [$source] $safeError');
+      if (stack != null) buffer.writeln(redactSensitive('$stack'));
       buffer.writeln();
       file.writeAsStringSync(
         buffer.toString(),

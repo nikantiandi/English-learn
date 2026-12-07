@@ -1,0 +1,192 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:archive/archive.dart';
+import 'package:path/path.dart' as p;
+
+import '../reading/data/reading_backup.dart';
+import 'app_paths.dart';
+import 'json_state_file.dart';
+
+class AppBackupException implements Exception {
+  const AppBackupException(this.message);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+/// 统一全量学习数据备份与恢复服务（`.zip`）。
+///
+/// 覆盖：
+/// - `reading.json`（文章、进度、标注、统一积累本生词、阅读统计、AI 缓存、订阅源）
+/// - `practice.json`（考研练习记录、作答详情、错题本、AI 讲解与练习设置）
+/// - JSON 状态文件（精听进度、打卡记录、精听偏好、书架排序、任务历史、播客订阅）
+class AppBackupService {
+  AppBackupService({this.baseDir});
+
+  static const format = 'english-learn-full-backup';
+  static const version = 1;
+  static const maxArchiveBytes = 150 * 1024 * 1024;
+  static const maxEntryBytes = 100 * 1024 * 1024;
+
+  static const jsonStateFiles = <String>[
+    'listening_progress.json',
+    'check_ins.json',
+    'preferences.json',
+    'library_view.json',
+    'task_history.json',
+    'podcast_subscriptions.json',
+  ];
+
+  final String? baseDir;
+
+  String get dataDirectory => AppPaths.resolveDataDirectory(override: baseDir);
+
+  Future<Uint8List> createBackupBytes({
+    Future<String> Function()? exportReading,
+    Future<String> Function()? exportPractice,
+  }) async {
+    final archive = Archive();
+    final included = <String>[];
+
+    void addUtf8File(String name, String content) {
+      final bytes = utf8.encode(content);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+      included.add(name);
+    }
+
+    if (exportReading != null) {
+      addUtf8File('reading.json', await exportReading());
+    }
+    if (exportPractice != null) {
+      addUtf8File('practice.json', await exportPractice());
+    }
+
+    for (final fileName in jsonStateFiles) {
+      final path = p.join(dataDirectory, fileName);
+      final file = File(path);
+      if (!await file.exists()) continue;
+      final decoded = await JsonStateFile(path).read();
+      if (decoded == null) continue;
+      addUtf8File(
+        'state/$fileName',
+        const JsonEncoder.withIndent('  ').convert(decoded),
+      );
+    }
+
+    final manifest = const JsonEncoder.withIndent('  ').convert({
+      'format': format,
+      'version': version,
+      'exportedAt': DateTime.now().toUtc().toIso8601String(),
+      'files': included,
+    });
+    final manifestBytes = utf8.encode(manifest);
+    archive.addFile(
+      ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
+    );
+
+    final encoded = ZipEncoder().encode(archive);
+    return Uint8List.fromList(encoded);
+  }
+
+  Future<void> restoreBackupBytes(
+    Uint8List bytes, {
+    Future<void> Function(String raw)? importReading,
+    Future<void> Function(String raw)? importPractice,
+  }) async {
+    if (bytes.length > maxArchiveBytes) {
+      throw const AppBackupException('备份文件超过 150MB，无法导入。');
+    }
+    final Archive archive;
+    try {
+      archive = ZipDecoder().decodeBytes(bytes, verify: true);
+    } catch (_) {
+      throw const AppBackupException('无法读取备份压缩包，文件可能已损坏。');
+    }
+
+    final filesByName = <String, ArchiveFile>{};
+    for (final file in archive.files) {
+      if (!file.isFile) continue;
+      final name = file.name.replaceAll('\\', '/');
+      if (name.startsWith('/') || name.contains('..')) {
+        throw const AppBackupException('备份压缩包包含非法路径。');
+      }
+      if (file.size > maxEntryBytes) {
+        throw AppBackupException('备份条目 $name 超过大小限制。');
+      }
+      filesByName[name] = file;
+    }
+
+    final manifestEntry = filesByName['manifest.json'];
+    if (manifestEntry == null) {
+      throw const AppBackupException('不是有效的 English-learn 全量备份文件（缺少 manifest.json）。');
+    }
+    final dynamic manifest;
+    try {
+      manifest = jsonDecode(_decodeUtf8(manifestEntry));
+    } catch (_) {
+      throw const AppBackupException('备份清单 manifest.json 格式无效。');
+    }
+    if (manifest is! Map ||
+        manifest['format'] != format ||
+        manifest['version'] != version) {
+      throw const AppBackupException('不支持的备份格式或版本。');
+    }
+
+    // 先校验所有待恢复内容，避免只恢复一半。
+    String? readingRaw;
+    if (filesByName['reading.json'] case final entry?) {
+      readingRaw = _decodeUtf8(entry);
+      ReadingBackupDocument.fromRaw(readingRaw);
+    }
+
+    String? practiceRaw;
+    if (filesByName['practice.json'] case final entry?) {
+      practiceRaw = _decodeUtf8(entry);
+      final dynamic decoded;
+      try {
+        decoded = jsonDecode(practiceRaw);
+      } catch (_) {
+        throw const AppBackupException('练习备份数据 JSON 无效。');
+      }
+      if (decoded is! Map || decoded['format'] != 'english-learn-practice') {
+        throw const AppBackupException('练习备份数据格式无效。');
+      }
+    }
+
+    final statePayloads = <String, Object>{};
+    for (final fileName in jsonStateFiles) {
+      final entry = filesByName['state/$fileName'];
+      if (entry == null) continue;
+      try {
+        final decoded = jsonDecode(_decodeUtf8(entry));
+        if (decoded == null) {
+          throw AppBackupException('状态文件 $fileName 内容为空。');
+        }
+        statePayloads[fileName] = decoded;
+      } on AppBackupException {
+        rethrow;
+      } catch (_) {
+        throw AppBackupException('状态文件 $fileName 格式无效。');
+      }
+    }
+
+    if (readingRaw != null && importReading != null) {
+      await importReading(readingRaw);
+    }
+    if (practiceRaw != null && importPractice != null) {
+      await importPractice(practiceRaw);
+    }
+    for (final entry in statePayloads.entries) {
+      final target = p.join(dataDirectory, entry.key);
+      await JsonStateFile(target).write(entry.value);
+    }
+  }
+
+  String _decodeUtf8(ArchiveFile file) {
+    return utf8.decode(file.content);
+  }
+}

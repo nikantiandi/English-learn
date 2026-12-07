@@ -172,6 +172,89 @@ Part B
         self.assertTrue(any("21" in e for e in errors))
         self.assertTrue(any("41" in e for e in errors))
 
+    def test_parse_writing_units_strips_chart_data_from_prompt(self):
+        raw = """Section III Writing
+Part A
+51. Directions:
+Write an email. (10 points)+
+Part B
+52. Directions:
+Write an essay based on the charts below. In your essay, you should
+1) describe the charts briefly,
+2) interpret the charts, and
+3) give your comments.
+Write your answer in 160-200 words on the ANSWER SHEET. (20 points)
+46.30% 27.9% 不接受 39.3% 完全接受
+一项关于养老机器人的消费者接受度和首要关注点的调查
+"""
+        unit_a, unit_b = extractor.parse_writing_units(
+            raw, "english1", 2026, "assets/practice/kaoyan/images/english1_2026_writing_b.png", "结构化图表说明"
+        )
+        self.assertTrue(unit_a["subjectiveItems"][0]["promptText"].endswith("(10 points)"))
+        wb_prompt = unit_b["subjectiveItems"][0]["promptText"]
+        self.assertTrue(wb_prompt.endswith("(20 points)"))
+        self.assertNotIn("46.30%", wb_prompt)
+        self.assertNotIn("养老机器人", wb_prompt)
+        self.assertEqual(unit_b["paragraphs"], [wb_prompt])
+        self.assertEqual(unit_b["subjectiveItems"][0]["visualContext"], "结构化图表说明")
+
+    def test_strip_page_chrome_removes_watermarks_and_year_footers(self):
+        raw = (
+            "Hello world. 公众号：[ 弦姐考研 ] 持续免费分享各种考研干货\n"
+            "Next line 2022年英语（二）试题第11 页共14 页\n"
+            "Final line 英语(一)诚题 . 9.(共 14 页)"
+        )
+        cleaned = extractor.strip_page_chrome(raw)
+        self.assertNotIn("公众号", cleaned)
+        self.assertNotIn("共14 页", cleaned)
+        self.assertNotIn("共 14 页", cleaned)
+        self.assertIn("Hello world.", cleaned)
+
+    def test_parse_part_b_heading_matching_separates_option_g_from_intro(self):
+        raw = """Part B
+Directions:
+Read the following text and answer the questions by choosing the most suitable subheading from the list A-G for each numbered paragraph (41-45). Mark your answers on the ANSWER SHEET. (10 points)
+[A] First heading
+[B] Second heading
+[C] Third heading
+[D] Fourth heading
+[E] Fifth heading
+[F] Sixth heading
+[G] Seventh heading
+Article Title Here
+Intro paragraph explaining the topic before numbered items.
+41.___________________________
+Paragraph forty-one body text.
+42.___________________________
+Paragraph forty-two body text.
+43.___________________________
+Paragraph forty-three body text.
+44.___________________________
+Paragraph forty-four body text.
+45.___________________________
+Paragraph forty-five body text.
+"""
+        answers = {41: "A", 42: "B", 43: "C", 44: "D", 45: "E"}
+        parsed = extractor.parse_part_b(raw, answers)
+        self.assertEqual(parsed["partBSubtype"], "headingMatching")
+        opt_g = next(o for o in parsed["optionPool"] if o["label"] == "G")
+        self.assertEqual(opt_g["text"], "Seventh heading")
+        self.assertTrue(any("Article Title Here" in p for p in parsed["paragraphs"]))
+        self.assertEqual(parsed["questions"][0]["stem"], "Paragraph forty-one body text.")
+
+    def test_validate_paper_catches_content_hygiene_violations(self):
+        dirty = self._build_valid_paper()
+        dirty["units"][8]["subjectiveItems"][0]["promptText"] = "52. Directions: Write an essay. (20 points) 46.30% 安全"
+        dirty["units"][1]["paragraphs"][0] = "This has con皿on OCR noise and 公众号:[ 弦姐考研 ] watermark."
+        dirty["units"][1]["questions"][0]["options"][3]["text"] = "impulsive 33. Next stem [A] a [B] b"
+        dirty["units"][5]["optionPool"][6]["text"] = "x" * 700
+        errors = extractor.validate_paper(dirty)
+        self.assertTrue(any("chart/CJK" in e for e in errors))
+        self.assertTrue(any("watermark" in e for e in errors))
+        self.assertTrue(any("CJK-in-English" in e for e in errors))
+        self.assertTrue(any("bleeds into next question" in e for e in errors))
+        self.assertTrue(any("abnormally long" in e for e in errors))
+
     def _build_valid_paper(self) -> dict:
         cloze_para = " ".join(f"word [[{i}]]" for i in range(1, 21))
         cloze_qs = [

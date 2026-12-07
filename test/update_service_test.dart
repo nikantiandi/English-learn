@@ -1,0 +1,165 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bilisub_studio/services/update_service.dart';
+import 'package:crypto/crypto.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  late HttpServer server;
+  late UpdateService service;
+  final installerBytes = utf8.encode('fake-installer');
+
+  setUp(() async {
+    server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final digest = sha256.convert(installerBytes).toString();
+    server.listen((request) async {
+      if (request.uri.path == '/manifest') {
+        request.response.headers.contentType = ContentType.json;
+        request.response.write(
+          jsonEncode({
+            'version': '2.0.0',
+            'notes': 'New release',
+            'downloadUrl': 'http://127.0.0.1:${server.port}/installer',
+            'sha256': digest,
+          }),
+        );
+      } else {
+        request.response.add(installerBytes);
+      }
+      await request.response.close();
+    });
+    service = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${server.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+  });
+
+  tearDown(() async {
+    service.dispose();
+    await server.close(force: true);
+  });
+
+  test('detects a newer version and downloads a verified installer', () async {
+    final update = await service.checkForUpdate('1.0.0');
+    expect(update, isNotNull);
+    expect(update!.version.toString(), '2.0.0');
+
+    final installer = await service.downloadInstaller(update);
+    expect(await installer.readAsBytes(), installerBytes);
+    await installer.parent.delete(recursive: true);
+  });
+
+  test('returns null when the current version is up to date', () async {
+    expect(await service.checkForUpdate('2.0.0'), isNull);
+  });
+
+  test('rejects untrusted download host and cleans temp dir on checksum mismatch', () async {
+    final untrustedServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => untrustedServer.close(force: true));
+    final badDigest = sha256.convert(utf8.encode('other')).toString();
+    untrustedServer.listen((request) async {
+      if (request.uri.path == '/untrusted-manifest') {
+        request.response.write(
+          jsonEncode({
+            'version': '2.0.0',
+            'notes': 'Untrusted',
+            'downloadUrl': 'https://evil.example.com/setup.exe',
+            'sha256': badDigest,
+          }),
+        );
+      } else if (request.uri.path == '/downgrade-redirect') {
+        request.response.statusCode = HttpStatus.found;
+        request.response.headers.set(
+          HttpHeaders.locationHeader,
+          'http://github.com/nikantiandi/English-learn/setup.exe',
+        );
+      } else if (request.uri.path == '/bad-hash-manifest') {
+        request.response.write(
+          jsonEncode({
+            'version': '2.0.0',
+            'notes': 'Bad hash',
+            'downloadUrl': 'http://127.0.0.1:${untrustedServer.port}/installer',
+            'sha256': badDigest,
+          }),
+        );
+      } else {
+        request.response.add(installerBytes);
+      }
+      await request.response.close();
+    });
+
+    final untrustedService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${untrustedServer.port}/untrusted-manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(untrustedService.dispose);
+    await expectLater(
+      untrustedService.checkForUpdate('1.0.0'),
+      throwsA(
+        isA<UpdateServiceException>().having(
+          (e) => e.message,
+          'message',
+          contains('可信域名'),
+        ),
+      ),
+    );
+
+    final downgradeService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${untrustedServer.port}/downgrade-redirect',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(downgradeService.dispose);
+    await expectLater(
+      downgradeService.checkForUpdate('1.0.0'),
+      throwsA(
+        isA<UpdateServiceException>().having(
+          (e) => e.message,
+          'message',
+          contains('HTTPS'),
+        ),
+      ),
+    );
+
+    final badHashService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${untrustedServer.port}/bad-hash-manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(badHashService.dispose);
+    final info = await badHashService.checkForUpdate('1.0.0');
+    expect(info, isNotNull);
+
+    final beforeDirs = Directory.systemTemp
+        .listSync()
+        .whereType<Directory>()
+        .where((d) => d.path.contains('english-learn-update-'))
+        .map((d) => d.path)
+        .toSet();
+
+    await expectLater(
+      badHashService.downloadInstaller(info!),
+      throwsA(
+        isA<UpdateServiceException>().having(
+          (e) => e.message,
+          'message',
+          contains('校验失败'),
+        ),
+      ),
+    );
+
+    final afterDirs = Directory.systemTemp
+        .listSync()
+        .whereType<Directory>()
+        .where((d) => d.path.contains('english-learn-update-'))
+        .map((d) => d.path)
+        .toSet();
+    expect(afterDirs.difference(beforeDirs), isEmpty);
+  });
+
+  test('wraps invalid currentVersionText into UpdateServiceException', () async {
+    await expectLater(
+      service.checkForUpdate('读取中…'),
+      throwsA(isA<UpdateServiceException>()),
+    );
+  });
+}

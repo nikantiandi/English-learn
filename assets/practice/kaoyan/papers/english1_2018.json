@@ -1207,16 +1207,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 52, 20 points)",
       "paragraphs": [
-        "52. Directions: Write an essay of 160-200 words based on the picture below. In your essay, you should 1)describe the pictures briefly 2)interpret the meaning and 3)give your comments(20 points) You should write neatly on the ANSWER SHEET. (20 points )"
+        "52. Directions: Write an essay of 160-200 words based on the picture below. In your essay, you should 1)describe the pictures briefly 2)interpret the meaning and 3)give your comments(20 points)"
       ],
       "subjectiveItems": [
         {
           "number": 52,
-          "promptText": "52. Directions: Write an essay of 160-200 words based on the picture below. In your essay, you should 1)describe the pictures briefly 2)interpret the meaning and 3)give your comments(20 points) You should write neatly on the ANSWER SHEET. (20 points )",
+          "promptText": "52. Directions: Write an essay of 160-200 words based on the picture below. In your essay, you should 1)describe the pictures briefly 2)interpret the meaning and 3)give your comments(20 points)",
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2018_writing_b.png",
-          "visualContext": "Write an essay of 160-200 words based on the picture below. In your essay, you\nshould\n1) describe the picture briefly,\n2) interpret the meaning, and\n3) give your comments.\n- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

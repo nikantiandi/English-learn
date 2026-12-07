@@ -1,8 +1,6 @@
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:async';
-import 'dart:collection';
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -17,8 +15,11 @@ import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
 import '../services/article_fetch_service.dart';
 import '../services/reading_ai_service.dart';
+import 'reading_feed_coordinator.dart';
+import 'reading_ai_coordinator.dart';
 import '../services/reading_sample_service.dart';
-import '../../models.dart' show DownloadSettings, ProxyMode;
+import '../../domain/part_of_speech.dart';
+import '../../models.dart' show DownloadSettings;
 import '../../services/word_lookup_service.dart';
 
 class ReadingController extends ChangeNotifier {
@@ -27,6 +28,7 @@ class ReadingController extends ChangeNotifier {
     ArticleFetchService? articleFetchService,
     ReadingAiService? readingAiService,
     ReadingSampleService? sampleService,
+    ReadingRepository? repository,
     Future<DownloadSettings> Function()? downloadSettingsLoader,
     Future<String> Function()? rawProxyUrlLoader,
     bool seedSampleArticles = false,
@@ -34,27 +36,36 @@ class ReadingController extends ChangeNotifier {
     DateTime Function()? clock,
     Future<void> Function(String directory)? directoryOpener,
   }) : _db = db,
-       _articleFetchService = articleFetchService ?? ArticleFetchService(),
-       _readingAiService = readingAiService,
+       _repository = repository ?? ReadingRepository(db),
        _sampleService = sampleService ?? ReadingSampleService(),
-       _downloadSettingsLoader = downloadSettingsLoader,
-       _rawProxyUrlLoader = rawProxyUrlLoader,
        _seedSampleArticles = seedSampleArticles,
        _onReadingCheckIn = onReadingCheckIn,
        _clock = clock ?? DateTime.now,
-       _directoryOpener = directoryOpener ?? _openDirectoryWithPlatform;
+       _directoryOpener = directoryOpener ?? _openDirectoryWithPlatform {
+    _feedCoordinator = ReadingFeedCoordinator(
+      fetchService: articleFetchService ?? ArticleFetchService(),
+      settingsLoader: downloadSettingsLoader,
+      rawProxyUrlLoader: rawProxyUrlLoader,
+      clock: _clock,
+      notifyListeners: notifyListeners,
+    );
+    _aiCoordinator = ReadingAiCoordinator(
+      repository: _repository,
+      service: readingAiService,
+      activeArticleId: () => activeArticle?.id,
+      notifyListeners: notifyListeners,
+    );
+  }
 
   final db.ReadingDatabase _db;
-  final ArticleFetchService _articleFetchService;
-  final ReadingAiService? _readingAiService;
   final ReadingSampleService _sampleService;
-  final Future<DownloadSettings> Function()? _downloadSettingsLoader;
-  final Future<String> Function()? _rawProxyUrlLoader;
   final bool _seedSampleArticles;
   final Future<void> Function(int activeSeconds)? _onReadingCheckIn;
   final DateTime Function() _clock;
   final Future<void> Function(String directory) _directoryOpener;
-  late final ReadingRepository _repository = ReadingRepository(_db);
+  final ReadingRepository _repository;
+  late final ReadingFeedCoordinator _feedCoordinator;
+  late final ReadingAiCoordinator _aiCoordinator;
 
   bool loading = true;
   String? error;
@@ -71,12 +82,12 @@ class ReadingController extends ChangeNotifier {
   ReadingProgress? activeProgress;
   List<ReadingAnnotation> activeAnnotations = const [];
   List<SavedWordContext> activeSavedWords = const [];
-  Map<int, String> activeTranslations = const {};
-  Set<int> translationLoading = const {};
-  Map<int, String> translationErrors = const {};
-  ReadingArticleGuide? activeGuide;
-  bool guideLoading = false;
-  String? guideError;
+  Map<int, String> get activeTranslations => _aiCoordinator.translations;
+  Set<int> get translationLoading => _aiCoordinator.translationLoading;
+  Map<int, String> get translationErrors => _aiCoordinator.translationErrors;
+  ReadingArticleGuide? get activeGuide => _aiCoordinator.guide;
+  bool get guideLoading => _aiCoordinator.guideLoading;
+  String? get guideError => _aiCoordinator.guideError;
   ReadingSettings settings = const ReadingSettings();
   int aiCacheEntries = 0;
   int aiCacheBytes = 0;
@@ -90,38 +101,38 @@ class ReadingController extends ChangeNotifier {
   List<ReadingDailyStats> readingTrend = const [];
   bool _readingCheckInNotified = false;
 
-  ArticleCategory articleCategory = ArticleCategory.all;
-  ArticleSource? activeArticleSource;
-  FetchedFeed? activeArticleFeed;
-  bool articleFeedLoading = false;
-  String? articleFeedError;
-  static const articleFeedCacheTtl = Duration(minutes: 15);
-  final Map<String, ({FetchedFeed feed, DateTime cachedAt})> _articleFeedCache =
-      {};
-  final Queue<_ParagraphTranslationTask> _pendingParagraphTranslations =
-      Queue();
-  int _activeParagraphTranslations = 0;
-  int _paragraphTranslationGeneration = 0;
-  int _articleFeedRequestSeq = 0;
-  bool _disposed = false;
+  ArticleCategory get articleCategory => _feedCoordinator.category;
+  set articleCategory(ArticleCategory value) =>
+      _feedCoordinator.setCategory(value);
+  ArticleSource? get activeArticleSource => _feedCoordinator.activeSource;
+  FetchedFeed? get activeArticleFeed => _feedCoordinator.activeFeed;
+  bool get articleFeedLoading => _feedCoordinator.loading;
+  String? get articleFeedError => _feedCoordinator.error;
+  static const articleFeedCacheTtl = ReadingFeedCoordinator.cacheTtl;
 
   List<ArticleSource> get visibleArticleSources =>
-      List<ArticleSource>.unmodifiable(
-        curatedArticleSources.where(
-          (source) =>
-              articleCategory == ArticleCategory.all ||
-              source.category == articleCategory,
-        ),
-      );
+      _feedCoordinator.visibleSources;
 
   bool get hasActiveArticle => activeArticle != null;
 
+  int? _pendingTabIndex;
+
+  void requestTab(int index) {
+    _pendingTabIndex = index;
+    notifyListeners();
+  }
+
+  int? takePendingTabIndex() {
+    final next = _pendingTabIndex;
+    _pendingTabIndex = null;
+    return next;
+  }
+
   @override
   void dispose() {
-    _disposed = true;
-    _clearParagraphTranslationQueue();
-    _articleFeedRequestSeq++;
-    _readingAiService?.dispose();
+    _feedCoordinator.dispose();
+    _aiCoordinator.dispose();
+    unawaited(_db.close());
     super.dispose();
   }
 
@@ -135,8 +146,14 @@ class ReadingController extends ChangeNotifier {
       readingTrend = await _loadReadingTrend();
       _readingCheckInNotified = todayReadingStats.activeSeconds >= 600;
       await _repository.backfillArticleStats();
+      final dbPath = _db.filePath;
+      if (dbPath != null && dbPath.isNotEmpty) {
+        await _repository.migrateLegacyVocabularySqlite(
+          p.join(p.dirname(dbPath), 'vocabulary.sqlite'),
+        );
+      }
       await refresh();
-      await _configureProxy();
+      await _feedCoordinator.configureProxy();
       if (_seedSampleArticles &&
           articles.isEmpty &&
           await _repository.getSetting('samples_seeded') != 'true') {
@@ -151,18 +168,31 @@ class ReadingController extends ChangeNotifier {
     }
   }
 
-  Future<void> refresh() async {
+  Future<void> refresh({
+    bool loadArticles = true,
+    bool loadSavedWords = true,
+    bool loadSavedAnnotations = true,
+    bool loadCustomFeeds = true,
+  }) async {
     try {
-      articles = await _repository.listArticleSummaries();
+      if (loadArticles) {
+        articles = await _repository.listArticleSummaries();
+      }
       final articlesById = {for (final item in articles) item.article.id: item};
-      savedWords = _enrichSavedWords(
-        await _repository.listAllSavedWords(articlesById: articlesById),
-      );
-      savedAnnotations = await _repository.listAllAnnotations(
-        articlesById: articlesById,
-      );
-      customFeeds = await _repository.listCustomFeeds();
-      _rebuildSavedWordIndex();
+      if (loadSavedWords) {
+        savedWords = _enrichSavedWords(
+          await _repository.listAllSavedWords(articlesById: articlesById),
+        );
+      }
+      if (loadSavedAnnotations) {
+        savedAnnotations = await _repository.listAllAnnotations(
+          articlesById: articlesById,
+        );
+      }
+      if (loadCustomFeeds) {
+        customFeeds = await _repository.listCustomFeeds();
+      }
+      if (loadSavedWords) _rebuildSavedWordIndex();
       error = null;
     } catch (err, stack) {
       error = '阅读数据读取失败：$err';
@@ -170,6 +200,24 @@ class ReadingController extends ChangeNotifier {
     }
     notifyListeners();
   }
+
+  Future<void> refreshArticles() => refresh(
+    loadSavedWords: false,
+    loadSavedAnnotations: false,
+    loadCustomFeeds: false,
+  );
+
+  Future<void> refreshSavedWords() => refresh(
+    loadArticles: false,
+    loadSavedAnnotations: false,
+    loadCustomFeeds: false,
+  );
+
+  Future<void> refreshCustomFeeds() => refresh(
+    loadArticles: false,
+    loadSavedWords: false,
+    loadSavedAnnotations: false,
+  );
 
   Future<List<ReadingDailyStats>> _loadReadingTrend() async {
     final now = DateTime.now();
@@ -207,7 +255,7 @@ class ReadingController extends ChangeNotifier {
   Future<void> importAllData(String raw) async {
     await _repository.importAllData(raw);
     closeArticle();
-    _articleFeedCache.clear();
+    _feedCoordinator.clearCache();
     settings = await _repository.loadSettings();
     todayReadingStats = await _repository.getDailyStats(_clock());
     await Future.wait([
@@ -223,24 +271,6 @@ class ReadingController extends ChangeNotifier {
       throw StateError('当前数据库为内存模式，没有可打开的数据目录。');
     }
     await _directoryOpener(directory);
-  }
-
-  Future<void> _configureProxy() async {
-    final loader = _downloadSettingsLoader;
-    if (loader == null) return;
-    try {
-      final settings = await loader();
-      final rawProxyUrl = settings.proxyMode == ProxyMode.custom
-          ? await (_rawProxyUrlLoader?.call() ??
-                Future.value(settings.proxyUrl))
-          : null;
-      _articleFetchService.configureProxy(
-        proxyUrl: rawProxyUrl,
-        direct: settings.proxyMode == ProxyMode.none,
-      );
-    } catch (_) {
-      // 配置不可用时保持系统默认网络行为，不影响离线阅读。
-    }
   }
 
   Future<int> importSampleArticles({bool force = false}) async {
@@ -276,7 +306,7 @@ class ReadingController extends ChangeNotifier {
       imported++;
     }
     await _repository.setSetting('samples_seeded', 'true');
-    await refresh();
+    await refreshArticles();
     return imported;
   }
 
@@ -306,13 +336,13 @@ class ReadingController extends ChangeNotifier {
       updatedAt: now,
     );
     await _repository.upsertCustomFeed(feed);
-    await refresh();
+    await refreshCustomFeeds();
     return feed;
   }
 
   Future<void> deleteCustomFeed(String id) async {
     await _repository.deleteCustomFeed(id);
-    await refresh();
+    await refreshCustomFeeds();
   }
 
   Future<void> openCustomFeed(
@@ -355,256 +385,37 @@ class ReadingController extends ChangeNotifier {
     }
   }
 
-  Future<String> translateText(String text) async {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) throw ArgumentError('没有可翻译的内容');
-    final cached = await _repository.getCachedAi('translate', trimmed);
-    if (cached != null) return cached;
-    final service = _readingAiService;
-    if (service == null) {
-      throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
-    }
-    final result = await service.translate(trimmed);
-    await _repository.cacheAi('translate', trimmed, result);
-    return result;
-  }
+  Future<String> translateText(String text) =>
+      _aiCoordinator.translateText(text);
 
-  Future<String> analyzeSentence(String text) async {
-    final trimmed = text.trim();
-    if (trimmed.isEmpty) throw ArgumentError('没有可分析的句子');
-    final cached = await _repository.getCachedAi('analyze', trimmed);
-    if (cached != null) return cached;
-    final service = _readingAiService;
-    if (service == null) {
-      throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
-    }
-    final result = await service.analyzeSentence(trimmed);
-    await _repository.cacheAi('analyze', trimmed, result);
-    return result;
-  }
+  Future<String> analyzeSentence(String text) =>
+      _aiCoordinator.analyzeSentence(text);
 
-  Future<String?> getCachedTranslation(String text) {
-    return _repository.getCachedAi('translate', text.trim());
-  }
+  Future<String?> getCachedTranslation(String text) =>
+      _aiCoordinator.getCachedTranslation(text);
 
-  Future<String?> getCachedSentenceAnalysis(String text) {
-    return _repository.getCachedAi('analyze', text.trim());
-  }
+  Future<String?> getCachedSentenceAnalysis(String text) =>
+      _aiCoordinator.getCachedSentenceAnalysis(text);
 
-  Future<void> loadCachedArticleTranslations(ReadingArticle article) async {
-    final paragraphs = splitReadingParagraphs(article.content);
-    final cachedByText = await _repository.getCachedAiBatch(
-      'translate',
-      paragraphs,
-    );
-    final cached = <int, String>{
-      for (var i = 0; i < paragraphs.length; i++)
-        i: ?cachedByText[paragraphs[i]],
-    };
-    if (_disposed || activeArticle?.id != article.id) return;
-    activeTranslations = Map.unmodifiable(cached);
-    translationErrors = const {};
-    notifyListeners();
-  }
+  Future<void> loadCachedArticleTranslations(ReadingArticle article) =>
+      _aiCoordinator.loadCachedArticleTranslations(article);
 
   Future<void> translateParagraph(
     int index,
     String text, {
     bool auto = false,
-  }) async {
-    final article = activeArticle;
-    if (article == null || translationLoading.contains(index)) return;
-    if (activeTranslations.containsKey(index)) return;
-    if (auto) {
-      final generation = _paragraphTranslationGeneration;
-      final alreadyQueued = _pendingParagraphTranslations.any(
-        (task) =>
-            task.articleId == article.id &&
-            task.index == index &&
-            task.generation == generation,
-      );
-      if (alreadyQueued) return;
-      _pendingParagraphTranslations.add(
-        _ParagraphTranslationTask(
-          articleId: article.id,
-          index: index,
-          text: text,
-          generation: generation,
-        ),
-      );
-      _drainParagraphTranslationQueue();
-      return;
-    }
-    await _executeParagraphTranslation(
-      articleId: article.id,
-      index: index,
-      text: text,
-      generation: _paragraphTranslationGeneration,
-    );
-  }
-
-  void _drainParagraphTranslationQueue() {
-    while (!_disposed &&
-        _activeParagraphTranslations < 2 &&
-        _pendingParagraphTranslations.isNotEmpty) {
-      final task = _pendingParagraphTranslations.removeFirst();
-      if (task.generation != _paragraphTranslationGeneration ||
-          activeArticle?.id != task.articleId) {
-        continue;
-      }
-      _activeParagraphTranslations++;
-      unawaited(_runQueuedParagraphTranslation(task));
-    }
-  }
-
-  Future<void> _runQueuedParagraphTranslation(
-    _ParagraphTranslationTask task,
-  ) async {
-    try {
-      await _executeParagraphTranslation(
-        articleId: task.articleId,
-        index: task.index,
-        text: task.text,
-        generation: task.generation,
-      );
-    } finally {
-      _activeParagraphTranslations--;
-      _drainParagraphTranslationQueue();
-    }
-  }
-
-  Future<void> _executeParagraphTranslation({
-    required String articleId,
-    required int index,
-    required String text,
-    required int generation,
-  }) async {
-    bool isCurrent() =>
-        !_disposed &&
-        generation == _paragraphTranslationGeneration &&
-        activeArticle?.id == articleId;
-    translationLoading = {...translationLoading, index};
-    translationErrors = {...translationErrors}..remove(index);
-    notifyListeners();
-    try {
-      final result = await translateText(text);
-      if (!isCurrent()) return;
-      activeTranslations = {...activeTranslations, index: result};
-    } catch (error) {
-      if (!isCurrent()) return;
-      translationErrors = {...translationErrors, index: '$error'};
-    } finally {
-      if (isCurrent()) {
-        translationLoading = {...translationLoading}..remove(index);
-        notifyListeners();
-      }
-    }
-  }
-
-  void _clearParagraphTranslationQueue() {
-    _paragraphTranslationGeneration++;
-    _pendingParagraphTranslations.clear();
-    translationLoading = const {};
-  }
+  }) => _aiCoordinator.translateParagraph(index, text, auto: auto);
 
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
-  }) async {
-    final normalizedWord = normalizeReadingLemma(word);
-    final trimmedSentence = sentence.trim();
-    if (normalizedWord.isEmpty || trimmedSentence.isEmpty) {
-      throw ArgumentError('缺少单词或所在句子');
-    }
-    final cacheKey = '$normalizedWord|$trimmedSentence';
-    final cached = await _repository.getCachedAi('context', cacheKey);
-    if (cached != null) return cached;
-    final service = _readingAiService;
-    if (service == null) {
-      throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
-    }
-    final result = await service.explainWordInContext(
-      word: normalizedWord,
-      sentence: trimmedSentence,
-    );
-    await _repository.cacheAi('context', cacheKey, result);
-    return result;
-  }
+  }) => _aiCoordinator.explainWordInContext(word: word, sentence: sentence);
 
-  String _guideCacheKey(ReadingArticle article) =>
-      '${article.id}|${article.updatedAt.toUtc().toIso8601String()}';
+  Future<ReadingArticleGuide?> loadCachedArticleGuide(ReadingArticle article) =>
+      _aiCoordinator.loadCachedArticleGuide(article);
 
-  Future<ReadingArticleGuide?> loadCachedArticleGuide(
-    ReadingArticle article,
-  ) async {
-    final cached = await _repository.getCachedAi(
-      'guide',
-      _guideCacheKey(article),
-    );
-    if (cached == null) return null;
-    try {
-      final decoded = jsonDecode(cached);
-      if (decoded is! Map<String, dynamic>) return null;
-      return ReadingArticleGuide.fromJson(decoded);
-    } on FormatException {
-      return null;
-    }
-  }
-
-  Future<void> _loadCachedGuideIntoState(ReadingArticle article) async {
-    final cached = await loadCachedArticleGuide(article);
-    if (_disposed || activeArticle?.id != article.id || cached == null) return;
-    activeGuide = cached;
-    guideError = null;
-    notifyListeners();
-  }
-
-  Future<ReadingArticleGuide> generateArticleGuide(
-    ReadingArticle article,
-  ) async {
-    if (activeArticle?.id == article.id && activeGuide != null) {
-      return activeGuide!;
-    }
-    final cacheKey = _guideCacheKey(article);
-    final cached = await loadCachedArticleGuide(article);
-    if (cached != null) {
-      if (!_disposed && activeArticle?.id == article.id) {
-        activeGuide = cached;
-        guideError = null;
-        notifyListeners();
-      }
-      return cached;
-    }
-    final service = _readingAiService;
-    if (service == null) {
-      throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
-    }
-    if (!_disposed && activeArticle?.id == article.id) {
-      guideLoading = true;
-      guideError = null;
-      notifyListeners();
-    }
-    try {
-      final guide = await service.generateArticleGuide(
-        title: article.title,
-        paragraphs: splitReadingParagraphs(article.content),
-      );
-      await _repository.cacheAi('guide', cacheKey, jsonEncode(guide.toJson()));
-      if (!_disposed && activeArticle?.id == article.id) {
-        activeGuide = guide;
-        guideLoading = false;
-        notifyListeners();
-      }
-      return guide;
-    } catch (error) {
-      if (!_disposed && activeArticle?.id == article.id) {
-        guideError = '$error';
-        guideLoading = false;
-        notifyListeners();
-      }
-      rethrow;
-    }
-  }
+  Future<ReadingArticleGuide> generateArticleGuide(ReadingArticle article) =>
+      _aiCoordinator.generateArticleGuide(article);
 
   void _rebuildSavedWordIndex() {
     final meanings = <String, SavedWordContext>{};
@@ -626,8 +437,31 @@ class ReadingController extends ChangeNotifier {
     return null;
   }
 
+  /// 供精听、阅读、考研练习三处查词服务复用的本地积累本离线查询。
+  Future<LocalWordEntry?> lookupSavedWordByCandidates(
+    List<String> normalizedCandidates,
+  ) async {
+    for (final candidate in normalizedCandidates) {
+      final key = normalizeReadingLemma(candidate);
+      if (key.isEmpty) continue;
+      final saved = savedWordMeanings[key];
+      if (saved != null) {
+        return LocalWordEntry(
+          id: saved.id,
+          lemma: saved.lemma,
+          definition: saved.definition,
+          pronunciation: saved.pronunciation,
+          partOfSpeech: canonicalPartOfSpeech(saved.definition),
+          example: saved.sentence.trim().isEmpty ? null : saved.sentence,
+          exampleTranslation: saved.sentenceTranslation,
+        );
+      }
+    }
+    return null;
+  }
+
   List<SavedWordEntry> _enrichSavedWords(
-    List<({ArticleListItem article, SavedWordContext word})> entries,
+    List<({ArticleListItem? article, SavedWordContext word})> entries,
   ) {
     final occurrenceCounts = <String, int>{};
     for (final entry in entries) {
@@ -689,7 +523,7 @@ class ReadingController extends ChangeNotifier {
       updatedAt: now,
     );
     await _repository.insertArticle(article);
-    await refresh();
+    await refreshArticles();
     return article;
   }
 
@@ -754,14 +588,12 @@ class ReadingController extends ChangeNotifier {
   }
 
   Future<ArticleImportPreview> previewWebArticle(String url) async {
-    await _configureProxy();
-    final fetched = await _articleFetchService.fetchArticle(url);
+    final fetched = await _feedCoordinator.fetchArticle(url);
     return _buildImportPreview(fetched);
   }
 
   Future<ArticleImportPreview> previewFeedItem(FetchedFeedItem item) async {
-    await _configureProxy();
-    final fetched = await _articleFetchService.fetchArticle(item.link);
+    final fetched = await _feedCoordinator.fetchArticle(item.link);
     return _buildImportPreview(
       fetched,
       fallbackTitle: item.title,
@@ -858,87 +690,31 @@ class ReadingController extends ChangeNotifier {
     );
     await _repository.updateArticle(updated);
     if (activeArticle?.id == id) {
-      _clearParagraphTranslationQueue();
+      _aiCoordinator.resetForArticle();
       activeArticle = updated;
-      activeTranslations = const {};
-      translationLoading = const {};
-      translationErrors = const {};
-      activeGuide = null;
       activeAnnotations = await _repository.listAnnotations(id);
       activeSavedWords = await _repository.listSavedWords(id);
       activeProgress = await _repository.getProgress(id);
     }
-    await refresh();
+    await refreshArticles();
   }
 
   Future<ReadingArticle> importWebArticle(String url) async {
     return importPreview(await previewWebArticle(url));
   }
 
-  Future<FetchedFeed> discoverFeed(String url) async {
-    await _configureProxy();
-    return _articleFetchService.fetchFeed(url);
-  }
+  Future<FetchedFeed> discoverFeed(String url) =>
+      _feedCoordinator.fetchFeed(url);
 
-  void setArticleCategory(ArticleCategory category) {
-    if (articleCategory == category) return;
-    articleCategory = category;
-    notifyListeners();
-  }
+  void setArticleCategory(ArticleCategory category) =>
+      _feedCoordinator.setCategory(category);
 
   Future<void> openArticleSource(
     ArticleSource source, {
     bool forceRefresh = false,
-  }) async {
-    final seq = ++_articleFeedRequestSeq;
-    final cachedEntry = _articleFeedCache[source.feedUrl];
-    final cached =
-        cachedEntry != null &&
-            _clock().difference(cachedEntry.cachedAt) < articleFeedCacheTtl
-        ? cachedEntry.feed
-        : null;
-    if (cachedEntry != null && cached == null) {
-      _articleFeedCache.remove(source.feedUrl);
-    }
-    final current = activeArticleSource?.feedUrl == source.feedUrl
-        ? activeArticleFeed
-        : null;
-    activeArticleSource = source;
-    activeArticleFeed = cached ?? current;
-    articleFeedError = null;
-    if (!forceRefresh && cached != null) {
-      articleFeedLoading = false;
-      notifyListeners();
-      return;
-    }
+  }) => _feedCoordinator.openSource(source, forceRefresh: forceRefresh);
 
-    articleFeedLoading = true;
-    notifyListeners();
-    try {
-      final feed = await discoverFeed(source.feedUrl);
-      if (seq != _articleFeedRequestSeq || _disposed) return;
-      _articleFeedCache[source.feedUrl] = (feed: feed, cachedAt: _clock());
-      activeArticleFeed = feed;
-      articleFeedError = null;
-    } catch (error) {
-      if (seq != _articleFeedRequestSeq || _disposed) return;
-      articleFeedError = '读取文章失败：$error';
-    } finally {
-      if (seq == _articleFeedRequestSeq && !_disposed) {
-        articleFeedLoading = false;
-        notifyListeners();
-      }
-    }
-  }
-
-  void closeArticleSource() {
-    _articleFeedRequestSeq++;
-    activeArticleSource = null;
-    activeArticleFeed = null;
-    articleFeedLoading = false;
-    articleFeedError = null;
-    notifyListeners();
-  }
+  void closeArticleSource() => _feedCoordinator.closeSource();
 
   Future<ReadingArticle> importFeedItem(FetchedFeedItem item) async {
     return importPreview(await previewFeedItem(item));
@@ -948,7 +724,7 @@ class ReadingController extends ChangeNotifier {
     try {
       final article = await _repository.getArticle(id);
       if (article == null) throw StateError('文章不存在或已被删除');
-      _clearParagraphTranslationQueue();
+      _aiCoordinator.resetForArticle();
       final progress = await _repository.getProgress(id);
       final annotations = await _repository.listAnnotations(id);
       final words = await _repository.listSavedWords(id);
@@ -957,17 +733,11 @@ class ReadingController extends ChangeNotifier {
       activeProgress = progress;
       activeAnnotations = annotations;
       activeSavedWords = words;
-      activeTranslations = const {};
-      translationLoading = const {};
-      translationErrors = const {};
-      activeGuide = null;
-      guideLoading = false;
-      guideError = null;
       error = null;
       notifyListeners();
       await Future.wait([
         loadCachedArticleTranslations(article),
-        _loadCachedGuideIntoState(article),
+        _aiCoordinator.loadCachedGuideIntoState(article),
       ]);
     } catch (err, stack) {
       error = '打开文章失败：$err';
@@ -978,18 +748,12 @@ class ReadingController extends ChangeNotifier {
   }
 
   void closeArticle() {
-    _clearParagraphTranslationQueue();
+    _aiCoordinator.resetForArticle();
     activeArticle = null;
     initialParagraphIndex = null;
     activeProgress = null;
     activeAnnotations = const [];
     activeSavedWords = const [];
-    activeTranslations = const {};
-    translationLoading = const {};
-    translationErrors = const {};
-    activeGuide = null;
-    guideLoading = false;
-    guideError = null;
     notifyListeners();
   }
 
@@ -1002,12 +766,12 @@ class ReadingController extends ChangeNotifier {
     await _repository.deleteArticle(id);
     if (activeArticle?.id == id) closeArticle();
     deletedArticles = await _repository.listDeletedArticles();
-    await refresh();
+    await refresh(loadCustomFeeds: false);
   }
 
   Future<void> restoreArticle(String id) async {
     await _repository.restoreArticle(id);
-    await Future.wait([refresh(), loadDeletedArticles()]);
+    await Future.wait([refresh(loadCustomFeeds: false), loadDeletedArticles()]);
   }
 
   Future<void> permanentlyDeleteArticle(String id) async {
@@ -1021,14 +785,14 @@ class ReadingController extends ChangeNotifier {
     await _repository.deleteArticles(articleIds);
     if (articleIds.contains(activeArticle?.id)) closeArticle();
     deletedArticles = await _repository.listDeletedArticles();
-    await refresh();
+    await refresh(loadCustomFeeds: false);
   }
 
   Future<void> restoreArticles(Iterable<String> ids) async {
     final articleIds = ids.toSet().toList(growable: false);
     if (articleIds.isEmpty) return;
     await _repository.restoreArticles(articleIds);
-    await Future.wait([refresh(), loadDeletedArticles()]);
+    await Future.wait([refresh(loadCustomFeeds: false), loadDeletedArticles()]);
   }
 
   Future<void> organizeArticles(
@@ -1045,7 +809,7 @@ class ReadingController extends ChangeNotifier {
       tags: tags,
       appendTags: appendTags,
     );
-    await refresh();
+    await refreshArticles();
     if (articleIds.contains(activeArticle?.id)) {
       activeArticle = await _repository.getArticle(activeArticle!.id);
     }
@@ -1058,15 +822,19 @@ class ReadingController extends ChangeNotifier {
   }) async {
     final normalizedPercent = percent.clamp(0.0, 1.0).toDouble();
     final now = DateTime.now();
-    final previous = activeArticle?.id == articleId ? activeProgress : null;
+    final previous = activeArticle?.id == articleId
+        ? activeProgress
+        : articles
+              .where((item) => item.article.id == articleId)
+              .map((item) => item.progress)
+              .firstOrNull;
     final progress = ReadingProgress(
       articleId: articleId,
       paragraphIndex: paragraphIndex,
       percent: normalizedPercent,
       updatedAt: now,
-      completedAt: normalizedPercent >= 0.95
-          ? (previous?.completedAt ?? now)
-          : null,
+      completedAt:
+          previous?.completedAt ?? (normalizedPercent >= 0.95 ? now : null),
     );
     await _repository.saveProgress(progress);
     if (activeArticle?.id == articleId) {
@@ -1171,9 +939,12 @@ class ReadingController extends ChangeNotifier {
     bool clearMeaning = false,
     bool clearColor = false,
   }) async {
-    final current = activeAnnotations
-        .where((item) => item.id == id)
-        .firstOrNull;
+    final current =
+        activeAnnotations.where((item) => item.id == id).firstOrNull ??
+        savedAnnotations
+            .where((entry) => entry.annotation.id == id)
+            .map((entry) => entry.annotation)
+            .firstOrNull;
     if (current == null) return;
     final now = DateTime.now();
     await _repository.upsertAnnotation(
@@ -1247,6 +1018,9 @@ class ReadingController extends ChangeNotifier {
       SavedWordContext(
         id: _repository.newId(),
         articleId: article.id,
+        sourceType: SavedWordSourceType.reading,
+        sourceId: article.id,
+        sourceTitle: article.title,
         lemma: normalizedLemma,
         definition: result.definition,
         pronunciation: result.pronunciation,
@@ -1259,6 +1033,41 @@ class ReadingController extends ChangeNotifier {
     );
     await _reloadActiveArticle();
     return context;
+  }
+
+  /// 从听力精听或考研练习页面收藏生词到统一积累本。
+  Future<SavedWordContext> saveExternalWord({
+    required SavedWordSourceType sourceType,
+    required String sourceId,
+    required String sourceTitle,
+    required String lemma,
+    required String definition,
+    String? pronunciation,
+    required String sentence,
+    String? sentenceTranslation,
+    int paragraphIndex = 0,
+    String? note,
+  }) async {
+    final normalizedLemma = normalizeReadingLemma(lemma);
+    if (normalizedLemma.isEmpty) throw ArgumentError('生词不能为空');
+    final saved = await _repository.upsertSavedWord(
+      SavedWordContext(
+        id: _repository.newId(),
+        sourceType: sourceType,
+        sourceId: sourceId,
+        sourceTitle: sourceTitle,
+        lemma: normalizedLemma,
+        definition: definition,
+        pronunciation: pronunciation,
+        note: note,
+        sentence: sentence,
+        sentenceTranslation: sentenceTranslation,
+        paragraphIndex: paragraphIndex,
+        createdAt: DateTime.now(),
+      ),
+    );
+    await refreshSavedWords();
+    return saved;
   }
 
   Future<void> updateSavedWordNote(String id, String? note) async {
@@ -1277,7 +1086,7 @@ class ReadingController extends ChangeNotifier {
 
   Future<void> updateSettings(ReadingSettings next) async {
     final enableBilingual = next.bilingualMode && !settings.bilingualMode;
-    if (!next.bilingualMode) _clearParagraphTranslationQueue();
+    if (!next.bilingualMode) _aiCoordinator.clearQueue();
     settings = next;
     notifyListeners();
     await _repository.saveSettings(next);
@@ -1289,25 +1098,12 @@ class ReadingController extends ChangeNotifier {
 
   Future<void> _reloadActiveArticle() async {
     final article = activeArticle;
-    if (article == null) return;
-    activeAnnotations = await _repository.listAnnotations(article.id);
-    activeSavedWords = await _repository.listSavedWords(article.id);
-    await refresh();
+    if (article != null) {
+      activeAnnotations = await _repository.listAnnotations(article.id);
+      activeSavedWords = await _repository.listSavedWords(article.id);
+    }
+    await refresh(loadCustomFeeds: false);
   }
-}
-
-class _ParagraphTranslationTask {
-  const _ParagraphTranslationTask({
-    required this.articleId,
-    required this.index,
-    required this.text,
-    required this.generation,
-  });
-
-  final String articleId;
-  final int index;
-  final String text;
-  final int generation;
 }
 
 Future<void> _openDirectoryWithPlatform(String directory) async {

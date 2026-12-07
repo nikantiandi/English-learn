@@ -7,8 +7,7 @@ import '../theme.dart';
 import '../reading/domain/models.dart';
 import '../reading/domain/text_utils.dart';
 import '../reading/presentation/reader_colors.dart';
-import '../vocabulary/domain/models.dart';
-import '../vocabulary/presentation/definition_lines_view.dart';
+import 'definition_lines_view.dart';
 
 class _InlineSegment {
   const _InlineSegment(this.text, this.style);
@@ -634,9 +633,7 @@ class StudyWordPopover extends StatelessWidget {
                       )
                     else if (current.source == WordLookupSource.localWordbook)
                       _MetaPill(
-                        label: current.localState == null
-                            ? '本地词库'
-                            : '本地词库 · ${_curriculumStateLabel(current.localState!)}',
+                        label: '积累本',
                         background: colors.accentSoft,
                         foreground: colors.accent,
                         borderColor: colors.accentBorder,
@@ -882,18 +879,6 @@ class StudyWordPopover extends StatelessWidget {
       ],
     );
   }
-
-  static String _curriculumStateLabel(CurriculumState state) {
-    return switch (state) {
-      CurriculumState.unseen => '未学',
-      CurriculumState.learning => '学习中',
-      CurriculumState.learned => '已学',
-      CurriculumState.relearning => '重学中',
-      CurriculumState.suspended => '已暂停',
-      CurriculumState.known => '标熟',
-      CurriculumState.mastered => '已掌握',
-    };
-  }
 }
 
 class _PopoverIconButton extends StatelessWidget {
@@ -985,11 +970,7 @@ class _SaveAction extends StatelessWidget {
           border: Border.all(color: colors.accentBorder),
         ),
         child: Text(
-          readingMode
-              ? '✓ 已收藏'
-              : isLocal
-              ? '✓ 已在词库'
-              : '✓ 已加入生词本',
+          '✓ 已收藏',
           style: TextStyle(
             fontSize: 11,
             fontWeight: FontWeight.w600,
@@ -1008,11 +989,7 @@ class _SaveAction extends StatelessWidget {
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
           child: Text(
-            saving
-                ? '保存中…'
-                : readingMode
-                ? '+ 收藏到积累本'
-                : '+ 加入生词本',
+            saving ? '保存中…' : '+ 收藏到积累本',
             style: TextStyle(
               fontSize: 11,
               fontWeight: FontWeight.w500,

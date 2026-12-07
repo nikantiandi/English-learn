@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
+import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -79,7 +80,7 @@ const _v4Statements = [
 ];
 
 void main() {
-  test('v4 reading.sqlite 无损迁移到 v7 并保留旧数据', () async {
+  test('v4 reading.sqlite 无损迁移到 v8 并保留旧数据', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-',
     );
@@ -139,7 +140,7 @@ void main() {
     addTearDown(db.close);
     final repository = ReadingRepository(db);
 
-    expect(db.schemaVersion, 7);
+    expect(db.schemaVersion, 8);
     expect((await repository.getArticle('article-1'))?.title, 'Legacy article');
     final annotation = (await repository.listAnnotations('article-1')).single;
     expect(annotation.selectedText, 'returns tomorrow');
@@ -148,6 +149,26 @@ void main() {
     expect(word.lemma, 'reader');
     expect(word.definition, 'n. 读者');
     expect(word.sentence, 'A reader returns tomorrow.');
+    expect(word.sourceType, SavedWordSourceType.reading);
+    expect(word.sourceTitle, 'Legacy article');
+
+    // 验证迁移后可写入无 articleId 的精听生词。
+    await repository.upsertSavedWord(
+      SavedWordContext(
+        id: 'listening-word-1',
+        sourceType: SavedWordSourceType.listening,
+        sourceId: r'D:\BiliSub\output\Pod\Ep1',
+        sourceTitle: 'Pod · Ep1',
+        lemma: 'podcast',
+        definition: 'n. 播客',
+        sentence: 'This podcast is clear.',
+        sentenceTranslation: '这期播客很清晰。',
+        paragraphIndex: 1,
+        createdAt: DateTime.utc(2026, 12, 6),
+      ),
+    );
+    final allWords = await repository.listAllSavedWords();
+    expect(allWords, hasLength(2));
 
     final annotationColumns = await db
         .customSelect('PRAGMA table_info(reading_annotations)')
@@ -161,7 +182,15 @@ void main() {
     );
     expect(
       wordColumns.map((row) => row.read<String>('name')),
-      containsAll(['pronunciation', 'context_meaning', 'note']),
+      containsAll([
+        'pronunciation',
+        'context_meaning',
+        'note',
+        'source_type',
+        'source_id',
+        'source_title',
+        'sentence_translation',
+      ]),
     );
     final articleColumns = await db
         .customSelect('PRAGMA table_info(reading_articles)')
@@ -179,7 +208,7 @@ void main() {
     );
   });
 
-  test('v6 reading.sqlite 增量迁移到 v7 并补充软删除字段', () async {
+  test('v6 reading.sqlite 增量迁移到 v8 并补充软删除与多来源生词字段', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-v6-',
     );
@@ -202,6 +231,7 @@ void main() {
     await current.close();
 
     final legacy = sqlite.sqlite3.open(file.path);
+    legacy.execute('DROP INDEX IF EXISTS idx_reading_articles_deleted_updated');
     legacy.execute('ALTER TABLE reading_articles DROP COLUMN deleted_at');
     legacy.execute('PRAGMA user_version = 6');
     legacy.close();
@@ -209,7 +239,7 @@ void main() {
     final db = ReadingDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final repository = ReadingRepository(db);
-    expect(db.schemaVersion, 7);
+    expect(db.schemaVersion, 8);
     expect((await repository.getArticle('article-v6'))?.title, 'Version six');
     final columns = await db
         .customSelect('PRAGMA table_info(reading_articles)')
@@ -218,5 +248,66 @@ void main() {
       columns.map((row) => row.read<String>('name')),
       contains('deleted_at'),
     );
+  });
+
+  test('一次性从旧版 vocabulary.sqlite 只读迁移精听收藏生词', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'legacy-vocab-migrate-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final legacyPath = p.join(directory.path, 'vocabulary.sqlite');
+    final legacy = sqlite.sqlite3.open(legacyPath);
+    legacy.execute('''
+      CREATE TABLE words (
+        id TEXT PRIMARY KEY,
+        lemma TEXT NOT NULL,
+        pronunciation TEXT,
+        created_at TEXT NOT NULL
+      )
+    ''');
+    legacy.execute('''
+      CREATE TABLE senses (
+        id TEXT PRIMARY KEY,
+        word_id TEXT NOT NULL,
+        definition TEXT NOT NULL,
+        example TEXT,
+        example_translation TEXT,
+        sense_rank INTEGER NOT NULL DEFAULT 1
+      )
+    ''');
+    legacy.execute('''
+      CREATE TABLE deck_words (
+        deck_id TEXT NOT NULL,
+        word_id TEXT NOT NULL,
+        position INTEGER NOT NULL
+      )
+    ''');
+    legacy.execute(
+      "INSERT INTO words VALUES ('w1', 'ephemeral', '/ɪˈfemərəl/', '2026-12-01T10:00:00.000Z')",
+    );
+    legacy.execute(
+      "INSERT INTO senses VALUES ('s1', 'w1', 'adj. 短暂的', 'Fame is ephemeral.', '名声转瞬即逝。', 1)",
+    );
+    legacy.execute(
+      "INSERT INTO deck_words VALUES ('deck:listening-vocab', 'w1', 0)",
+    );
+    legacy.close();
+
+    final db = ReadingDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = ReadingRepository(db);
+
+    final migrated = await repository.migrateLegacyVocabularySqlite(legacyPath);
+    expect(migrated, 1);
+
+    final words = await repository.listAllSavedWords();
+    expect(words, hasLength(1));
+    expect(words.single.word.lemma, 'ephemeral');
+    expect(words.single.word.sourceType, SavedWordSourceType.listening);
+    expect(words.single.word.sentence, 'Fame is ephemeral.');
+    expect(words.single.word.sentenceTranslation, '名声转瞬即逝。');
+
+    // 第二次调用应幂等跳过。
+    expect(await repository.migrateLegacyVocabularySqlite(legacyPath), 0);
   });
 }

@@ -4,6 +4,7 @@ import 'package:drift/drift.dart';
 import 'package:drift/native.dart';
 import 'package:path/path.dart' as p;
 
+import '../../services/app_paths.dart';
 import 'tables.dart';
 
 part 'database.g.dart';
@@ -54,11 +55,7 @@ class PracticeDatabase extends _$PracticeDatabase {
   }
 
   static PracticeDatabase open({String? directory}) {
-    final base = directory ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
+    final base = AppPaths.resolveDataDirectory(override: directory);
     Directory(base).createSync(recursive: true);
     final file = File(p.join(base, 'practice.sqlite'));
     return PracticeDatabase(NativeDatabase.createInBackground(file));

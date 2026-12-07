@@ -1,6 +1,8 @@
 import 'dart:convert';
+import 'dart:io';
 
 import 'package:drift/drift.dart';
+import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
 import 'package:uuid/uuid.dart';
 
 import '../../source_identity.dart';
@@ -21,10 +23,56 @@ class ReadingRepository {
       _listArticles(includeContent: true);
 
   Future<List<ArticleListItem>> listArticleSummaries() =>
-      _listArticles(includeContent: false);
+      _listArticleSummaries(deletedOnly: false);
 
   Future<List<ArticleListItem>> listDeletedArticles() =>
-      _listArticles(includeContent: false, deletedOnly: true);
+      _listArticleSummaries(deletedOnly: true);
+
+  Future<List<ArticleListItem>> _listArticleSummaries({
+    required bool deletedOnly,
+  }) async {
+    final where = deletedOnly
+        ? 'WHERE a.deleted_at IS NOT NULL'
+        : 'WHERE a.deleted_at IS NULL';
+    final rows = await _db
+        .customSelect(
+          'SELECT a.id, a.title, a.source_type AS sourceType, '
+          'a.source_name AS sourceName, a.author, a.published_at AS publishedAt, '
+          'a.summary, a.site_name AS siteName, a.word_count AS wordCount, '
+          'a.difficulty, a.folder, a.tags, a.created_at AS createdAt, '
+          'a.updated_at AS updatedAt, a.deleted_at AS deletedAt, '
+          'substr(a.content, 1, 800) AS contentPreview, '
+          'p.paragraph_index AS progressParagraphIndex, '
+          'p.percent AS progressPercent, p.updated_at AS progressUpdatedAt, '
+          'p.completed_at AS progressCompletedAt, '
+          '(SELECT COUNT(*) FROM reading_annotations an WHERE an.article_id = a.id) AS annotationCount, '
+          '(SELECT COUNT(*) FROM reading_saved_words sw WHERE sw.article_id = a.id) AS savedWordCount '
+          'FROM reading_articles a '
+          'LEFT JOIN reading_progress p ON p.article_id = a.id '
+          '$where',
+        )
+        .get();
+
+    final items = [
+      for (final row in rows)
+        ArticleListItem(
+          article: _mapArticleSummary(row),
+          progress: _progressFromSummaryRow(row),
+          annotationCount: row.read<int>('annotationCount'),
+          savedWordCount: row.read<int>('savedWordCount'),
+          contentPreview: row.read<String>('contentPreview'),
+        ),
+    ];
+    items.sort(
+      (a, b) => deletedOnly
+          ? (b.article.deletedAt ?? DateTime.fromMillisecondsSinceEpoch(0))
+                .compareTo(
+                  a.article.deletedAt ?? DateTime.fromMillisecondsSinceEpoch(0),
+                )
+          : b.lastReadAt.compareTo(a.lastReadAt),
+    );
+    return List<ArticleListItem>.unmodifiable(items);
+  }
 
   Future<List<ArticleListItem>> _listArticles({
     required bool includeContent,
@@ -68,6 +116,7 @@ class ReadingRepository {
     final savedWordRows = await _db
         .customSelect(
           'SELECT article_id, COUNT(*) AS count FROM reading_saved_words '
+          'WHERE article_id IS NOT NULL '
           'GROUP BY article_id',
         )
         .get();
@@ -599,7 +648,7 @@ class ReadingRepository {
     return rows.map(_mapSavedWord).toList(growable: false);
   }
 
-  Future<List<({ArticleListItem article, SavedWordContext word})>>
+  Future<List<({ArticleListItem? article, SavedWordContext word})>>
   listAllSavedWords({Map<String, ArticleListItem>? articlesById}) async {
     final byId =
         articlesById ??
@@ -610,11 +659,20 @@ class ReadingRepository {
     final rows = await (_db.select(
       _db.readingSavedWords,
     )..orderBy([(table) => OrderingTerm.desc(table.createdAt)])).get();
-    return [
-      for (final row in rows)
-        if (byId[row.articleId] case final article?)
-          (article: article, word: _mapSavedWord(row)),
-    ];
+    final result = <({ArticleListItem? article, SavedWordContext word})>[];
+    for (final row in rows) {
+      final word = _mapSavedWord(row);
+      if (word.sourceType == SavedWordSourceType.reading &&
+          word.articleId != null) {
+        final article = byId[word.articleId];
+        if (article != null) {
+          result.add((article: article, word: word));
+        }
+      } else {
+        result.add((article: null, word: word));
+      }
+    }
+    return result;
   }
 
   Future<SavedWordContext> upsertSavedWord(SavedWordContext word) {
@@ -623,23 +681,43 @@ class ReadingRepository {
       throw ArgumentError('生词不能为空');
     }
     return _db.transaction(() async {
-      final rows =
-          await (_db.select(_db.readingSavedWords)
-                ..where((table) => table.articleId.equals(word.articleId))
-                ..orderBy([(table) => OrderingTerm.desc(table.createdAt)]))
-              .get();
+      final effectiveSourceId = word.effectiveSourceId;
+      final List<db.ReadingSavedWord> rows;
+      if (word.sourceType == SavedWordSourceType.reading &&
+          word.articleId != null) {
+        rows =
+            await (_db.select(_db.readingSavedWords)
+                  ..where((table) => table.articleId.equals(word.articleId!))
+                  ..orderBy([(table) => OrderingTerm.desc(table.createdAt)]))
+                .get();
+      } else {
+        rows =
+            await (_db.select(_db.readingSavedWords)
+                  ..where(
+                    (table) =>
+                        table.sourceType.equals(word.sourceType.code) &
+                        table.sourceId.equals(effectiveSourceId),
+                  )
+                  ..orderBy([(table) => OrderingTerm.desc(table.createdAt)]))
+                .get();
+      }
       final existing = rows
           .where((row) => normalizeReadingLemma(row.lemma) == normalizedLemma)
           .firstOrNull;
       final saved = SavedWordContext(
         id: existing?.id ?? word.id,
-        articleId: word.articleId,
+        articleId: word.articleId ?? existing?.articleId,
+        sourceType: word.sourceType,
+        sourceId: effectiveSourceId,
+        sourceTitle: word.sourceTitle ?? existing?.sourceTitle,
         lemma: normalizedLemma,
         definition: word.definition,
         pronunciation: word.pronunciation ?? existing?.pronunciation,
         contextMeaning: word.contextMeaning ?? existing?.contextMeaning,
         note: word.note ?? existing?.note,
         sentence: word.sentence,
+        sentenceTranslation:
+            word.sentenceTranslation ?? existing?.sentenceTranslation,
         paragraphIndex: word.paragraphIndex,
         createdAt: existing == null
             ? word.createdAt
@@ -650,7 +728,10 @@ class ReadingRepository {
           .insertOnConflictUpdate(
             db.ReadingSavedWordsCompanion.insert(
               id: saved.id,
-              articleId: saved.articleId,
+              articleId: Value(saved.articleId),
+              sourceType: Value(saved.sourceType.code),
+              sourceId: Value(saved.sourceId),
+              sourceTitle: Value(saved.sourceTitle),
               wordId: const Value(null),
               lemma: saved.lemma,
               definition: saved.definition,
@@ -658,12 +739,97 @@ class ReadingRepository {
               contextMeaning: Value(saved.contextMeaning),
               note: Value(saved.note),
               sentence: saved.sentence,
+              sentenceTranslation: Value(saved.sentenceTranslation),
               paragraphIndex: saved.paragraphIndex,
               createdAt: saved.createdAt.toUtc().toIso8601String(),
             ),
           );
       return saved;
     });
+  }
+
+  /// 一次性从已下线的旧版 `vocabulary.sqlite` 迁移用户收藏过的精听/阅读生词。
+  /// 只读访问旧库，绝不修改或删除旧文件。
+  Future<int> migrateLegacyVocabularySqlite(String legacyDbPath) async {
+    const flagKey = 'migrated_legacy_vocabulary_v1';
+    if (await getSetting(flagKey) == 'true') return 0;
+
+    final file = File(legacyDbPath);
+    if (!await file.exists()) {
+      await setSetting(flagKey, 'true');
+      return 0;
+    }
+
+    var imported = 0;
+    raw_sqlite.Database? legacy;
+    try {
+      legacy = raw_sqlite.sqlite3.open(
+        legacyDbPath,
+        mode: raw_sqlite.OpenMode.readOnly,
+      );
+      final tables = legacy
+          .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .map((row) => row['name'] as String)
+          .toSet();
+      if (!tables.contains('words') ||
+          !tables.contains('senses') ||
+          !tables.contains('deck_words')) {
+        await setSetting(flagKey, 'true');
+        return 0;
+      }
+      final rows = legacy.select('''
+        SELECT
+          dw.deck_id AS deck_id,
+          w.lemma AS lemma,
+          w.pronunciation AS pronunciation,
+          w.created_at AS created_at,
+          GROUP_CONCAT(s.definition, '\n') AS definitions,
+          MAX(s.example) AS example,
+          MAX(s.example_translation) AS example_translation
+        FROM deck_words dw
+        JOIN words w ON w.id = dw.word_id
+        JOIN senses s ON s.word_id = w.id
+        WHERE dw.deck_id IN ('deck:listening-vocab', 'deck:reading-vocab')
+        GROUP BY dw.deck_id, w.id
+        ORDER BY w.created_at DESC
+      ''');
+      for (final row in rows) {
+        final rawLemma = (row['lemma'] as String?)?.trim() ?? '';
+        final lemma = normalizeReadingLemma(rawLemma);
+        final definition = (row['definitions'] as String?)?.trim() ?? '';
+        if (lemma.isEmpty || definition.isEmpty) continue;
+        final deckId = row['deck_id'] as String? ?? 'deck:listening-vocab';
+        final isListening = deckId == 'deck:listening-vocab';
+        final createdAt =
+            DateTime.tryParse(row['created_at'] as String? ?? '') ??
+            DateTime.now();
+        await upsertSavedWord(
+          SavedWordContext(
+            id: newId(),
+            sourceType: isListening
+                ? SavedWordSourceType.listening
+                : SavedWordSourceType.reading,
+            sourceId: 'legacy:$deckId',
+            sourceTitle: isListening ? '历史精听生词本' : '历史阅读生词本',
+            lemma: lemma,
+            definition: definition,
+            pronunciation: row['pronunciation'] as String?,
+            sentence: (row['example'] as String?)?.trim() ?? '',
+            sentenceTranslation: (row['example_translation'] as String?)
+                ?.trim(),
+            paragraphIndex: 0,
+            createdAt: createdAt,
+          ),
+        );
+        imported++;
+      }
+      await setSetting(flagKey, 'true');
+    } catch (_) {
+      // 旧库损坏或不可读时静默跳过，不阻塞正常启动。
+    } finally {
+      legacy?.close();
+    }
+    return imported;
   }
 
   Future<void> updateSavedWordNote(String id, String? note) async {
@@ -697,17 +863,24 @@ class ReadingRepository {
         .toList(growable: false);
     if (uniqueTexts.isEmpty) return const {};
     final keys = [for (final text in uniqueTexts) '$kind|$text'];
-    final placeholders = List.filled(keys.length, '?').join(', ');
-    final rows = await _db
-        .customSelect(
-          'SELECT key, content FROM reading_ai_cache WHERE key IN ($placeholders)',
-          variables: [for (final key in keys) Variable<String>(key)],
-        )
-        .get();
-    final contentByKey = {
-      for (final row in rows)
-        row.read<String>('key'): row.read<String>('content'),
-    };
+    final contentByKey = <String, String>{};
+    const chunkSize = 400;
+    for (var start = 0; start < keys.length; start += chunkSize) {
+      final end = start + chunkSize < keys.length
+          ? start + chunkSize
+          : keys.length;
+      final batch = keys.sublist(start, end);
+      final placeholders = List.filled(batch.length, '?').join(', ');
+      final rows = await _db
+          .customSelect(
+            'SELECT key, content FROM reading_ai_cache WHERE key IN ($placeholders)',
+            variables: [for (final key in batch) Variable<String>(key)],
+          )
+          .get();
+      for (final row in rows) {
+        contentByKey[row.read<String>('key')] = row.read<String>('content');
+      }
+    }
     final result = <String, String>{};
     for (final text in uniqueTexts) {
       final content = contentByKey['$kind|$text'];
@@ -794,6 +967,9 @@ class ReadingRepository {
           {
             'id': row.id,
             'articleId': row.articleId,
+            'sourceType': row.sourceType,
+            'sourceId': row.sourceId,
+            'sourceTitle': row.sourceTitle,
             'wordId': row.wordId,
             'lemma': row.lemma,
             'definition': row.definition,
@@ -801,6 +977,7 @@ class ReadingRepository {
             'contextMeaning': row.contextMeaning,
             'note': row.note,
             'sentence': row.sentence,
+            'sentenceTranslation': row.sentenceTranslation,
             'paragraphIndex': row.paragraphIndex,
             'createdAt': row.createdAt,
           },
@@ -855,148 +1032,165 @@ class ReadingRepository {
     final settings = backup.rows('settings');
     final customFeeds = backup.rows('customFeeds');
 
-    await _db.transaction(() async {
-      await _db.delete(_db.readingProgressRows).go();
-      await _db.delete(_db.readingAnnotations).go();
-      await _db.delete(_db.readingSavedWords).go();
-      await _db.delete(_db.readingArticles).go();
-      await _db.delete(_db.readingCustomFeeds).go();
-      await _db.delete(_db.readingDailyStatsRows).go();
-      await _db.delete(_db.readingSettingsRows).go();
-      await _db.delete(_db.readingAiCacheRows).go();
+    try {
+      await _db.transaction(() async {
+        await _db.delete(_db.readingProgressRows).go();
+        await _db.delete(_db.readingAnnotations).go();
+        await _db.delete(_db.readingSavedWords).go();
+        await _db.delete(_db.readingArticles).go();
+        await _db.delete(_db.readingCustomFeeds).go();
+        await _db.delete(_db.readingDailyStatsRows).go();
+        await _db.delete(_db.readingSettingsRows).go();
+        await _db.delete(_db.readingAiCacheRows).go();
 
-      for (final row in articles) {
-        await _db
-            .into(_db.readingArticles)
-            .insert(
-              db.ReadingArticlesCompanion.insert(
-                id: backupString(row, 'id'),
-                title: backupString(row, 'title'),
-                content: backupString(row, 'content'),
-                sourceType: backupString(row, 'sourceType'),
-                sourceName: Value(backupNullableString(row, 'sourceName')),
-                author: Value(backupNullableString(row, 'author')),
-                publishedAt: Value(backupNullableString(row, 'publishedAt')),
-                summary: Value(backupNullableString(row, 'summary')),
-                siteName: Value(backupNullableString(row, 'siteName')),
-                wordCount: Value(backupInt(row, 'wordCount')),
-                difficulty: Value(backupNullableString(row, 'difficulty')),
-                folder: Value(backupNullableString(row, 'folder')),
-                tags: Value(backupNullableString(row, 'tags')),
-                createdAt: backupString(row, 'createdAt'),
-                updatedAt: backupString(row, 'updatedAt'),
-                deletedAt: Value(backupNullableString(row, 'deletedAt')),
-              ),
-            );
-      }
-      for (final row in progress) {
-        await _db
-            .into(_db.readingProgressRows)
-            .insert(
-              db.ReadingProgressRowsCompanion.insert(
-                articleId: backupString(row, 'articleId'),
-                paragraphIndex: Value(backupInt(row, 'paragraphIndex')),
-                percent: Value(backupDouble(row, 'percent')),
-                updatedAt: backupString(row, 'updatedAt'),
-                completedAt: Value(backupNullableString(row, 'completedAt')),
-              ),
-            );
-      }
-      for (final row in annotations) {
-        await _db
-            .into(_db.readingAnnotations)
-            .insert(
-              db.ReadingAnnotationsCompanion.insert(
-                id: backupString(row, 'id'),
-                articleId: backupString(row, 'articleId'),
-                paragraphIndex: backupInt(row, 'paragraphIndex'),
-                kind: backupString(row, 'kind'),
-                selectedText: Value(backupNullableString(row, 'selectedText')),
-                note: Value(backupNullableString(row, 'note')),
-                meaning: Value(backupNullableString(row, 'meaning')),
-                color: Value(backupNullableString(row, 'color')),
-                startOffset: Value(backupNullableInt(row, 'startOffset')),
-                endOffset: Value(backupNullableInt(row, 'endOffset')),
-                createdAt: backupString(row, 'createdAt'),
-                updatedAt: backupString(row, 'updatedAt'),
-              ),
-            );
-      }
-      for (final row in savedWords) {
-        await _db
-            .into(_db.readingSavedWords)
-            .insert(
-              db.ReadingSavedWordsCompanion.insert(
-                id: backupString(row, 'id'),
-                articleId: backupString(row, 'articleId'),
-                wordId: Value(backupNullableString(row, 'wordId')),
-                lemma: backupString(row, 'lemma'),
-                definition: backupString(row, 'definition'),
-                pronunciation: Value(
-                  backupNullableString(row, 'pronunciation'),
+        for (final row in articles) {
+          await _db
+              .into(_db.readingArticles)
+              .insert(
+                db.ReadingArticlesCompanion.insert(
+                  id: backupString(row, 'id'),
+                  title: backupString(row, 'title'),
+                  content: backupString(row, 'content'),
+                  sourceType: backupString(row, 'sourceType'),
+                  sourceName: Value(backupNullableString(row, 'sourceName')),
+                  author: Value(backupNullableString(row, 'author')),
+                  publishedAt: Value(backupNullableString(row, 'publishedAt')),
+                  summary: Value(backupNullableString(row, 'summary')),
+                  siteName: Value(backupNullableString(row, 'siteName')),
+                  wordCount: Value(backupInt(row, 'wordCount')),
+                  difficulty: Value(backupNullableString(row, 'difficulty')),
+                  folder: Value(backupNullableString(row, 'folder')),
+                  tags: Value(backupNullableString(row, 'tags')),
+                  createdAt: backupIsoDate(row, 'createdAt'),
+                  updatedAt: backupIsoDate(row, 'updatedAt'),
+                  deletedAt: Value(backupNullableIsoDate(row, 'deletedAt')),
                 ),
-                contextMeaning: Value(
-                  backupNullableString(row, 'contextMeaning'),
+              );
+        }
+        for (final row in progress) {
+          await _db
+              .into(_db.readingProgressRows)
+              .insert(
+                db.ReadingProgressRowsCompanion.insert(
+                  articleId: backupString(row, 'articleId'),
+                  paragraphIndex: Value(backupInt(row, 'paragraphIndex')),
+                  percent: Value(backupDouble(row, 'percent')),
+                  updatedAt: backupIsoDate(row, 'updatedAt'),
+                  completedAt: Value(backupNullableIsoDate(row, 'completedAt')),
                 ),
-                note: Value(backupNullableString(row, 'note')),
-                sentence: backupString(row, 'sentence'),
-                paragraphIndex: backupInt(row, 'paragraphIndex'),
-                createdAt: backupString(row, 'createdAt'),
-              ),
-            );
-      }
-      for (final row in dailyStats) {
-        await _db
-            .into(_db.readingDailyStatsRows)
-            .insert(
-              db.ReadingDailyStatsRowsCompanion.insert(
-                date: backupString(row, 'date'),
-                activeSeconds: Value(backupInt(row, 'activeSeconds')),
-                wordsRead: Value(backupInt(row, 'wordsRead')),
-                articlesCompleted: Value(backupInt(row, 'articlesCompleted')),
-                updatedAt: backupString(row, 'updatedAt'),
-              ),
-            );
-      }
-      for (final row in aiCache) {
-        await _db
-            .into(_db.readingAiCacheRows)
-            .insert(
-              db.ReadingAiCacheRowsCompanion.insert(
-                key: backupString(row, 'key'),
-                kind: backupString(row, 'kind'),
-                content: backupString(row, 'content'),
-                createdAt: backupString(row, 'createdAt'),
-              ),
-            );
-      }
-      for (final row in settings) {
-        await _db
-            .into(_db.readingSettingsRows)
-            .insert(
-              db.ReadingSettingsRowsCompanion.insert(
-                key: backupString(row, 'key'),
-                value: backupString(row, 'value'),
-                updatedAt: backupString(row, 'updatedAt'),
-              ),
-            );
-      }
-      for (final row in customFeeds) {
-        await _db
-            .into(_db.readingCustomFeeds)
-            .insert(
-              db.ReadingCustomFeedsCompanion.insert(
-                id: backupString(row, 'id'),
-                title: backupString(row, 'title'),
-                feedUrl: backupString(row, 'feedUrl'),
-                siteUrl: Value(backupNullableString(row, 'siteUrl')),
-                category: Value(backupString(row, 'category')),
-                createdAt: backupString(row, 'createdAt'),
-                updatedAt: backupString(row, 'updatedAt'),
-              ),
-            );
-      }
-    });
+              );
+        }
+        for (final row in annotations) {
+          await _db
+              .into(_db.readingAnnotations)
+              .insert(
+                db.ReadingAnnotationsCompanion.insert(
+                  id: backupString(row, 'id'),
+                  articleId: backupString(row, 'articleId'),
+                  paragraphIndex: backupInt(row, 'paragraphIndex'),
+                  kind: backupString(row, 'kind'),
+                  selectedText: Value(backupNullableString(row, 'selectedText')),
+                  note: Value(backupNullableString(row, 'note')),
+                  meaning: Value(backupNullableString(row, 'meaning')),
+                  color: Value(backupNullableString(row, 'color')),
+                  startOffset: Value(backupNullableInt(row, 'startOffset')),
+                  endOffset: Value(backupNullableInt(row, 'endOffset')),
+                  createdAt: backupIsoDate(row, 'createdAt'),
+                  updatedAt: backupIsoDate(row, 'updatedAt'),
+                ),
+              );
+        }
+        for (final row in savedWords) {
+          final articleId = backupNullableString(row, 'articleId');
+          final sourceType =
+              backupNullableString(row, 'sourceType') ??
+              SavedWordSourceType.reading.code;
+          final sourceId = backupNullableString(row, 'sourceId') ?? articleId;
+          await _db
+              .into(_db.readingSavedWords)
+              .insert(
+                db.ReadingSavedWordsCompanion.insert(
+                  id: backupString(row, 'id'),
+                  articleId: Value(articleId),
+                  sourceType: Value(sourceType),
+                  sourceId: Value(sourceId),
+                  sourceTitle: Value(backupNullableString(row, 'sourceTitle')),
+                  wordId: Value(backupNullableString(row, 'wordId')),
+                  lemma: backupString(row, 'lemma'),
+                  definition: backupText(row, 'definition'),
+                  pronunciation: Value(
+                    backupNullableString(row, 'pronunciation'),
+                  ),
+                  contextMeaning: Value(
+                    backupNullableString(row, 'contextMeaning'),
+                  ),
+                  note: Value(backupNullableString(row, 'note')),
+                  sentence: backupText(row, 'sentence'),
+                  sentenceTranslation: Value(
+                    backupNullableString(row, 'sentenceTranslation'),
+                  ),
+                  paragraphIndex: backupInt(row, 'paragraphIndex'),
+                  createdAt: backupIsoDate(row, 'createdAt'),
+                ),
+              );
+        }
+        for (final row in dailyStats) {
+          await _db
+              .into(_db.readingDailyStatsRows)
+              .insert(
+                db.ReadingDailyStatsRowsCompanion.insert(
+                  date: backupIsoDate(row, 'date'),
+                  activeSeconds: Value(backupInt(row, 'activeSeconds')),
+                  wordsRead: Value(backupInt(row, 'wordsRead')),
+                  articlesCompleted: Value(backupInt(row, 'articlesCompleted')),
+                  updatedAt: backupIsoDate(row, 'updatedAt'),
+                ),
+              );
+        }
+        for (final row in aiCache) {
+          await _db
+              .into(_db.readingAiCacheRows)
+              .insert(
+                db.ReadingAiCacheRowsCompanion.insert(
+                  key: backupString(row, 'key'),
+                  kind: backupString(row, 'kind'),
+                  content: backupText(row, 'content'),
+                  createdAt: backupIsoDate(row, 'createdAt'),
+                ),
+              );
+        }
+        for (final row in settings) {
+          await _db
+              .into(_db.readingSettingsRows)
+              .insert(
+                db.ReadingSettingsRowsCompanion.insert(
+                  key: backupString(row, 'key'),
+                  value: backupText(row, 'value'),
+                  updatedAt: backupIsoDate(row, 'updatedAt'),
+                ),
+              );
+        }
+        for (final row in customFeeds) {
+          await _db
+              .into(_db.readingCustomFeeds)
+              .insert(
+                db.ReadingCustomFeedsCompanion.insert(
+                  id: backupString(row, 'id'),
+                  title: backupString(row, 'title'),
+                  feedUrl: backupString(row, 'feedUrl'),
+                  siteUrl: Value(backupNullableString(row, 'siteUrl')),
+                  category: Value(backupString(row, 'category')),
+                  createdAt: backupIsoDate(row, 'createdAt'),
+                  updatedAt: backupIsoDate(row, 'updatedAt'),
+                ),
+              );
+        }
+      });
+    } on ReadingBackupException {
+      rethrow;
+    } catch (error) {
+      throw ReadingBackupException('备份数据存在冲突或格式异常，无法导入：$error');
+    }
   }
 
   Future<void> cacheAi(String kind, String text, String content) async {
@@ -1175,6 +1369,19 @@ class ReadingRepository {
         : DateTime.parse(row.read<String>('deletedAt')!),
   );
 
+  ReadingProgress? _progressFromSummaryRow(QueryRow row) {
+    final paragraphIndex = row.readNullable<int>('progressParagraphIndex');
+    if (paragraphIndex == null) return null;
+    final completedAt = row.readNullable<String>('progressCompletedAt');
+    return ReadingProgress(
+      articleId: row.read<String>('id'),
+      paragraphIndex: paragraphIndex,
+      percent: row.read<double>('progressPercent'),
+      updatedAt: DateTime.parse(row.read<String>('progressUpdatedAt')),
+      completedAt: completedAt == null ? null : DateTime.parse(completedAt),
+    );
+  }
+
   ReadingProgress _mapProgress(dynamic row) => ReadingProgress(
     articleId: row.articleId as String,
     paragraphIndex: row.paragraphIndex as int,
@@ -1202,7 +1409,10 @@ class ReadingRepository {
 
   SavedWordContext _mapSavedWord(dynamic row) => SavedWordContext(
     id: row.id as String,
-    articleId: row.articleId as String,
+    articleId: row.articleId as String?,
+    sourceType: SavedWordSourceType.fromCode(row.sourceType as String?),
+    sourceId: row.sourceId as String?,
+    sourceTitle: row.sourceTitle as String?,
     wordId: row.wordId as String?,
     lemma: row.lemma as String,
     definition: row.definition as String,
@@ -1210,6 +1420,7 @@ class ReadingRepository {
     contextMeaning: row.contextMeaning as String?,
     note: row.note as String?,
     sentence: row.sentence as String,
+    sentenceTranslation: row.sentenceTranslation as String?,
     paragraphIndex: row.paragraphIndex as int,
     createdAt: DateTime.parse(row.createdAt as String),
   );

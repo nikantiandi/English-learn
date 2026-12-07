@@ -1,8 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../services/app_paths.dart';
+import '../services/json_state_file.dart';
 import '../source_identity.dart';
 import 'podcast_models.dart';
 
@@ -24,38 +25,26 @@ class FilePodcastSubscriptionStore implements PodcastSubscriptionStore {
 
   static const _fileName = 'podcast_subscriptions.json';
 
-  String get _directory {
-    return baseDir ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
-  }
+  String get _directory => AppPaths.resolveDataDirectory(override: baseDir);
 
   File get _file => File(p.join(_directory, _fileName));
+
+  late final JsonStateFile _state = JsonStateFile(_file.path);
 
   String get filePath => _file.path;
 
   Future<Map<String, dynamic>> _readData() async {
-    try {
-      if (!await _file.exists()) return <String, dynamic>{};
-      final decoded = jsonDecode(await _file.readAsString(encoding: utf8));
-      if (decoded is List) return <String, dynamic>{'shows': decoded};
-      return decoded is Map
-          ? Map<String, dynamic>.from(decoded)
-          : <String, dynamic>{};
-    } catch (_) {
-      return <String, dynamic>{};
-    }
+    final decoded = await _state.read();
+    if (decoded is List) return <String, dynamic>{'shows': decoded};
+    return decoded is Map
+        ? Map<String, dynamic>.from(decoded)
+        : <String, dynamic>{};
   }
 
-  Future<void> _writeData(Map<String, dynamic> data) async {
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(
-      const JsonEncoder.withIndent('  ').convert(data),
-      encoding: utf8,
-      flush: true,
-    );
+  Map<String, dynamic> _mapFromCurrent(Object? current) {
+    if (current is List) return <String, dynamic>{'shows': current};
+    if (current is Map) return Map<String, dynamic>.from(current);
+    return <String, dynamic>{};
   }
 
   List<PodcastShow> _parseShows(Object? raw) {
@@ -94,11 +83,15 @@ class FilePodcastSubscriptionStore implements PodcastSubscriptionStore {
 
   @override
   Future<void> save(List<PodcastShow> shows) async {
-    final data = await _readData();
-    data['version'] = 2;
-    data['shows'] = shows.map((show) => show.toJson()).toList(growable: false);
-    data['seenEpisodes'] = data['seenEpisodes'] ?? const <String, dynamic>{};
-    await _writeData(data);
+    await _state.update((current) async {
+      final data = _mapFromCurrent(current);
+      data['version'] = 2;
+      data['shows'] = shows
+          .map((show) => show.toJson())
+          .toList(growable: false);
+      data['seenEpisodes'] = data['seenEpisodes'] ?? const <String, dynamic>{};
+      return data;
+    });
   }
 
   @override
@@ -109,13 +102,15 @@ class FilePodcastSubscriptionStore implements PodcastSubscriptionStore {
 
   @override
   Future<void> saveSeenEpisodes(Map<String, Set<String>> seenEpisodes) async {
-    final data = await _readData();
-    data['version'] = 2;
-    data['shows'] = data['shows'] ?? const <dynamic>[];
-    data['seenEpisodes'] = <String, dynamic>{
-      for (final entry in seenEpisodes.entries)
-        normalizeSourceUrl(entry.key): entry.value.toList(growable: false),
-    };
-    await _writeData(data);
+    await _state.update((current) async {
+      final data = _mapFromCurrent(current);
+      data['version'] = 2;
+      data['shows'] = data['shows'] ?? const <dynamic>[];
+      data['seenEpisodes'] = <String, dynamic>{
+        for (final entry in seenEpisodes.entries)
+          normalizeSourceUrl(entry.key): entry.value.toList(growable: false),
+      };
+      return data;
+    });
   }
 }

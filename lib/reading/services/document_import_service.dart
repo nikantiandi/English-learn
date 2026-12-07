@@ -178,6 +178,7 @@ class DocumentImportService {
       final dictionary = dictionaryStart >= 0
           ? source.substring(dictionaryStart, match.start)
           : '';
+      if (_isNonTextPdfStreamDictionary(dictionary)) continue;
       var data = Uint8List.fromList(bytes.sublist(match.end, end));
       if (dictionary.contains('/FlateDecode')) {
         try {
@@ -186,7 +187,9 @@ class DocumentImportService {
           continue;
         }
       }
-      final text = _extractPdfStreamText(latin1.decode(data));
+      final decodedStream = latin1.decode(data);
+      if (_isMetadataStreamContent(decodedStream)) continue;
+      final text = _extractPdfStreamText(decodedStream);
       if (text.trim().isEmpty) continue;
       foundText = true;
       output.writeln(text);
@@ -227,9 +230,13 @@ class DocumentImportService {
           stream.codeUnitAt(index + 1) != 0x3c) {
         final end = stream.indexOf('>', index + 1);
         if (end > index) {
-          pending.add(_decodeHexString(stream.substring(index + 1, end)));
-          index = end + 1;
-          continue;
+          final candidate = stream.substring(index + 1, end);
+          final decodedHex = _tryDecodeHexString(candidate);
+          if (decodedHex != null) {
+            pending.add(decodedHex);
+            index = end + 1;
+            continue;
+          }
         }
       }
       if (_isPdfTokenStart(code)) {
@@ -326,12 +333,36 @@ class DocumentImportService {
     return (text: buffer.toString(), next: index + 1);
   }
 
-  static String _decodeHexString(String value) {
+  static final _hexOnlyPattern = RegExp(r'^[0-9a-fA-F\s]+$');
+
+  static bool _isNonTextPdfStreamDictionary(String dictionary) {
+    return dictionary.contains('/Type /Metadata') ||
+        dictionary.contains('/Type/Metadata') ||
+        dictionary.contains('/Subtype /Image') ||
+        dictionary.contains('/Subtype/Image') ||
+        dictionary.contains('/Subtype /XML') ||
+        dictionary.contains('/Subtype/XML') ||
+        dictionary.contains('/Type /XRef') ||
+        dictionary.contains('/Type/XRef');
+  }
+
+  static bool _isMetadataStreamContent(String content) {
+    final head = content.trimLeft();
+    return head.startsWith('<?xpacket') ||
+        head.startsWith('<x:xmpmeta') ||
+        head.startsWith('<?xml');
+  }
+
+  static String? _tryDecodeHexString(String value) {
+    if (value.isEmpty || !_hexOnlyPattern.hasMatch(value)) return null;
     var hex = value.replaceAll(RegExp(r'\s+'), '');
+    if (hex.isEmpty) return '';
     if (hex.length.isOdd) hex = '${hex}0';
     final bytes = <int>[];
     for (var i = 0; i < hex.length; i += 2) {
-      bytes.add(int.parse(hex.substring(i, i + 2), radix: 16));
+      final parsed = int.tryParse(hex.substring(i, i + 2), radix: 16);
+      if (parsed == null) return null;
+      bytes.add(parsed);
     }
     if (bytes.length >= 2 && bytes[0] == 0xfe && bytes[1] == 0xff) {
       return String.fromCharCodes([

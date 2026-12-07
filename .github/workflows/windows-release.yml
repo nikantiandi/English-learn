@@ -1,0 +1,117 @@
+name: windows-release
+
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: windows-latest
+    env:
+      WINDOWS_CERTIFICATE_BASE64: ${{ secrets.WINDOWS_CERTIFICATE_BASE64 }}
+      WINDOWS_CERTIFICATE_PASSWORD: ${{ secrets.WINDOWS_CERTIFICATE_PASSWORD }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: '3.50.0'
+          channel: stable
+          cache: true
+
+      - name: Install dependencies
+        run: flutter pub get
+
+      - name: Analyze
+        run: flutter analyze
+
+      - name: Test
+        run: flutter test
+
+      - name: Build Windows release
+        run: flutter build windows --release
+
+      - name: Install Inno Setup
+        run: choco install innosetup --no-progress -y
+
+      - name: Sign executable
+        if: env.WINDOWS_CERTIFICATE_BASE64 != ''
+        shell: pwsh
+        run: |
+          $cert = Join-Path $env:RUNNER_TEMP 'english-learn.pfx'
+          [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
+          try {
+            & .\tool\sign_windows.ps1 `
+              -Path .\build\windows\x64\runner\Release\bilisub_studio.exe `
+              -CertificatePath $cert `
+              -CertificatePassword $env:WINDOWS_CERTIFICATE_PASSWORD
+          } finally {
+            Remove-Item $cert -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^\s+]+)').Matches.Groups[1].Value
+          }
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
+      - name: Build installer
+        shell: pwsh
+        run: |
+          $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
+          $arguments = @("/DMyAppVersion=$env:APP_VERSION")
+          if (Test-Path .\installer\backend\main.py) {
+            $backend = (Resolve-Path .\installer\backend).Path
+            $arguments += "/DBackendDir=$backend"
+          }
+          & $iscc @arguments .\installer\english-learn.iss
+          if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+      - name: Sign installer
+        if: env.WINDOWS_CERTIFICATE_BASE64 != ''
+        shell: pwsh
+        run: |
+          $cert = Join-Path $env:RUNNER_TEMP 'english-learn.pfx'
+          [IO.File]::WriteAllBytes($cert, [Convert]::FromBase64String($env:WINDOWS_CERTIFICATE_BASE64))
+          try {
+            & .\tool\sign_windows.ps1 `
+              -Path ".\dist\English-learn-setup-$env:APP_VERSION.exe" `
+              -CertificatePath $cert `
+              -CertificatePassword $env:WINDOWS_CERTIFICATE_PASSWORD
+          } finally {
+            Remove-Item $cert -Force -ErrorAction SilentlyContinue
+          }
+
+      - name: Prepare update manifest
+        shell: pwsh
+        run: |
+          $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:APP_VERSION/English-learn-setup-$env:APP_VERSION.exe"
+          & .\tool\build_update_manifest.ps1 `
+            -Version $env:APP_VERSION `
+            -DownloadUrl $url `
+            -InstallerPath ".\dist\English-learn-setup-$env:APP_VERSION.exe" `
+            -OutputPath ".\dist\update-manifest.json" `
+            -Notes "English-learn $env:APP_VERSION"
+
+      - name: Upload release artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: windows-release
+          path: dist/*
+          if-no-files-found: error
+
+      - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*
+          generate_release_notes: true

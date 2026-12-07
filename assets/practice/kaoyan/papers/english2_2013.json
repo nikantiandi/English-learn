@@ -794,7 +794,7 @@
         },
         {
           "number": 32,
-          "stem": "0 ur react10n to a fast-food logo shows that snap dec1s10ns .",
+          "stem": "Our reaction to a fast-food logo shows that snap decisions ____.",
           "options": [
             {
               "label": "A",
@@ -810,7 +810,7 @@
             },
             {
               "label": "D",
-              "text": "are not impulsive 33 T . o reverse the negative influences of snap dec1s10ns, we should . [A] trust our first impression [B] think before we act [C] do as people usually do [D] ask for expert advice"
+              "text": "are not impulsive"
             }
           ],
           "correctOption": "A",
@@ -1026,7 +1026,9 @@
       "sectionKind": "partB",
       "title": "Part B",
       "directions": "Read the following text and answer the questions by choosing the most suitable subtitle from the list A - G for each numbered paragraph (41 - 45). There are two extra subtitles which you do not need to use. Mark your answers on the ANSWER SHEET. (10 points)",
-      "paragraphs": [],
+      "paragraphs": [
+        "The hugely popular blog the Skint Foodie chronicles how Tony balances his love of good food with living on benefits. After bills, Tony has £ 60 a week to spend, £ 40 of which goes on food, but 10 years ago he was earning £ 130,000 a year working in corporate communications and eating at London's best restaurants at least twice a week. Then his marriage failed, his career burned out and his drinking became serious. \"The community mental health team saved my life. And I felt like that again, to a certain degree, when people responded to the blog so well. It gave me the validation and confidence that I'd lost. But it's still a day-by-day thing.\" Now he's living in a council flat and fielding offers from literary agents. He's feeling positive, but he' 11 carry on blogging — not about eating as cheaply as you can — \"there are so many people in a much worse state, with barely any money to spend on food\" — but eating well on a budget. Here's his advice for economical foodies."
+      ],
       "partBSubtype": "headingMatching",
       "sequenceSlots": null,
       "optionPool": [
@@ -1056,7 +1058,7 @@
         },
         {
           "label": "G",
-          "text": "Waste not, want not The hugely popular blog the Skint Foodie chronicles how Tony balances his love of good food with living on benefits. After bills, Tony has £ 60 a week to spend, £ 40 of which goes on food, but 10 years ago he was earning £ 130,000 a year working in corporate communications and eating at London's best restaurants at least twice a week. Then his marriage failed, his career burned out and his drinking became serious. \"The community mental health team saved my life. And I felt like that again, to a certain degree, when people responded to the blog so well. It gave me the validation and confidence that I'd lost. But it's still a day-by-day thing.\" Now he's living in a council flat and fielding offers from literary agents. He's feeling positive, but he' 11 carry on blogging — not about eating as cheaply as you can — \"there are so many people in a much worse state, with barely any money to spend on food\" — but eating well on a budget. Here's his advice for economical foodies."
+          "text": "Waste not, want not"
         }
       ],
       "questions": [
@@ -1143,16 +1145,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 48, 15 points)",
       "paragraphs": [
-        "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 150 words on the ANSWER SHEET. (15 points) % ％ % % % % 0\n0\n0 0\n0\n0 0 8 6 4 2\n1\n人 数 百 分 比 88.24% 大一 大二 大三 大四 某高校学生兼职情况"
+        "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 150 words on the ANSWER SHEET. (15 points)"
       ],
       "subjectiveItems": [
         {
           "number": 48,
-          "promptText": "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 150 words on the ANSWER SHEET. (15 points) % ％ % % % % 0\n0\n0 0\n0\n0 0 8 6 4 2\n1\n人 数 百 分 比 88.24% 大一 大二 大三 大四 某高校学生兼职情况",
+          "promptText": "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart, and 2) give your comments. You should write about 150 words on the ANSWER SHEET. (15 points)",
           "wordTargetMin": 140,
           "wordTargetMax": 170,
           "imageAssetPath": "assets/practice/kaoyan/images/english2_2013_writing_b.png",
-          "visualContext": "Write an essay based on the following chart. In your writing, you should\n1) interpret the chart, and\n2) give your comments.\n% ％ % % % % 0 0 0 0 0 0 0 8 6 4 2 1 人 数 百 分 比\n88.24%\n大一 大二 大三 大四 某高校学生兼职情况\n- 14 -",
+          "visualContext": "柱状图《某高校学生兼职情况（人数百分比）》：大一 67.77%，大二 71.13%，大三 71.93%，大四 88.24%。",
           "maxScore": 15.0
         }
       ]

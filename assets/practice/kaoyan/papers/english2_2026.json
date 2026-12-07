@@ -1146,16 +1146,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 48, 15 points)",
       "paragraphs": [
-        "48. Directions: Write an essay based on the chart below. In your essay, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points) 54.60% 54.50% 37.20% 33.20% 满足好奇心 促进观察力 强身健体 增强亲子互动 某项关于儿童户外活动看法的调查"
+        "48. Directions: Write an essay based on the chart below. In your essay, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points)"
       ],
       "subjectiveItems": [
         {
           "number": 48,
-          "promptText": "48. Directions: Write an essay based on the chart below. In your essay, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points) 54.60% 54.50% 37.20% 33.20% 满足好奇心 促进观察力 强身健体 增强亲子互动 某项关于儿童户外活动看法的调查",
+          "promptText": "48. Directions: Write an essay based on the chart below. In your essay, you should 1) describe and interpret the chart, and 2) give your comments. Write your answer in about 150 words on the ANSWER SHEET. (15 points)",
           "wordTargetMin": 140,
           "wordTargetMax": 170,
           "imageAssetPath": "assets/practice/kaoyan/images/english2_2026_writing_b.png",
-          "visualContext": "Write an essay based on the chart below. In your essay, you should\n1) describe and interpret the chart, and\n2) give your comments.\n54.60% 54.50%\n37.20% 33.20%\n满足好奇心 促进观察力 强身健体 增强亲子互动\n某项关于儿童户外活动看法的调查\n14",
+          "visualContext": "柱状图《某项关于儿童户外活动看法的调查》：满足好奇心54.60%，促进观察力54.50%，强身健体37.20%，增强亲子互动33.20%。",
           "maxScore": 15.0
         }
       ]

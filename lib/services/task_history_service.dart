@@ -1,7 +1,9 @@
-import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+
+import 'app_paths.dart';
+import 'json_state_file.dart';
 
 class TaskHistoryEntry {
   const TaskHistoryEntry({
@@ -94,44 +96,32 @@ class TaskHistoryService {
 
   final String? baseDir;
 
-  String get _directory =>
-      baseDir ??
-      p.join(
-        Platform.environment['APPDATA'] ?? Directory.current.path,
-        'English-learn',
-      );
+  String get _directory => AppPaths.resolveDataDirectory(override: baseDir);
 
   File get _file => File(p.join(_directory, 'task_history.json'));
+
+  late final JsonStateFile _state = JsonStateFile(_file.path);
 
   bool get _isTestDefault =>
       baseDir == null && Platform.environment.containsKey('FLUTTER_TEST');
 
   Future<List<TaskHistoryEntry>> load() async {
     if (_isTestDefault) return const [];
-    try {
-      if (!await _file.exists()) return const [];
-      final decoded = jsonDecode(await _file.readAsString(encoding: utf8));
-      if (decoded is! List) return const [];
-      final entries = <TaskHistoryEntry>[];
-      for (final item in decoded) {
-        final entry = TaskHistoryEntry.fromJson(item);
-        if (entry != null) entries.add(entry);
-      }
-      entries.sort((a, b) => b.startedAt.compareTo(a.startedAt));
-      return List<TaskHistoryEntry>.unmodifiable(entries.take(50));
-    } catch (_) {
-      return const [];
+    final decoded = await _state.read();
+    if (decoded is! List) return const [];
+    final entries = <TaskHistoryEntry>[];
+    for (final item in decoded) {
+      final entry = TaskHistoryEntry.fromJson(item);
+      if (entry != null) entries.add(entry);
     }
+    entries.sort((a, b) => b.startedAt.compareTo(a.startedAt));
+    return List<TaskHistoryEntry>.unmodifiable(entries.take(50));
   }
 
   Future<void> save(List<TaskHistoryEntry> entries) async {
     if (_isTestDefault) return;
-    await _file.parent.create(recursive: true);
-    await _file.writeAsString(
-      const JsonEncoder.withIndent('  ')
-          .convert(entries.take(50).map((entry) => entry.toJson()).toList()),
-      encoding: utf8,
-      flush: true,
+    await _state.write(
+      entries.take(50).map((entry) => entry.toJson()).toList(growable: false),
     );
   }
 }

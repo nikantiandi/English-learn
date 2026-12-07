@@ -8,30 +8,33 @@ import '../domain/models.dart';
 class ReadingMarkdownExporter {
   const ReadingMarkdownExporter();
 
-  Future<void> save({
+  Future<bool> save({
     required List<SavedWordEntry> words,
     required List<SavedAnnotationEntry> annotations,
     String? articleId,
     String? articleTitle,
+    SavedWordSourceType? sourceFilter,
   }) async {
     final location = await getSaveLocation(
-      suggestedName: '${_safeFileName(articleTitle ?? '阅读积累本')}.md',
+      suggestedName: '${_safeFileName(articleTitle ?? '学习积累本')}.md',
       acceptedTypeGroups: const [
         XTypeGroup(label: 'Markdown 文件', extensions: ['md']),
       ],
     );
-    if (location == null) return;
+    if (location == null) return false;
     await File(location.path).writeAsString(
       buildMarkdown(
         words: words,
         annotations: annotations,
         articleId: articleId,
         articleTitle: articleTitle,
+        sourceFilter: sourceFilter,
         exportedAt: DateTime.now(),
       ),
       encoding: utf8,
       flush: true,
     );
+    return true;
   }
 
   static String buildMarkdown({
@@ -39,20 +42,29 @@ class ReadingMarkdownExporter {
     required List<SavedAnnotationEntry> annotations,
     String? articleId,
     String? articleTitle,
+    SavedWordSourceType? sourceFilter,
     required DateTime exportedAt,
   }) {
+    final scopeLabel = articleTitle ??
+        (sourceFilter == null ? '全部来源' : sourceFilter.label);
     final buffer = StringBuffer()
-      ..writeln('# 阅读积累本')
+      ..writeln('# 学习积累本')
       ..writeln()
       ..writeln('- 导出时间：${exportedAt.toIso8601String()}')
-      ..writeln('- 范围：${articleTitle ?? '全部文章'}');
-    final filteredWords = articleId == null
-        ? words
-        : words
-              .where((entry) => entry.article.article.id == articleId)
-              .toList();
+      ..writeln('- 范围：$scopeLabel');
+    final filteredWords = words.where((entry) {
+      if (sourceFilter != null && entry.sourceType != sourceFilter) {
+        return false;
+      }
+      if (articleId != null) {
+        return entry.article?.article.id == articleId;
+      }
+      return true;
+    }).toList();
     final filteredAnnotations = articleId == null
-        ? annotations
+        ? (sourceFilter == null || sourceFilter == SavedWordSourceType.reading
+            ? annotations
+            : const <SavedAnnotationEntry>[])
         : annotations
               .where((entry) => entry.article.article.id == articleId)
               .toList();
@@ -66,9 +78,17 @@ class ReadingMarkdownExporter {
     } else {
       for (final entry in filteredWords) {
         final word = entry.word;
+        final location = switch (entry.sourceType) {
+          SavedWordSourceType.reading =>
+            '${_oneLine(entry.sourceTitle)} · 第 ${word.paragraphIndex + 1} 段',
+          SavedWordSourceType.listening =>
+            '${_oneLine(entry.sourceTitle)} · 第 ${word.paragraphIndex + 1} 句',
+          SavedWordSourceType.practice => _oneLine(entry.sourceTitle),
+        };
         buffer
           ..writeln('### ${word.lemma}')
           ..writeln()
+          ..writeln('- 来源：${entry.sourceType.label}')
           ..writeln('- 音标：${word.pronunciation ?? '—'}')
           ..writeln('- 释义：${_oneLine(word.definition)}');
         if (word.contextMeaning?.trim().isNotEmpty == true) {
@@ -78,13 +98,17 @@ class ReadingMarkdownExporter {
           buffer.writeln('- 笔记：${_oneLine(word.note!)}');
         }
         buffer
-          ..writeln(
-            '- 出处：${_oneLine(entry.article.article.title)} · 第 ${word.paragraphIndex + 1} 段',
-          )
-          ..writeln('- 跨文章出现：${entry.occurrenceCount} 篇')
-          ..writeln()
-          ..writeln('> ${_oneLine(word.sentence)}')
-          ..writeln();
+          ..writeln('- 出处：$location')
+          ..writeln('- 累计出现：${entry.occurrenceCount} 次');
+        if (word.sentence.trim().isNotEmpty) {
+          buffer
+            ..writeln()
+            ..writeln('> ${_oneLine(word.sentence)}');
+          if (word.sentenceTranslation?.trim().isNotEmpty == true) {
+            buffer.writeln('> ${_oneLine(word.sentenceTranslation!)}');
+          }
+        }
+        buffer.writeln();
       }
     }
 

@@ -2029,12 +2029,46 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
   late final GeneratedColumn<String> articleId = GeneratedColumn<String>(
     'article_id',
     aliasedName,
-    false,
+    true,
     type: DriftSqlType.string,
-    requiredDuringInsert: true,
+    requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
       'REFERENCES reading_articles (id) ON DELETE CASCADE',
     ),
+  );
+  static const VerificationMeta _sourceTypeMeta = const VerificationMeta(
+    'sourceType',
+  );
+  @override
+  late final GeneratedColumn<String> sourceType = GeneratedColumn<String>(
+    'source_type',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('reading'),
+  );
+  static const VerificationMeta _sourceIdMeta = const VerificationMeta(
+    'sourceId',
+  );
+  @override
+  late final GeneratedColumn<String> sourceId = GeneratedColumn<String>(
+    'source_id',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _sourceTitleMeta = const VerificationMeta(
+    'sourceTitle',
+  );
+  @override
+  late final GeneratedColumn<String> sourceTitle = GeneratedColumn<String>(
+    'source_title',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
   );
   static const VerificationMeta _wordIdMeta = const VerificationMeta('wordId');
   @override
@@ -2107,6 +2141,17 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _sentenceTranslationMeta =
+      const VerificationMeta('sentenceTranslation');
+  @override
+  late final GeneratedColumn<String> sentenceTranslation =
+      GeneratedColumn<String>(
+        'sentence_translation',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
   static const VerificationMeta _paragraphIndexMeta = const VerificationMeta(
     'paragraphIndex',
   );
@@ -2133,6 +2178,9 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
   List<GeneratedColumn> get $columns => [
     id,
     articleId,
+    sourceType,
+    sourceId,
+    sourceTitle,
     wordId,
     lemma,
     definition,
@@ -2140,6 +2188,7 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     contextMeaning,
     note,
     sentence,
+    sentenceTranslation,
     paragraphIndex,
     createdAt,
   ];
@@ -2165,8 +2214,27 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
         _articleIdMeta,
         articleId.isAcceptableOrUnknown(data['article_id']!, _articleIdMeta),
       );
-    } else if (isInserting) {
-      context.missing(_articleIdMeta);
+    }
+    if (data.containsKey('source_type')) {
+      context.handle(
+        _sourceTypeMeta,
+        sourceType.isAcceptableOrUnknown(data['source_type']!, _sourceTypeMeta),
+      );
+    }
+    if (data.containsKey('source_id')) {
+      context.handle(
+        _sourceIdMeta,
+        sourceId.isAcceptableOrUnknown(data['source_id']!, _sourceIdMeta),
+      );
+    }
+    if (data.containsKey('source_title')) {
+      context.handle(
+        _sourceTitleMeta,
+        sourceTitle.isAcceptableOrUnknown(
+          data['source_title']!,
+          _sourceTitleMeta,
+        ),
+      );
     }
     if (data.containsKey('word_id')) {
       context.handle(
@@ -2222,6 +2290,15 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     } else if (isInserting) {
       context.missing(_sentenceMeta);
     }
+    if (data.containsKey('sentence_translation')) {
+      context.handle(
+        _sentenceTranslationMeta,
+        sentenceTranslation.isAcceptableOrUnknown(
+          data['sentence_translation']!,
+          _sentenceTranslationMeta,
+        ),
+      );
+    }
     if (data.containsKey('paragraph_index')) {
       context.handle(
         _paragraphIndexMeta,
@@ -2257,7 +2334,19 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
       articleId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}article_id'],
+      ),
+      sourceType: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_type'],
       )!,
+      sourceId: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_id'],
+      ),
+      sourceTitle: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source_title'],
+      ),
       wordId: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}word_id'],
@@ -2286,6 +2375,10 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
         DriftSqlType.string,
         data['${effectivePrefix}sentence'],
       )!,
+      sentenceTranslation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}sentence_translation'],
+      ),
       paragraphIndex: attachedDatabase.typeMapping.read(
         DriftSqlType.int,
         data['${effectivePrefix}paragraph_index'],
@@ -2306,7 +2399,10 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
 class ReadingSavedWord extends DataClass
     implements Insertable<ReadingSavedWord> {
   final String id;
-  final String articleId;
+  final String? articleId;
+  final String sourceType;
+  final String? sourceId;
+  final String? sourceTitle;
   final String? wordId;
   final String lemma;
   final String definition;
@@ -2314,11 +2410,15 @@ class ReadingSavedWord extends DataClass
   final String? contextMeaning;
   final String? note;
   final String sentence;
+  final String? sentenceTranslation;
   final int paragraphIndex;
   final String createdAt;
   const ReadingSavedWord({
     required this.id,
-    required this.articleId,
+    this.articleId,
+    required this.sourceType,
+    this.sourceId,
+    this.sourceTitle,
     this.wordId,
     required this.lemma,
     required this.definition,
@@ -2326,6 +2426,7 @@ class ReadingSavedWord extends DataClass
     this.contextMeaning,
     this.note,
     required this.sentence,
+    this.sentenceTranslation,
     required this.paragraphIndex,
     required this.createdAt,
   });
@@ -2333,7 +2434,16 @@ class ReadingSavedWord extends DataClass
   Map<String, Expression> toColumns(bool nullToAbsent) {
     final map = <String, Expression>{};
     map['id'] = Variable<String>(id);
-    map['article_id'] = Variable<String>(articleId);
+    if (!nullToAbsent || articleId != null) {
+      map['article_id'] = Variable<String>(articleId);
+    }
+    map['source_type'] = Variable<String>(sourceType);
+    if (!nullToAbsent || sourceId != null) {
+      map['source_id'] = Variable<String>(sourceId);
+    }
+    if (!nullToAbsent || sourceTitle != null) {
+      map['source_title'] = Variable<String>(sourceTitle);
+    }
     if (!nullToAbsent || wordId != null) {
       map['word_id'] = Variable<String>(wordId);
     }
@@ -2349,6 +2459,9 @@ class ReadingSavedWord extends DataClass
       map['note'] = Variable<String>(note);
     }
     map['sentence'] = Variable<String>(sentence);
+    if (!nullToAbsent || sentenceTranslation != null) {
+      map['sentence_translation'] = Variable<String>(sentenceTranslation);
+    }
     map['paragraph_index'] = Variable<int>(paragraphIndex);
     map['created_at'] = Variable<String>(createdAt);
     return map;
@@ -2357,7 +2470,16 @@ class ReadingSavedWord extends DataClass
   ReadingSavedWordsCompanion toCompanion(bool nullToAbsent) {
     return ReadingSavedWordsCompanion(
       id: Value(id),
-      articleId: Value(articleId),
+      articleId: articleId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(articleId),
+      sourceType: Value(sourceType),
+      sourceId: sourceId == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceId),
+      sourceTitle: sourceTitle == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sourceTitle),
       wordId: wordId == null && nullToAbsent
           ? const Value.absent()
           : Value(wordId),
@@ -2371,6 +2493,9 @@ class ReadingSavedWord extends DataClass
           : Value(contextMeaning),
       note: note == null && nullToAbsent ? const Value.absent() : Value(note),
       sentence: Value(sentence),
+      sentenceTranslation: sentenceTranslation == null && nullToAbsent
+          ? const Value.absent()
+          : Value(sentenceTranslation),
       paragraphIndex: Value(paragraphIndex),
       createdAt: Value(createdAt),
     );
@@ -2383,7 +2508,10 @@ class ReadingSavedWord extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return ReadingSavedWord(
       id: serializer.fromJson<String>(json['id']),
-      articleId: serializer.fromJson<String>(json['articleId']),
+      articleId: serializer.fromJson<String?>(json['articleId']),
+      sourceType: serializer.fromJson<String>(json['sourceType']),
+      sourceId: serializer.fromJson<String?>(json['sourceId']),
+      sourceTitle: serializer.fromJson<String?>(json['sourceTitle']),
       wordId: serializer.fromJson<String?>(json['wordId']),
       lemma: serializer.fromJson<String>(json['lemma']),
       definition: serializer.fromJson<String>(json['definition']),
@@ -2391,6 +2519,9 @@ class ReadingSavedWord extends DataClass
       contextMeaning: serializer.fromJson<String?>(json['contextMeaning']),
       note: serializer.fromJson<String?>(json['note']),
       sentence: serializer.fromJson<String>(json['sentence']),
+      sentenceTranslation: serializer.fromJson<String?>(
+        json['sentenceTranslation'],
+      ),
       paragraphIndex: serializer.fromJson<int>(json['paragraphIndex']),
       createdAt: serializer.fromJson<String>(json['createdAt']),
     );
@@ -2400,7 +2531,10 @@ class ReadingSavedWord extends DataClass
     serializer ??= driftRuntimeOptions.defaultSerializer;
     return <String, dynamic>{
       'id': serializer.toJson<String>(id),
-      'articleId': serializer.toJson<String>(articleId),
+      'articleId': serializer.toJson<String?>(articleId),
+      'sourceType': serializer.toJson<String>(sourceType),
+      'sourceId': serializer.toJson<String?>(sourceId),
+      'sourceTitle': serializer.toJson<String?>(sourceTitle),
       'wordId': serializer.toJson<String?>(wordId),
       'lemma': serializer.toJson<String>(lemma),
       'definition': serializer.toJson<String>(definition),
@@ -2408,6 +2542,7 @@ class ReadingSavedWord extends DataClass
       'contextMeaning': serializer.toJson<String?>(contextMeaning),
       'note': serializer.toJson<String?>(note),
       'sentence': serializer.toJson<String>(sentence),
+      'sentenceTranslation': serializer.toJson<String?>(sentenceTranslation),
       'paragraphIndex': serializer.toJson<int>(paragraphIndex),
       'createdAt': serializer.toJson<String>(createdAt),
     };
@@ -2415,7 +2550,10 @@ class ReadingSavedWord extends DataClass
 
   ReadingSavedWord copyWith({
     String? id,
-    String? articleId,
+    Value<String?> articleId = const Value.absent(),
+    String? sourceType,
+    Value<String?> sourceId = const Value.absent(),
+    Value<String?> sourceTitle = const Value.absent(),
     Value<String?> wordId = const Value.absent(),
     String? lemma,
     String? definition,
@@ -2423,11 +2561,15 @@ class ReadingSavedWord extends DataClass
     Value<String?> contextMeaning = const Value.absent(),
     Value<String?> note = const Value.absent(),
     String? sentence,
+    Value<String?> sentenceTranslation = const Value.absent(),
     int? paragraphIndex,
     String? createdAt,
   }) => ReadingSavedWord(
     id: id ?? this.id,
-    articleId: articleId ?? this.articleId,
+    articleId: articleId.present ? articleId.value : this.articleId,
+    sourceType: sourceType ?? this.sourceType,
+    sourceId: sourceId.present ? sourceId.value : this.sourceId,
+    sourceTitle: sourceTitle.present ? sourceTitle.value : this.sourceTitle,
     wordId: wordId.present ? wordId.value : this.wordId,
     lemma: lemma ?? this.lemma,
     definition: definition ?? this.definition,
@@ -2439,6 +2581,9 @@ class ReadingSavedWord extends DataClass
         : this.contextMeaning,
     note: note.present ? note.value : this.note,
     sentence: sentence ?? this.sentence,
+    sentenceTranslation: sentenceTranslation.present
+        ? sentenceTranslation.value
+        : this.sentenceTranslation,
     paragraphIndex: paragraphIndex ?? this.paragraphIndex,
     createdAt: createdAt ?? this.createdAt,
   );
@@ -2446,6 +2591,13 @@ class ReadingSavedWord extends DataClass
     return ReadingSavedWord(
       id: data.id.present ? data.id.value : this.id,
       articleId: data.articleId.present ? data.articleId.value : this.articleId,
+      sourceType: data.sourceType.present
+          ? data.sourceType.value
+          : this.sourceType,
+      sourceId: data.sourceId.present ? data.sourceId.value : this.sourceId,
+      sourceTitle: data.sourceTitle.present
+          ? data.sourceTitle.value
+          : this.sourceTitle,
       wordId: data.wordId.present ? data.wordId.value : this.wordId,
       lemma: data.lemma.present ? data.lemma.value : this.lemma,
       definition: data.definition.present
@@ -2459,6 +2611,9 @@ class ReadingSavedWord extends DataClass
           : this.contextMeaning,
       note: data.note.present ? data.note.value : this.note,
       sentence: data.sentence.present ? data.sentence.value : this.sentence,
+      sentenceTranslation: data.sentenceTranslation.present
+          ? data.sentenceTranslation.value
+          : this.sentenceTranslation,
       paragraphIndex: data.paragraphIndex.present
           ? data.paragraphIndex.value
           : this.paragraphIndex,
@@ -2471,6 +2626,9 @@ class ReadingSavedWord extends DataClass
     return (StringBuffer('ReadingSavedWord(')
           ..write('id: $id, ')
           ..write('articleId: $articleId, ')
+          ..write('sourceType: $sourceType, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceTitle: $sourceTitle, ')
           ..write('wordId: $wordId, ')
           ..write('lemma: $lemma, ')
           ..write('definition: $definition, ')
@@ -2478,6 +2636,7 @@ class ReadingSavedWord extends DataClass
           ..write('contextMeaning: $contextMeaning, ')
           ..write('note: $note, ')
           ..write('sentence: $sentence, ')
+          ..write('sentenceTranslation: $sentenceTranslation, ')
           ..write('paragraphIndex: $paragraphIndex, ')
           ..write('createdAt: $createdAt')
           ..write(')'))
@@ -2488,6 +2647,9 @@ class ReadingSavedWord extends DataClass
   int get hashCode => Object.hash(
     id,
     articleId,
+    sourceType,
+    sourceId,
+    sourceTitle,
     wordId,
     lemma,
     definition,
@@ -2495,6 +2657,7 @@ class ReadingSavedWord extends DataClass
     contextMeaning,
     note,
     sentence,
+    sentenceTranslation,
     paragraphIndex,
     createdAt,
   );
@@ -2504,6 +2667,9 @@ class ReadingSavedWord extends DataClass
       (other is ReadingSavedWord &&
           other.id == this.id &&
           other.articleId == this.articleId &&
+          other.sourceType == this.sourceType &&
+          other.sourceId == this.sourceId &&
+          other.sourceTitle == this.sourceTitle &&
           other.wordId == this.wordId &&
           other.lemma == this.lemma &&
           other.definition == this.definition &&
@@ -2511,13 +2677,17 @@ class ReadingSavedWord extends DataClass
           other.contextMeaning == this.contextMeaning &&
           other.note == this.note &&
           other.sentence == this.sentence &&
+          other.sentenceTranslation == this.sentenceTranslation &&
           other.paragraphIndex == this.paragraphIndex &&
           other.createdAt == this.createdAt);
 }
 
 class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
   final Value<String> id;
-  final Value<String> articleId;
+  final Value<String?> articleId;
+  final Value<String> sourceType;
+  final Value<String?> sourceId;
+  final Value<String?> sourceTitle;
   final Value<String?> wordId;
   final Value<String> lemma;
   final Value<String> definition;
@@ -2525,12 +2695,16 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
   final Value<String?> contextMeaning;
   final Value<String?> note;
   final Value<String> sentence;
+  final Value<String?> sentenceTranslation;
   final Value<int> paragraphIndex;
   final Value<String> createdAt;
   final Value<int> rowid;
   const ReadingSavedWordsCompanion({
     this.id = const Value.absent(),
     this.articleId = const Value.absent(),
+    this.sourceType = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.sourceTitle = const Value.absent(),
     this.wordId = const Value.absent(),
     this.lemma = const Value.absent(),
     this.definition = const Value.absent(),
@@ -2538,13 +2712,17 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     this.contextMeaning = const Value.absent(),
     this.note = const Value.absent(),
     this.sentence = const Value.absent(),
+    this.sentenceTranslation = const Value.absent(),
     this.paragraphIndex = const Value.absent(),
     this.createdAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ReadingSavedWordsCompanion.insert({
     required String id,
-    required String articleId,
+    this.articleId = const Value.absent(),
+    this.sourceType = const Value.absent(),
+    this.sourceId = const Value.absent(),
+    this.sourceTitle = const Value.absent(),
     this.wordId = const Value.absent(),
     required String lemma,
     required String definition,
@@ -2552,11 +2730,11 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     this.contextMeaning = const Value.absent(),
     this.note = const Value.absent(),
     required String sentence,
+    this.sentenceTranslation = const Value.absent(),
     required int paragraphIndex,
     required String createdAt,
     this.rowid = const Value.absent(),
   }) : id = Value(id),
-       articleId = Value(articleId),
        lemma = Value(lemma),
        definition = Value(definition),
        sentence = Value(sentence),
@@ -2565,6 +2743,9 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
   static Insertable<ReadingSavedWord> custom({
     Expression<String>? id,
     Expression<String>? articleId,
+    Expression<String>? sourceType,
+    Expression<String>? sourceId,
+    Expression<String>? sourceTitle,
     Expression<String>? wordId,
     Expression<String>? lemma,
     Expression<String>? definition,
@@ -2572,6 +2753,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     Expression<String>? contextMeaning,
     Expression<String>? note,
     Expression<String>? sentence,
+    Expression<String>? sentenceTranslation,
     Expression<int>? paragraphIndex,
     Expression<String>? createdAt,
     Expression<int>? rowid,
@@ -2579,6 +2761,9 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     return RawValuesInsertable({
       if (id != null) 'id': id,
       if (articleId != null) 'article_id': articleId,
+      if (sourceType != null) 'source_type': sourceType,
+      if (sourceId != null) 'source_id': sourceId,
+      if (sourceTitle != null) 'source_title': sourceTitle,
       if (wordId != null) 'word_id': wordId,
       if (lemma != null) 'lemma': lemma,
       if (definition != null) 'definition': definition,
@@ -2586,6 +2771,8 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
       if (contextMeaning != null) 'context_meaning': contextMeaning,
       if (note != null) 'note': note,
       if (sentence != null) 'sentence': sentence,
+      if (sentenceTranslation != null)
+        'sentence_translation': sentenceTranslation,
       if (paragraphIndex != null) 'paragraph_index': paragraphIndex,
       if (createdAt != null) 'created_at': createdAt,
       if (rowid != null) 'rowid': rowid,
@@ -2594,7 +2781,10 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
 
   ReadingSavedWordsCompanion copyWith({
     Value<String>? id,
-    Value<String>? articleId,
+    Value<String?>? articleId,
+    Value<String>? sourceType,
+    Value<String?>? sourceId,
+    Value<String?>? sourceTitle,
     Value<String?>? wordId,
     Value<String>? lemma,
     Value<String>? definition,
@@ -2602,6 +2792,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     Value<String?>? contextMeaning,
     Value<String?>? note,
     Value<String>? sentence,
+    Value<String?>? sentenceTranslation,
     Value<int>? paragraphIndex,
     Value<String>? createdAt,
     Value<int>? rowid,
@@ -2609,6 +2800,9 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     return ReadingSavedWordsCompanion(
       id: id ?? this.id,
       articleId: articleId ?? this.articleId,
+      sourceType: sourceType ?? this.sourceType,
+      sourceId: sourceId ?? this.sourceId,
+      sourceTitle: sourceTitle ?? this.sourceTitle,
       wordId: wordId ?? this.wordId,
       lemma: lemma ?? this.lemma,
       definition: definition ?? this.definition,
@@ -2616,6 +2810,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
       contextMeaning: contextMeaning ?? this.contextMeaning,
       note: note ?? this.note,
       sentence: sentence ?? this.sentence,
+      sentenceTranslation: sentenceTranslation ?? this.sentenceTranslation,
       paragraphIndex: paragraphIndex ?? this.paragraphIndex,
       createdAt: createdAt ?? this.createdAt,
       rowid: rowid ?? this.rowid,
@@ -2630,6 +2825,15 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     }
     if (articleId.present) {
       map['article_id'] = Variable<String>(articleId.value);
+    }
+    if (sourceType.present) {
+      map['source_type'] = Variable<String>(sourceType.value);
+    }
+    if (sourceId.present) {
+      map['source_id'] = Variable<String>(sourceId.value);
+    }
+    if (sourceTitle.present) {
+      map['source_title'] = Variable<String>(sourceTitle.value);
     }
     if (wordId.present) {
       map['word_id'] = Variable<String>(wordId.value);
@@ -2652,6 +2856,9 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     if (sentence.present) {
       map['sentence'] = Variable<String>(sentence.value);
     }
+    if (sentenceTranslation.present) {
+      map['sentence_translation'] = Variable<String>(sentenceTranslation.value);
+    }
     if (paragraphIndex.present) {
       map['paragraph_index'] = Variable<int>(paragraphIndex.value);
     }
@@ -2669,6 +2876,9 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     return (StringBuffer('ReadingSavedWordsCompanion(')
           ..write('id: $id, ')
           ..write('articleId: $articleId, ')
+          ..write('sourceType: $sourceType, ')
+          ..write('sourceId: $sourceId, ')
+          ..write('sourceTitle: $sourceTitle, ')
           ..write('wordId: $wordId, ')
           ..write('lemma: $lemma, ')
           ..write('definition: $definition, ')
@@ -2676,6 +2886,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
           ..write('contextMeaning: $contextMeaning, ')
           ..write('note: $note, ')
           ..write('sentence: $sentence, ')
+          ..write('sentenceTranslation: $sentenceTranslation, ')
           ..write('paragraphIndex: $paragraphIndex, ')
           ..write('createdAt: $createdAt, ')
           ..write('rowid: $rowid')
@@ -5704,7 +5915,10 @@ typedef $$ReadingAnnotationsTableProcessedTableManager =
 typedef $$ReadingSavedWordsTableCreateCompanionBuilder =
     ReadingSavedWordsCompanion Function({
       required String id,
-      required String articleId,
+      Value<String?> articleId,
+      Value<String> sourceType,
+      Value<String?> sourceId,
+      Value<String?> sourceTitle,
       Value<String?> wordId,
       required String lemma,
       required String definition,
@@ -5712,6 +5926,7 @@ typedef $$ReadingSavedWordsTableCreateCompanionBuilder =
       Value<String?> contextMeaning,
       Value<String?> note,
       required String sentence,
+      Value<String?> sentenceTranslation,
       required int paragraphIndex,
       required String createdAt,
       Value<int> rowid,
@@ -5719,7 +5934,10 @@ typedef $$ReadingSavedWordsTableCreateCompanionBuilder =
 typedef $$ReadingSavedWordsTableUpdateCompanionBuilder =
     ReadingSavedWordsCompanion Function({
       Value<String> id,
-      Value<String> articleId,
+      Value<String?> articleId,
+      Value<String> sourceType,
+      Value<String?> sourceId,
+      Value<String?> sourceTitle,
       Value<String?> wordId,
       Value<String> lemma,
       Value<String> definition,
@@ -5727,6 +5945,7 @@ typedef $$ReadingSavedWordsTableUpdateCompanionBuilder =
       Value<String?> contextMeaning,
       Value<String?> note,
       Value<String> sentence,
+      Value<String?> sentenceTranslation,
       Value<int> paragraphIndex,
       Value<String> createdAt,
       Value<int> rowid,
@@ -5749,9 +5968,9 @@ final class $$ReadingSavedWordsTableReferences
       .readingArticles
       .createAlias('reading_saved_words__article_id__reading_articles__id');
 
-  $$ReadingArticlesTableProcessedTableManager get articleId {
-    final $_column = $_itemColumn<String>('article_id')!;
-
+  $$ReadingArticlesTableProcessedTableManager? get articleId {
+    final $_column = $_itemColumn<String>('article_id');
+    if ($_column == null) return null;
     final manager = $$ReadingArticlesTableTableManager(
       $_db,
       $_db.readingArticles,
@@ -5775,6 +5994,21 @@ class $$ReadingSavedWordsTableFilterComposer
   });
   ColumnFilters<String> get id => $composableBuilder(
     column: $table.id,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sourceTitle => $composableBuilder(
+    column: $table.sourceTitle,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5810,6 +6044,11 @@ class $$ReadingSavedWordsTableFilterComposer
 
   ColumnFilters<String> get sentence => $composableBuilder(
     column: $table.sentence,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get sentenceTranslation => $composableBuilder(
+    column: $table.sentenceTranslation,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -5861,6 +6100,21 @@ class $$ReadingSavedWordsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceId => $composableBuilder(
+    column: $table.sourceId,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sourceTitle => $composableBuilder(
+    column: $table.sourceTitle,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get wordId => $composableBuilder(
     column: $table.wordId,
     builder: (column) => ColumnOrderings(column),
@@ -5893,6 +6147,11 @@ class $$ReadingSavedWordsTableOrderingComposer
 
   ColumnOrderings<String> get sentence => $composableBuilder(
     column: $table.sentence,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get sentenceTranslation => $composableBuilder(
+    column: $table.sentenceTranslation,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -5942,6 +6201,19 @@ class $$ReadingSavedWordsTableAnnotationComposer
   GeneratedColumn<String> get id =>
       $composableBuilder(column: $table.id, builder: (column) => column);
 
+  GeneratedColumn<String> get sourceType => $composableBuilder(
+    column: $table.sourceType,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get sourceId =>
+      $composableBuilder(column: $table.sourceId, builder: (column) => column);
+
+  GeneratedColumn<String> get sourceTitle => $composableBuilder(
+    column: $table.sourceTitle,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get wordId =>
       $composableBuilder(column: $table.wordId, builder: (column) => column);
 
@@ -5968,6 +6240,11 @@ class $$ReadingSavedWordsTableAnnotationComposer
 
   GeneratedColumn<String> get sentence =>
       $composableBuilder(column: $table.sentence, builder: (column) => column);
+
+  GeneratedColumn<String> get sentenceTranslation => $composableBuilder(
+    column: $table.sentenceTranslation,
+    builder: (column) => column,
+  );
 
   GeneratedColumn<int> get paragraphIndex => $composableBuilder(
     column: $table.paragraphIndex,
@@ -6035,7 +6312,10 @@ class $$ReadingSavedWordsTableTableManager
           updateCompanionCallback:
               ({
                 Value<String> id = const Value.absent(),
-                Value<String> articleId = const Value.absent(),
+                Value<String?> articleId = const Value.absent(),
+                Value<String> sourceType = const Value.absent(),
+                Value<String?> sourceId = const Value.absent(),
+                Value<String?> sourceTitle = const Value.absent(),
                 Value<String?> wordId = const Value.absent(),
                 Value<String> lemma = const Value.absent(),
                 Value<String> definition = const Value.absent(),
@@ -6043,12 +6323,16 @@ class $$ReadingSavedWordsTableTableManager
                 Value<String?> contextMeaning = const Value.absent(),
                 Value<String?> note = const Value.absent(),
                 Value<String> sentence = const Value.absent(),
+                Value<String?> sentenceTranslation = const Value.absent(),
                 Value<int> paragraphIndex = const Value.absent(),
                 Value<String> createdAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
               }) => ReadingSavedWordsCompanion(
                 id: id,
                 articleId: articleId,
+                sourceType: sourceType,
+                sourceId: sourceId,
+                sourceTitle: sourceTitle,
                 wordId: wordId,
                 lemma: lemma,
                 definition: definition,
@@ -6056,6 +6340,7 @@ class $$ReadingSavedWordsTableTableManager
                 contextMeaning: contextMeaning,
                 note: note,
                 sentence: sentence,
+                sentenceTranslation: sentenceTranslation,
                 paragraphIndex: paragraphIndex,
                 createdAt: createdAt,
                 rowid: rowid,
@@ -6063,7 +6348,10 @@ class $$ReadingSavedWordsTableTableManager
           createCompanionCallback:
               ({
                 required String id,
-                required String articleId,
+                Value<String?> articleId = const Value.absent(),
+                Value<String> sourceType = const Value.absent(),
+                Value<String?> sourceId = const Value.absent(),
+                Value<String?> sourceTitle = const Value.absent(),
                 Value<String?> wordId = const Value.absent(),
                 required String lemma,
                 required String definition,
@@ -6071,12 +6359,16 @@ class $$ReadingSavedWordsTableTableManager
                 Value<String?> contextMeaning = const Value.absent(),
                 Value<String?> note = const Value.absent(),
                 required String sentence,
+                Value<String?> sentenceTranslation = const Value.absent(),
                 required int paragraphIndex,
                 required String createdAt,
                 Value<int> rowid = const Value.absent(),
               }) => ReadingSavedWordsCompanion.insert(
                 id: id,
                 articleId: articleId,
+                sourceType: sourceType,
+                sourceId: sourceId,
+                sourceTitle: sourceTitle,
                 wordId: wordId,
                 lemma: lemma,
                 definition: definition,
@@ -6084,6 +6376,7 @@ class $$ReadingSavedWordsTableTableManager
                 contextMeaning: contextMeaning,
                 note: note,
                 sentence: sentence,
+                sentenceTranslation: sentenceTranslation,
                 paragraphIndex: paragraphIndex,
                 createdAt: createdAt,
                 rowid: rowid,

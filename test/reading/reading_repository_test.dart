@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:bilisub_studio/reading/data/database.dart'
     hide ReadingArticle, ReadingAnnotation, ReadingCustomFeed;
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
@@ -376,5 +378,70 @@ void main() {
 
     await repository.deleteCustomFeed(feed.id);
     expect(await repository.listCustomFeeds(), isEmpty);
+  });
+
+  test('backup import rejects invalid ISO dates and wraps SQLite errors cleanly', () async {
+    final badDatePayload = jsonEncode({
+      'format': ReadingBackupDocument.format,
+      'version': ReadingBackupDocument.version,
+      'exportedAt': DateTime.utc(2026, 12, 1).toIso8601String(),
+      'articles': [
+        {
+          'id': 'a1',
+          'title': 'Title',
+          'content': 'Body text',
+          'sourceType': 'txt',
+          'wordCount': 2,
+          'createdAt': 'not-a-date',
+          'updatedAt': DateTime.utc(2026, 12, 1).toIso8601String(),
+        },
+      ],
+      'progress': const [],
+      'annotations': const [],
+      'savedWords': const [],
+      'dailyStats': const [],
+      'aiCache': const [],
+      'settings': const [],
+      'customFeeds': const [],
+    });
+
+    await expectLater(
+      repository.importAllData(badDatePayload),
+      throwsA(isA<ReadingBackupException>()),
+    );
+
+    final fkViolationPayload = jsonEncode({
+      'format': ReadingBackupDocument.format,
+      'version': ReadingBackupDocument.version,
+      'exportedAt': DateTime.utc(2026, 12, 1).toIso8601String(),
+      'articles': const [],
+      'progress': [
+        {
+          'articleId': 'missing-article',
+          'paragraphIndex': 0,
+          'percent': 0.5,
+          'updatedAt': DateTime.utc(2026, 12, 1).toIso8601String(),
+        },
+      ],
+      'annotations': const [],
+      'savedWords': const [],
+      'dailyStats': const [],
+      'aiCache': const [],
+      'settings': const [],
+      'customFeeds': const [],
+    });
+
+    await expectLater(
+      repository.importAllData(fkViolationPayload),
+      throwsA(isA<ReadingBackupException>()),
+    );
+
+    // 验证 getCachedAiBatch 超过 400 个 key 时分批查询正常
+    await repository.cacheAi('translate', 'p0', '译文0');
+    await repository.cacheAi('translate', 'p450', '译文450');
+    final keys = [for (var i = 0; i < 460; i++) 'p$i'];
+    final batch = await repository.getCachedAiBatch('translate', keys);
+    expect(batch['p0'], '译文0');
+    expect(batch['p450'], '译文450');
   });
 }

@@ -583,7 +583,7 @@ class PracticeSettings {
     this.lookupInReviewMode = true,
   });
 
-  static const String defaultSourcePdfDir = r'D:\5E\历年考研英语真题';
+  static const String defaultSourcePdfDir = '';
 
   final String sourcePdfDir;
   final ExamType defaultExamType;

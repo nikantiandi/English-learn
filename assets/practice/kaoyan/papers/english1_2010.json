@@ -1217,7 +1217,7 @@
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2010_writing_b.png",
-          "visualContext": "Write an essay of 160-200 words based on the following drawing. In your essay,\nyou should\n1) describe the drawing briefly,\n2) explain its intended meaning, and\n3) give your comments.\n- 14 -",
+          "visualContext": null,
           "maxScore": 20.0
         }
       ]

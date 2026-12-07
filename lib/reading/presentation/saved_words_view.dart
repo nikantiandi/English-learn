@@ -12,11 +12,13 @@ class SavedWordsView extends StatefulWidget {
   const SavedWordsView({
     super.key,
     required this.onOpenContext,
+    this.onOpenExternalContext,
     this.markdownExporter = const ReadingMarkdownExporter(),
   });
 
   final void Function(ArticleListItem article, int paragraphIndex)
   onOpenContext;
+  final void Function(SavedWordEntry entry)? onOpenExternalContext;
   final ReadingMarkdownExporter markdownExporter;
 
   @override
@@ -26,6 +28,7 @@ class SavedWordsView extends StatefulWidget {
 class _SavedWordsViewState extends State<SavedWordsView> {
   final _searchController = TextEditingController();
   String? _articleId;
+  SavedWordSourceType? _sourceFilter;
   _NotebookSort _sort = _NotebookSort.recent;
   int _tabIndex = 0;
   bool _exporting = false;
@@ -42,7 +45,8 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     final query = _searchController.text.trim().toLowerCase();
     final articles = <String, String>{
       for (final entry in controller.savedWords)
-        entry.article.article.id: entry.article.article.title,
+        if (entry.article case final article?)
+          article.article.id: article.article.title,
       for (final entry in controller.savedAnnotations)
         entry.article.article.id: entry.article.article.title,
     };
@@ -53,6 +57,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
       controller.savedWords,
       query,
       effectiveArticleId,
+      _sourceFilter,
     );
     final annotations = _filterAnnotations(
       controller.savedAnnotations,
@@ -101,6 +106,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                           controller,
                           effectiveArticleId,
                           articles[effectiveArticleId],
+                          _tabIndex == 0 ? _sourceFilter : null,
                         ),
                   icon: _exporting
                       ? const SizedBox(
@@ -139,6 +145,35 @@ class _SavedWordsViewState extends State<SavedWordsView> {
               ],
             ),
             const SizedBox(height: 8),
+            if (_tabIndex == 0) ...[
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('saved-words-source-all'),
+                    label: const Text('全部来源'),
+                    selected: _sourceFilter == null,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _sourceFilter = null),
+                  ),
+                  for (final source in SavedWordSourceType.values)
+                    ChoiceChip(
+                      key: ValueKey('saved-words-source-${source.code}'),
+                      label: Text(source.label),
+                      selected: _sourceFilter == source,
+                      visualDensity: VisualDensity.compact,
+                      onSelected: (_) => setState(() {
+                        _sourceFilter = source;
+                        if (source != SavedWordSourceType.reading) {
+                          _articleId = null;
+                        }
+                      }),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+            ],
             Row(
               children: [
                 Expanded(
@@ -168,7 +203,12 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                           ),
                         ),
                     ],
-                    onChanged: (value) => setState(() => _articleId = value),
+                    onChanged:
+                        _tabIndex == 0 &&
+                            _sourceFilter != null &&
+                            _sourceFilter != SavedWordSourceType.reading
+                        ? null
+                        : (value) => setState(() => _articleId = value),
                   ),
                 ),
                 const SizedBox(width: 10),
@@ -190,7 +230,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                       if (_tabIndex == 0)
                         const DropdownMenuItem(
                           value: _NotebookSort.occurrence,
-                          child: Text('跨文章出现频次'),
+                          child: Text('累计出现频次'),
                         ),
                     ],
                     onChanged: (value) {
@@ -209,16 +249,27 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                     emptyTitle: words.isEmpty && controller.savedWords.isEmpty
                         ? '还没有收藏生词'
                         : '没有匹配的生词',
-                    emptyHint: '阅读时点击单词，选择「收藏到积累本」。',
+                    emptyHint: '在精听、阅读或考研练习中点击单词，即可收藏到统一积累本。',
                     entries: words,
-                    itemBuilder: (entry) => _SavedWordCard(
-                      entry: entry,
-                      onOpen: () => widget.onOpenContext(
-                        entry.article,
-                        entry.word.paragraphIndex,
-                      ),
-                      onDelete: () => controller.deleteSavedWord(entry.word.id),
-                    ),
+                    itemBuilder: (entry) {
+                      final wordEntry = entry as SavedWordEntry;
+                      return _SavedWordCard(
+                        entry: wordEntry,
+                        onOpen: () {
+                          final article = wordEntry.article;
+                          if (article != null) {
+                            widget.onOpenContext(
+                              article,
+                              wordEntry.word.paragraphIndex,
+                            );
+                          } else {
+                            widget.onOpenExternalContext?.call(wordEntry);
+                          }
+                        },
+                        onDelete: () =>
+                            controller.deleteSavedWord(wordEntry.word.id),
+                      );
+                    },
                   ),
                   _EntryList(
                     emptyTitle:
@@ -267,9 +318,13 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     List<SavedWordEntry> source,
     String query,
     String? articleId,
+    SavedWordSourceType? sourceFilter,
   ) {
     final items = source.where((entry) {
-      if (articleId != null && entry.article.article.id != articleId) {
+      if (sourceFilter != null && entry.sourceType != sourceFilter) {
+        return false;
+      }
+      if (articleId != null && entry.article?.article.id != articleId) {
         return false;
       }
       if (query.isEmpty) return true;
@@ -281,7 +336,9 @@ class _SavedWordsViewState extends State<SavedWordsView> {
         word.contextMeaning ?? '',
         word.note ?? '',
         word.sentence,
-        entry.article.article.title,
+        word.sentenceTranslation ?? '',
+        entry.sourceTitle,
+        entry.sourceType.label,
       ].join('\n').toLowerCase().contains(query);
     }).toList();
     items.sort((a, b) {
@@ -322,19 +379,21 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     ReadingController controller,
     String? articleId,
     String? articleTitle,
+    SavedWordSourceType? sourceFilter,
   ) async {
     setState(() => _exporting = true);
     try {
-      await widget.markdownExporter.save(
+      final saved = await widget.markdownExporter.save(
         words: controller.savedWords,
         annotations: controller.savedAnnotations,
         articleId: articleId,
         articleTitle: articleTitle,
+        sourceFilter: sourceFilter,
       );
-      if (!mounted) return;
+      if (!mounted || !saved) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('阅读积累本已导出为 Markdown。'),
+          content: Text('积累本已导出为 Markdown。'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -487,7 +546,9 @@ class _SavedWordCard extends StatelessWidget {
                               fontFamily: 'Consolas',
                             ),
                           ),
-                        _MetaText('跨 ${entry.occurrenceCount} 篇文章'),
+                        _MetaText(entry.sourceType.label),
+                        if (entry.occurrenceCount > 1)
+                          _MetaText('累计 ${entry.occurrenceCount} 次'),
                       ],
                     ),
                     const SizedBox(height: 5),
@@ -509,23 +570,42 @@ class _SavedWordCard extends StatelessWidget {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 7),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(9),
-                      decoration: BoxDecoration(
-                        color: AppColors.panelTint,
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      child: Text(
-                        word.sentence,
-                        style: const TextStyle(
-                          fontSize: 12,
-                          height: 1.55,
-                          color: AppColors.inkSoft,
+                    if (word.sentence.trim().isNotEmpty) ...[
+                      const SizedBox(height: 7),
+                      Container(
+                        width: double.infinity,
+                        padding: const EdgeInsets.all(9),
+                        decoration: BoxDecoration(
+                          color: AppColors.panelTint,
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              word.sentence,
+                              style: const TextStyle(
+                                fontSize: 12,
+                                height: 1.55,
+                                color: AppColors.inkSoft,
+                              ),
+                            ),
+                            if (word.sentenceTranslation?.trim().isNotEmpty ==
+                                true) ...[
+                              const SizedBox(height: 3),
+                              Text(
+                                word.sentenceTranslation!,
+                                style: const TextStyle(
+                                  fontSize: 11,
+                                  height: 1.45,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ],
+                          ],
                         ),
                       ),
-                    ),
+                    ],
                     if (word.note?.trim().isNotEmpty == true) ...[
                       const SizedBox(height: 5),
                       Text(
@@ -538,7 +618,7 @@ class _SavedWordCard extends StatelessWidget {
                     ],
                     const SizedBox(height: 6),
                     Text(
-                      '${entry.article.article.title} · 第 ${word.paragraphIndex + 1} 段 · ${_formatDate(word.createdAt)}',
+                      _sourceFooter(entry),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: const TextStyle(
@@ -697,6 +777,18 @@ class _MetaText extends StatelessWidget {
       ),
     );
   }
+}
+
+String _sourceFooter(SavedWordEntry entry) {
+  final word = entry.word;
+  final date = _formatDate(word.createdAt);
+  return switch (entry.sourceType) {
+    SavedWordSourceType.reading =>
+      '${entry.sourceTitle} · 第 ${word.paragraphIndex + 1} 段 · $date',
+    SavedWordSourceType.listening =>
+      '${entry.sourceTitle} · 第 ${word.paragraphIndex + 1} 句 · $date',
+    SavedWordSourceType.practice => '${entry.sourceTitle} · $date',
+  };
 }
 
 String _formatDate(DateTime value) =>

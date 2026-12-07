@@ -1,0 +1,439 @@
+import 'dart:math' as math;
+
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart' show SelectedContent;
+
+import '../../domain/models.dart';
+import '../reader_colors.dart';
+import '../reading_markdown_text.dart';
+
+class ReaderParagraphLocator extends StatelessWidget {
+  const ReaderParagraphLocator({
+    super.key,
+    required this.progress,
+    required this.colors,
+    required this.onJump,
+  });
+
+  final ValueNotifier<double> progress;
+  final ReaderColors colors;
+  final ValueChanged<double> onJump;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: SystemMouseCursors.click,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          void jump(double localY) {
+            if (constraints.maxHeight <= 0) return;
+            onJump(localY / constraints.maxHeight);
+          }
+
+          return GestureDetector(
+            behavior: HitTestBehavior.opaque,
+            onTapDown: (details) => jump(details.localPosition.dy),
+            onVerticalDragStart: (details) => jump(details.localPosition.dy),
+            onVerticalDragUpdate: (details) => jump(details.localPosition.dy),
+            child: ValueListenableBuilder<double>(
+              valueListenable: progress,
+              builder: (context, value, _) {
+                final trackHeight = constraints.maxHeight;
+                final thumbTop = ((trackHeight - 24) * value.clamp(0.0, 1.0))
+                    .toDouble();
+                return Stack(
+                  children: [
+                    Positioned(
+                      top: 0,
+                      bottom: 0,
+                      left: 7,
+                      width: 4,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.border,
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      top: thumbTop,
+                      left: 2,
+                      right: 2,
+                      height: 24,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: colors.accent,
+                          borderRadius: BorderRadius.circular(8),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x33000000),
+                              blurRadius: 4,
+                              offset: Offset(0, 1),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ],
+                );
+              },
+            ),
+          );
+        },
+      ),
+    );
+  }
+}
+
+class ReaderParagraphBlock extends StatefulWidget {
+  const ReaderParagraphBlock({
+    super.key,
+    required this.index,
+    required this.text,
+    required this.fontSize,
+    required this.lineHeight,
+    required this.fontFamily,
+    required this.colors,
+    required this.focusMode,
+    required this.contentWidth,
+    required this.lookupEnabled,
+    required this.activeTokenIndex,
+    this.highlightQuery,
+    this.highlightMatchIndex,
+    this.speechHighlightQuery,
+    this.bilingualMode = false,
+    this.translation,
+    this.translationLoading = false,
+    this.translationError,
+    this.onTranslate,
+    required this.annotations,
+    this.savedLemmas = const {},
+    this.highlightSavedWords = true,
+    this.selectionKey,
+    this.onAnnotationTap,
+    this.onWordHoverEnter,
+    this.onWordHoverExit,
+    required this.onWordTap,
+    required this.onToggleBookmark,
+    required this.onEditNote,
+    required this.onSpeak,
+    required this.onOpenTools,
+    required this.onSelectionChanged,
+    required this.onSelectionPointerUp,
+  });
+
+  final int index;
+  final String text;
+  final double fontSize;
+  final double lineHeight;
+  final String fontFamily;
+  final ReaderColors colors;
+  final bool focusMode;
+  final double contentWidth;
+  final bool lookupEnabled;
+  final int? activeTokenIndex;
+  final String? highlightQuery;
+  final int? highlightMatchIndex;
+  final String? speechHighlightQuery;
+  final bool bilingualMode;
+  final String? translation;
+  final bool translationLoading;
+  final String? translationError;
+  final VoidCallback? onTranslate;
+  final List<ReadingAnnotation> annotations;
+  final Set<String> savedLemmas;
+  final bool highlightSavedWords;
+  final GlobalKey? selectionKey;
+  final ValueChanged<ReadingAnnotation>? onAnnotationTap;
+  final void Function(int tokenIndex, String word, Offset position)?
+  onWordHoverEnter;
+  final void Function(int tokenIndex)? onWordHoverExit;
+  final void Function(int tokenIndex, String word, Offset position) onWordTap;
+  final VoidCallback onToggleBookmark;
+  final VoidCallback onEditNote;
+  final VoidCallback onSpeak;
+  final VoidCallback onOpenTools;
+  final ValueChanged<SelectedContent?> onSelectionChanged;
+  final ValueChanged<Offset> onSelectionPointerUp;
+
+  @override
+  State<ReaderParagraphBlock> createState() => _ReaderParagraphBlockState();
+}
+
+class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
+  static const _actionsWidth = 192.0;
+  bool _hovered = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final bookmark = widget.annotations.any(
+      (item) => item.kind == ReadingAnnotationKind.bookmark,
+    );
+    final note = widget.annotations
+        .where((item) => item.kind == ReadingAnnotationKind.note)
+        .firstOrNull;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final contentWidth = math.min(
+            widget.contentWidth,
+            constraints.maxWidth,
+          );
+          final sideGutter = (constraints.maxWidth - contentWidth) / 2;
+          final content = _buildContent();
+          if (widget.focusMode) {
+            return Center(
+              child: SizedBox(width: contentWidth, child: content),
+            );
+          }
+          final actions = _buildActions(bookmark: bookmark, note: note);
+          if (sideGutter >= _actionsWidth + 8) {
+            return Stack(
+              children: [
+                Center(
+                  child: SizedBox(width: contentWidth, child: content),
+                ),
+                Positioned(
+                  top: 0,
+                  left: sideGutter + contentWidth + 8,
+                  child: actions,
+                ),
+              ],
+            );
+          }
+          return Stack(
+            children: [
+              Center(
+                child: SizedBox(width: contentWidth, child: content),
+              ),
+              Positioned(
+                top: 0,
+                right: math.max(4.0, sideGutter - 8),
+                child: IgnorePointer(
+                  ignoring: !_hovered,
+                  child: Opacity(
+                    opacity: _hovered ? 1 : 0,
+                    child: Container(
+                      decoration: BoxDecoration(
+                        color: widget.colors.panel,
+                        borderRadius: BorderRadius.circular(20),
+                        border: Border.all(color: widget.colors.border),
+                        boxShadow: const [
+                          BoxShadow(
+                            color: Color(0x1F000000),
+                            blurRadius: 10,
+                            offset: Offset(0, 3),
+                          ),
+                        ],
+                      ),
+                      child: actions,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          );
+        },
+      ),
+    );
+  }
+
+  Widget _buildActions({
+    required bool bookmark,
+    required ReadingAnnotation? note,
+  }) {
+    return Opacity(
+      opacity: _hovered ? 1 : 0.55,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: bookmark ? '移除书签' : '收藏段落',
+            onPressed: widget.onToggleBookmark,
+            icon: Icon(
+              bookmark ? Icons.bookmark : Icons.bookmark_border,
+              size: 16,
+              color: bookmark ? widget.colors.accent : widget.colors.muted,
+            ),
+          ),
+          IconButton(
+            tooltip: note == null ? '添加笔记' : '编辑笔记',
+            onPressed: widget.onEditNote,
+            icon: Icon(
+              note == null ? Icons.note_add_outlined : Icons.note_outlined,
+              size: 16,
+              color: note == null ? widget.colors.muted : widget.colors.accent,
+            ),
+          ),
+          IconButton(
+            tooltip: '朗读段落',
+            onPressed: widget.onSpeak,
+            icon: Icon(
+              Icons.volume_up_outlined,
+              size: 16,
+              color: widget.colors.muted,
+            ),
+          ),
+          IconButton(
+            tooltip: '段落翻译与逐句工具',
+            onPressed: widget.onOpenTools,
+            icon: Icon(Icons.translate, size: 16, color: widget.colors.muted),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildContent() {
+    final note = widget.annotations
+        .where((item) => item.kind == ReadingAnnotationKind.note)
+        .firstOrNull;
+    final style = TextStyle(
+      fontSize: widget.fontSize,
+      height: widget.lineHeight,
+      fontFamily: widget.fontFamily,
+      fontWeight: FontWeight.w400,
+      color: widget.colors.text,
+    );
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 20),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          KeyedSubtree(
+            key: widget.selectionKey,
+            child: Listener(
+              onPointerUp: (event) =>
+                  widget.onSelectionPointerUp(event.position),
+              child: SelectionArea(
+                onSelectionChanged: widget.onSelectionChanged,
+                child: ReadingMarkdownText(
+                  text: widget.text,
+                  style: style,
+                  lookupEnabled: widget.lookupEnabled,
+                  colors: widget.colors,
+                  activeTokenIndex: widget.activeTokenIndex,
+                  highlightQuery: widget.highlightQuery,
+                  highlightMatchIndex: widget.highlightMatchIndex,
+                  speechHighlightQuery: widget.speechHighlightQuery,
+                  annotations: widget.annotations,
+                  savedLemmas: widget.savedLemmas,
+                  highlightSavedWords: widget.highlightSavedWords,
+                  onAnnotationTap: widget.onAnnotationTap,
+                  onWordHoverEnter: widget.onWordHoverEnter,
+                  onWordHoverExit: widget.onWordHoverExit,
+                  onWordTap: widget.onWordTap,
+                ),
+              ),
+            ),
+          ),
+          if (widget.bilingualMode) ...[
+            const SizedBox(height: 8),
+            Container(
+              key: ValueKey('reading-paragraph-translation-${widget.index}'),
+              width: double.infinity,
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+              decoration: BoxDecoration(
+                color: widget.colors.panelTint,
+                borderRadius: BorderRadius.circular(8),
+                border: Border(
+                  left: BorderSide(color: widget.colors.accent, width: 2),
+                ),
+              ),
+              child: widget.translationLoading
+                  ? Row(
+                      children: [
+                        SizedBox(
+                          width: 13,
+                          height: 13,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            color: widget.colors.accent,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          '正在生成本段译文…',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: widget.colors.muted,
+                          ),
+                        ),
+                      ],
+                    )
+                  : widget.translationError != null
+                  ? Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            widget.translationError!,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: widget.colors.danger,
+                            ),
+                          ),
+                        ),
+                        TextButton(
+                          onPressed: widget.onTranslate,
+                          child: const Text('重试'),
+                        ),
+                      ],
+                    )
+                  : widget.translation != null
+                  ? Text(
+                      widget.translation!,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.65,
+                        color: widget.colors.secondary,
+                      ),
+                    )
+                  : Align(
+                      alignment: Alignment.centerLeft,
+                      child: TextButton.icon(
+                        onPressed: widget.onTranslate,
+                        icon: const Icon(Icons.translate, size: 14),
+                        label: const Text('翻译本段'),
+                      ),
+                    ),
+            ),
+          ],
+          if (note?.note?.isNotEmpty == true) ...[
+            const SizedBox(height: 6),
+            Container(
+              padding: const EdgeInsets.all(10),
+              decoration: BoxDecoration(
+                color: widget.colors.panelTint,
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: widget.colors.cardBorder),
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Icon(
+                    Icons.note_outlined,
+                    size: 14,
+                    color: widget.colors.accent,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      note!.note!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.55,
+                        color: widget.colors.secondary,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}

@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import '../models.dart';
+import 'app_paths.dart';
+import 'json_state_file.dart';
 
 class StudyPreferences {
   const StudyPreferences({
@@ -41,49 +40,32 @@ class PreferencesService {
 
   static const _fileName = 'preferences.json';
 
-  String get _directory {
-    return baseDir ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
-  }
+  String get _directory => AppPaths.resolveDataDirectory(override: baseDir);
 
   String get filePath => p.join(_directory, _fileName);
 
+  late final JsonStateFile _state = JsonStateFile(filePath);
+
   Future<StudyPreferences> load() async {
-    try {
-      final file = File(filePath);
-      if (!await file.exists()) return const StudyPreferences();
-      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
-      if (decoded is! Map) return const StudyPreferences();
-      return StudyPreferences(
-        mode: _decodeMode(decoded['studyMode']),
-        speed: _decodeSpeed(decoded['playbackSpeed']),
-        sentenceBySentence: decoded['sentenceBySentence'] == true,
-        autoFollow: decoded['autoFollow'] is bool
-            ? decoded['autoFollow'] as bool
-            : true,
-      );
-    } catch (_) {
-      return const StudyPreferences();
-    }
+    final decoded = await _state.read();
+    if (decoded is! Map) return const StudyPreferences();
+    return StudyPreferences(
+      mode: _decodeMode(decoded['studyMode']),
+      speed: _decodeSpeed(decoded['playbackSpeed']),
+      sentenceBySentence: decoded['sentenceBySentence'] == true,
+      autoFollow: decoded['autoFollow'] is bool
+          ? decoded['autoFollow'] as bool
+          : true,
+    );
   }
 
   Future<void> save(StudyPreferences preferences) async {
-    final file = File(filePath);
-    await file.parent.create(recursive: true);
-    const encoder = JsonEncoder.withIndent('  ');
-    await file.writeAsString(
-      encoder.convert({
-        'studyMode': preferences.mode.name,
-        'playbackSpeed': preferences.speed,
-        'sentenceBySentence': preferences.sentenceBySentence,
-        'autoFollow': preferences.autoFollow,
-      }),
-      encoding: utf8,
-      flush: true,
-    );
+    await _state.write({
+      'studyMode': preferences.mode.name,
+      'playbackSpeed': preferences.speed,
+      'sentenceBySentence': preferences.sentenceBySentence,
+      'autoFollow': preferences.autoFollow,
+    });
   }
 
   StudyMode _decodeMode(Object? raw) {

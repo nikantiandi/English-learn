@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../models.dart';
+import '../services/python_process_env.dart';
 import 'podcast_feed_cache.dart';
 import 'podcast_models.dart';
 
@@ -12,6 +14,7 @@ typedef ProcessRunner = Future<ProcessResult> Function(
   List<String> arguments, {
   String? workingDirectory,
   Map<String, String>? environment,
+  String? stdinText,
 });
 
 class PodcastServiceException implements Exception {
@@ -52,18 +55,26 @@ class _CachedFeed {
 class BiliSubPodcastService implements PodcastService {
   BiliSubPodcastService({
     required this.bilisubRoot,
+    this.configPath,
     this.pythonExeOverride,
     this.cacheTtl = const Duration(minutes: 10),
     this.timeout = const Duration(seconds: 25),
     ProcessRunner? processRunner,
     PodcastFeedCacheStore? feedCacheStore,
+    this.activeApiKeyLoader,
+    this.rawProxyUrlLoader,
+    this.proxyModeLoader,
   }) : _processRunner = processRunner, // ignore: prefer_initializing_formals
        _feedCacheStore = feedCacheStore ?? PodcastFeedCacheStore();
 
   final String bilisubRoot;
+  final String? configPath;
   final String? pythonExeOverride;
   final Duration cacheTtl;
   final Duration timeout;
+  final Future<String?> Function()? activeApiKeyLoader;
+  final Future<String> Function()? rawProxyUrlLoader;
+  final Future<ProxyMode> Function()? proxyModeLoader;
   final ProcessRunner? _processRunner;
   final PodcastFeedCacheStore _feedCacheStore;
 
@@ -78,7 +89,11 @@ class BiliSubPodcastService implements PodcastService {
   Future<List<PodcastShow>> searchPodcasts(String query) async {
     final trimmed = query.trim();
     if (trimmed.isEmpty) return const [];
-    final jsonMap = await _runJsonCommand('--podcast-search', trimmed);
+    final jsonMap = await _runJsonCommand(
+      '--podcast-search',
+      trimmed,
+      includeApiKey: true,
+    );
     return _parseSearchResult(jsonMap).shows;
   }
 
@@ -90,6 +105,7 @@ class BiliSubPodcastService implements PodcastService {
       '--podcast-search',
       trimmed,
       extraArguments: const ['--podcast-search-fast'],
+      includeApiKey: true,
     );
     return _parseSearchResult(jsonMap);
   }
@@ -99,7 +115,9 @@ class BiliSubPodcastService implements PodcastService {
     if (result.isEmpty) return result;
     final jsonMap = await _runJsonCommand(
       '--podcast-enrich',
-      jsonEncode(result.toJson()),
+      '-',
+      stdinText: jsonEncode(result.toJson()),
+      includeApiKey: true,
     );
     return _parseSearchResult(jsonMap);
   }
@@ -179,10 +197,9 @@ class BiliSubPodcastService implements PodcastService {
             publishedAt: (item['published_at'] ?? item['publishedAt'] ?? '')
                 .toString()
                 .trim(),
-            durationSeconds:
-                (item['duration_seconds'] ?? item['durationSeconds'] as num?)
-                    ?.toDouble() ??
-                0,
+            durationSeconds: _parseDurationSeconds(
+              item['duration_seconds'] ?? item['durationSeconds'],
+            ),
             summary: (item['summary'] ?? '').toString().trim(),
             showTitle: (item['show_title'] ?? item['showTitle'] ?? '英文播客')
                 .toString()
@@ -229,7 +246,11 @@ class BiliSubPodcastService implements PodcastService {
 
     final Map<String, dynamic> jsonMap;
     try {
-      jsonMap = await _runJsonCommand('--podcast-feed', trimmed);
+      jsonMap = await _runJsonCommand(
+        '--podcast-feed',
+        trimmed,
+        includeApiKey: false,
+      );
     } catch (_) {
       if (diskCached != null) return diskCached;
       rethrow;
@@ -301,7 +322,11 @@ class BiliSubPodcastService implements PodcastService {
     if (trimmed.isEmpty) {
       throw PodcastServiceException('请输入有效链接。');
     }
-    final jsonMap = await _runJsonCommand('--list-episodes', trimmed);
+    final jsonMap = await _runJsonCommand(
+      '--list-episodes',
+      trimmed,
+      includeApiKey: false,
+    );
     final rawEpisodes = jsonMap['episodes'];
     final episodes = <ProbeEpisodeItem>[];
     if (rawEpisodes is List) {
@@ -335,14 +360,29 @@ class BiliSubPodcastService implements PodcastService {
 
   Future<ProcessResult> _runProcessWithTimeout(
     List<String> arguments,
-    Map<String, String> environment,
-  ) async {
+    Map<String, String> environment, {
+    String? stdinText,
+  }) async {
     final process = await Process.start(
       pythonExe,
       arguments,
       workingDirectory: bilisubRoot,
       environment: environment,
     );
+    if (stdinText != null) {
+      try {
+        process.stdin.add(utf8.encode(stdinText));
+        await process.stdin.flush();
+      } catch (_) {
+        // 子进程可能提前退出，交由后续退出码和 stderr 处理。
+      } finally {
+        try {
+          await process.stdin.close();
+        } catch (_) {
+          // 忽略已关闭的 stdin。
+        }
+      }
+    }
     final stdout = StringBuffer();
     final stderr = StringBuffer();
     final stdoutDone = Completer<void>();
@@ -351,15 +391,23 @@ class BiliSubPodcastService implements PodcastService {
         .transform(const Utf8Decoder(allowMalformed: true))
         .listen(
           stdout.write,
-          onDone: () => stdoutDone.complete(),
-          onError: (_) => stdoutDone.complete(),
+          onDone: () {
+            if (!stdoutDone.isCompleted) stdoutDone.complete();
+          },
+          onError: (_) {
+            if (!stdoutDone.isCompleted) stdoutDone.complete();
+          },
         );
     final stderrSub = process.stderr
         .transform(const Utf8Decoder(allowMalformed: true))
         .listen(
           stderr.write,
-          onDone: () => stderrDone.complete(),
-          onError: (_) => stderrDone.complete(),
+          onDone: () {
+            if (!stderrDone.isCompleted) stderrDone.complete();
+          },
+          onError: (_) {
+            if (!stderrDone.isCompleted) stderrDone.complete();
+          },
         );
 
     try {
@@ -388,16 +436,25 @@ class BiliSubPodcastService implements PodcastService {
       } catch (_) {
         // 进程可能已经退出。
       }
+      throw PodcastServiceException('请求超时，请检查网络连接或在「设置 → 下载与网络」中配置代理。');
+    } finally {
       await stdoutSub.cancel();
       await stderrSub.cancel();
-      throw PodcastServiceException('请求超时，请检查网络连接或在「设置 → 下载与网络」中配置代理。');
     }
+  }
+
+  static double _parseDurationSeconds(Object? raw) {
+    if (raw is num) return raw.toDouble();
+    if (raw is String) return double.tryParse(raw.trim()) ?? 0;
+    return 0;
   }
 
   Future<Map<String, dynamic>> _runJsonCommand(
     String flag,
     String value, {
     List<String> extraArguments = const [],
+    String? stdinText,
+    bool includeApiKey = false,
   }) async {
     if (!File(pythonExe).existsSync()) {
       throw PodcastServiceException('找不到 Python 运行环境：$pythonExe');
@@ -406,11 +463,18 @@ class BiliSubPodcastService implements PodcastService {
       throw PodcastServiceException('找不到 BiliSub 入口：$mainPy');
     }
 
-    final environment = Map<String, String>.from(Platform.environment)
-      ..['PYTHONIOENCODING'] = 'utf-8'
-      ..['PYTHONUTF8'] = '1';
+    final apiKey = includeApiKey ? await activeApiKeyLoader?.call() : null;
+    final proxyUrl = await rawProxyUrlLoader?.call();
+    final proxyMode = await proxyModeLoader?.call();
+    final environment = buildPythonProcessEnvironment(
+      configPath: configPath,
+      apiKey: apiKey,
+      includeApiKey: includeApiKey,
+      proxyUrl: proxyUrl,
+      proxyMode: proxyMode,
+    );
 
-    final arguments = ['-u', 'main.py', flag, value, ...extraArguments];
+    final arguments = ['-u', 'main.py', '$flag=$value', ...extraArguments];
     final ProcessResult result;
     try {
       result = _processRunner != null
@@ -419,8 +483,13 @@ class BiliSubPodcastService implements PodcastService {
               arguments,
               workingDirectory: bilisubRoot,
               environment: environment,
+              stdinText: stdinText,
             ).timeout(timeout)
-          : await _runProcessWithTimeout(arguments, environment);
+          : await _runProcessWithTimeout(
+              arguments,
+              environment,
+              stdinText: stdinText,
+            );
     } on PodcastServiceException {
       rethrow;
     } on TimeoutException {

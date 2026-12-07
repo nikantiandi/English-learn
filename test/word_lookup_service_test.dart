@@ -2,8 +2,6 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:bilisub_studio/services/word_lookup_service.dart';
-import 'package:bilisub_studio/vocabulary/domain/models.dart';
-import 'package:bilisub_studio/vocabulary/domain/read_models.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -131,27 +129,14 @@ void main() {
         localLookup: (candidates) async {
           localCalls++;
           if (candidates.contains('run')) {
-            return const WordDetail(
-              word: Word(
-                id: 'w:run',
-                lemma: 'run',
-                normalizedLemma: 'run',
-                pronunciation: '/rʌn/',
-                partOfSpeech: 'v.',
-                sourceId: 'local',
-                contentLicense: 'user',
-              ),
-              senses: [
-                Sense(
-                  id: 's1',
-                  wordId: 'w:run',
-                  definition: 'v. 跑；运行',
-                  example: 'Run fast.',
-                  exampleTranslation: '快跑。',
-                ),
-              ],
-              family: [],
-              progress: null,
+            return const LocalWordEntry(
+              id: 'w:run',
+              lemma: 'run',
+              definition: 'v. 跑；运行',
+              pronunciation: '/rʌn/',
+              partOfSpeech: 'v.',
+              example: 'Run fast.',
+              exampleTranslation: '快跑。',
             );
           }
           return null;

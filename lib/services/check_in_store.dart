@@ -1,12 +1,14 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
+
+import 'app_paths.dart';
+import 'json_state_file.dart';
 
 /// 听力精听自动打卡的当日累计有效时长阈值（10 分钟）。
 const int autoCheckInListeningSeconds = 600;
 
 /// 触发每日打卡的行为来源。
+///
+/// `vocabulary` 仅保留用于只读解析旧版 `check_ins.json` 中的历史打卡记录。
 enum CheckInSource {
   listening('listening', '听力精听'),
   reading('reading', '文本阅读'),
@@ -56,28 +58,17 @@ class CheckInStore {
   static const _fileName = 'check_ins.json';
   static const _formatVersion = 2;
 
-  String get _directory {
-    return baseDir ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
-  }
+  String get _directory => AppPaths.resolveDataDirectory(override: baseDir);
 
   String get filePath => p.join(_directory, _fileName);
+
+  late final JsonStateFile _state = JsonStateFile(filePath);
 
   /// 读取全部打卡日期及对应行为来源。
   ///
   /// 旧版日期数组中的记录对应空来源集合，仍视为已打卡。
   Future<Map<DateTime, Set<CheckInSource>>> loadRecords() async {
-    try {
-      final file = File(filePath);
-      if (!await file.exists()) return <DateTime, Set<CheckInSource>>{};
-      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
-      return _decodeRecords(decoded);
-    } catch (_) {
-      return <DateTime, Set<CheckInSource>>{};
-    }
+    return _decodeRecords(await _state.read());
   }
 
   /// 保存全部打卡日期及对应行为来源。
@@ -103,9 +94,7 @@ class CheckInStore {
       'version': _formatVersion,
       'days': daysMap,
     };
-    final file = File(filePath);
-    await file.parent.create(recursive: true);
-    await file.writeAsString(jsonEncode(payload), encoding: utf8, flush: true);
+    await _state.write(payload);
   }
 
   Future<Set<DateTime>> load() async {

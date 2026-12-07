@@ -49,3 +49,10 @@ app.*.map.json
 
 # Local dependencies
 .deps/
+
+# Release artifacts and signing material
+/dist/
+*.pfx
+*.p12
+/installer/backend/
+*.bak-overlay

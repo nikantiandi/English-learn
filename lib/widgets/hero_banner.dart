@@ -569,7 +569,7 @@ class _StatusRow extends StatelessWidget {
     final sourceSummary = formatCheckInSources(todaySources);
     final checkInTooltip = checkedToday
         ? (sourceSummary.isEmpty ? '今天已打卡' : '今日打卡来源：$sourceSummary')
-        : '手动补打今天（精听满 10 分钟、完成 1 组单词或提交 1 次练习也会自动打卡）';
+        : '手动补打今天（精听满 10 分钟、完成文本阅读或提交 1 次练习也会自动打卡）';
     return Wrap(
       spacing: 11,
       runSpacing: 5,

@@ -67,8 +67,15 @@ class ReadingSavedWords extends Table {
   String get tableName => 'reading_saved_words';
 
   TextColumn get id => text()();
-  TextColumn get articleId =>
-      text().references(ReadingArticles, #id, onDelete: KeyAction.cascade)();
+  TextColumn get articleId => text().nullable().references(
+    ReadingArticles,
+    #id,
+    onDelete: KeyAction.cascade,
+  )();
+  TextColumn get sourceType =>
+      text().withDefault(const Constant('reading'))();
+  TextColumn get sourceId => text().nullable()();
+  TextColumn get sourceTitle => text().nullable()();
   TextColumn get wordId => text().nullable()();
   TextColumn get lemma => text()();
   TextColumn get definition => text()();
@@ -76,6 +83,7 @@ class ReadingSavedWords extends Table {
   TextColumn get contextMeaning => text().nullable()();
   TextColumn get note => text().nullable()();
   TextColumn get sentence => text()();
+  TextColumn get sentenceTranslation => text().nullable()();
   IntColumn get paragraphIndex => integer()();
   TextColumn get createdAt => text()();
 

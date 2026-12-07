@@ -121,8 +121,10 @@ class PracticeController extends ChangeNotifier {
 
   final Map<String, Timer> _subjectiveTimers = {};
   final Map<String, ({String unitId, String text})> _pendingSubjective = {};
+  final Set<Future<void>> _inFlightSubjectiveWrites = <Future<void>>{};
   final ValueNotifier<int> sessionElapsedSeconds = ValueNotifier<int>(0);
   Timer? _tickTimer;
+  bool _pausedByNavigation = false;
   bool _disposed = false;
 
   List<ExamPaperSummary> get papers => manifest?.papers ?? const [];
@@ -404,6 +406,15 @@ class PracticeController extends ChangeNotifier {
     return slices;
   }
 
+  static String _objectiveExplainCacheKey(
+    String questionKey,
+    String modelName,
+    String userOption,
+  ) {
+    final normalized = userOption.trim().toUpperCase();
+    return 'explain:$questionKey:$modelName:${normalized.isEmpty ? '_' : normalized}';
+  }
+
   Future<void> _preloadCachedAiForSession(
     List<SessionUnitSlice> slices,
     Map<String, AttemptAnswer> answers,
@@ -418,7 +429,8 @@ class PracticeController extends ChangeNotifier {
       final pid = slice.paper.paperId;
       for (final q in slice.visibleQuestions) {
         final key = buildQuestionKey(pid, q.number);
-        final cacheKey = 'explain:$key:$modelName';
+        final userOption = answers[key]?.answerText ?? '';
+        final cacheKey = _objectiveExplainCacheKey(key, modelName, userOption);
         final rec = await _repo.loadAiExplanation(cacheKey);
         if (rec != null) {
           aiResultsByKey[key] = rec;
@@ -454,6 +466,7 @@ class PracticeController extends ChangeNotifier {
   void _activateSession(ActivePracticeSession session) {
     _stopTickTimer();
     _cancelSubjectiveTimers();
+    _pausedByNavigation = false;
     aiLoadingKeys.clear();
     aiResultsByKey.clear();
     aiErrorsByKey.clear();
@@ -520,6 +533,7 @@ class PracticeController extends ChangeNotifier {
     final session = activeSession;
     if (session == null) return;
     _stopTickTimer();
+    _pausedByNavigation = false;
     await flushPendingSaves();
     if (!session.isSubmitted) {
       await _repo.updateElapsedSeconds(
@@ -581,6 +595,57 @@ class PracticeController extends ChangeNotifier {
     _safeNotify();
   }
 
+  /// 依据当前回看会话的模式重新发起同类型练习（含单单元、整卷与错题重刷）。
+  Future<void> retrySession(ActivePracticeSession session) async {
+    final mode = session.attempt.mode;
+    final currentSlice = session.currentSlice;
+    final slicesSnapshot = List<SessionUnitSlice>.from(session.slices);
+    await exitActiveView();
+    switch (mode) {
+      case AttemptMode.singleUnit:
+        await startSingleUnit(
+          currentSlice.paper.paperId,
+          currentSlice.unit.unitId,
+        );
+      case AttemptMode.fullPaper:
+        await startFullPaper(currentSlice.paper.paperId);
+      case AttemptMode.wrongRetry:
+        final wrongByKey = {for (final w in wrongEntries) w.questionKey: w};
+        final now = clock.nowUtc();
+        final retryEntries = <WrongBookEntry>[];
+        for (final slice in slicesSnapshot) {
+          final pid = slice.paper.paperId;
+          for (final q in slice.visibleQuestions) {
+            final key = buildQuestionKey(pid, q.number);
+            final existing = wrongByKey[key];
+            if (existing != null) {
+              retryEntries.add(existing);
+            } else {
+              retryEntries.add(
+                WrongBookEntry(
+                  questionKey: key,
+                  paperId: pid,
+                  unitId: slice.unit.unitId,
+                  examType: slice.paper.examType,
+                  year: slice.paper.year,
+                  sectionKind: slice.unit.sectionKind,
+                  questionNumber: q.number,
+                  wrongCount: 1,
+                  lastWrongAnswer: '',
+                  lastWrongAtUtc: now,
+                  status: WrongEntryStatus.active,
+                  userNote: '',
+                ),
+              );
+            }
+          }
+        }
+        if (retryEntries.isNotEmpty) {
+          await startWrongRetry(retryEntries);
+        }
+    }
+  }
+
   void toggleTimerPause() {
     final session = activeSession;
     if (session == null ||
@@ -588,6 +653,7 @@ class PracticeController extends ChangeNotifier {
         session.attempt.timerMode == TimerMode.none) {
       return;
     }
+    _pausedByNavigation = false;
     session.timerPaused = !session.timerPaused;
     if (session.timerPaused) {
       _stopTickTimer();
@@ -601,6 +667,43 @@ class PracticeController extends ChangeNotifier {
     } else {
       _startTickTimer();
     }
+    _safeNotify();
+  }
+
+  /// 离开练习模块（切换侧栏）时暂停计时并落盘进度。
+  void pauseForNavigation() {
+    final session = activeSession;
+    if (session == null || session.isSubmitted) return;
+    unawaited(flushPendingSaves());
+    if (session.attempt.timerMode == TimerMode.none || session.timerPaused) {
+      return;
+    }
+    _pausedByNavigation = true;
+    session.timerPaused = true;
+    _stopTickTimer();
+    unawaited(
+      _repo.updateElapsedSeconds(
+        session.attempt.id,
+        session.elapsedSeconds,
+        clock.nowUtc(),
+      ),
+    );
+    _safeNotify();
+  }
+
+  /// 切回练习模块时恢复因切页而自动暂停的计时器。
+  void resumeFromNavigation() {
+    if (!_pausedByNavigation) return;
+    _pausedByNavigation = false;
+    final session = activeSession;
+    if (session == null ||
+        session.isSubmitted ||
+        session.attempt.timerMode == TimerMode.none ||
+        !session.timerPaused) {
+      return;
+    }
+    session.timerPaused = false;
+    _startTickTimer();
     _safeNotify();
   }
 
@@ -725,7 +828,7 @@ class PracticeController extends ChangeNotifier {
     final session = activeSession;
     if (pending == null || session == null) return;
     final isFlagged = session.answers[questionKey]?.isFlagged ?? false;
-    await _repo.upsertAnswer(
+    final writeFuture = _repo.upsertAnswer(
       attemptId: session.attempt.id,
       questionKey: questionKey,
       unitId: pending.unitId,
@@ -733,6 +836,12 @@ class PracticeController extends ChangeNotifier {
       isFlagged: isFlagged,
       nowUtc: clock.nowUtc(),
     );
+    _inFlightSubjectiveWrites.add(writeFuture);
+    try {
+      await writeFuture;
+    } finally {
+      _inFlightSubjectiveWrites.remove(writeFuture);
+    }
   }
 
   Future<void> flushPendingSaves() async {
@@ -740,12 +849,16 @@ class PracticeController extends ChangeNotifier {
     for (final key in keys) {
       await _flushSingleSubjective(key);
     }
+    while (_inFlightSubjectiveWrites.isNotEmpty) {
+      await Future.wait(List<Future<void>>.from(_inFlightSubjectiveWrites));
+    }
   }
 
   Future<void> submitActiveAttempt() async {
     final session = activeSession;
     if (session == null || session.isSubmitted) return;
     _stopTickTimer();
+    _pausedByNavigation = false;
     session.timeoutDialogPending = false;
     await flushPendingSaves();
 
@@ -772,15 +885,18 @@ class PracticeController extends ChangeNotifier {
 
       for (final o in result.outcomes) {
         final prev = session.answers[o.questionKey];
+        final isWrongRetrySkipped =
+            session.attempt.mode == AttemptMode.wrongRetry &&
+            o.selectedOption.trim().isEmpty;
         final graded = AttemptAnswer(
           attemptId: session.attempt.id,
           questionKey: o.questionKey,
           unitId: o.unitId,
           answerText: o.selectedOption,
           isFlagged: prev?.isFlagged ?? false,
-          isCorrect: o.isCorrect,
-          awardedScore: o.earnedPoints,
-          scoreSource: ScoreSource.auto,
+          isCorrect: isWrongRetrySkipped ? null : o.isCorrect,
+          awardedScore: isWrongRetrySkipped ? null : o.earnedPoints,
+          scoreSource: isWrongRetrySkipped ? null : ScoreSource.auto,
           updatedAtUtc: now,
         );
         session.answers[o.questionKey] = graded;
@@ -970,7 +1086,11 @@ class PracticeController extends ChangeNotifier {
 
     try {
       final modelName = await _ai.activeModelName();
-      final cacheKey = 'explain:$qKey:$modelName';
+      final cacheKey = _objectiveExplainCacheKey(
+        qKey,
+        modelName,
+        request.userOption,
+      );
       if (!forceRefresh) {
         final cached = await _repo.loadAiExplanation(cacheKey);
         if (cached != null) {
@@ -980,7 +1100,11 @@ class PracticeController extends ChangeNotifier {
       }
       final res = await _ai.explainObjective(request);
       final rec = AiExplanationRecord(
-        cacheKey: 'explain:$qKey:${res.modelName}',
+        cacheKey: _objectiveExplainCacheKey(
+          qKey,
+          res.modelName,
+          request.userOption,
+        ),
         kind: 'objectiveExplain',
         questionKey: qKey,
         modelName: res.modelName,
@@ -1089,9 +1213,41 @@ class PracticeController extends ChangeNotifier {
     _safeNotify();
   }
 
+  Future<String> exportAllData() => _repo.exportAllData();
+
+  Future<void> importAllData(String raw) async {
+    _stopTickTimer();
+    _cancelSubjectiveTimers();
+    activeSession = null;
+    aiResultsByKey.clear();
+    aiErrorsByKey.clear();
+    await _repo.importAllData(raw);
+    settings = await _repo.loadSettings();
+    await _reloadOverviewData();
+    _safeNotify();
+  }
+
   void _safeNotify() {
     if (!_disposed) {
       notifyListeners();
+    }
+  }
+
+  Future<void> _flushBeforeClose() async {
+    final session = activeSession;
+    try {
+      await flushPendingSaves();
+      if (session != null && !session.isSubmitted) {
+        await _repo.updateElapsedSeconds(
+          session.attempt.id,
+          session.elapsedSeconds,
+          clock.nowUtc(),
+        );
+      }
+    } catch (_) {
+      // 应用关闭阶段尽最大努力落盘，忽略数据库已关闭等异常。
+    } finally {
+      await _db.close();
     }
   }
 
@@ -1099,10 +1255,9 @@ class PracticeController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopTickTimer();
-    _cancelSubjectiveTimers();
     sessionElapsedSeconds.dispose();
     _ai.dispose();
-    unawaited(_db.close());
+    unawaited(_flushBeforeClose());
     super.dispose();
   }
 }

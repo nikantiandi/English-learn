@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:bilisub_studio/config.dart';
 import 'package:bilisub_studio/practice/application/practice_controller.dart';
 import 'package:bilisub_studio/practice/data/database.dart';
@@ -13,10 +15,6 @@ import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/services/listening_progress_service.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
-import 'package:bilisub_studio/vocabulary/application/vocabulary_controller.dart';
-import 'package:bilisub_studio/vocabulary/data/database.dart';
-import 'package:bilisub_studio/vocabulary/domain/clock.dart';
-import 'package:bilisub_studio/vocabulary/domain/learning/learning_models.dart';
 import 'package:bilisub_studio/widgets/stats_card.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -33,16 +31,26 @@ class _InMemoryCheckInStore extends CheckInStore {
 
   Map<DateTime, Set<CheckInSource>> records;
   int saveCalls = 0;
+  Completer<void>? loadGate;
+  bool failSaves = false;
 
   @override
-  Future<Map<DateTime, Set<CheckInSource>>> loadRecords() async => {
-    for (final entry in records.entries)
-      entry.key: Set<CheckInSource>.from(entry.value),
-  };
+  Future<Map<DateTime, Set<CheckInSource>>> loadRecords() async {
+    if (loadGate != null) {
+      await loadGate!.future;
+    }
+    return {
+      for (final entry in records.entries)
+        entry.key: Set<CheckInSource>.from(entry.value),
+    };
+  }
 
   @override
   Future<void> saveRecords(Map<DateTime, Set<CheckInSource>> next) async {
     saveCalls += 1;
+    if (failSaves) {
+      throw Exception('disk full');
+    }
     records = {
       for (final entry in next.entries)
         normalizeCheckInDate(entry.key): Set<CheckInSource>.from(entry.value),
@@ -85,31 +93,6 @@ AppState _createAppState({
   state.checkInsLoading = false;
   return state;
 }
-
-const _singleWordDeckJson = '''
-{
-  "version": 1,
-  "name": "自动打卡词书",
-  "description": "test",
-  "license": "original",
-  "words": [
-    {
-      "lemma": "abandon",
-      "pronunciation": "/əˈbændən/",
-      "part_of_speech": "v.",
-      "frequency_rank": 1200,
-      "senses": [{"definition": "放弃", "example": "Never abandon hope.", "example_translation": "永不放弃希望。"}]
-    },
-    {
-      "lemma": "benefit",
-      "pronunciation": "/ˈbenɪfɪt/",
-      "part_of_speech": "n.",
-      "frequency_rank": 1201,
-      "senses": [{"definition": "益处", "example": "Health is a benefit.", "example_translation": "健康是一种益处。"}]
-    }
-  ]
-}
-''';
 
 class _FakePracticeAssets implements KaoyanAssetRepository {
   @override
@@ -317,48 +300,65 @@ void main() {
       expect(state.checkInSourcesFor(day2), {CheckInSource.practice});
       expect(store.saveCalls, callsAfterAuto);
     });
-  });
 
-  group('单词与题目练习自动触发打卡', () {
-    test('完成一组单词学习会话自动触发单词背诵打卡', () async {
-      final store = _InMemoryCheckInStore();
-      final state = _createAppState(checkInStore: store);
+    test('初始化读盘期间触发自动打卡不会覆盖磁盘历史记录', () async {
+      final historyDay = DateTime(2026, 11, 30);
+      final today = DateTime(2026, 12, 1, 9, 0);
+      final store = _InMemoryCheckInStore({
+        historyDay: {CheckInSource.listening},
+      })..loadGate = Completer<void>();
+      final state = AppState(
+        const AppConfig(
+          bilisubRoot: AppConfig.defaultRoot,
+          outputDir: r'D:\BiliSub\output',
+          whisperModel: 'large-v3',
+          chatModel: 'deepseek-chat',
+        ),
+        checkInStore: store,
+        listeningProgressService: _InMemoryListeningProgressService(),
+      );
       addTearDown(state.dispose);
 
-      final studyTime = DateTime(2026, 12, 1, 20, 30);
-      final vocab = VocabularyController(
-        db: VocabularyDatabase(NativeDatabase.memory()),
-        clock: FixedClock(studyTime),
-        onStudyCompleted: (when) =>
-            state.recordCheckIn(CheckInSource.vocabulary, now: when),
-      );
-      addTearDown(vocab.dispose);
-      await vocab.init();
-      await vocab.importWordbook(
-        fileName: '自动打卡词书.json',
-        content: _singleWordDeckJson,
-      );
-      await vocab.startLearning();
+      final initFuture = state.init();
+      // 模拟启动读盘尚未完成时，其他模块触发了自动打卡。
+      final autoFuture = state.recordCheckIn(CheckInSource.reading, now: today);
+      await Future<void>.delayed(const Duration(milliseconds: 20));
+      expect(store.saveCalls, 0);
 
-      // 把本组词标熟即可快速完成会话并生成有效 summary。
-      while (vocab.learningSession != null) {
-        final item = vocab.currentLearningItem;
-        if (item == null) break;
-        if (item.kind == LearningStepKind.wordCard) {
-          await vocab.answerLearningCard(true);
-        } else {
-          await vocab.markCurrentLearningWordKnown();
-        }
-        if (vocab.learningFeedback != null) {
-          await vocab.advanceLearning();
-        }
-      }
+      store.loadGate!.complete();
+      await Future.wait([initFuture, autoFuture]);
 
-      expect(vocab.learningSummary, isNotNull);
-      expect(state.isCheckedIn(studyTime), isTrue);
-      expect(state.checkInSourcesFor(studyTime), {CheckInSource.vocabulary});
+      expect(state.isCheckedIn(historyDay), isTrue);
+      expect(state.isCheckedIn(today), isTrue);
+      expect(store.records[historyDay], {CheckInSource.listening});
+      expect(store.records[DateTime(2026, 12, 1)], {CheckInSource.reading});
     });
 
+    test('连续两次并发打卡均保存失败时完整回滚到上次已落盘状态', () async {
+      final historyDay = DateTime(2026, 11, 30);
+      final day1 = DateTime(2026, 12, 1);
+      final day2 = DateTime(2026, 12, 2);
+      final store = _InMemoryCheckInStore({
+        historyDay: {CheckInSource.listening},
+      });
+      final state = _createAppState(checkInStore: store);
+      addTearDown(state.dispose);
+      await state.init();
+
+      store.failSaves = true;
+      final results = await Future.wait([
+        state.recordCheckIn(CheckInSource.reading, now: day1),
+        state.recordCheckIn(CheckInSource.practice, now: day2),
+      ]);
+
+      expect(results, [false, false]);
+      expect(state.isCheckedIn(historyDay), isTrue);
+      expect(state.isCheckedIn(day1), isFalse);
+      expect(state.isCheckedIn(day2), isFalse);
+    });
+  });
+
+  group('题目练习自动触发打卡', () {
     test('提交一次题目练习自动触发题目练习打卡', () async {
       final store = _InMemoryCheckInStore();
       final state = _createAppState(checkInStore: store);
@@ -479,7 +479,7 @@ void main() {
 
       expect(find.text('今日打卡'), findsOneWidget);
       expect(
-        find.text('自动打卡：精听 4/10 分钟 · 或完成 1 组单词 / 提交 1 次练习'),
+        find.text('自动打卡：精听 4/10 分钟 · 或完成文本阅读 / 提交 1 次练习'),
         findsOneWidget,
       );
 
@@ -495,12 +495,12 @@ void main() {
       expect(find.text('今日已打卡'), findsOneWidget);
       expect(find.text('今日已打卡 · 来源：听力精听'), findsOneWidget);
 
-      // 同一天再完成单词和刷题，来源自动累加展示。
-      await state.recordCheckIn(CheckInSource.vocabulary, now: today);
+      // 同一天再完成阅读和刷题，来源自动累加展示。
+      await state.recordCheckIn(CheckInSource.reading, now: today);
       await state.recordCheckIn(CheckInSource.practice, now: today);
       await tester.pumpAndSettle();
 
-      expect(find.text('今日已打卡 · 来源：听力精听、单词背诵、题目练习'), findsOneWidget);
+      expect(find.text('今日已打卡 · 来源：听力精听、文本阅读、题目练习'), findsOneWidget);
 
       final month = today.month.toString().padLeft(2, '0');
       final day = today.day.toString().padLeft(2, '0');
@@ -510,7 +510,7 @@ void main() {
       final tooltip = tester.widget<Tooltip>(
         find.ancestor(of: cellFinder, matching: find.byType(Tooltip)).first,
       );
-      expect(tooltip.message, contains('已打卡（听力精听、单词背诵、题目练习）'));
+      expect(tooltip.message, contains('已打卡（听力精听、文本阅读、题目练习）'));
     });
   });
 }

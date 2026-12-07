@@ -93,11 +93,36 @@ String backupString(Map<String, dynamic> row, String key) {
   return value;
 }
 
+String backupText(Map<String, dynamic> row, String key) {
+  final value = row[key];
+  if (value is! String) {
+    throw ReadingBackupException('备份字段 $key 无效。');
+  }
+  return value;
+}
+
 String? backupNullableString(Map<String, dynamic> row, String key) {
   final value = row[key];
   if (value == null) return null;
   if (value is! String) {
     throw ReadingBackupException('备份字段 $key 无效。');
+  }
+  return value;
+}
+
+String backupIsoDate(Map<String, dynamic> row, String key) {
+  final value = backupString(row, key);
+  if (DateTime.tryParse(value) == null) {
+    throw ReadingBackupException('备份时间字段 $key 格式无效。');
+  }
+  return value;
+}
+
+String? backupNullableIsoDate(Map<String, dynamic> row, String key) {
+  final value = backupNullableString(row, key);
+  if (value == null) return null;
+  if (value.isEmpty || DateTime.tryParse(value) == null) {
+    throw ReadingBackupException('备份时间字段 $key 格式无效。');
   }
   return value;
 }

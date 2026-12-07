@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
-
 import '../models.dart';
+import 'config_repository.dart';
+import 'secret_store.dart';
 
-/// 下载与网络设置的可注入接口，便于测试时不碰真实配置文件。
+/// 下载与网络设置的可注入接口，便于界面测试时不碰真实配置。
 abstract class DownloadSettingsStore {
   Future<DownloadSettings> load();
 
@@ -19,50 +18,155 @@ class DownloadSettingsStoreException implements Exception {
   String toString() => message;
 }
 
-/// 读写 D:\BiliSub\config.json 中的 `download` 节点，并同步旧字段 `cookies_from_browser`。
-///
-/// 代理凭据（`user:pass@`）仅保存在配置文件中，不会回显到界面视图模型。
+/// 维护下载与网络配置；代理凭据保存在 Windows 安全存储中。
 class BiliSubDownloadSettingsStore implements DownloadSettingsStore {
-  BiliSubDownloadSettingsStore({required this.configPath});
+  BiliSubDownloadSettingsStore({
+    String? configPath,
+    ConfigRepository? repository,
+    SecretStore? secretStore,
+  }) : _repository =
+           repository ??
+           ConfigRepository(
+             configPath ?? (throw ArgumentError('configPath is required')),
+           ),
+       _secrets = secretStore ?? FlutterSecureSecretStore();
 
-  final String configPath;
+  final ConfigRepository _repository;
+  final SecretStore _secrets;
 
-  static const Set<String> _validProxySchemes = {
-    'http',
-    'https',
-    'socks5',
-    'socks5h',
-  };
+  static const _validProxySchemes = {'http', 'https', 'socks5', 'socks5h'};
 
   @override
   Future<DownloadSettings> load() async {
-    final raw = await _readRaw();
-    return _viewFromRaw(raw);
+    return _viewFromRaw(await _loadMigratedRaw());
   }
 
-  /// 仅供内部网络层读取完整代理地址；UI 应继续使用去除凭据的 [load]。
+  /// 仅供内部网络层读取完整代理地址；UI 继续使用去除凭据的 [load]。
   Future<String> loadRawProxyUrl() async {
-    final raw = await _readRaw();
+    final raw = await _loadMigratedRaw();
     final download = _asMap(raw['download']);
     final mode = _text(download?['proxy_mode']).toLowerCase();
     if (mode != 'custom') return '';
-    return _text(download?['proxy_url']);
+    final sanitized = _text(download?['proxy_url']);
+    final hasAuth =
+        download?['has_proxy_auth'] == true ||
+        (Uri.tryParse(sanitized)?.userInfo.isNotEmpty ?? false);
+    if (!hasAuth) return sanitized;
+    return await _secrets.read(proxyUrlSecretKey) ?? sanitized;
   }
 
   @override
   Future<DownloadSettings> save(DownloadSettings settings) async {
-    final raw = await _readRaw();
-    final existingDownload = _asMap(raw['download']) ?? <String, dynamic>{};
-    final existingRawProxy = _text(existingDownload['proxy_url']);
+    await _validate(settings);
+    String? secretToWrite;
+    String? previousSecret;
+    var shouldDeleteSecret = false;
 
-    var nextRawProxy = settings.proxyUrl.trim();
+    final Map<String, dynamic> raw;
+    try {
+      raw = await _repository.update((current) async {
+        final existingDownload =
+            _asMap(current['download']) ?? <String, dynamic>{};
+        final existingRawProxy = _text(existingDownload['proxy_url']);
+        final existingHadAuth =
+            existingDownload['has_proxy_auth'] == true ||
+            (Uri.tryParse(existingRawProxy)?.userInfo.isNotEmpty ?? false);
+        final existingSecret = existingHadAuth
+            ? await _secrets.read(proxyUrlSecretKey)
+            : null;
+        previousSecret = existingSecret;
+
+        var nextRawProxy = settings.proxyUrl.trim();
+        var hasAuth = false;
+        secretToWrite = null;
+        shouldDeleteSecret = false;
+
+        if (settings.proxyMode == ProxyMode.custom) {
+          final uri = Uri.parse(nextRawProxy);
+          if (uri.userInfo.isNotEmpty) {
+            secretToWrite = nextRawProxy;
+            nextRawProxy = _stripProxyAuth(nextRawProxy).$1;
+            hasAuth = true;
+          } else if (existingSecret != null) {
+            final existingUri = Uri.tryParse(existingSecret);
+            if (existingUri != null && _sameEndpoint(existingUri, uri)) {
+              hasAuth = true;
+            } else {
+              shouldDeleteSecret = true;
+            }
+          }
+        } else if (nextRawProxy.isEmpty) {
+          if (existingSecret != null || existingHadAuth) {
+            shouldDeleteSecret = true;
+          }
+        } else if (existingSecret != null) {
+          final existingUri = Uri.tryParse(existingSecret);
+          final nextUri = Uri.tryParse(nextRawProxy);
+          if (existingUri != null &&
+              nextUri != null &&
+              _sameEndpoint(existingUri, nextUri)) {
+            hasAuth = true;
+          } else {
+            shouldDeleteSecret = true;
+          }
+        }
+
+        if (secretToWrite != null) {
+          await _secrets.write(proxyUrlSecretKey, secretToWrite!);
+        }
+
+        final cookieBrowser = settings.cookieBrowser.trim().toLowerCase();
+        final cookieFiles = settings.effectiveCookieFiles;
+        final cookieFile = cookieFiles.isEmpty ? '' : cookieFiles.first;
+        final browser = supportedCookieBrowsers.contains(cookieBrowser)
+            ? cookieBrowser
+            : 'edge';
+
+        current['download'] = <String, dynamic>{
+          ...existingDownload,
+          'proxy_mode': settings.proxyMode.id,
+          'proxy_url': nextRawProxy,
+          'has_proxy_auth': hasAuth,
+          'bypass_cn_direct': settings.bypassCnDirect,
+          'cookie_mode': settings.cookieMode.id,
+          'cookie_browser': browser,
+          'cookie_file': cookieFile,
+          'cookie_files': cookieFiles,
+        };
+        current['cookies_from_browser'] =
+            settings.cookieMode == CookieMode.browser ? browser : '';
+        return current;
+      });
+    } catch (_) {
+      if (secretToWrite != null) {
+        try {
+          if (previousSecret != null) {
+            await _secrets.write(proxyUrlSecretKey, previousSecret!);
+          } else {
+            await _secrets.delete(proxyUrlSecretKey);
+          }
+        } catch (_) {
+          // 回滚失败时不掩盖原始错误。
+        }
+      }
+      rethrow;
+    }
+
+    if (shouldDeleteSecret) {
+      await _secrets.delete(proxyUrlSecretKey);
+    }
+    return _viewFromRaw(raw);
+  }
+
+  Future<void> _validate(DownloadSettings settings) async {
     if (settings.proxyMode == ProxyMode.custom) {
-      if (nextRawProxy.isEmpty) {
+      final value = settings.proxyUrl.trim();
+      if (value.isEmpty) {
         throw DownloadSettingsStoreException(
           '自定义代理地址不能为空，例如 http://127.0.0.1:7890。',
         );
       }
-      final uri = Uri.tryParse(nextRawProxy);
+      final uri = Uri.tryParse(value);
       if (uri == null ||
           !_validProxySchemes.contains(uri.scheme.toLowerCase()) ||
           uri.host.isEmpty) {
@@ -70,54 +174,29 @@ class BiliSubDownloadSettingsStore implements DownloadSettingsStore {
           '代理地址格式不正确，需要以 http://、https:// 或 socks5:// 开头。',
         );
       }
-      if (uri.userInfo.isEmpty && existingRawProxy.isNotEmpty) {
-        final existingUri = Uri.tryParse(existingRawProxy);
-        if (existingUri != null &&
-            existingUri.userInfo.isNotEmpty &&
-            _sameEndpoint(existingUri, uri)) {
-          nextRawProxy = existingRawProxy;
-        }
-      }
-    } else if (nextRawProxy.isNotEmpty) {
-      final uri = Uri.tryParse(nextRawProxy);
-      if (uri != null && uri.userInfo.isEmpty && existingRawProxy.isNotEmpty) {
-        final existingUri = Uri.tryParse(existingRawProxy);
-        if (existingUri != null &&
-            existingUri.userInfo.isNotEmpty &&
-            _sameEndpoint(existingUri, uri)) {
-          nextRawProxy = existingRawProxy;
-        }
-      }
     }
-
-    final cookieBrowser = settings.cookieBrowser.trim().toLowerCase();
-    final cookieFiles = settings.effectiveCookieFiles;
-    final cookieFile = cookieFiles.isEmpty ? '' : cookieFiles.first;
-    if (settings.cookieMode == CookieMode.file && cookieFiles.isEmpty) {
+    if (settings.cookieMode == CookieMode.file &&
+        settings.effectiveCookieFiles.isEmpty) {
       throw DownloadSettingsStoreException('请选择至少一个有效的 cookies.txt 文件。');
     }
+  }
 
-    final browser = supportedCookieBrowsers.contains(cookieBrowser)
-        ? cookieBrowser
-        : 'edge';
-
-    final download = <String, dynamic>{
-      ...existingDownload,
-      'proxy_mode': settings.proxyMode.id,
-      'proxy_url': nextRawProxy,
-      'bypass_cn_direct': settings.bypassCnDirect,
-      'cookie_mode': settings.cookieMode.id,
-      'cookie_browser': browser,
-      'cookie_file': cookieFile,
-      'cookie_files': cookieFiles,
-    };
-    raw['download'] = download;
-    raw['cookies_from_browser'] = settings.cookieMode == CookieMode.browser
-        ? browser
-        : '';
-
-    await _writeRaw(raw);
-    return _viewFromRaw(raw);
+  Future<Map<String, dynamic>> _loadMigratedRaw() async {
+    final raw = await _repository.read();
+    final download = _asMap(raw['download']);
+    final proxy = _text(download?['proxy_url']);
+    if (Uri.tryParse(proxy)?.userInfo.isNotEmpty != true) return raw;
+    return _repository.update((current) async {
+      final currentDownload = _asMap(current['download']);
+      final currentProxy = _text(currentDownload?['proxy_url']);
+      if (Uri.tryParse(currentProxy)?.userInfo.isNotEmpty == true) {
+        await _secrets.write(proxyUrlSecretKey, currentProxy);
+        currentDownload?['proxy_url'] = _stripProxyAuth(currentProxy).$1;
+        currentDownload?['has_proxy_auth'] = true;
+        if (currentDownload != null) current['download'] = currentDownload;
+      }
+      return current;
+    });
   }
 
   DownloadSettings _viewFromRaw(Map<String, dynamic> raw) {
@@ -129,8 +208,8 @@ class BiliSubDownloadSettingsStore implements DownloadSettingsStore {
     };
 
     final rawProxyUrl = _text(dl?['proxy_url']);
-    final (displayProxy, hasAuth) = _stripProxyAuth(rawProxyUrl);
-
+    final (displayProxy, hasUserInfo) = _stripProxyAuth(rawProxyUrl);
+    final hasAuth = dl?['has_proxy_auth'] == true || hasUserInfo;
     final bypassRaw = dl?['bypass_cn_direct'];
     final bypassCnDirect = bypassRaw is bool ? bypassRaw : true;
 
@@ -185,52 +264,13 @@ class BiliSubDownloadSettingsStore implements DownloadSettingsStore {
       cookieFiles: List<String>.unmodifiable(cookieFiles),
     );
   }
-
-  Future<Map<String, dynamic>> _readRaw() async {
-    final file = File(configPath);
-    if (!await file.exists()) {
-      throw DownloadSettingsStoreException('找不到 BiliSub 配置文件：$configPath');
-    }
-    try {
-      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
-      final map = _asMap(decoded);
-      if (map == null) {
-        throw const FormatException();
-      }
-      return map;
-    } catch (_) {
-      throw DownloadSettingsStoreException('BiliSub 配置文件不是有效的 JSON。');
-    }
-  }
-
-  Future<void> _writeRaw(Map<String, dynamic> raw) async {
-    final text = const JsonEncoder.withIndent('  ').convert(raw);
-    final temp = File('$configPath.download.tmp');
-    try {
-      await temp.writeAsString(text, encoding: utf8, flush: true);
-      try {
-        await temp.rename(configPath);
-        return;
-      } catch (_) {
-        // Windows 目标文件已存在时 rename 可能失败，退回直接覆盖。
-      }
-      await File(configPath).writeAsString(text, encoding: utf8, flush: true);
-    } finally {
-      try {
-        if (await temp.exists()) await temp.delete();
-      } catch (_) {
-        // 清理临时文件失败不影响已保存的配置。
-      }
-    }
-  }
 }
 
 (String, bool) _stripProxyAuth(String rawUrl) {
   if (rawUrl.isEmpty) return ('', false);
   final uri = Uri.tryParse(rawUrl);
   if (uri == null || uri.userInfo.isEmpty) return (rawUrl, false);
-  final cleaned = uri.replace(userInfo: '').toString();
-  return (cleaned, true);
+  return (uri.replace(userInfo: '').toString(), true);
 }
 
 bool _sameEndpoint(Uri a, Uri b) {

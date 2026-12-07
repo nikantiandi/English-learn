@@ -19,14 +19,16 @@ import 'reading/application/reading_controller.dart';
 import 'reading/data/database.dart';
 import 'reading/services/reading_ai_service.dart';
 import 'screens/shell_screen.dart';
+import 'services/ai_model_store.dart';
+import 'services/app_http_client.dart';
 import 'services/app_logger.dart';
 import 'services/check_in_store.dart';
+import 'services/config_repository.dart';
 import 'services/download_settings_store.dart';
+import 'services/pipeline_service.dart';
+import 'services/secret_store.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
-import 'vocabulary/application/vocabulary_controller.dart';
-import 'vocabulary/data/database.dart';
-import 'vocabulary/domain/clock.dart';
 import 'widgets/startup_splash.dart';
 
 Future<void> main() async {
@@ -96,37 +98,103 @@ bool _setupWindow() {
   }
 }
 
-class BiliSubApp extends StatelessWidget {
+class BiliSubApp extends StatefulWidget {
   const BiliSubApp({
     super.key,
     required this.config,
     this.customChrome = false,
+    this.configRepository,
+    this.secretStore,
+    this.aiModelStore,
+    this.downloadSettingsStore,
   });
 
   final AppConfig config;
   final bool customChrome;
+  final ConfigRepository? configRepository;
+  final SecretStore? secretStore;
+  final BiliSubAiModelStore? aiModelStore;
+  final BiliSubDownloadSettingsStore? downloadSettingsStore;
+
+  @override
+  State<BiliSubApp> createState() => _BiliSubAppState();
+}
+
+class _BiliSubAppState extends State<BiliSubApp> {
+  late final ConfigRepository _configRepository;
+  late final SecretStore _secretStore;
+  late final BiliSubAiModelStore _aiModelStore;
+  late final BiliSubDownloadSettingsStore _downloadSettingsStore;
+  late final AppHttpClientFactory _httpClientFactory;
+  late final PipelineService _pipelineService;
+
+  @override
+  void initState() {
+    super.initState();
+    _configRepository =
+        widget.configRepository ?? ConfigRepository(widget.config.configFile);
+    _secretStore = widget.secretStore ?? FlutterSecureSecretStore();
+    _aiModelStore =
+        widget.aiModelStore ??
+        BiliSubAiModelStore(
+          repository: _configRepository,
+          secretStore: _secretStore,
+        );
+    _downloadSettingsStore =
+        widget.downloadSettingsStore ??
+        BiliSubDownloadSettingsStore(
+          repository: _configRepository,
+          secretStore: _secretStore,
+        );
+    _httpClientFactory = AppHttpClientFactory(
+      downloadSettingsLoader: _downloadSettingsStore.load,
+      rawProxyUrlLoader: _downloadSettingsStore.loadRawProxyUrl,
+    );
+    _pipelineService = PipelineService(
+      bilisubRoot: widget.config.bilisubRoot,
+      configPath: widget.config.configFile,
+      activeApiKeyLoader: _aiModelStore.loadActiveApiKey,
+      rawProxyUrlLoader: _downloadSettingsStore.loadRawProxyUrl,
+      proxyModeLoader: () async =>
+          (await _downloadSettingsStore.load()).proxyMode,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [
-        ChangeNotifierProvider(create: (_) => AppState(config)..init()),
+        Provider<AppHttpClientFactory>.value(value: _httpClientFactory),
         ChangeNotifierProvider(
-          create: (_) => PodcastController(
-            service: BiliSubPodcastService(bilisubRoot: config.bilisubRoot),
+          create: (_) => AppState(
+            widget.config,
+            aiModelStore: _aiModelStore,
+            downloadSettingsStore: _downloadSettingsStore,
+            pipelineService: _pipelineService,
           )..init(),
         ),
         ChangeNotifierProvider(
-          create: (_) => VocabularyController(
-            db: VocabularyDatabase.open(),
-            clock: const SystemClock(),
+          create: (_) => PodcastController(
+            service: BiliSubPodcastService(
+              bilisubRoot: widget.config.bilisubRoot,
+              configPath: widget.config.configFile,
+              activeApiKeyLoader: _aiModelStore.loadActiveApiKey,
+              rawProxyUrlLoader: _downloadSettingsStore.loadRawProxyUrl,
+              proxyModeLoader: () async =>
+                  (await _downloadSettingsStore.load()).proxyMode,
+            ),
           )..init(),
         ),
         ChangeNotifierProvider(
           create: (context) => PracticeController(
             db: PracticeDatabase.open(),
             assets: BundleKaoyanAssetRepository(),
-            aiService: OpenAiPracticeAiService(configPath: config.configFile),
+            aiService: OpenAiPracticeAiService(
+              configPath: widget.config.configFile,
+              repository: _configRepository,
+              secretStore: _secretStore,
+              httpClientFactory: _httpClientFactory,
+            ),
             pdfLauncher: WindowsPdfLauncherService(),
             clock: const SystemPracticeClock(),
             onAttemptSubmitted: (when) => context
@@ -135,31 +203,29 @@ class BiliSubApp extends StatelessWidget {
           )..init(),
         ),
         ChangeNotifierProvider(
-          create: (context) {
-            final settingsStore = BiliSubDownloadSettingsStore(
-              configPath: config.configFile,
-            );
-            return ReadingController(
-              db: ReadingDatabase.open(),
-              readingAiService: OpenAiReadingAiService(
-                delegate: OpenAiPracticeAiService(
-                  configPath: config.configFile,
-                ),
+          create: (context) => ReadingController(
+            db: ReadingDatabase.open(),
+            readingAiService: OpenAiReadingAiService(
+              delegate: OpenAiPracticeAiService(
+                configPath: widget.config.configFile,
+                repository: _configRepository,
+                secretStore: _secretStore,
+                httpClientFactory: _httpClientFactory,
               ),
-              downloadSettingsLoader: settingsStore.load,
-              rawProxyUrlLoader: settingsStore.loadRawProxyUrl,
-              seedSampleArticles: true,
-              onReadingCheckIn: (_) =>
-                  context.read<AppState>().recordCheckIn(CheckInSource.reading),
-            )..init();
-          },
+            ),
+            downloadSettingsLoader: _downloadSettingsStore.load,
+            rawProxyUrlLoader: _downloadSettingsStore.loadRawProxyUrl,
+            seedSampleArticles: true,
+            onReadingCheckIn: (_) =>
+                context.read<AppState>().recordCheckIn(CheckInSource.reading),
+          )..init(),
         ),
       ],
       child: MaterialApp(
         title: 'English-learn',
         debugShowCheckedModeBanner: false,
         theme: buildAppTheme(),
-        home: _StartupHost(customChrome: customChrome),
+        home: _StartupHost(customChrome: widget.customChrome),
       ),
     );
   }

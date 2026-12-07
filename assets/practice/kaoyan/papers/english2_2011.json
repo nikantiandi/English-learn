@@ -503,7 +503,7 @@
       "title": "Text 1",
       "directions": "Read the text and answer the questions (10 points).",
       "paragraphs": [
-        "Ruth Simmons joined Goldman Sachs's board as an outside director in January 2000; a year later she became president of Brown University. For the rest of the decade she apparently managed both roles without attracting much criticism. But by the end of 2009 Ms. Simmons was under fire for having sat on Goldman's compensation con皿ittee; how could she have let those enormous bonus payouts pass unremarked? By February the next year Ms. Simmons had left the board. The position was just taking up too much time, she said. Outside directors are supposed to serve as helpful, yet less biased, advisers on a 伍m's board. Having made their wealth and their reputations elsewhere, they presumably have enough independence to disagree with the chief executive's proposals. If the sky, and the share price is falling, outside directors should be able to give advice based on having weathered their own crises. The researchers from Ohio University used a database that covered more than 10,000 firms and more than 64,000 different directors between 1989 and 2004. Then they simply checked which directors stayed from one proxy statement to the next. The most likely reason for departing a board was age, so the researchers concentrated on those \"surprise\" disappearances by directors under the age of 70. They found that after a surprise departure, the probability that the company will subsequently have to restate earnings increases by nearly 20%. The likelihood of being named in a federal class-action lawsuit also increases, and the stock is likely to perform worse. The effect tended to be larger for larger firms. Although a correlation between them leaving and subsequent bad performance at the firm is suggestive, it does not mean that such directors are always jumping off a sinking ship. Often they \"trade up,\" leaving riskier, smaller 伍ms for larger and more stable firms. But the researchers believe that outside directors have an easier time of avoiding a blow to their reputations if they leave a firm before bad news breaks, even if a review of history shows they were on the board at the time any wrongdoing occurred. Firms who want to keep their outside directors through tough times may have to create incentives. Otherwise outside directors will follow the example of Ms. Simmons, once again very popular on campus."
+        "Ruth Simmons joined Goldman Sachs's board as an outside director in January 2000; a year later she became president of Brown University. For the rest of the decade she apparently managed both roles without attracting much criticism. But by the end of 2009 Ms. Simmons was under fire for having sat on Goldman's compensation committee; how could she have let those enormous bonus payouts pass unremarked? By February the next year Ms. Simmons had left the board. The position was just taking up too much time, she said. Outside directors are supposed to serve as helpful, yet less biased, advisers on a 伍m's board. Having made their wealth and their reputations elsewhere, they presumably have enough independence to disagree with the chief executive's proposals. If the sky, and the share price is falling, outside directors should be able to give advice based on having weathered their own crises. The researchers from Ohio University used a database that covered more than 10,000 firms and more than 64,000 different directors between 1989 and 2004. Then they simply checked which directors stayed from one proxy statement to the next. The most likely reason for departing a board was age, so the researchers concentrated on those \"surprise\" disappearances by directors under the age of 70. They found that after a surprise departure, the probability that the company will subsequently have to restate earnings increases by nearly 20%. The likelihood of being named in a federal class-action lawsuit also increases, and the stock is likely to perform worse. The effect tended to be larger for larger firms. Although a correlation between them leaving and subsequent bad performance at the firm is suggestive, it does not mean that such directors are always jumping off a sinking ship. Often they \"trade up,\" leaving riskier, smaller firms for larger and more stable firms. But the researchers believe that outside directors have an easier time of avoiding a blow to their reputations if they leave a firm before bad news breaks, even if a review of history shows they were on the board at the time any wrongdoing occurred. Firms who want to keep their outside directors through tough times may have to create incentives. Otherwise outside directors will follow the example of Ms. Simmons, once again very popular on campus."
       ],
       "questions": [
         {
@@ -588,7 +588,7 @@
             },
             {
               "label": "B",
-              "text": "have often had records of wrongdoings in the伍m"
+              "text": "have often had records of wrongdoings in the firm"
             },
             {
               "label": "C",
@@ -1105,12 +1105,12 @@
       "title": "Section III Translation",
       "directions": "In this section there is a text in English. Translate it into Chinese. Write your translation on ANSWER SHEET 2. (15 points)",
       "paragraphs": [
-        "Who would have thought that, globally, the IT industry produces about the same volume of gree呻ouse gases as the world's airlines do — roughly 2 percent of all CO2 emissions? Many everyday tasks take a surprising toll on the environment. A Google search can leak between 0.2 and 7 .0 grams of CO2, depending on how many attempts are needed to get the \"right\" answer. To deliver results to its users quickly, then, Google has to maintain vast data centres around the world, packed with powerful computers. While producing large quantities of CO2, these computers emit a great deal of heat, so the centres need to be well air-conditioned, which uses even more energy. However, Google and other big tech providers monitor their efficiency closely and make improvements. Monitoring is the first step on the road to reduction, but there is much more to be done, and not just by big companies."
+        "Who would have thought that, globally, the IT industry produces about the same volume of greenhouse gases as the world's airlines do — roughly 2 percent of all CO2 emissions? Many everyday tasks take a surprising toll on the environment. A Google search can leak between 0.2 and 7 .0 grams of CO2, depending on how many attempts are needed to get the \"right\" answer. To deliver results to its users quickly, then, Google has to maintain vast data centres around the world, packed with powerful computers. While producing large quantities of CO2, these computers emit a great deal of heat, so the centres need to be well air-conditioned, which uses even more energy. However, Google and other big tech providers monitor their efficiency closely and make improvements. Monitoring is the first step on the road to reduction, but there is much more to be done, and not just by big companies."
       ],
       "subjectiveItems": [
         {
           "number": 46,
-          "promptText": "Who would have thought that, globally, the IT industry produces about the same volume of gree呻ouse gases as the world's airlines do — roughly 2 percent of all CO2 emissions? Many everyday tasks take a surprising toll on the environment. A Google search can leak between 0.2 and 7 .0 grams of CO2, depending on how many attempts are needed to get the \"right\" answer. To deliver results to its users quickly, then, Google has to maintain vast data centres around the world, packed with powerful computers. While producing large quantities of CO2, these computers emit a great deal of heat, so the centres need to be well air-conditioned, which uses even more energy. However, Google and other big tech providers monitor their efficiency closely and make improvements. Monitoring is the first step on the road to reduction, but there is much more to be done, and not just by big companies.",
+          "promptText": "Who would have thought that, globally, the IT industry produces about the same volume of greenhouse gases as the world's airlines do — roughly 2 percent of all CO2 emissions? Many everyday tasks take a surprising toll on the environment. A Google search can leak between 0.2 and 7 .0 grams of CO2, depending on how many attempts are needed to get the \"right\" answer. To deliver results to its users quickly, then, Google has to maintain vast data centres around the world, packed with powerful computers. While producing large quantities of CO2, these computers emit a great deal of heat, so the centres need to be well air-conditioned, which uses even more energy. However, Google and other big tech providers monitor their efficiency closely and make improvements. Monitoring is the first step on the road to reduction, but there is much more to be done, and not just by big companies.",
           "wordTargetMin": null,
           "wordTargetMax": null,
           "imageAssetPath": null,
@@ -1125,12 +1125,12 @@
       "title": "Writing Part A",
       "directions": "Part A (Question 47, 10 points)",
       "paragraphs": [
-        "Section IV Writing\n47. Directions: Suppose your cousin Li Ming has just been admitted to a university. Write him小er a letter to 1) congratulate him加r, and 2) give him加r suggestions on how to get prepared for university life. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write the address. (10 points)"
+        "Section IV Writing\n47. Directions: Suppose your cousin Li Ming has just been admitted to a university. Write him/her a letter to 1) congratulate him/her, and 2) give him/her suggestions on how to get prepared for university life. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write the address. (10 points)"
       ],
       "subjectiveItems": [
         {
           "number": 47,
-          "promptText": "Section IV Writing\n47. Directions: Suppose your cousin Li Ming has just been admitted to a university. Write him小er a letter to 1) congratulate him加r, and 2) give him加r suggestions on how to get prepared for university life. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write the address. (10 points)",
+          "promptText": "Section IV Writing\n47. Directions: Suppose your cousin Li Ming has just been admitted to a university. Write him/her a letter to 1) congratulate him/her, and 2) give him/her suggestions on how to get prepared for university life. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write the address. (10 points)",
           "wordTargetMin": 90,
           "wordTargetMax": 120,
           "imageAssetPath": null,
@@ -1145,16 +1145,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 48, 15 points)",
       "paragraphs": [
-        "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points) 40% 35% 30% 25% 20% 15% 10% 5% 0% 2008年 2009年 口国产品牌 • 日系品牌 口美系品牌 2008、2009年国内轿车市场部分品牌市场份额示意图"
+        "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points)"
       ],
       "subjectiveItems": [
         {
           "number": 48,
-          "promptText": "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points) 40% 35% 30% 25% 20% 15% 10% 5% 0% 2008年 2009年 口国产品牌 • 日系品牌 口美系品牌 2008、2009年国内轿车市场部分品牌市场份额示意图",
+          "promptText": "48. Directions: Write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points)",
           "wordTargetMin": 140,
           "wordTargetMax": 170,
           "imageAssetPath": "assets/practice/kaoyan/images/english2_2011_writing_b.png",
-          "visualContext": "Write an essay based on the following chart. In your writing, you should\n1) interpret the chart and\n2) give your comments.\nYou should write at least 150 words.\n40%\n35%\n30%\n25%\n20%\n15%\n10%\n5%\n0% 2008年\n2009年\n• 日系品牌 口美系品牌\n口国产品牌\n2008、2009年国内轿车市场部分品牌市场份额示意图\n- 14 -",
+          "visualContext": "柱状图《2008、2009年国内轿车市场部分品牌市场份额示意图》：2008年 国产品牌约26%、日系品牌约35%、美系品牌约12%；2009年 国产品牌升至约32%、日系品牌降至约26%、美系品牌微升至约13%。",
           "maxScore": 15.0
         }
       ]

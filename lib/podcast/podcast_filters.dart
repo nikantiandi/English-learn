@@ -259,22 +259,26 @@ List<PodcastEpisode> filterAndSortEpisodes(
       })
       .toList(growable: false);
 
-  int compareDate(PodcastEpisode a, PodcastEpisode b) {
+  int compareDate(
+    PodcastEpisode a,
+    PodcastEpisode b, {
+    required bool newestFirst,
+  }) {
     final ad = _episodeDate(a);
     final bd = _episodeDate(b);
-    if (ad == null && bd == null) return b.index.compareTo(a.index);
+    if (ad == null && bd == null) return a.index.compareTo(b.index);
     if (ad == null) return 1;
     if (bd == null) return -1;
-    return ad.compareTo(bd);
+    return newestFirst ? bd.compareTo(ad) : ad.compareTo(bd);
   }
 
   switch (state.sort) {
     case PodcastSort.recommended:
       break;
     case PodcastSort.newest:
-      filtered.sort((a, b) => -compareDate(a, b));
+      filtered.sort((a, b) => compareDate(a, b, newestFirst: true));
     case PodcastSort.oldest:
-      filtered.sort(compareDate);
+      filtered.sort((a, b) => compareDate(a, b, newestFirst: false));
     case PodcastSort.durationAsc:
       filtered.sort((a, b) => a.durationSeconds.compareTo(b.durationSeconds));
     case PodcastSort.durationDesc:

@@ -86,6 +86,8 @@ class LibraryService {
 
     String? sourceUrl;
     String? sourceGuid;
+    double? clipStartSeconds;
+    double? clipEndSeconds;
     final metaFile = File(p.join(dir.path, 'meta.json'));
     if (await metaFile.exists()) {
       try {
@@ -98,6 +100,14 @@ class LibraryService {
           final rawGuid = decoded['guid'];
           if (rawGuid is String && rawGuid.trim().isNotEmpty) {
             sourceGuid = rawGuid.trim();
+          }
+          final rawClipStart = decoded['clip_start'];
+          if (rawClipStart is num) {
+            clipStartSeconds = rawClipStart.toDouble();
+          }
+          final rawClipEnd = decoded['clip_end'];
+          if (rawClipEnd is num) {
+            clipEndSeconds = rawClipEnd.toDouble();
           }
         }
       } catch (_) {
@@ -115,6 +125,8 @@ class LibraryService {
       updatedAt: updated,
       sourceUrl: sourceUrl,
       sourceGuid: sourceGuid,
+      clipStartSeconds: clipStartSeconds,
+      clipEndSeconds: clipEndSeconds,
     );
   }
 }

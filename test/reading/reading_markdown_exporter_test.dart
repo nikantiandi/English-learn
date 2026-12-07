@@ -100,13 +100,13 @@ void main() {
       exportedAt: now,
     );
 
-    expect(markdown, contains('# 阅读积累本'));
+    expect(markdown, contains('# 学习积累本'));
     expect(markdown, contains('## 生词'));
     expect(markdown, contains('## 短语与好句'));
     expect(markdown, contains('## 段落笔记'));
     expect(markdown, contains('/ˈriːdər/'));
     expect(markdown, contains('语境义：打开书的人'));
-    expect(markdown, contains('跨文章出现：2 篇'));
+    expect(markdown, contains('累计出现：2 次'));
     expect(markdown, contains('opened the book'));
     expect(markdown, contains('注意一般过去时。'));
     expect(markdown, isNot(contains('Second article')));

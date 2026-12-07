@@ -25,7 +25,7 @@
             },
             {
               "label": "B",
-              "text": "perforn记d"
+              "text": "performed"
             },
             {
               "label": "C",
@@ -1145,16 +1145,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 48, 15 points)",
       "paragraphs": [
-        "48. Directions: Write an essay based on the following table. In your writing, you should 1) describe the table, and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points) 某公司员工工作满意度调查 二 满意 不清楚 不满意 :::;40 岁 16.7 % 50.0% 33.3 % 41©50 岁 0.0% 36.0% 64.0% >50 岁 40.0% 50.0% 10.0%"
+        "48. Directions: Write an essay based on the following table. In your writing, you should 1) describe the table, and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points)"
       ],
       "subjectiveItems": [
         {
           "number": 48,
-          "promptText": "48. Directions: Write an essay based on the following table. In your writing, you should 1) describe the table, and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points) 某公司员工工作满意度调查 二 满意 不清楚 不满意 :::;40 岁 16.7 % 50.0% 33.3 % 41©50 岁 0.0% 36.0% 64.0% >50 岁 40.0% 50.0% 10.0%",
+          "promptText": "48. Directions: Write an essay based on the following table. In your writing, you should 1) describe the table, and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points)",
           "wordTargetMin": 140,
           "wordTargetMax": 170,
           "imageAssetPath": "assets/practice/kaoyan/images/english2_2012_writing_b.png",
-          "visualContext": "Write an essay based on the following table. In your writing, you should\n1) describe the table, and\n2) give your comments.\nYou should write at least 150 words.\n某公司员工工作满意度调查 二\n满意 不清楚 不满意\n:::;40 岁 16.7 % 50.0% 33.3 %\n41©50 岁 0.0% 36.0% 64.0%\n>50 岁 40.0% 50.0% 10.0%\n- 14 -",
+          "visualContext": "表格《某公司员工工作满意度调查》：≤40岁 满意16.7%、不清楚50.0%、不满意33.3%；41~50岁 满意0.0%、不清楚36.0%、不满意64.0%；>50岁 满意40.0%、不清楚50.0%、不满意10.0%。",
           "maxScore": 15.0
         }
       ]

@@ -1105,12 +1105,12 @@
       "title": "Writing Part A",
       "directions": "Part A (Question 47, 10 points)",
       "paragraphs": [
-        "Section IV Writing\n47. Directions: You have just come back from the U.S. as a member of a Sino-American cultural exchange program. Write a letter to your American colleague to 1) express your thanks for his/her warm reception; 2) welcome him/her to visit China in due course. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write your address. (10 points)+"
+        "Section IV Writing\n47. Directions: You have just come back from the U.S. as a member of a Sino-American cultural exchange program. Write a letter to your American colleague to 1) express your thanks for his/her warm reception; 2) welcome him/her to visit China in due course. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write your address. (10 points)"
       ],
       "subjectiveItems": [
         {
           "number": 47,
-          "promptText": "Section IV Writing\n47. Directions: You have just come back from the U.S. as a member of a Sino-American cultural exchange program. Write a letter to your American colleague to 1) express your thanks for his/her warm reception; 2) welcome him/her to visit China in due course. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write your address. (10 points)+",
+          "promptText": "Section IV Writing\n47. Directions: You have just come back from the U.S. as a member of a Sino-American cultural exchange program. Write a letter to your American colleague to 1) express your thanks for his/her warm reception; 2) welcome him/her to visit China in due course. You should write about 100 words on ANSWER SHEET 2. Do not sign your own name at the end of the letter. Use \"Zhang Wei\" instead. Do not write your address. (10 points)",
           "wordTargetMin": 90,
           "wordTargetMax": 120,
           "imageAssetPath": null,
@@ -1125,16 +1125,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 48, 15 points)",
       "paragraphs": [
-        "48. Directions: In this section, you are asked to write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points) Mobile-phone subscriptions (2000-2008) subscription number -----------------.-- 4 billion CJ Developing countries Developed-countries 3 billion 2 billion I billion ...,..___.-P .............. ....l..f...._......,.L......l\"-fi'&--f-1-\u000fp;il-........ -o 2000 2001 2002 2003 2004 2005 2006 2007 2008 (year)"
+        "48. Directions: In this section, you are asked to write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points)"
       ],
       "subjectiveItems": [
         {
           "number": 48,
-          "promptText": "48. Directions: In this section, you are asked to write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points) Mobile-phone subscriptions (2000-2008) subscription number -----------------.-- 4 billion CJ Developing countries Developed-countries 3 billion 2 billion I billion ...,..___.-P .............. ....l..f...._......,.L......l\"-fi'&--f-1-\u000fp;il-........ -o 2000 2001 2002 2003 2004 2005 2006 2007 2008 (year)",
+          "promptText": "48. Directions: In this section, you are asked to write an essay based on the following chart. In your writing, you should 1) interpret the chart and 2) give your comments. You should write at least 150 words. Write your essay on ANSWER SHEET 2. (15 points)",
           "wordTargetMin": 140,
           "wordTargetMax": 170,
           "imageAssetPath": "assets/practice/kaoyan/images/english2_2010_writing_b.png",
-          "visualContext": "In this section, you are asked to write an essay based on the following chart. In\nyour writing, you should\n1) interpret the chart and\n2) give your comments.\nYou should write at least 150 words.\nMobile-phone subscriptions\n(2000-2008) subscription number -----------------.-- 4 billion CJ Developing countries\nDeveloped-countries 3 billion\n2 billion\nI billion\n...,..___.-P .............. ....l..f...._......,.L......l\"-fi'&--f-1-\u000fp;il-........ -o 2000 2001 2002 2003 2004 2005 2006 2007 2008 (year)\n- 14 -",
+          "visualContext": "柱状图《Mobile-phone subscriptions (2000-2008)》：2000至2008年间，发展中国家（Developing countries）移动电话用户数从约4亿迅速增长至约40亿（4 billion），发达国家（Developed countries）从约6亿缓慢增长至约10亿（1 billion）。",
           "maxScore": 15.0
         }
       ]

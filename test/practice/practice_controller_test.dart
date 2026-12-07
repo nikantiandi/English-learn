@@ -277,5 +277,76 @@ void main() {
     final byKey = {for (final e in controller.wrongEntries) e.questionKey: e};
     expect(byKey['english1_2024:21']?.status, WrongEntryStatus.mastered);
     expect(byKey['english1_2024:22']?.status, WrongEntryStatus.active);
+
+    // 未作答的 Q22 在错题重刷中不应被记为答错污染历史正确率
+    expect(controller.activeSession!.answers['english1_2024:22']?.isCorrect, isNull);
+    final readingStat = controller.sectionStats.firstWhere(
+      (s) => s.sectionKind == SectionKind.reading,
+    );
+    // 第一次单单元 2 题全错 + 第二次错题重刷仅作答 Q21 对（Q22 跳过不计）= 共 3 题、对 1 题
+    expect(readingStat.totalAnswered, 3);
+    expect(readingStat.correctCount, 1);
+
+    // 错题重刷回看页点「再刷一次」应重新进入 wrongRetry 而非 fullPaper
+    final reviewed = controller.activeSession!;
+    await controller.retrySession(reviewed);
+    expect(controller.activeSession?.attempt.mode, AttemptMode.wrongRetry);
+    expect(controller.activeSession?.attempt.timeLimitSeconds, isNull);
+  });
+
+  test('objective AI explanation cache distinguishes userOption and navigation pause/resume preserves timer', () async {
+    expect(PracticeSettings.defaultSourcePdfDir, isEmpty);
+
+    await controller.startFullPaper('english1_2024');
+    expect(controller.activeSession!.timerPaused, isFalse);
+
+    controller.updateSubjectiveAnswer(
+      'english1_2024:52',
+      'writing_b',
+      'Draft saved on tab switch.',
+    );
+    controller.pauseForNavigation();
+    expect(controller.activeSession!.timerPaused, isTrue);
+
+    controller.resumeFromNavigation();
+    expect(controller.activeSession!.timerPaused, isFalse);
+
+    // 用户手动暂停后，resumeFromNavigation 不应越权恢复计时
+    controller.toggleTimerPause();
+    expect(controller.activeSession!.timerPaused, isTrue);
+    controller.resumeFromNavigation();
+    expect(controller.activeSession!.timerPaused, isTrue);
+
+    const reqWrongB = ObjectiveExplainRequest(
+      questionKey: 'english1_2024:22',
+      examTitle: '2024 英语一',
+      sectionTitle: 'Text 1',
+      contextParagraphs: ['Sample passage paragraph.'],
+      questionNumber: 22,
+      stem: 'Question 22?',
+      options: [],
+      correctOption: 'A',
+      userOption: 'B',
+    );
+    const reqRightA = ObjectiveExplainRequest(
+      questionKey: 'english1_2024:22',
+      examTitle: '2024 英语一',
+      sectionTitle: 'Text 1',
+      contextParagraphs: ['Sample passage paragraph.'],
+      questionNumber: 22,
+      stem: 'Question 22?',
+      options: [],
+      correctOption: 'A',
+      userOption: 'A',
+    );
+    await controller.requestObjectiveAiExplanation(reqWrongB);
+    await controller.requestObjectiveAiExplanation(reqWrongB);
+    expect(aiService.explainCalls, 1);
+
+    // 换了不同用户选项，必须重新请求 AI 解析而不是命中旧错因缓存
+    await controller.requestObjectiveAiExplanation(reqRightA);
+    expect(aiService.explainCalls, 2);
+    await controller.requestObjectiveAiExplanation(reqRightA);
+    expect(aiService.explainCalls, 2);
   });
 }

@@ -1,8 +1,10 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:bilisub_studio/config.dart';
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/services/pipeline_service.dart';
+import 'package:bilisub_studio/services/python_process_env.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -98,14 +100,53 @@ void main() {
     );
 
     await Future<void>.delayed(const Duration(milliseconds: 400));
+    final watch = Stopwatch()..start();
     await service.cancel();
 
     final outcome = await future.timeout(const Duration(seconds: 5));
+    watch.stop();
     expect(outcome.status, PipelineStatus.cancelled);
     expect(service.isRunning, isFalse);
+    expect(watch.elapsedMilliseconds, lessThan(1500));
   });
 
-  test('buildArgs 支持直链播客元数据参数并保持旧参数不变', () {
+  test('在启动前等待配置阶段调用 cancel() 不会泄漏子进程且立即返回 cancelled', () async {
+    final pythonSrc = File(r'D:\BiliSub\.venv\Scripts\python.exe');
+    if (!pythonSrc.existsSync()) return;
+
+    final dir = await Directory.systemTemp.createTemp('pipeline_early_cancel_');
+    addTearDown(() => dir.delete(recursive: true));
+    final marker = File(p.join(dir.path, 'started.txt'));
+    await File(p.join(dir.path, 'main.py')).writeAsString(
+      'from pathlib import Path\n'
+      'Path(r"${marker.path}").write_text("ran")\n',
+    );
+
+    final gate = Completer<String?>();
+    final service = PipelineService(
+      bilisubRoot: dir.path,
+      pythonExeOverride: pythonSrc.path,
+      activeApiKeyLoader: () => gate.future,
+    );
+
+    final runFuture = service.run(
+      url: 'https://example.com',
+      skipTranslate: false,
+      phone: false,
+      onLog: (_, _) {},
+    );
+    expect(service.isRunning, isTrue);
+
+    await service.cancel();
+    gate.complete(null);
+
+    final outcome = await runFuture.timeout(const Duration(seconds: 3));
+    expect(outcome.status, PipelineStatus.cancelled);
+    expect(service.isRunning, isFalse);
+    expect(await marker.exists(), isFalse);
+  });
+
+  test('buildArgs 使用 --flag=value 与 -- 分隔符防止选项注入并保留元数据', () {
     final basic = PipelineService.buildArgs(
       url: 'https://www.bilibili.com/video/BV1xx411c7mD',
       page: 2,
@@ -115,38 +156,35 @@ void main() {
     expect(basic, [
       '-u',
       'main.py',
-      'https://www.bilibili.com/video/BV1xx411c7mD',
       '--no-open',
-      '-p',
-      '2',
+      '--page=2',
       '--skip-translate',
       '--phone',
+      '--',
+      'https://www.bilibili.com/video/BV1xx411c7mD',
     ]);
 
     final direct = PipelineService.buildArgs(
-      url: 'https://cdn.example.com/ep1.mp3',
+      url: '--weird-leading-dash.mp3',
       skipTranslate: false,
       phone: false,
       directAudio: true,
-      title: 'Why do we procrastinate?',
-      series: '6 Minute English',
+      title: '--gui',
+      series: '-p 99',
       feedUrl: 'https://example.com/feed.rss',
-      guid: 'ep-guid-1',
+      guid: '-guid-1',
     );
     expect(direct, [
       '-u',
       'main.py',
-      'https://cdn.example.com/ep1.mp3',
       '--no-open',
       '--direct-audio',
-      '--title',
-      'Why do we procrastinate?',
-      '--series',
-      '6 Minute English',
-      '--feed-url',
-      'https://example.com/feed.rss',
-      '--guid',
-      'ep-guid-1',
+      '--title=--gui',
+      '--series=-p 99',
+      '--feed-url=https://example.com/feed.rss',
+      '--guid=-guid-1',
+      '--',
+      '--weird-leading-dash.mp3',
     ]);
 
     final clipped = PipelineService.buildArgs(
@@ -160,8 +198,48 @@ void main() {
     );
     expect(
       clipped,
-      containsAllInOrder(['--start', '12.5', '--end', '60.0', '--resume']),
+      containsAllInOrder([
+        '--start=12.5',
+        '--end=60.0',
+        '--resume',
+        '--',
+        'https://cdn.example.com/ep1.mp3',
+      ]),
     );
+  });
+
+  test('buildPythonProcessEnvironment 仅通过 ENGLISH_LEARN_PROXY_URL 传代理且直连清理继承代理', () {
+    final customEnv = buildPythonProcessEnvironment(
+      baseEnvironment: {'HF_ENDPOINT': 'https://custom.hf'},
+      apiKey: 'sk-secret',
+      includeApiKey: true,
+      proxyUrl: 'socks5://u:p@127.0.0.1:7890',
+      proxyMode: ProxyMode.custom,
+      setDefaultHfEndpoint: true,
+    );
+    expect(customEnv['DEEPSEEK_API_KEY'], 'sk-secret');
+    expect(customEnv['ENGLISH_LEARN_PROXY_URL'], 'socks5://u:p@127.0.0.1:7890');
+    expect(customEnv.containsKey('HTTP_PROXY'), isFalse);
+    expect(customEnv.containsKey('HTTPS_PROXY'), isFalse);
+    expect(customEnv['HF_ENDPOINT'], 'https://custom.hf');
+
+    final directEnv = buildPythonProcessEnvironment(
+      baseEnvironment: {
+        'HTTP_PROXY': 'http://127.0.0.1:8888',
+        'HTTPS_PROXY': 'http://127.0.0.1:8888',
+        'http_proxy': 'http://127.0.0.1:8888',
+        'DEEPSEEK_API_KEY': 'stale-key',
+      },
+      apiKey: 'sk-secret',
+      includeApiKey: false,
+      proxyUrl: 'http://127.0.0.1:7890',
+      proxyMode: ProxyMode.none,
+    );
+    expect(directEnv.containsKey('HTTP_PROXY'), isFalse);
+    expect(directEnv.containsKey('HTTPS_PROXY'), isFalse);
+    expect(directEnv.containsKey('http_proxy'), isFalse);
+    expect(directEnv.containsKey('ENGLISH_LEARN_PROXY_URL'), isFalse);
+    expect(directEnv.containsKey('DEEPSEEK_API_KEY'), isFalse);
   });
 
   test('AppState.findGeneratedEpisode 按 guid 或 url 匹配已生成剧集', () {

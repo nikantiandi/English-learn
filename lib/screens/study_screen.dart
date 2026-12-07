@@ -10,15 +10,21 @@ import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../models.dart';
 import '../reading/application/reading_controller.dart';
-import '../reading/domain/models.dart' show ReadingSourceType;
+import '../reading/domain/models.dart'
+    show ReadingSourceType, SavedWordSourceType;
+import '../services/app_http_client.dart';
 import '../services/app_logger.dart';
 import '../services/listening_progress_service.dart';
+import '../services/pronunciation_service.dart';
 import '../services/word_lookup_service.dart';
 import '../state/app_state.dart';
 import '../study_playback.dart';
 import '../theme.dart';
 import '../utils.dart';
-import '../vocabulary/application/vocabulary_controller.dart';
+import '../widgets/study/study_header.dart';
+import '../widgets/study/study_player_dock.dart';
+import '../widgets/study/study_toolbar.dart';
+import '../widgets/study/study_widgets.dart';
 import '../widgets/study_word_popover.dart';
 
 bool shouldShowStudyBackToTop(Iterable<ItemPosition> positions) {
@@ -61,7 +67,8 @@ class _StudyScreenState extends State<StudyScreen> {
   List<int>? _cachedVisibleIndices;
 
   late final AppState _app;
-  late final VocabularyController _vocab;
+  ReadingController? _reading;
+  final PronunciationService _pronunciation = SystemPronunciationService();
   late final WordLookupService _wordLookupService;
   late final bool _ownsWordLookupService;
   Player? _player;
@@ -126,11 +133,24 @@ class _StudyScreenState extends State<StudyScreen> {
   void initState() {
     super.initState();
     _app = context.read<AppState>();
-    _vocab = context.read<VocabularyController>();
+    try {
+      _reading = context.read<ReadingController>();
+    } catch (_) {
+      _reading = null;
+    }
+    AppHttpClientFactory? httpClientFactory;
+    try {
+      httpClientFactory = context.read<AppHttpClientFactory>();
+    } catch (_) {
+      httpClientFactory = null;
+    }
     _ownsWordLookupService = widget.wordLookupService == null;
     _wordLookupService =
         widget.wordLookupService ??
-        WordLookupService(localLookup: _vocab.lookupWordByCandidates);
+        WordLookupService(
+          localLookup: _reading?.lookupSavedWordByCandidates,
+          httpClientFactory: httpClientFactory,
+        );
     _mode = _app.preferences.mode;
     _rate = _app.preferences.speed;
     _sentenceBySentence = _app.preferences.sentenceBySentence;
@@ -541,6 +561,7 @@ class _StudyScreenState extends State<StudyScreen> {
     if (_ownsWordLookupService) {
       _wordLookupService.dispose();
     }
+    _pronunciation.dispose();
     _flushProgressDeferred();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());
@@ -1374,20 +1395,32 @@ class _StudyScreenState extends State<StudyScreen> {
         ? (sentence.zh.trim().isNotEmpty ? sentence.zh : null)
         : result.exampleTranslation;
 
+    final reading = _reading;
+    if (reading == null) return;
+    final episode = _episode;
+    final sourceId = episode?.dirPath ?? 'listening';
+    final sourceTitle = episode == null
+        ? '听力精听'
+        : episode.series == episode.title
+        ? episode.title
+        : '${episode.series} · ${episode.title}';
+
     setState(() => _lookupSaving = true);
     try {
-      final detail = await _vocab.addWordToListeningWordbook(
+      final saved = await reading.saveExternalWord(
+        sourceType: SavedWordSourceType.listening,
+        sourceId: sourceId,
+        sourceTitle: sourceTitle,
         lemma: result.lemma,
         definition: result.definition,
         pronunciation: result.pronunciation,
-        partOfSpeech: result.partOfSpeech,
-        example: example,
-        exampleTranslation: exampleTranslation,
+        sentence: example ?? '',
+        sentenceTranslation: exampleTranslation,
+        paragraphIndex: lineIdx ?? 0,
       );
       final updated = result.copyWith(
         source: WordLookupSource.localWordbook,
-        localWordId: detail.word.id,
-        localState: detail.progress?.curriculumState,
+        localWordId: saved.id,
         example: example,
         exampleTranslation: exampleTranslation,
       );
@@ -1405,7 +1438,7 @@ class _StudyScreenState extends State<StudyScreen> {
       setState(() => _lookupSaving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('加入生词本失败：$error'),
+          content: Text('收藏到积累本失败：$error'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -1709,134 +1742,28 @@ class _StudyScreenState extends State<StudyScreen> {
             (_completed ||
                 _maxReachedIndex > 0 ||
                 _position.value > const Duration(seconds: 2));
-
-        final metaParts = _switchingEpisode
-            ? <String>[episode.series]
-            : <String>[
-                episode.series,
-                '${sentences.length} 句',
-                formatClock(duration),
-                if (_completed)
-                  '已听完'
-                else if (progressPercent > 0)
-                  '已听 $progressPercent%',
-                if (_starred.isNotEmpty) '★ ${_starred.length} 难句',
-              ];
-
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(14, 10, 16, 8),
-          child: Row(
-            children: [
-              InkWell(
-                borderRadius: BorderRadius.circular(7),
-                hoverColor: AppColors.hover,
-                onTap: _app.leaveStudy,
-                child: const Padding(
-                  padding: EdgeInsets.all(7),
-                  child: Icon(
-                    Icons.arrow_back,
-                    size: 17,
-                    color: AppColors.inkSoft,
-                  ),
-                ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      episode.folder,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      metaParts.join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              const SizedBox(width: 8),
-              if (_starred.isNotEmpty || _onlyStarred) ...[
-                _HeaderTogglePill(
-                  key: const ValueKey('study-star-filter'),
-                  icon: _onlyStarred
-                      ? Icons.star_rounded
-                      : Icons.star_border_rounded,
-                  label: _onlyStarred
-                      ? '仅听难句 (${_starred.length})'
-                      : '难句 (${_starred.length})',
-                  active: _onlyStarred,
-                  tooltip: _onlyStarred ? '切换回显示全部句子' : '只看并连播收藏的难句',
-                  onTap: _toggleStarFilter,
-                ),
-                const SizedBox(width: 6),
-              ],
-              if (hasProgress) ...[
-                Tooltip(
-                  message: '从头重新精听（保留难句收藏）',
-                  child: TextButton.icon(
-                    key: const ValueKey('study-restart'),
-                    onPressed: _restartFromBeginning,
-                    icon: const Icon(Icons.replay, size: 14),
-                    label: const Text('从头'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
-                      minimumSize: const Size(0, 30),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      textStyle: const TextStyle(fontSize: 11.5),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 2),
-              ],
-              IconButton(
-                key: const ValueKey('study-import-reading'),
-                tooltip: '转入文本阅读精读',
-                onPressed: _importToReading,
-                icon: const Icon(
-                  Icons.menu_book_outlined,
-                  size: 18,
-                  color: AppColors.greenDeep,
-                ),
-              ),
-              Tooltip(
-                message: episode.audioPath == null
-                    ? '打开该集的文件夹'
-                    : '在资源管理器中显示当前音频',
-                child: TextButton.icon(
-                  onPressed: () {
-                    final audioPath = episode.audioPath;
-                    if (audioPath != null) {
-                      revealInExplorer(audioPath);
-                    } else {
-                      openInExplorer(episode.dirPath);
-                    }
-                  },
-                  icon: const Icon(Icons.folder_open, size: 14),
-                  label: const Text('文件'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.inkSoft,
-                    minimumSize: const Size(0, 30),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    textStyle: const TextStyle(fontSize: 11.5),
-                  ),
-                ),
-              ),
-            ],
-          ),
+        return StudyHeader(
+          episode: episode,
+          sentenceCount: sentences.length,
+          duration: duration,
+          progressPercent: progressPercent,
+          completed: _completed,
+          starredCount: _starred.length,
+          onlyStarred: _onlyStarred,
+          hasProgress: hasProgress,
+          switching: _switchingEpisode,
+          onBack: _app.leaveStudy,
+          onToggleStarFilter: _toggleStarFilter,
+          onRestart: _restartFromBeginning,
+          onImportReading: _importToReading,
+          onOpenFiles: () {
+            final audioPath = episode.audioPath;
+            if (audioPath != null) {
+              revealInExplorer(audioPath);
+            } else {
+              openInExplorer(episode.dirPath);
+            }
+          },
         );
       },
     );
@@ -1879,339 +1806,47 @@ class _StudyScreenState extends State<StudyScreen> {
   }
 
   Widget _studyToolbar() {
-    return Container(
-      key: const ValueKey('study-toolbar'),
-      margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
-      decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: Row(
-        children: [
-          _modeSwitch(),
-          const SizedBox(width: 8),
-          _speedChip(),
-          const Spacer(),
-          _ToolbarToggleChip(
-            key: const ValueKey('study-word-lookup'),
-            icon: Icons.translate_rounded,
-            label: '实时查词',
-            active: _wordLookupEnabled,
-            tooltip: '悬停或点击英文单词实时查看释义 (D)',
-            onTap: _toggleWordLookup,
-          ),
-          const SizedBox(width: 6),
-          _ToolbarToggleChip(
-            key: const ValueKey('study-sentence-pause'),
-            icon: Icons.pause_circle_outline,
-            label: '逐句停顿',
-            active: _sentenceBySentence,
-            tooltip: '每播完一句自动暂停，按空格接下一句 (P)',
-            onTap: _toggleSentenceBySentence,
-          ),
-          const SizedBox(width: 6),
-          _ToolbarToggleChip(
-            key: const ValueKey('study-auto-follow'),
-            icon: _autoFollow ? Icons.my_location : Icons.location_disabled,
-            label: '自动跟随',
-            active: _autoFollow,
-            tooltip: '播放或切句时自动滚动居中当前句 (F)',
-            onTap: _toggleAutoFollow,
-          ),
-        ],
-      ),
+    return StudyToolbar(
+      mode: _mode,
+      rate: _rate,
+      speeds: _speeds,
+      wordLookupEnabled: _wordLookupEnabled,
+      sentenceBySentence: _sentenceBySentence,
+      autoFollow: _autoFollow,
+      onModeChanged: (mode) {
+        if (mode == StudyMode.blind) _dismissWordLookup();
+        setState(() => _mode = mode);
+      },
+      onRateChanged: _changeRate,
+      onToggleWordLookup: _toggleWordLookup,
+      onToggleSentenceBySentence: _toggleSentenceBySentence,
+      onToggleAutoFollow: _toggleAutoFollow,
     );
   }
 
   Widget _playerDock() {
-    final sentences = _sentences ?? const <Sentence>[];
-    final total = sentences.length;
-    return Container(
-      key: const ValueKey('study-player-dock'),
-      margin: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
-      decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: const [
-          BoxShadow(
-            color: Color(0x05000000),
-            blurRadius: 8,
-            offset: Offset(0, -2),
-          ),
-        ],
-      ),
-      child: Row(
-        children: [
-          _playPauseButton(),
-          const SizedBox(width: 10),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44),
-            child: ValueListenableBuilder<int>(
-              valueListenable: _positionSeconds,
-              builder: (context, seconds, _) => Text(
-                formatClock(Duration(seconds: seconds)),
-                textAlign: TextAlign.right,
-                maxLines: 1,
-                softWrap: false,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.inkSoft,
-                  fontFamily: 'Consolas',
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 6),
-          Expanded(child: _progressSlider()),
-          const SizedBox(width: 6),
-          ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44),
-            child: ValueListenableBuilder<Duration>(
-              valueListenable: _duration,
-              builder: (context, duration, _) => Text(
-                formatClock(duration),
-                maxLines: 1,
-                softWrap: false,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.muted,
-                  fontFamily: 'Consolas',
-                ),
-              ),
-            ),
-          ),
-          const SizedBox(width: 10),
-          Container(width: 1, height: 18, color: AppColors.cardBorder),
-          const SizedBox(width: 10),
-          _CompactStepButton(
-            key: const ValueKey('study-prev-line'),
-            icon: Icons.skip_previous_rounded,
-            tooltip: '上一句 (↑)',
-            enabled: total > 0,
-            onTap: () => _stepSentence(-1),
-          ),
-          const SizedBox(width: 4),
-          _CompactStepButton(
-            key: const ValueKey('study-replay-line'),
-            icon: Icons.replay_rounded,
-            tooltip: '重听本句 (R)',
-            enabled: total > 0,
-            onTap: () => _playLine(_active.value),
-          ),
-          const SizedBox(width: 4),
-          _CompactStepButton(
-            key: const ValueKey('study-next-line'),
-            icon: Icons.skip_next_rounded,
-            tooltip: '下一句 (↓)',
-            enabled: total > 0,
-            onTap: () => _stepSentence(1),
-          ),
-          const SizedBox(width: 6),
-          _sentenceCounter(total),
-        ],
-      ),
-    );
-  }
-
-  Widget _playPauseButton() {
-    final hasAudio = _episode?.audioPath != null && _audioError == null;
-    return ValueListenableBuilder<bool>(
-      valueListenable: _playing,
-      builder: (context, playing, _) {
-        return Tooltip(
-          message: playing ? '暂停 (空格)' : '播放 (空格)',
-          child: Material(
-            color: !hasAudio ? const Color(0xFFC9CCBE) : AppColors.accent,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: _togglePlay,
-              child: SizedBox(
-                width: 38,
-                height: 38,
-                child: Icon(
-                  playing ? Icons.pause : Icons.play_arrow,
-                  size: 20,
-                  color: Colors.white,
-                ),
-              ),
-            ),
-          ),
-        );
+    final total = (_sentences ?? const <Sentence>[]).length;
+    return StudyPlayerDock(
+      hasAudio: _episode?.audioPath != null && _audioError == null,
+      playing: _playing,
+      ready: _ready,
+      position: _position,
+      positionSeconds: _positionSeconds,
+      duration: _duration,
+      active: _active,
+      total: total,
+      onTogglePlay: _togglePlay,
+      onSeekStart: () => _dragging = true,
+      onPositionChanged: (value) =>
+          _setPosition(Duration(milliseconds: value.round()), force: true),
+      onSeekEnd: (value) {
+        _dragging = false;
+        _seekTo(Duration(milliseconds: value.round()));
       },
-    );
-  }
-
-  Widget _progressSlider() {
-    return SizedBox(
-      height: 32,
-      child: ValueListenableBuilder<bool>(
-        valueListenable: _ready,
-        builder: (context, ready, _) {
-          return ValueListenableBuilder<Duration>(
-            valueListenable: _position,
-            builder: (context, position, _) {
-              return ValueListenableBuilder<Duration>(
-                valueListenable: _duration,
-                builder: (_, duration, _) {
-                  final maxMs = duration.inMilliseconds > 0
-                      ? duration.inMilliseconds.toDouble()
-                      : 1.0;
-                  final value = position.inMilliseconds
-                      .clamp(0, maxMs.round())
-                      .toDouble();
-                  return Slider(
-                    min: 0,
-                    max: maxMs,
-                    value: value,
-                    onChangeStart: ready ? (_) => _dragging = true : null,
-                    onChanged: ready
-                        ? (v) => _setPosition(
-                            Duration(milliseconds: v.round()),
-                            force: true,
-                          )
-                        : null,
-                    onChangeEnd: ready
-                        ? (v) {
-                            _dragging = false;
-                            _seekTo(Duration(milliseconds: v.round()));
-                          }
-                        : null,
-                  );
-                },
-              );
-            },
-          );
-        },
-      ),
-    );
-  }
-
-  Widget _sentenceCounter(int total) {
-    return ValueListenableBuilder<int>(
-      valueListenable: _active,
-      builder: (context, active, _) {
-        final label = total == 0 ? '0 / 0 句' : '第 ${active + 1} / $total 句';
-        return Tooltip(
-          message: '点击定位到当前句',
-          child: InkWell(
-            borderRadius: BorderRadius.circular(6),
-            hoverColor: AppColors.hover,
-            onTap: total > 0 ? () => _scrollToRaw(active) : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.inkSoft,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ),
-          ),
-        );
-      },
-    );
-  }
-
-  Widget _speedChip() {
-    return PopupMenuButton<double>(
-      tooltip: '播放速度 ([ / ] 调速)',
-      position: PopupMenuPosition.under,
-      onSelected: _changeRate,
-      itemBuilder: (context) => [
-        for (final speed in _speeds)
-          PopupMenuItem<double>(
-            value: speed,
-            height: 34,
-            child: Row(
-              children: [
-                if (speed == _rate)
-                  const Icon(Icons.check, size: 13, color: AppColors.greenDeep)
-                else
-                  const SizedBox(width: 13),
-                const SizedBox(width: 6),
-                Text(_speedLabel(speed), style: const TextStyle(fontSize: 12)),
-              ],
-            ),
-          ),
-      ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: Colors.white,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Text(
-              _speedLabel(_rate),
-              style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
-            ),
-            const SizedBox(width: 2),
-            const Icon(Icons.expand_more, size: 12, color: AppColors.muted),
-          ],
-        ),
-      ),
-    );
-  }
-
-  String _speedLabel(double speed) {
-    if (speed == 1.0) return '1.0×';
-    final text = speed.toStringAsFixed(2);
-    return '${text.endsWith('0') ? text.substring(0, text.length - 1) : text}×';
-  }
-
-  Widget _modeSwitch() {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _modeButton('英文', StudyMode.en),
-          _modeButton('中英', StudyMode.bilingual),
-          _modeButton('盲听', StudyMode.blind),
-        ],
-      ),
-    );
-  }
-
-  Widget _modeButton(String label, StudyMode mode) {
-    final selected = _mode == mode;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () {
-        if (mode == StudyMode.blind) {
-          _dismissWordLookup();
-        }
-        setState(() => _mode = mode);
-      },
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.accent : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            color: selected ? Colors.white : AppColors.inkSoft,
-          ),
-        ),
-      ),
+      onPrevious: () => _stepSentence(-1),
+      onReplay: () => _playLine(_active.value),
+      onNext: () => _stepSentence(1),
+      onCurrentSentence: () => _scrollToRaw(_active.value),
     );
   }
 
@@ -2380,7 +2015,7 @@ class _StudyScreenState extends State<StudyScreen> {
                       ),
                     ),
                     child: visible
-                        ? _BackToTopButton(
+                        ? StudyBackToTopButton(
                             key: const ValueKey('study-scroll-to-top'),
                             onTap: _scrollToTop,
                           )
@@ -2405,7 +2040,7 @@ class _StudyScreenState extends State<StudyScreen> {
                   onSpeak: () {
                     final target = (_lookupResult?.lemma ?? query).trim();
                     if (target.isNotEmpty) {
-                      unawaited(_vocab.speakWord(target));
+                      unawaited(_pronunciation.speak(target));
                     }
                   },
                   onSave: () => unawaited(_saveLookedUpWord()),
@@ -2451,12 +2086,12 @@ class _StudyScreenState extends State<StudyScreen> {
       stage: stage,
       hasChinese: sentence.zh.isNotEmpty,
     );
-    return _ActiveLineScope(
+    return StudyActiveLineScope(
       key: ValueKey('study-line-scope-$index'),
       activeListenable: _active,
       index: index,
       builder: (context, active) {
-        return _LineTile(
+        return StudyLineTile(
           key: ValueKey('study-line-$index'),
           index: index,
           sentence: sentence,
@@ -2500,610 +2135,20 @@ class _StudyScreenState extends State<StudyScreen> {
           runSpacing: 4,
           crossAxisAlignment: WrapCrossAlignment.center,
           children: const [
-            _HintItem(keys: ['空格'], label: '播 / 停'),
-            _HintItem(keys: ['↑', '↓'], label: '上 / 下一句'),
-            _HintItem(keys: ['←', '→'], label: '快退进 5 秒'),
-            _HintItem(keys: ['R'], label: '重播'),
-            _HintItem(keys: ['L'], label: '循环'),
-            _HintItem(keys: ['P'], label: '逐句'),
-            _HintItem(keys: ['F'], label: '跟随'),
-            _HintItem(keys: ['V'], label: '显隐'),
-            _HintItem(keys: ['S'], label: '难句'),
-            _HintItem(keys: ['[', ']'], label: '倍速'),
-            _HintItem(keys: ['1/2/3'], label: '模式'),
+            StudyHintItem(keys: ['空格'], label: '播 / 停'),
+            StudyHintItem(keys: ['↑', '↓'], label: '上 / 下一句'),
+            StudyHintItem(keys: ['←', '→'], label: '快退进 5 秒'),
+            StudyHintItem(keys: ['R'], label: '重播'),
+            StudyHintItem(keys: ['L'], label: '循环'),
+            StudyHintItem(keys: ['P'], label: '逐句'),
+            StudyHintItem(keys: ['F'], label: '跟随'),
+            StudyHintItem(keys: ['V'], label: '显隐'),
+            StudyHintItem(keys: ['S'], label: '难句'),
+            StudyHintItem(keys: ['[', ']'], label: '倍速'),
+            StudyHintItem(keys: ['1/2/3'], label: '模式'),
           ],
         ),
       ),
     );
   }
-}
-
-class _HeaderTogglePill extends StatelessWidget {
-  const _HeaderTogglePill({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? AppColors.greenSoft : Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: active ? const Color(0xFFB7C68F) : AppColors.border,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active ? AppColors.greenDeep : AppColors.inkSoft,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    color: active ? AppColors.greenDeep : AppColors.inkSoft,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _CompactStepButton extends StatelessWidget {
-  const _CompactStepButton({
-    super.key,
-    required this.icon,
-    required this.tooltip,
-    required this.enabled,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final bool enabled;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: enabled ? onTap : null,
-          child: Container(
-            width: 28,
-            height: 26,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: AppColors.border),
-            ),
-            alignment: Alignment.center,
-            child: Icon(
-              icon,
-              size: 16,
-              color: enabled ? AppColors.inkSoft : AppColors.muted,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ToolbarToggleChip extends StatelessWidget {
-  const _ToolbarToggleChip({
-    super.key,
-    required this.icon,
-    required this.label,
-    required this.active,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String label;
-  final bool active;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? AppColors.greenSoft : Colors.white,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: active ? const Color(0xFFB7C68F) : AppColors.border,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 13,
-                  color: active ? AppColors.greenDeep : AppColors.muted,
-                ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                    color: active ? AppColors.greenDeep : AppColors.inkSoft,
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _LineTile extends StatelessWidget {
-  const _LineTile({
-    super.key,
-    required this.index,
-    required this.sentence,
-    required this.active,
-    required this.hidden,
-    required this.showChinese,
-    required this.looping,
-    required this.starred,
-    required this.showReveal,
-    required this.revealLabel,
-    required this.revealTooltip,
-    required this.revealActive,
-    required this.wordLookupEnabled,
-    required this.activeLookupTokenIndex,
-    required this.onWordHoverEnter,
-    required this.onWordHoverExit,
-    required this.onWordTap,
-    required this.onTap,
-    required this.onStar,
-    required this.onLoop,
-    required this.onReveal,
-  });
-
-  final int index;
-  final Sentence sentence;
-  final bool active;
-  final bool hidden;
-  final bool showChinese;
-  final bool looping;
-  final bool starred;
-  final bool showReveal;
-  final String revealLabel;
-  final String revealTooltip;
-  final bool revealActive;
-  final bool wordLookupEnabled;
-  final int? activeLookupTokenIndex;
-  final void Function(int tokenIndex, String word, Offset globalPosition)
-  onWordHoverEnter;
-  final void Function(int tokenIndex) onWordHoverExit;
-  final void Function(int tokenIndex, String word, Offset globalPosition)
-  onWordTap;
-  final VoidCallback onTap;
-  final VoidCallback onStar;
-  final VoidCallback onLoop;
-  final VoidCallback onReveal;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 2),
-      decoration: BoxDecoration(
-        color: active ? AppColors.highlight : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(10),
-          hoverColor: const Color(0x08000000),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                SizedBox(
-                  width: 42,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '${sentence.index}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: Color(0xFFB3ACA2),
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        formatClock(sentence.startTime),
-                        style: const TextStyle(
-                          fontSize: 9.5,
-                          color: Color(0xFFB3ACA2),
-                          fontFamily: 'Consolas',
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (hidden)
-                        _placeholder()
-                      else
-                        InteractiveSentenceText(
-                          text: sentence.text,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            height: 1.55,
-                            color: AppColors.ink,
-                          ),
-                          enabled: wordLookupEnabled,
-                          activeTokenIndex: activeLookupTokenIndex,
-                          onWordHoverEnter: onWordHoverEnter,
-                          onWordHoverExit: onWordHoverExit,
-                          onWordTap: onWordTap,
-                        ),
-                      if (showChinese)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            sentence.zh,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              height: 1.65,
-                              color: AppColors.inkSoft,
-                            ),
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 6),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    _LineAction(
-                      key: ValueKey('study-star-$index'),
-                      icon: starred
-                          ? Icons.star_rounded
-                          : Icons.star_border_rounded,
-                      active: starred,
-                      activeColor: const Color(0xFFC58B1E),
-                      tooltip: starred ? '取消难句收藏 (S)' : '收藏为难句 (S)',
-                      onTap: onStar,
-                    ),
-                    _LineAction(
-                      key: ValueKey('study-loop-$index'),
-                      icon: Icons.repeat,
-                      active: looping,
-                      tooltip: '单句循环 (L)',
-                      onTap: onLoop,
-                    ),
-                    if (showReveal)
-                      _LineAction(
-                        key: ValueKey('study-reveal-$index'),
-                        text: revealLabel,
-                        active: revealActive,
-                        tooltip: revealTooltip,
-                        onTap: onReveal,
-                      ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  Widget _placeholder() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 9,
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAE7D5),
-            borderRadius: BorderRadius.circular(5),
-          ),
-        ),
-        const SizedBox(height: 6),
-        FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: 0.55,
-          child: Container(
-            height: 9,
-            decoration: BoxDecoration(
-              color: const Color(0xFFEAE7D5),
-              borderRadius: BorderRadius.circular(5),
-            ),
-          ),
-        ),
-      ],
-    );
-  }
-}
-
-class _LineAction extends StatefulWidget {
-  const _LineAction({
-    super.key,
-    this.icon,
-    this.text,
-    required this.active,
-    this.activeColor,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData? icon;
-  final String? text;
-  final bool active;
-  final Color? activeColor;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  State<_LineAction> createState() => _LineActionState();
-}
-
-class _LineActionState extends State<_LineAction> {
-  bool _hovered = false;
-
-  @override
-  Widget build(BuildContext context) {
-    final background = widget.active
-        ? (widget.activeColor ?? AppColors.accent)
-        : (_hovered ? AppColors.hover : Colors.transparent);
-    final button = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: Container(
-        width: 27,
-        height: 27,
-        margin: const EdgeInsets.only(left: 2),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        alignment: Alignment.center,
-        child: widget.icon != null
-            ? Icon(
-                widget.icon,
-                size: 14,
-                color: widget.active ? Colors.white : AppColors.muted,
-              )
-            : Text(
-                widget.text ?? '',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: widget.active ? Colors.white : AppColors.muted,
-                ),
-              ),
-      ),
-    );
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: _hovered
-          ? Tooltip(message: widget.tooltip, child: button)
-          : button,
-    );
-  }
-}
-
-class _HintItem extends StatelessWidget {
-  const _HintItem({required this.keys, required this.label});
-
-  final List<String> keys;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (var i = 0; i < keys.length; i++) ...[
-          if (i > 0) const SizedBox(width: 2),
-          _HintKey(keys[i]),
-        ],
-        const SizedBox(width: 4),
-        Text(
-          label,
-          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
-        ),
-      ],
-    );
-  }
-}
-
-class _HintKey extends StatelessWidget {
-  const _HintKey(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        text,
-        style: const TextStyle(fontSize: 9.5, color: AppColors.inkSoft),
-      ),
-    );
-  }
-}
-
-class _BackToTopButton extends StatelessWidget {
-  const _BackToTopButton({super.key, required this.onTap});
-
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: '返回顶部 (Home)',
-      child: DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(20),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x14000000),
-              blurRadius: 10,
-              offset: Offset(0, 3),
-            ),
-          ],
-        ),
-        child: Material(
-          color: AppColors.panel,
-          borderRadius: BorderRadius.circular(20),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(20),
-            hoverColor: AppColors.hover,
-            onTap: onTap,
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: const Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    Icons.vertical_align_top_rounded,
-                    size: 14,
-                    color: AppColors.inkSoft,
-                  ),
-                  SizedBox(width: 4),
-                  Text(
-                    '顶部',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w500,
-                      color: AppColors.inkSoft,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-/// 仅在当前句的激活状态（true/false）真正翻转时才触发重建，避免切句时重绘全部可见行。
-class _ActiveLineScope extends StatefulWidget {
-  const _ActiveLineScope({
-    super.key,
-    required this.activeListenable,
-    required this.index,
-    required this.builder,
-  });
-
-  final ValueNotifier<int> activeListenable;
-  final int index;
-  final Widget Function(BuildContext context, bool active) builder;
-
-  @override
-  State<_ActiveLineScope> createState() => _ActiveLineScopeState();
-}
-
-class _ActiveLineScopeState extends State<_ActiveLineScope> {
-  late bool _active;
-
-  @override
-  void initState() {
-    super.initState();
-    _active = widget.activeListenable.value == widget.index;
-    widget.activeListenable.addListener(_onChanged);
-  }
-
-  @override
-  void didUpdateWidget(covariant _ActiveLineScope oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.activeListenable != widget.activeListenable) {
-      oldWidget.activeListenable.removeListener(_onChanged);
-      widget.activeListenable.addListener(_onChanged);
-    }
-    _active = widget.activeListenable.value == widget.index;
-  }
-
-  @override
-  void dispose() {
-    widget.activeListenable.removeListener(_onChanged);
-    super.dispose();
-  }
-
-  void _onChanged() {
-    final next = widget.activeListenable.value == widget.index;
-    if (next != _active && mounted) {
-      setState(() => _active = next);
-    }
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.builder(context, _active);
 }

@@ -5,13 +5,73 @@
         "2": {
           "stem": "",
           "options": [
-            {"label": "A", "text": "Emphasize"},
-            {"label": "B", "text": "Identify"},
-            {"label": "C", "text": "Assess"},
-            {"label": "D", "text": "Explain"}
+            {
+              "label": "A",
+              "text": "Emphasize"
+            },
+            {
+              "label": "B",
+              "text": "Identify"
+            },
+            {
+              "label": "C",
+              "text": "Assess"
+            },
+            {
+              "label": "D",
+              "text": "Explain"
+            }
           ],
           "correctOption": "A",
           "points": 0.5
+        }
+      }
+    },
+    "part_b": {
+      "paragraphs": [
+        "How to disagree with someone more powerful than you",
+        "Your boss proposes a new initiative you think won't work. Your senior colleague outlines a project timeline you believe is unrealistic. What do you say when you disagree with someone who has more power than you do? How do you decide whether it's worth speaking up? And if you do, what exactly should you say? Here's how to disagree with someone more powerful than you."
+      ],
+      "optionPool": [
+        {
+          "label": "A",
+          "text": "Stay calm."
+        },
+        {
+          "label": "B",
+          "text": "Stay humble."
+        },
+        {
+          "label": "C",
+          "text": "Decide whether to wait."
+        },
+        {
+          "label": "D",
+          "text": "Be realistic about the risks."
+        },
+        {
+          "label": "E",
+          "text": "Don't make judgements."
+        },
+        {
+          "label": "F",
+          "text": "Identify a shared goal."
+        },
+        {
+          "label": "G",
+          "text": "Ask permission to disagree."
+        }
+      ],
+      "questionPatches": {
+        "41": {
+          "stem": "You may decide it's best to hold off on voicing your opinion. Maybe you haven't finished thinking the problem through, or you want to get a clearer sense of what the group thinks. If you think other people are going to disagree, too, you might want to gather your army first. People can contribute experience or information to your thinking—all the things that would make the disagreement stronger or more valid. It's also a good idea to delay the conversation if you are in a meeting or other public space. Discussing the issue in private will make the powerful person feel less threatened."
+        }
+      }
+    },
+    "writing_b": {
+      "subjectiveItemPatches": {
+        "48": {
+          "visualContext": "柱状图《某市居民锻炼方式调查》：独自锻炼 54.3%，和朋友一起 47.7%，和家人一起 23.9%，团体活动 15.8%。"
         }
       }
     }

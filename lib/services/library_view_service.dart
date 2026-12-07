@@ -1,9 +1,8 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import '../models.dart';
+import 'app_paths.dart';
+import 'json_state_file.dart';
 
 class LibraryViewPreferences {
   const LibraryViewPreferences({
@@ -35,58 +34,39 @@ class LibraryViewService {
 
   static const _fileName = 'library_view.json';
 
-  String get _directory {
-    return baseDir ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
-  }
+  String get _directory => AppPaths.resolveDataDirectory(override: baseDir);
 
   String get filePath => p.join(_directory, _fileName);
 
+  late final JsonStateFile _state = JsonStateFile(filePath);
+
   Future<LibraryViewPreferences> load() async {
-    try {
-      final file = File(filePath);
-      if (!await file.exists()) return const LibraryViewPreferences();
-      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
-      if (decoded is! Map) return const LibraryViewPreferences();
+    final decoded = await _state.read();
+    if (decoded is! Map) return const LibraryViewPreferences();
 
-      final order = <String, List<String>>{};
-      final rawOrder = decoded['episodeOrder'];
-      if (rawOrder is Map) {
-        for (final entry in rawOrder.entries) {
-          final series = entry.key;
-          final paths = entry.value;
-          if (series is! String || paths is! List) continue;
-          final decodedPaths = paths.whereType<String>().toList(
-            growable: false,
-          );
-          if (decodedPaths.isNotEmpty) order[series] = decodedPaths;
-        }
+    final order = <String, List<String>>{};
+    final rawOrder = decoded['episodeOrder'];
+    if (rawOrder is Map) {
+      for (final entry in rawOrder.entries) {
+        final series = entry.key;
+        final paths = entry.value;
+        if (series is! String || paths is! List) continue;
+        final decodedPaths = paths.whereType<String>().toList(growable: false);
+        if (decodedPaths.isNotEmpty) order[series] = decodedPaths;
       }
-
-      return LibraryViewPreferences(
-        sortMode: _decodeMode(decoded['sortMode']),
-        episodeOrder: order,
-      );
-    } catch (_) {
-      return const LibraryViewPreferences();
     }
+
+    return LibraryViewPreferences(
+      sortMode: _decodeMode(decoded['sortMode']),
+      episodeOrder: order,
+    );
   }
 
   Future<void> save(LibraryViewPreferences preferences) async {
-    final file = File(filePath);
-    await file.parent.create(recursive: true);
-    const encoder = JsonEncoder.withIndent('  ');
-    await file.writeAsString(
-      encoder.convert({
-        'sortMode': preferences.sortMode.name,
-        'episodeOrder': preferences.episodeOrder,
-      }),
-      encoding: utf8,
-      flush: true,
-    );
+    await _state.write({
+      'sortMode': preferences.sortMode.name,
+      'episodeOrder': preferences.episodeOrder,
+    });
   }
 
   LibrarySortMode _decodeMode(Object? raw) {

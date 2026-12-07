@@ -2,10 +2,22 @@
   "units": {
     "cloze": {
       "paragraphReplacements": [
-        ["the义form", "the [[8]] form"],
-        ["an_l_Q occurrence", "an [[16]] occurrence"],
-        ["to」..2. security", "to [[19]] security"],
-        ["in皿ediate", "immediate"]
+        [
+          "the义form",
+          "the [[8]] form"
+        ],
+        [
+          "an_l_Q occurrence",
+          "an [[16]] occurrence"
+        ],
+        [
+          "to」..2. security",
+          "to [[19]] security"
+        ],
+        [
+          "in皿ediate",
+          "immediate"
+        ]
       ]
     },
     "reading_3": {
@@ -13,13 +25,55 @@
         "33": {
           "stem": "To reverse the negative influences of snap decisions, we should ____.",
           "options": [
-            {"label": "A", "text": "trust our first impression"},
-            {"label": "B", "text": "think before we act"},
-            {"label": "C", "text": "do as people usually do"},
-            {"label": "D", "text": "ask for expert advice"}
+            {
+              "label": "A",
+              "text": "trust our first impression"
+            },
+            {
+              "label": "B",
+              "text": "think before we act"
+            },
+            {
+              "label": "C",
+              "text": "do as people usually do"
+            },
+            {
+              "label": "D",
+              "text": "ask for expert advice"
+            }
           ],
           "correctOption": "B",
           "points": 2.0
+        },
+        "32": {
+          "stem": "Our reaction to a fast-food logo shows that snap decisions ____.",
+          "options": [
+            {
+              "label": "A",
+              "text": "can be associative"
+            },
+            {
+              "label": "B",
+              "text": "are not unconscious"
+            },
+            {
+              "label": "C",
+              "text": "can be dangerous"
+            },
+            {
+              "label": "D",
+              "text": "are not impulsive"
+            }
+          ],
+          "correctOption": "A",
+          "points": 2.0
+        }
+      }
+    },
+    "writing_b": {
+      "subjectiveItemPatches": {
+        "48": {
+          "visualContext": "柱状图《某高校学生兼职情况（人数百分比）》：大一 67.77%，大二 71.13%，大三 71.93%，大四 88.24%。"
         }
       }
     }

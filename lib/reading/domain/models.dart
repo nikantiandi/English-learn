@@ -197,14 +197,36 @@ class ReadingAnnotation {
   final DateTime updatedAt;
 }
 
+enum SavedWordSourceType {
+  reading('reading', '文本阅读'),
+  listening('listening', '听力精听'),
+  practice('practice', '考研练习');
+
+  const SavedWordSourceType(this.code, this.label);
+
+  final String code;
+  final String label;
+
+  static SavedWordSourceType fromCode(String? value) {
+    for (final type in values) {
+      if (type.code == value) return type;
+    }
+    return SavedWordSourceType.reading;
+  }
+}
+
 class SavedWordContext {
   const SavedWordContext({
     required this.id,
-    required this.articleId,
+    this.articleId,
+    this.sourceType = SavedWordSourceType.reading,
+    this.sourceId,
+    this.sourceTitle,
     required this.lemma,
     required this.definition,
     required this.sentence,
-    required this.paragraphIndex,
+    this.sentenceTranslation,
+    this.paragraphIndex = 0,
     required this.createdAt,
     this.wordId,
     this.pronunciation,
@@ -213,7 +235,10 @@ class SavedWordContext {
   });
 
   final String id;
-  final String articleId;
+  final String? articleId;
+  final SavedWordSourceType sourceType;
+  final String? sourceId;
+  final String? sourceTitle;
   final String? wordId;
   final String lemma;
   final String definition;
@@ -221,20 +246,42 @@ class SavedWordContext {
   final String? contextMeaning;
   final String? note;
   final String sentence;
+  final String? sentenceTranslation;
   final int paragraphIndex;
   final DateTime createdAt;
+
+  String get effectiveSourceId {
+    final explicit = sourceId?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    final article = articleId?.trim();
+    if (article != null && article.isNotEmpty) return article;
+    return id;
+  }
 }
 
 class SavedWordEntry {
   const SavedWordEntry({
-    required this.article,
+    this.article,
     required this.word,
     this.occurrenceCount = 1,
   });
 
-  final ArticleListItem article;
+  final ArticleListItem? article;
   final SavedWordContext word;
   final int occurrenceCount;
+
+  SavedWordSourceType get sourceType => word.sourceType;
+
+  String get sourceTitle {
+    final articleTitle = article?.article.title.trim();
+    if (articleTitle != null && articleTitle.isNotEmpty) return articleTitle;
+    final explicit = word.sourceTitle?.trim();
+    if (explicit != null && explicit.isNotEmpty) return explicit;
+    return word.sourceType.label;
+  }
+
+  String get sourceScopeKey =>
+      article != null ? 'reading:${article!.article.id}' : '${word.sourceType.code}:${word.effectiveSourceId}';
 }
 
 class SavedAnnotationEntry {

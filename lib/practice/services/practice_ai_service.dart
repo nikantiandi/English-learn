@@ -4,6 +4,9 @@ import 'dart:io';
 
 import '../domain/models.dart';
 import '../domain/scoring.dart';
+import '../../services/app_http_client.dart';
+import '../../services/config_repository.dart';
+import '../../services/secret_store.dart';
 
 class PracticeAiException implements Exception {
   PracticeAiException(this.message, {this.isConfigMissing = false});
@@ -101,13 +104,22 @@ class OpenAiPracticeAiService implements PracticeAiService {
     required this.configPath,
     this.timeout = const Duration(seconds: 60),
     HttpClient? client,
+    AppHttpClientFactory? httpClientFactory,
+    SecretStore? secretStore,
+    ConfigRepository? repository,
   }) : _client =
            client ??
-           (HttpClient()..connectionTimeout = const Duration(seconds: 15));
+           (HttpClient()..connectionTimeout = const Duration(seconds: 15)),
+       _httpClientFactory = client == null ? httpClientFactory : null,
+       _secrets = secretStore ?? FlutterSecureSecretStore(),
+       _repository = repository ?? ConfigRepository(configPath);
 
   final String configPath;
   final Duration timeout;
   final HttpClient _client;
+  final AppHttpClientFactory? _httpClientFactory;
+  final SecretStore _secrets;
+  final ConfigRepository _repository;
 
   @override
   Future<String> activeModelName() async {
@@ -320,44 +332,41 @@ ${request.userAnswer}
   Future<_ResolvedProvider> _loadActiveProvider({
     required bool requireApiKey,
   }) async {
-    final file = File(configPath);
-    if (!await file.exists()) {
-      throw PracticeAiException(
-        '未找到 AI 配置文件（$configPath），请先在「设置 → 基础设置」配置模型。',
-        isConfigMissing: true,
-      );
-    }
-
     final Map<String, dynamic> raw;
     try {
-      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
-      if (decoded is! Map<String, dynamic>) {
-        throw const FormatException();
-      }
-      raw = decoded;
-    } catch (_) {
-      throw PracticeAiException('AI 配置文件不是有效的 JSON。', isConfigMissing: true);
+      raw = await _repository.read();
+    } on ConfigRepositoryException catch (error) {
+      throw PracticeAiException(error.message, isConfigMissing: true);
     }
 
     String? baseUrl;
     String? model;
     String? apiKey;
+    String? providerId;
 
     final aiModels = raw['ai_models'];
     if (aiModels is Map<String, dynamic>) {
       final rawProviders = aiModels['providers'];
-      final activeId = aiModels['active_provider'] as String?;
+      final activeId = aiModels['active_provider'] is String
+          ? aiModels['active_provider'] as String
+          : null;
       if (rawProviders is List && rawProviders.isNotEmpty) {
         Map<String, dynamic>? chosen;
-        for (final item in rawProviders) {
+        for (var i = 0; i < rawProviders.length; i++) {
+          final item = rawProviders[i];
           if (item is Map<String, dynamic> && item['id'] == activeId) {
             chosen = item;
+            providerId = item['id'] is String
+                ? item['id'] as String
+                : 'provider-${i + 1}';
             break;
           }
         }
         chosen ??= rawProviders.first is Map<String, dynamic>
             ? rawProviders.first as Map<String, dynamic>
             : null;
+        final chosenId = chosen?['id'];
+        providerId ??= chosenId is String ? chosenId : 'provider-1';
         if (chosen != null) {
           baseUrl = (chosen['base_url'] as String?)?.trim();
           model = (chosen['model'] as String?)?.trim();
@@ -372,6 +381,7 @@ ${request.userAnswer}
         baseUrl = (ds['base_url'] as String?)?.trim();
         model = (ds['model'] as String?)?.trim();
         apiKey = (ds['api_key'] as String?)?.trim();
+        providerId = 'deepseek';
       }
     }
 
@@ -382,17 +392,32 @@ ${request.userAnswer}
       );
     }
 
-    if (requireApiKey && (apiKey == null || apiKey.isEmpty)) {
-      throw PracticeAiException(
-        '当前 AI 服务尚未填写 API Key，请先在「设置 → 基础设置」中补充。',
-        isConfigMissing: true,
-      );
+    if ((apiKey == null || apiKey.isEmpty) && providerId != null) {
+      apiKey = await _secrets.read(aiProviderSecretKey(providerId));
+    }
+    final resolvedKey = apiKey?.trim() ?? '';
+    if (requireApiKey) {
+      final uri = Uri.tryParse(baseUrl);
+      final local =
+          uri != null &&
+          (uri.host == 'localhost' ||
+              uri.host == '127.0.0.1' ||
+              uri.host == '::1');
+      if (uri == null || (uri.scheme != 'https' && !local)) {
+        throw PracticeAiException('非本机 AI 服务必须使用 HTTPS，以保护 API Key。');
+      }
+      if (!local && resolvedKey.isEmpty) {
+        throw PracticeAiException(
+          '当前 AI 服务尚未填写 API Key，请先在「设置 → 基础设置」中补充。',
+          isConfigMissing: true,
+        );
+      }
     }
 
     return _ResolvedProvider(
       baseUrl: baseUrl,
       model: model,
-      apiKey: apiKey ?? '',
+      apiKey: resolvedKey,
     );
   }
 
@@ -406,13 +431,21 @@ ${request.userAnswer}
         ? Uri.parse(normalizedBase)
         : Uri.parse('$normalizedBase/chat/completions');
 
+    HttpClient? requestClient;
     try {
-      final req = await _client.postUrl(endpoint).timeout(timeout);
+      final client = _httpClientFactory != null
+          ? (requestClient = await _httpClientFactory.create(
+              connectionTimeout: const Duration(seconds: 15),
+            ))
+          : _client;
+      final req = await client.postUrl(endpoint).timeout(timeout);
       req.headers.contentType = ContentType.json;
-      req.headers.set(
-        HttpHeaders.authorizationHeader,
-        'Bearer ${provider.apiKey}',
-      );
+      if (provider.apiKey.isNotEmpty) {
+        req.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer ${provider.apiKey}',
+        );
+      }
       req.write(
         jsonEncode({
           'model': provider.model,
@@ -461,6 +494,8 @@ ${request.userAnswer}
       throw PracticeAiException(
         '调用 AI 服务失败：${_redactKey(e.toString(), provider.apiKey)}',
       );
+    } finally {
+      requestClient?.close(force: true);
     }
   }
 

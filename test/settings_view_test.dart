@@ -100,8 +100,10 @@ class _MemoryPracticeAi implements PracticeAiService {
 
 class _MemoryPdfLauncher implements PdfLauncherService {
   @override
-  bool existsPdf({required String sourceRootDir, required String relativePath}) =>
-      false;
+  bool existsPdf({
+    required String sourceRootDir,
+    required String relativePath,
+  }) => false;
 
   @override
   Future<PdfLaunchResult> openPdf({
@@ -146,7 +148,10 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('下载与网络'), findsOneWidget);
-    expect(find.byKey(const ValueKey('network-bypass-cn-switch')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('network-bypass-cn-switch')),
+      findsOneWidget,
+    );
 
     await tester.ensureVisible(
       find.byKey(const ValueKey('network-proxy-mode-custom')),
@@ -154,7 +159,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('network-proxy-mode-custom')));
     await tester.pumpAndSettle();
 
-    expect(find.byKey(const ValueKey('network-proxy-url-field')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('network-proxy-url-field')),
+      findsOneWidget,
+    );
     await tester.enterText(
       find.byKey(const ValueKey('network-proxy-url-field')),
       'http://127.0.0.1:7890',
@@ -178,7 +186,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('network-proxy-mode-none')));
     await tester.pumpAndSettle();
     expect(store.current.proxyMode, ProxyMode.none);
-    expect(find.byKey(const ValueKey('network-bypass-cn-switch')), findsNothing);
+    expect(
+      find.byKey(const ValueKey('network-bypass-cn-switch')),
+      findsNothing,
+    );
   });
 
   testWidgets('带凭据的代理显示已保存代理认证提示', (tester) async {
@@ -208,9 +219,7 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         state,
-        SettingsView(
-          onPickCookieFile: () async => XFile(r'D:\cookies.txt'),
-        ),
+        SettingsView(onPickCookieFile: () async => XFile(r'D:\cookies.txt')),
       ),
     );
     await tester.pumpAndSettle();
@@ -271,7 +280,10 @@ void main() {
     // 异步加载完成后，自定义代理输入框和浏览器芯片应同步显现
     await state.reloadDownloadSettings();
     await tester.pumpAndSettle();
-    expect(find.byKey(const ValueKey('network-proxy-url-field')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('network-proxy-url-field')),
+      findsOneWidget,
+    );
     expect(
       find.byKey(const ValueKey('network-cookie-browser-firefox')),
       findsOneWidget,
@@ -339,6 +351,9 @@ void main() {
       r'D:\youtube_cookies.txt',
     ]);
 
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('network-cookie-file-remove-0')),
+    );
     await tester.tap(
       find.byKey(const ValueKey('network-cookie-file-remove-0')),
     );
@@ -362,7 +377,9 @@ void main() {
     await practice.init();
     addTearDown(practice.dispose);
 
-    await tester.pumpWidget(_wrap(state, const SettingsView(), practice: practice));
+    await tester.pumpWidget(
+      _wrap(state, const SettingsView(), practice: practice),
+    );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byKey(const ValueKey('settings-nav-practice')));

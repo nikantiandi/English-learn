@@ -2,9 +2,22 @@
   "units": {
     "cloze": {
       "paragraphReplacements": [
-        ["abbreviation_]_ Government", "abbreviation [[7]] Government"],
-        ["has_lQ had", "has [[10]] had"]
+        [
+          "abbreviation_]_ Government",
+          "abbreviation [[7]] Government"
+        ],
+        [
+          "has_lQ had",
+          "has [[10]] had"
+        ]
       ]
+    },
+    "writing_b": {
+      "subjectiveItemPatches": {
+        "48": {
+          "visualContext": "表格《某公司员工工作满意度调查》：≤40岁 满意16.7%、不清楚50.0%、不满意33.3%；41~50岁 满意0.0%、不清楚36.0%、不满意64.0%；>50岁 满意40.0%、不清楚50.0%、不满意10.0%。"
+        }
+      }
     }
   }
 }

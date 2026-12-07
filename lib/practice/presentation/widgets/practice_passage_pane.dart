@@ -2,10 +2,12 @@ import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../../reading/application/reading_controller.dart';
+import '../../../reading/domain/models.dart' show SavedWordSourceType;
+import '../../../services/app_http_client.dart';
+import '../../../services/pronunciation_service.dart';
 import '../../../services/word_lookup_service.dart';
 import '../../../theme.dart';
-import '../../../vocabulary/application/vocabulary_controller.dart';
-import '../../../vocabulary/services/pronunciation_service.dart';
 import '../../../widgets/study_word_popover.dart';
 import '../../application/practice_controller.dart';
 import '../../domain/attempt_state.dart';
@@ -64,13 +66,20 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   void initState() {
     super.initState();
     _ownsLookupService = widget.wordLookupService == null;
-    final vocab = _tryReadVocab(context);
+    final reading = _tryReadReading(context);
+    AppHttpClientFactory? httpClientFactory;
+    try {
+      httpClientFactory = context.read<AppHttpClientFactory>();
+    } catch (_) {
+      httpClientFactory = null;
+    }
     _lookupService =
         widget.wordLookupService ??
         WordLookupService(
-          localLookup: vocab != null
-              ? vocab.lookupWordByCandidates
+          localLookup: reading != null
+              ? reading.lookupSavedWordByCandidates
               : (_) async => null,
+          httpClientFactory: httpClientFactory,
         );
   }
 
@@ -94,9 +103,9 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     super.dispose();
   }
 
-  VocabularyController? _tryReadVocab(BuildContext ctx) {
+  ReadingController? _tryReadReading(BuildContext ctx) {
     try {
-      return ctx.read<VocabularyController>();
+      return ctx.read<ReadingController>();
     } catch (_) {
       return null;
     }
@@ -155,24 +164,26 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
 
   Future<void> _saveLookedUpWord() async {
     final res = _lookupResult;
-    final vocab = _tryReadVocab(context);
-    if (res == null || vocab == null || _lookupSaving || _lookupSaved) return;
+    final reading = _tryReadReading(context);
+    if (res == null || reading == null || _lookupSaving || _lookupSaved) return;
 
     setState(() => _lookupSaving = true);
     try {
-      final sentence = _lookupSentenceContext ?? res.example;
-      final detail = await vocab.addWordToListeningWordbook(
+      final sentence = _lookupSentenceContext ?? res.example ?? '';
+      final slice = widget.slice;
+      final saved = await reading.saveExternalWord(
+        sourceType: SavedWordSourceType.practice,
+        sourceId: '${slice.paper.paperId}:${slice.unit.unitId}',
+        sourceTitle: '${slice.summary.title} · ${slice.unit.title}',
         lemma: res.lemma,
         definition: res.definition,
         pronunciation: res.pronunciation,
-        partOfSpeech: res.partOfSpeech,
-        example: sentence,
-        exampleTranslation: res.exampleTranslation,
+        sentence: sentence,
+        sentenceTranslation: res.exampleTranslation,
       );
       final updated = res.copyWith(
         source: WordLookupSource.localWordbook,
-        localWordId: detail.word.id,
-        localState: detail.progress?.curriculumState,
+        localWordId: saved.id,
       );
       _lookupService.putCache(updated);
       if (!mounted) return;
@@ -186,7 +197,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       setState(() => _lookupSaving = false);
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
-          content: Text('加入单词本失败：$e'),
+          content: Text('收藏到积累本失败：$e'),
           behavior: SnackBarBehavior.floating,
         ),
       );

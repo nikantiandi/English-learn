@@ -1,7 +1,7 @@
-import 'dart:convert';
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
+
+import 'app_paths.dart';
+import 'json_state_file.dart';
 
 /// 单集精听的本地进度与难句收藏。
 class EpisodeProgress {
@@ -212,77 +212,60 @@ class ListeningProgressService {
 
   static const _fileName = 'listening_progress.json';
 
-  String get _directory {
-    return baseDir ??
-        p.join(
-          Platform.environment['APPDATA'] ?? Directory.current.path,
-          'English-learn',
-        );
-  }
+  String get _directory => AppPaths.resolveDataDirectory(override: baseDir);
 
   String get filePath => p.join(_directory, _fileName);
 
+  late final JsonStateFile _state = JsonStateFile(filePath);
+
   Future<ListeningProgressData> load() async {
-    try {
-      final file = File(filePath);
-      if (!await file.exists()) return const ListeningProgressData();
-      final decoded = jsonDecode(await file.readAsString(encoding: utf8));
-      if (decoded is! Map) return const ListeningProgressData();
+    final decoded = await _state.read();
+    if (decoded is! Map) return const ListeningProgressData();
 
-      final episodes = <String, EpisodeProgress>{};
-      final rawEpisodes = decoded['episodes'];
-      if (rawEpisodes is Map) {
-        for (final entry in rawEpisodes.entries) {
-          final key = entry.key;
-          if (key is! String || key.trim().isEmpty) continue;
-          final parsed = EpisodeProgress.fromJson(entry.value);
-          if (parsed != null && parsed.hasMeaningfulState) {
-            episodes[p.normalize(key)] = parsed;
-          }
+    final episodes = <String, EpisodeProgress>{};
+    final rawEpisodes = decoded['episodes'];
+    if (rawEpisodes is Map) {
+      for (final entry in rawEpisodes.entries) {
+        final key = entry.key;
+        if (key is! String || key.trim().isEmpty) continue;
+        final parsed = EpisodeProgress.fromJson(entry.value);
+        if (parsed != null && parsed.hasMeaningfulState) {
+          episodes[p.normalize(key)] = parsed;
         }
       }
-
-      final dailySeconds = <String, int>{};
-      final rawDaily = decoded['dailySeconds'];
-      if (rawDaily is Map) {
-        for (final entry in rawDaily.entries) {
-          final key = entry.key;
-          final value = entry.value;
-          if (key is! String || key.trim().isEmpty) continue;
-          if (value is num && !value.isNaN && !value.isInfinite) {
-            final seconds = value.round();
-            if (seconds > 0) dailySeconds[key] = seconds;
-          }
-        }
-      }
-
-      return ListeningProgressData(
-        episodes: Map<String, EpisodeProgress>.unmodifiable(episodes),
-        dailySeconds: Map<String, int>.unmodifiable(dailySeconds),
-      );
-    } catch (_) {
-      return const ListeningProgressData();
     }
+
+    final dailySeconds = <String, int>{};
+    final rawDaily = decoded['dailySeconds'];
+    if (rawDaily is Map) {
+      for (final entry in rawDaily.entries) {
+        final key = entry.key;
+        final value = entry.value;
+        if (key is! String || key.trim().isEmpty) continue;
+        if (value is num && !value.isNaN && !value.isInfinite) {
+          final seconds = value.round();
+          if (seconds > 0) dailySeconds[key] = seconds;
+        }
+      }
+    }
+
+    return ListeningProgressData(
+      episodes: Map<String, EpisodeProgress>.unmodifiable(episodes),
+      dailySeconds: Map<String, int>.unmodifiable(dailySeconds),
+    );
   }
 
   Future<void> save(ListeningProgressData data) async {
-    final file = File(filePath);
-    await file.parent.create(recursive: true);
-    const encoder = JsonEncoder.withIndent('  ');
     final encodedEpisodes = <String, Object?>{};
     for (final entry in data.episodes.entries) {
       if (entry.value.hasMeaningfulState) {
         encodedEpisodes[p.normalize(entry.key)] = entry.value.toJson();
       }
     }
-    await file.writeAsString(
-      encoder.convert({
-        'version': 1,
-        'episodes': encodedEpisodes,
-        'dailySeconds': data.dailySeconds,
-      }),
-      encoding: utf8,
-      flush: true,
-    );
+    await _state.write({
+      'version': 1,
+      'episodes': encodedEpisodes,
+      'dailySeconds': data.dailySeconds,
+    });
   }
 }

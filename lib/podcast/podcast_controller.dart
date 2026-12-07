@@ -185,9 +185,9 @@ class PodcastController extends ChangeNotifier {
   }
 
   bool isSubscribed(String feedUrl) {
-    final normalized = feedUrl.trim();
-    if (normalized.isEmpty) return false;
-    return subscriptions.any((s) => s.feedUrl.trim() == normalized);
+    final key = normalizeSourceUrl(feedUrl);
+    if (key.isEmpty) return false;
+    return subscriptions.any((s) => normalizeSourceUrl(s.feedUrl) == key);
   }
 
   List<PodcastShow> get visibleShows {
@@ -196,11 +196,15 @@ class PodcastController extends ChangeNotifier {
     }
 
     final merged = <PodcastShow>[...curatedPodcastShows];
-    final seenFeeds = {for (final s in curatedPodcastShows) s.feedUrl.trim()};
+    final seenFeeds = {
+      for (final s in curatedPodcastShows)
+        if (normalizeSourceUrl(s.feedUrl).isNotEmpty)
+          normalizeSourceUrl(s.feedUrl),
+    };
     for (final sub in subscriptions) {
-      final url = sub.feedUrl.trim();
-      if (url.isNotEmpty && !seenFeeds.contains(url)) {
-        seenFeeds.add(url);
+      final key = normalizeSourceUrl(sub.feedUrl);
+      if (key.isNotEmpty && !seenFeeds.contains(key)) {
+        seenFeeds.add(key);
         merged.add(sub);
       }
     }
@@ -217,8 +221,9 @@ class PodcastController extends ChangeNotifier {
     final url = show.feedUrl.trim();
     if (url.isEmpty) return;
     final key = normalizeSourceUrl(url);
+    if (key.isEmpty) return;
     final next = List<PodcastShow>.from(subscriptions);
-    final idx = next.indexWhere((s) => s.feedUrl.trim() == url);
+    final idx = next.indexWhere((s) => normalizeSourceUrl(s.feedUrl) == key);
     if (idx >= 0) {
       next.removeAt(idx);
       _seenEpisodeGuids.remove(key);
@@ -351,11 +356,11 @@ class PodcastController extends ChangeNotifier {
       );
       activeShow = updatedShow;
       if (fetchedDesc.isNotEmpty && searchResults.isNotEmpty) {
-        final targetFeed = show.feedUrl.trim();
+        final targetFeed = normalizeSourceUrl(show.feedUrl);
         var changed = false;
         final nextResults = [
           for (final item in searchResults)
-            if (item.feedUrl.trim() == targetFeed &&
+            if (normalizeSourceUrl(item.feedUrl) == targetFeed &&
                 item.description.trim().isEmpty)
               (() {
                 changed = true;
@@ -371,10 +376,10 @@ class PodcastController extends ChangeNotifier {
       activeEpisodes = result.episodes;
       feedFromCache = result.fromCache;
       feedError = null;
-      final feedKey = normalizeSourceUrl(show.feedUrl);
+      final feedKey = normalizeSourceUrl(updatedShow.feedUrl);
       _subscriptionFeeds[feedKey] = result.episodes;
-      if (isSubscribed(show.feedUrl)) {
-        unawaited(markFeedSeen(show.feedUrl));
+      if (isSubscribed(updatedShow.feedUrl)) {
+        unawaited(markFeedSeen(updatedShow.feedUrl));
       }
     } catch (error) {
       if (seq != _feedRequestSeq || _disposed) return;

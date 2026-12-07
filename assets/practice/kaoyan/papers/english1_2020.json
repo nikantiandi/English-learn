@@ -1025,26 +1025,20 @@
       "unitId": "part_b",
       "sectionKind": "partB",
       "title": "Part B",
-      "directions": "In the following text,some sentences have been removed. For Questions 41-45,choose the most suitable one from the fist A-G to fit into each of the numbered blanks.There are two extra choices,which do not fit in any of the gaps. Mark your answers on ANSWER SHEET.(10 points)",
+      "directions": "Read the following text and answer the questions by choosing the most suitable subheading from the list A-G for each of the numbered paragraphs (41-45). There are two extra subheadings. Mark your answers on the ANSWER SHEET. (10 points)",
       "paragraphs": [
-        "[A]Eve fixactions are brief",
-        "[B]Too much eve contact is instinctively felt to be rude",
-        "[C]Eye contact can be a friendly social signal",
-        "[D]Personality can affect how a person reacts to eye contact",
-        "[E] Biological factors behind eve contact are being investigated",
-        "[F] Most people are not comfortable holding eye contact with strangers",
-        "[G] Eye contact can also be aggressive. In a social situation, eye contact with another person can show that you are paying attention in a friendly way. But it can also be antagonistic such as when a political candidate turns toward their competitor during a debate and makes eve contact that signals hostility. Here’s what hard science reveals about eve contact: 41.___________________________ We know that a typical infant will instinctively gaze into its mother’s eyes, and she will look back. This mutual gaze is a major part of the attachment between mother and child. In adulthood, looking someone else in a pleasant way can be a complimentary sign of paying attention. It can catch someone’s attention in a crowded room, “Eve contact and smile” can signal availability and confidence, a common-sense notion supported in studies by psychologist Monica Moore. 42.___________________________ Neuroscientist Bonnie Augeung found that the hormone oxytocin increased the amount of eye contact from men toward the interviewer during a brief interview when the direction of their gaze was recorded. This was also found in high-functioning men with some autistic spectrum symptoms, who may tend to avoid eye contact. Specific brain regions that respond during direct gaze are being explored by other researches, using advanced methods of brain scanning. 43.___________________________ With the use of eve-tracking technology, Julia Minson of the Harvard Kennedy School of Government concluded that eye contact can signal very different kinds of messages, depending on the situation. While eye contact may be a sign of connection or trust in friendly situations, it’s more likely to be associated with dominance or intimidation in adversarial situations. “Whether you’re a politician or a parent, it might be helpful to keep in mind that trying to maintain eye contact may backfire if you’re trying to convince someone who has a different set of beliefs than you,” said Minson. 44.___________________________ When we look at a face or a picture,our eyes pause on one spot at a time,often on the eves or mouth. These pauses typically occur at about three per second,and the eves then jump to another spot,until several important points in the image are registered like a series of snapshots. How the whole image is then assembled and perceived is still a mystery although it is the subject of current research. 45.___________________________ In people who score high in a test of neuroticism,a personality dimension associated with self-consciousness and anxiety,eye contact triggered more activity associated with avoidance, according to the Finnish researcher Jari Hietanen and colleagues. “Our findings indicate that people do not only feel different when they are the centre of attention but that their brain reactions also differ.” A more direct finding is that people who scored high for negative emotions like anxiety looked at others for shorter periods of time and reported more comfortable feelings when others did not look directly at them."
+        "In a social situation, eye contact with another person can show that you are paying attention in a friendly way. But it can also be antagonistic such as when a political candidate turns toward their competitor during a debate and makes eye contact that signals hostility. Here's what hard science reveals about eye contact:"
       ],
-      "partBSubtype": "gapFilling",
+      "partBSubtype": "headingMatching",
       "sequenceSlots": null,
       "optionPool": [
         {
           "label": "A",
-          "text": "Eve fixactions are brief"
+          "text": "Eye fixations are brief"
         },
         {
           "label": "B",
-          "text": "Too much eve contact is instinctively felt to be rude"
+          "text": "Too much eye contact is instinctively felt to be rude"
         },
         {
           "label": "C",
@@ -1056,7 +1050,7 @@
         },
         {
           "label": "E",
-          "text": "Biological factors behind eve contact are being investigated"
+          "text": "Biological factors behind eye contact are being investigated"
         },
         {
           "label": "F",
@@ -1064,41 +1058,41 @@
         },
         {
           "label": "G",
-          "text": "Eye contact can also be aggressive. In a social situation, eye contact with another person can show that you are paying attention in a friendly way. But it can also be antagonistic such as when a political candidate turns toward their competitor during a debate and makes eve contact that signals hostility. Here’s what hard science reveals about eve contact: 41.___________________________ We know that a typical infant will instinctively gaze into its mother’s eyes, and she will look back. This mutual gaze is a major part of the attachment between mother and child. In adulthood, looking someone else in a pleasant way can be a complimentary sign of paying attention. It can catch someone’s attention in a crowded room, “Eve contact and smile” can signal availability and confidence, a common-sense notion supported in studies by psychologist Monica Moore. 42.___________________________ Neuroscientist Bonnie Augeung found that the hormone oxytocin increased the amount of eye contact from men toward the interviewer during a brief interview when the direction of their gaze was recorded. This was also found in high-functioning men with some autistic spectrum symptoms, who may tend to avoid eye contact. Specific brain regions that respond during direct gaze are being explored by other researches, using advanced methods of brain scanning. 43.___________________________ With the use of eve-tracking technology, Julia Minson of the Harvard Kennedy School of Government concluded that eye contact can signal very different kinds of messages, depending on the situation. While eye contact may be a sign of connection or trust in friendly situations, it’s more likely to be associated with dominance or intimidation in adversarial situations. “Whether you’re a politician or a parent, it might be helpful to keep in mind that trying to maintain eye contact may backfire if you’re trying to convince someone who has a different set of beliefs than you,” said Minson. 44.___________________________ When we look at a face or a picture,our eyes pause on one spot at a time,often on the eves or mouth. These pauses typically occur at about three per second,and the eves then jump to another spot,until several important points in the image are registered like a series of snapshots. How the whole image is then assembled and perceived is still a mystery although it is the subject of current research. 45.___________________________ In people who score high in a test of neuroticism,a personality dimension associated with self-consciousness and anxiety,eye contact triggered more activity associated with avoidance, according to the Finnish researcher Jari Hietanen and colleagues. “Our findings indicate that people do not only feel different when they are the centre of attention but that their brain reactions also differ.” A more direct finding is that people who scored high for negative emotions like anxiety looked at others for shorter periods of time and reported more comfortable feelings when others did not look directly at them."
+          "text": "Eye contact can also be aggressive"
         }
       ],
       "questions": [
         {
           "number": 41,
-          "stem": "空位 [[41]]",
+          "stem": "We know that a typical infant will instinctively gaze into its mother's eyes, and she will look back. This mutual gaze is a major part of the attachment between mother and child. In adulthood, looking someone else in a pleasant way can be a complimentary sign of paying attention. It can catch someone's attention in a crowded room. \"Eye contact and smile\" can signal availability and confidence, a common-sense notion supported in studies by psychologist Monica Moore.",
           "options": [],
           "correctOption": "C",
           "points": 2.0
         },
         {
           "number": 42,
-          "stem": "空位 [[42]]",
+          "stem": "Neuroscientist Bonnie Auyeung found that the hormone oxytocin increased the amount of eye contact from men toward the interviewer during a brief interview when the direction of their gaze was recorded. This was also found in high-functioning men with some autistic spectrum symptoms, who may tend to avoid eye contact. Specific brain regions that respond during direct gaze are being explored by other researchers, using advanced methods of brain scanning.",
           "options": [],
           "correctOption": "E",
           "points": 2.0
         },
         {
           "number": 43,
-          "stem": "空位 [[43]]",
+          "stem": "With the use of eye-tracking technology, Julia Minson of the Harvard Kennedy School of Government concluded that eye contact can signal very different kinds of messages, depending on the situation. While eye contact may be a sign of connection or trust in friendly situations, it's more likely to be associated with dominance or intimidation in adversarial situations. \"Whether you're a politician or a parent, it might be helpful to keep in mind that trying to maintain eye contact may backfire if you're trying to convince someone who has a different set of beliefs than you,\" said Minson.",
           "options": [],
           "correctOption": "G",
           "points": 2.0
         },
         {
           "number": 44,
-          "stem": "空位 [[44]]",
+          "stem": "When we look at a face or a picture, our eyes pause on one spot at a time, often on the eyes or mouth. These pauses typically occur at about three per second, and the eyes then jump to another spot, until several important points in the image are registered like a series of snapshots. How the whole image is then assembled and perceived is still a mystery although it is the subject of current research.",
           "options": [],
           "correctOption": "A",
           "points": 2.0
         },
         {
           "number": 45,
-          "stem": "空位 [[45]]",
+          "stem": "In people who score high in a test of neuroticism, a personality dimension associated with self-consciousness and anxiety, eye contact triggered more activity associated with avoidance, according to the Finnish researcher Jari Hietanen and colleagues. \"Our findings indicate that people do not only feel different when they are the centre of attention but that their brain reactions also differ.\" A more direct finding is that people who scored highly for negative emotions like anxiety looked at others for shorter periods of time and reported more comfortable feelings when others did not look directly at them.",
           "options": [],
           "correctOption": "D",
           "points": 2.0
@@ -1188,16 +1182,16 @@
       "title": "Writing Part B",
       "directions": "Part B (Question 52, 20 points)",
       "paragraphs": [
-        "52.Directions: Write an essay of 160-200 words based on the pictures below. In your essay,you should 1)describe the picture briefly. 2)interpret the implied meaning, and 3)give your comments."
+        "52. Directions: Write an essay of 160-200 words based on the pictures below. In your essay, you should 1) describe the pictures briefly, 2) interpret the implied meaning, and 3) give your comments. You should write neatly on the ANSWER SHEET. (20 points)"
       ],
       "subjectiveItems": [
         {
           "number": 52,
-          "promptText": "52.Directions: Write an essay of 160-200 words based on the pictures below. In your essay,you should 1)describe the picture briefly. 2)interpret the implied meaning, and 3)give your comments.",
+          "promptText": "52. Directions: Write an essay of 160-200 words based on the pictures below. In your essay, you should 1) describe the pictures briefly, 2) interpret the implied meaning, and 3) give your comments. You should write neatly on the ANSWER SHEET. (20 points)",
           "wordTargetMin": 160,
           "wordTargetMax": 200,
           "imageAssetPath": "assets/practice/kaoyan/images/english1_2020_writing_b.png",
-          "visualContext": "Write an essay of 160-200 words based on the picture below. In your essay, you\nshould\n1) describe the picture briefly,\n2) interpret the implied meaning, and\n3) give your comments.\nI . I\n习惯\n- 14 -",
+          "visualContext": "双幅对比漫画《习惯》：左图中女孩马上完成任务并说“完成任务”；右图中男孩拖延到截止前仍未动笔，满头大汗说“不到最后时刻绝不开始”。",
           "maxScore": 20.0
         }
       ]

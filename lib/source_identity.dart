@@ -55,11 +55,14 @@ String normalizeSourceUrl(String raw) {
       ? uri.port
       : null;
 
+  final trimmedPath = uri.path.replaceFirst(RegExp(r'/+$'), '');
+  final normalizedPath = trimmedPath.isEmpty ? '/' : trimmedPath;
+
   return Uri(
     scheme: uri.scheme.toLowerCase(),
     host: host,
     port: port,
-    path: uri.path.isEmpty ? '/' : uri.path,
+    path: normalizedPath,
     queryParameters: normalizedQuery.isEmpty ? null : normalizedQuery,
   ).toString();
 }

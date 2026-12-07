@@ -93,18 +93,66 @@ DateTime? tryParseFeedDate(String raw) {
   }
 }
 
+typedef HostLookup = Future<List<InternetAddress>> Function(String host);
+
+bool isBlockedPrivateAddress(InternetAddress address) {
+  final raw = address.rawAddress;
+  if (address.type == InternetAddressType.IPv4 && raw.length == 4) {
+    return _isBlockedIpv4Bytes(raw[0], raw[1], raw[2], raw[3]);
+  }
+  if (address.type == InternetAddressType.IPv6 && raw.length == 16) {
+    final allZero = raw.every((b) => b == 0);
+    if (allZero) return true; // ::
+    final isLoopback =
+        raw.sublist(0, 15).every((b) => b == 0) && raw[15] == 1;
+    if (isLoopback) return true; // ::1
+    // IPv4-mapped IPv6 ::ffff:a.b.c.d
+    final isV4Mapped =
+        raw.sublist(0, 10).every((b) => b == 0) &&
+        raw[10] == 0xff &&
+        raw[11] == 0xff;
+    if (isV4Mapped) {
+      return _isBlockedIpv4Bytes(raw[12], raw[13], raw[14], raw[15]);
+    }
+    final first = raw[0];
+    if ((first & 0xfe) == 0xfc) return true; // fc00::/7 ULA
+    if (first == 0xfe && (raw[1] & 0xc0) == 0x80) return true; // fe80::/10
+    if (first == 0xff) return true; // ff00::/8 multicast
+  }
+  return false;
+}
+
+bool _isBlockedIpv4Bytes(int a, int b, int c, int d) {
+  if (a == 0) return true; // 0.0.0.0/8
+  if (a == 10) return true; // 10.0.0.0/8
+  if (a == 100 && b >= 64 && b <= 127) return true; // 100.64.0.0/10 CGNAT
+  if (a == 127) return true; // 127.0.0.0/8 loopback
+  if (a == 169 && b == 254) return true; // 169.254.0.0/16 link-local/metadata
+  if (a == 172 && b >= 16 && b <= 31) return true; // 172.16.0.0/12
+  if (a == 192 && b == 168) return true; // 192.168.0.0/16
+  if (a >= 224) return true; // multicast & reserved
+  return false;
+}
+
 class ArticleFetchService {
   // ignore: prefer_initializing_formals
   ArticleFetchService({
     ArticleHttpGetter? httpGet,
     this.timeout = const Duration(seconds: 15),
     this.proxyUrl,
-  }) : _httpGet = httpGet; // ignore: prefer_initializing_formals
+    this.allowPrivateHosts = false,
+    HostLookup? hostLookup,
+  }) : _httpGet = httpGet, // ignore: prefer_initializing_formals
+       _hostLookup = hostLookup ?? InternetAddress.lookup;
 
   final ArticleHttpGetter? _httpGet;
   final Duration timeout;
   String? proxyUrl;
+  final bool allowPrivateHosts;
+  final HostLookup _hostLookup;
   bool _directConnection = false;
+  static const _maxRedirects = 5;
+  static const _maxResponseBytes = 3 * 1024 * 1024;
 
   void configureProxy({String? proxyUrl, bool direct = false}) {
     this.proxyUrl = proxyUrl;
@@ -329,9 +377,52 @@ class ArticleFetchService {
     );
   }
 
+  Future<void> validateTargetUri(Uri uri) async {
+    final scheme = uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') {
+      throw const ArticleFetchException('仅支持 http:// 或 https:// 链接');
+    }
+    if (allowPrivateHosts) return;
+    final host = uri.host.trim().toLowerCase();
+    if (host.isEmpty) {
+      throw const ArticleFetchException('链接格式不正确');
+    }
+    if (host == 'localhost' ||
+        host.endsWith('.localhost') ||
+        host.endsWith('.local')) {
+      throw const ArticleFetchException('不允许抓取本机或内网地址');
+    }
+    final parsedIp = InternetAddress.tryParse(host);
+    if (parsedIp != null) {
+      if (isBlockedPrivateAddress(parsedIp)) {
+        throw const ArticleFetchException('不允许抓取本机或内网地址');
+      }
+      return;
+    }
+    final List<InternetAddress> addresses;
+    try {
+      addresses = await _hostLookup(host);
+    } catch (_) {
+      // 使用自定义代理时域名可能由代理远端解析，本机 DNS 不可达时放行给代理。
+      if (_validatedProxyUri() != null) return;
+      throw const ArticleFetchException('无法解析该网站域名');
+    }
+    if (addresses.isEmpty) {
+      if (_validatedProxyUri() != null) return;
+      throw const ArticleFetchException('无法解析该网站域名');
+    }
+    for (final addr in addresses) {
+      if (isBlockedPrivateAddress(addr)) {
+        throw const ArticleFetchException('不允许抓取本机或内网地址');
+      }
+    }
+  }
+
   Future<ArticleHttpResponse> _get(Uri uri) async {
     try {
-      final response = await (_httpGet ?? _defaultGet)(uri).timeout(timeout);
+      final response = _httpGet != null
+          ? await _httpGet(uri).timeout(timeout)
+          : await _defaultGet(uri);
       if (response.statusCode != HttpStatus.ok) {
         throw ArticleFetchException('网站返回状态码 ${response.statusCode}');
       }
@@ -346,7 +437,19 @@ class ArticleFetchService {
   }
 
   Future<ArticleHttpResponse> _defaultGet(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    final deadline = DateTime.now().add(timeout);
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) {
+        throw TimeoutException('article fetch timed out');
+      }
+      return left;
+    }
+
+    final client = HttpClient()
+      ..connectionTimeout = timeout < const Duration(seconds: 8)
+          ? timeout
+          : const Duration(seconds: 8);
     final proxy = proxyForUri(uri);
     if (proxy != null) {
       client.findProxy = (_) => proxy;
@@ -362,23 +465,52 @@ class ArticleFetchService {
       );
     }
     try {
-      final request = await client.getUrl(uri);
-      request.followRedirects = true;
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EnglishLearn/1.0',
-      );
-      request.headers.set(
-        HttpHeaders.acceptHeader,
-        'application/rss+xml, application/atom+xml, application/xml, '
-        'text/xml, text/html, text/plain;q=0.9, */*;q=0.8',
-      );
-      final response = await request.close();
+      var current = uri;
+      HttpClientResponse? response;
+      for (var hop = 0; hop <= _maxRedirects; hop++) {
+        await validateTargetUri(current).timeout(remaining());
+        final request = await client.getUrl(current).timeout(remaining());
+        request.followRedirects = false;
+        request.headers.set(
+          HttpHeaders.userAgentHeader,
+          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EnglishLearn/1.0',
+        );
+        request.headers.set(
+          HttpHeaders.acceptHeader,
+          'application/rss+xml, application/atom+xml, application/xml, '
+          'text/xml, text/html, text/plain;q=0.9, */*;q=0.8',
+        );
+        final res = await request.close().timeout(remaining());
+        final isRedirect =
+            res.statusCode == HttpStatus.movedPermanently ||
+            res.statusCode == HttpStatus.found ||
+            res.statusCode == HttpStatus.seeOther ||
+            res.statusCode == HttpStatus.temporaryRedirect ||
+            res.statusCode == HttpStatus.permanentRedirect;
+        if (isRedirect) {
+          final location = res.headers.value(HttpHeaders.locationHeader);
+          await res.drain<void>().timeout(remaining());
+          if (location == null || location.trim().isEmpty) {
+            throw const ArticleFetchException('网站返回了无效的重定向地址');
+          }
+          if (hop == _maxRedirects) {
+            throw const ArticleFetchException('网站重定向次数过多');
+          }
+          current = current.resolve(location.trim());
+          continue;
+        }
+        response = res;
+        break;
+      }
+
+      if (response == null) {
+        throw const ArticleFetchException('网站重定向次数过多');
+      }
+
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in response) {
+      await for (final chunk in response.timeout(remaining())) {
         builder.add(chunk);
-        if (builder.length > 3 * 1024 * 1024) {
-          await response.drain<void>();
+        if (builder.length > _maxResponseBytes) {
           throw const ArticleFetchException('页面内容过大，无法导入');
         }
       }

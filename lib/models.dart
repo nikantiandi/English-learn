@@ -77,6 +77,8 @@ class Episode {
     required this.updatedAt,
     this.sourceUrl,
     this.sourceGuid,
+    this.clipStartSeconds,
+    this.clipEndSeconds,
   });
 
   final String dirPath;
@@ -88,6 +90,10 @@ class Episode {
   final DateTime updatedAt;
   final String? sourceUrl;
   final String? sourceGuid;
+  final double? clipStartSeconds;
+  final double? clipEndSeconds;
+
+  bool get isClip => clipStartSeconds != null || clipEndSeconds != null;
 
   List<Sentence>? _cache;
 

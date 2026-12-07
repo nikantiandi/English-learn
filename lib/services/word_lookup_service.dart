@@ -1,10 +1,10 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
-import '../vocabulary/data/import/wordbook_draft.dart';
-import '../vocabulary/domain/models.dart';
-import '../vocabulary/domain/read_models.dart';
+import '../domain/part_of_speech.dart';
+import 'app_http_client.dart';
 
 /// 英文句子切分后的片段，连续拼接可完全还原原句。
 class SentenceToken {
@@ -249,6 +249,27 @@ List<String> buildWordLookupCandidates(String raw) {
 
 enum WordLookupSource { localWordbook, onlineYoudao, onlineDictionary }
 
+/// 本地积累本中已收藏词条的轻量查词数据。
+class LocalWordEntry {
+  const LocalWordEntry({
+    required this.id,
+    required this.lemma,
+    required this.definition,
+    this.pronunciation,
+    this.partOfSpeech = 'other',
+    this.example,
+    this.exampleTranslation,
+  });
+
+  final String id;
+  final String lemma;
+  final String definition;
+  final String? pronunciation;
+  final String partOfSpeech;
+  final String? example;
+  final String? exampleTranslation;
+}
+
 class WordLookupNetworkException implements Exception {
   const WordLookupNetworkException(this.message);
 
@@ -269,7 +290,6 @@ class WordLookupResult {
     this.example,
     this.exampleTranslation,
     this.localWordId,
-    this.localState,
   });
 
   final String query;
@@ -281,7 +301,6 @@ class WordLookupResult {
   final String? example;
   final String? exampleTranslation;
   final String? localWordId;
-  final CurriculumState? localState;
 
   WordLookupResult copyWith({
     String? query,
@@ -293,7 +312,6 @@ class WordLookupResult {
     String? example,
     String? exampleTranslation,
     String? localWordId,
-    CurriculumState? localState,
   }) {
     return WordLookupResult(
       query: query ?? this.query,
@@ -305,7 +323,6 @@ class WordLookupResult {
       example: example ?? this.example,
       exampleTranslation: exampleTranslation ?? this.exampleTranslation,
       localWordId: localWordId ?? this.localWordId,
-      localState: localState ?? this.localState,
     );
   }
 }
@@ -478,21 +495,24 @@ WordLookupResult? parseFreeDictionaryApi(
   );
 }
 
-/// 精听页实时查词服务：先查本地词库，未命中再走在线词典兜底并缓存结果。
+/// 实时查词服务：先查本地积累本，未命中再走在线词典兜底并缓存结果。
 class WordLookupService {
   WordLookupService({
     this.localLookup,
     this.httpGet,
+    this.httpClientFactory,
     bool? disableNetwork,
   }) : _disableNetwork =
            disableNetwork ??
            (Platform.environment.containsKey('FLUTTER_TEST') &&
                httpGet == null);
 
-  final Future<WordDetail?> Function(List<String> normalizedCandidates)?
+  final Future<LocalWordEntry?> Function(List<String> normalizedCandidates)?
   localLookup;
   final Future<String?> Function(Uri uri)? httpGet;
+  final AppHttpClientFactory? httpClientFactory;
   final bool _disableNetwork;
+  static const _maxResponseBytes = 1024 * 1024;
 
   HttpClient? _client;
   final Map<String, WordLookupResult> _cache = {};
@@ -631,8 +651,13 @@ class WordLookupService {
     if (httpGet != null) {
       return httpGet!(uri);
     }
-    final client = _client ??= HttpClient()
-      ..connectionTimeout = const Duration(seconds: 4);
+    HttpClient? ephemeralClient;
+    final client = httpClientFactory != null
+        ? (ephemeralClient = await httpClientFactory!.create(
+            connectionTimeout: const Duration(seconds: 4),
+          ))
+        : (_client ??= HttpClient()
+            ..connectionTimeout = const Duration(seconds: 4));
     try {
       final request = await client
           .getUrl(uri)
@@ -654,48 +679,36 @@ class WordLookupService {
           '在线词典返回状态码 ${response.statusCode}',
         );
       }
-      return await response
-          .transform(utf8.decoder)
-          .join()
-          .timeout(const Duration(seconds: 4));
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in response.timeout(const Duration(seconds: 4))) {
+        builder.add(chunk);
+        if (builder.length > _maxResponseBytes) {
+          throw const WordLookupNetworkException('在线词典响应内容过大');
+        }
+      }
+      return utf8.decode(builder.takeBytes(), allowMalformed: true);
     } on TimeoutException {
       throw const WordLookupNetworkException('查询超时，请检查网络连接');
     } on SocketException {
       throw const WordLookupNetworkException('网络连接不可用，无法查询在线词典');
     } on HttpException catch (error) {
       throw WordLookupNetworkException('网络请求失败：${error.message}');
+    } finally {
+      ephemeralClient?.close(force: true);
     }
   }
 
-  WordLookupResult _fromLocalDetail(String query, WordDetail detail) {
-    final definitions = detail.senses
-        .map((sense) => sense.definition.trim())
-        .where((text) => text.isNotEmpty)
-        .toList(growable: false);
-    String? example;
-    String? exampleTranslation;
-    for (final sense in detail.senses) {
-      final ex = sense.example?.trim();
-      if (ex != null && ex.isNotEmpty) {
-        example = ex;
-        final zh = sense.exampleTranslation?.trim();
-        if (zh != null && zh.isNotEmpty) {
-          exampleTranslation = zh;
-        }
-        break;
-      }
-    }
+  WordLookupResult _fromLocalDetail(String query, LocalWordEntry entry) {
     return WordLookupResult(
       query: query,
-      lemma: detail.word.lemma,
-      definition: definitions.join('\n'),
+      lemma: entry.lemma,
+      definition: entry.definition.trim(),
       source: WordLookupSource.localWordbook,
-      pronunciation: detail.word.pronunciation,
-      partOfSpeech: detail.word.partOfSpeech,
-      example: example,
-      exampleTranslation: exampleTranslation,
-      localWordId: detail.word.id,
-      localState: detail.progress?.curriculumState,
+      pronunciation: entry.pronunciation,
+      partOfSpeech: entry.partOfSpeech,
+      example: entry.example,
+      exampleTranslation: entry.exampleTranslation,
+      localWordId: entry.id,
     );
   }
 

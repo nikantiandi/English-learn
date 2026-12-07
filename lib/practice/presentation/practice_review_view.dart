@@ -238,17 +238,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
           ),
           const SizedBox(width: 6),
           FilledButton(
-            onPressed: () async {
-              final mode = session.attempt.mode;
-              final pid = slice.paper.paperId;
-              final uid = slice.unit.unitId;
-              await controller.exitActiveView();
-              if (mode == AttemptMode.singleUnit) {
-                await controller.startSingleUnit(pid, uid);
-              } else {
-                await controller.startFullPaper(pid);
-              }
-            },
+            onPressed: () => controller.retrySession(session),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
               foregroundColor: Colors.white,

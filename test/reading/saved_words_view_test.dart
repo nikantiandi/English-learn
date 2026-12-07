@@ -17,16 +17,18 @@ class _FakeMarkdownExporter extends ReadingMarkdownExporter {
   String? articleId;
 
   @override
-  Future<void> save({
+  Future<bool> save({
     required List<SavedWordEntry> words,
     required List<SavedAnnotationEntry> annotations,
     String? articleId,
     String? articleTitle,
+    SavedWordSourceType? sourceFilter,
   }) async {
     calls++;
     this.words = words;
     this.annotations = annotations;
     this.articleId = articleId;
+    return true;
   }
 }
 
@@ -152,5 +154,65 @@ void main() {
     expect(exporter.words, hasLength(2));
     expect(exporter.annotations, hasLength(2));
     expect(exporter.articleId, isNull);
+  });
+
+  testWidgets('积累本展示精听与考研来源生词，且无打开文章时删除立即刷新界面', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    await controller.saveExternalWord(
+      sourceType: SavedWordSourceType.listening,
+      sourceId: r'D:\BiliSub\output\BBC\Ep1',
+      sourceTitle: 'BBC · Ep1',
+      lemma: 'resilient',
+      definition: 'adj. 有韧性的',
+      sentence: 'People are resilient.',
+      sentenceTranslation: '人们很有韧性。',
+      paragraphIndex: 4,
+    );
+    await controller.saveExternalWord(
+      sourceType: SavedWordSourceType.practice,
+      sourceId: 'english1_2025:reading_1',
+      sourceTitle: '2025 英语（一） · Text 1',
+      lemma: 'mitigate',
+      definition: 'v. 缓解；减轻',
+      sentence: 'Policies aim to mitigate risks.',
+    );
+    controller.closeArticle();
+
+    SavedWordEntry? openedExternal;
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: controller,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: SavedWordsView(
+              markdownExporter: exporter,
+              onOpenContext: (_, _) {},
+              onOpenExternalContext: (entry) => openedExternal = entry,
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('resilient'), findsOneWidget);
+    expect(find.text('mitigate'), findsOneWidget);
+    expect(find.text('人们很有韧性。'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('saved-words-source-listening')));
+    await tester.pumpAndSettle();
+    expect(find.text('resilient'), findsOneWidget);
+    expect(find.text('mitigate'), findsNothing);
+
+    await tester.tap(find.text('resilient'));
+    await tester.pumpAndSettle();
+    expect(openedExternal?.word.lemma, 'resilient');
+
+    await tester.tap(find.byIcon(Icons.delete_outline).first);
+    await tester.pumpAndSettle();
+    expect(find.text('resilient'), findsNothing);
+    expect(controller.savedWords.any((e) => e.word.lemma == 'resilient'), isFalse);
   });
 }

@@ -8,7 +8,7 @@ Future<void> showHelpDialog(BuildContext context) {
     barrierColor: Colors.black.withValues(alpha: 0.16),
     builder: (dialogContext) {
       return Dialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.panel,
         elevation: 12,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: ConstrainedBox(
@@ -21,7 +21,7 @@ Future<void> showHelpDialog(BuildContext context) {
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.headphones,
                       size: 17,
                       color: AppColors.greenDeep,
@@ -41,7 +41,7 @@ Future<void> showHelpDialog(BuildContext context) {
                     IconButton(
                       tooltip: '关闭',
                       onPressed: () => Navigator.of(dialogContext).pop(),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.close,
                         size: 16,
                         color: AppColors.muted,
@@ -85,14 +85,14 @@ Future<void> showHelpDialog(BuildContext context) {
                           width: 17,
                           height: 17,
                           margin: const EdgeInsets.only(top: 1),
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: AppColors.greenSoft,
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
                           child: Text(
                             '$index',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 9.5,
                               color: AppColors.greenDeep,
                               fontWeight: FontWeight.w600,
@@ -103,7 +103,7 @@ Future<void> showHelpDialog(BuildContext context) {
                         Expanded(
                           child: Text(
                             text,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               height: 1.6,
                               color: AppColors.inkSoft,
@@ -114,7 +114,7 @@ Future<void> showHelpDialog(BuildContext context) {
                     ),
                   ),
                 const SizedBox(height: 2),
-                const Text(
+                Text(
                   '默认模式和速度可以在左下角齿轮的「设置」里调整。',
                   style: TextStyle(
                     fontSize: 11,
@@ -130,7 +130,7 @@ Future<void> showHelpDialog(BuildContext context) {
                     borderRadius: BorderRadius.circular(10),
                     border: Border.all(color: AppColors.cardBorder),
                   ),
-                  child: const Wrap(
+                  child: Wrap(
                     spacing: 14,
                     runSpacing: 8,
                     children: [
@@ -221,7 +221,7 @@ Future<void> showHelpDialog(BuildContext context) {
                     onPressed: () => Navigator.of(dialogContext).pop(),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onAccent,
                       minimumSize: const Size(0, 32),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       shape: RoundedRectangleBorder(
@@ -252,13 +252,13 @@ class _KeyChip extends StatelessWidget {
       margin: const EdgeInsets.only(right: 3),
       padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(4),
         border: Border.all(color: AppColors.border),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 10, color: AppColors.inkSoft),
+        style: TextStyle(fontSize: 10, color: AppColors.inkSoft),
       ),
     );
   }

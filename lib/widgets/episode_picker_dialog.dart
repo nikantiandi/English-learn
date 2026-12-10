@@ -71,7 +71,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.panel,
         title: const Text('重新生成这一集？'),
         content: const Text('这一集已经生成过。重新生成会复用已有下载与转写缓存，但可能覆盖当前输出目录中的精听材料。'),
         actions: [
@@ -111,10 +111,10 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
     final selectedExisting = _existingFor(_selected);
 
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560, maxHeight: 580),
@@ -126,13 +126,13 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.playlist_play_rounded,
                     size: 20,
                     color: AppColors.greenDeep,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '选择要生成的分集',
                       style: TextStyle(
@@ -162,7 +162,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                 ].join(' · '),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
               ),
               const SizedBox(height: 12),
               Container(
@@ -175,18 +175,18 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                 ),
                 child: Row(
                   children: [
-                    const Icon(Icons.search, size: 15, color: AppColors.muted),
+                    Icon(Icons.search, size: 15, color: AppColors.muted),
                     const SizedBox(width: 6),
                     Expanded(
                       child: TextField(
                         key: const ValueKey('episode-picker-filter'),
                         controller: _filterController,
                         onChanged: (_) => setState(() {}),
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           color: AppColors.ink,
                         ),
-                        decoration: const InputDecoration(
+                        decoration: InputDecoration(
                           isDense: true,
                           border: InputBorder.none,
                           hintText: '按集号或标题关键词筛选…',
@@ -203,7 +203,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                           _filterController.clear();
                           setState(() {});
                         },
-                        child: const Icon(
+                        child: Icon(
                           Icons.close,
                           size: 14,
                           color: AppColors.muted,
@@ -215,7 +215,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
               const SizedBox(height: 10),
               Flexible(
                 child: filtered.isEmpty
-                    ? const Center(
+                    ? Center(
                         child: Padding(
                           padding: EdgeInsets.all(24),
                           child: Text(
@@ -238,7 +238,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                           return Material(
                             color: isSelected
                                 ? AppColors.greenSoft
-                                : Colors.white,
+                                : AppColors.panel,
                             borderRadius: BorderRadius.circular(10),
                             child: InkWell(
                               borderRadius: BorderRadius.circular(10),
@@ -252,7 +252,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                   borderRadius: BorderRadius.circular(10),
                                   border: Border.all(
                                     color: isSelected
-                                        ? const Color(0xFFB7C88E)
+                                        ? AppColors.greenBorder
                                         : AppColors.cardBorder,
                                   ),
                                 ),
@@ -265,7 +265,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                       ),
                                       decoration: BoxDecoration(
                                         color: isSelected
-                                            ? Colors.white
+                                            ? AppColors.panel
                                             : AppColors.panelTint,
                                         borderRadius: BorderRadius.circular(6),
                                         border: Border.all(
@@ -291,7 +291,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                             : '第 ${item.index} 集',
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 12.5,
                                           color: AppColors.ink,
                                         ),
@@ -310,7 +310,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                             5,
                                           ),
                                         ),
-                                        child: const Text(
+                                        child: Text(
                                           '已生成',
                                           style: TextStyle(
                                             fontSize: 10.5,
@@ -323,7 +323,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                       const SizedBox(width: 8),
                                       Text(
                                         formatClock(item.duration),
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11,
                                           color: AppColors.muted,
                                         ),
@@ -373,7 +373,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     ),
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onAccent,
                       minimumSize: const Size(0, 34),
                       padding: const EdgeInsets.symmetric(horizontal: 16),
                       textStyle: const TextStyle(fontSize: 12),

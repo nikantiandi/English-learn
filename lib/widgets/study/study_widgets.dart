@@ -30,7 +30,7 @@ class StudyHeaderTogglePill extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: active ? AppColors.greenSoft : Colors.white,
+          color: active ? AppColors.greenSoft : AppColors.panel,
           borderRadius: BorderRadius.circular(8),
           child: InkWell(
             borderRadius: BorderRadius.circular(8),
@@ -94,7 +94,7 @@ class StudyCompactStepButton extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(7),
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
@@ -146,7 +146,7 @@ class StudyToolbarToggleChip extends StatelessWidget {
       child: Tooltip(
         message: tooltip,
         child: Material(
-          color: active ? AppColors.greenSoft : Colors.white,
+          color: active ? AppColors.greenSoft : AppColors.panel,
           borderRadius: BorderRadius.circular(7),
           child: InkWell(
             borderRadius: BorderRadius.circular(7),
@@ -306,7 +306,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                         const SizedBox(height: 2),
                         Text(
                           formatClock(widget.sentence.startTime),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10,
                             color: AppColors.muted,
                             fontFamily: 'Consolas',
@@ -345,7 +345,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                             padding: const EdgeInsets.only(top: 5),
                             child: Text(
                               widget.sentence.zh,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 13.2,
                                 height: 1.62,
                                 color: AppColors.inkSoft,
@@ -490,16 +490,14 @@ class _StudyLineActionState extends State<StudyLineAction> {
                     ? Icon(
                         widget.icon,
                         size: 15,
-                        color: widget.active ? Colors.white : AppColors.inkSoft,
+                        color: widget.active ? AppColors.onAccent : AppColors.inkSoft,
                       )
                     : Text(
                         widget.text ?? '',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w500,
-                          color: widget.active
-                              ? Colors.white
-                              : AppColors.inkSoft,
+                          color: widget.active ? AppColors.onAccent : AppColors.inkSoft,
                         ),
                       ),
               ),
@@ -529,7 +527,7 @@ class StudyHintItem extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 10.5, color: AppColors.muted),
         ),
       ],
     );
@@ -552,7 +550,7 @@ class StudyHintKey extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 9.5, color: AppColors.inkSoft),
+        style: TextStyle(fontSize: 9.5, color: AppColors.inkSoft),
       ),
     );
   }
@@ -591,7 +589,7 @@ class StudyBackToTopButton extends StatelessWidget {
                 borderRadius: BorderRadius.circular(20),
                 border: Border.all(color: AppColors.border),
               ),
-              child: const Row(
+              child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(

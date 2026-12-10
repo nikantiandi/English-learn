@@ -25,8 +25,8 @@ class PodcastPreviewBar extends StatelessWidget {
     return Container(
       key: const ValueKey('podcast-preview-bar'),
       padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
-      decoration: const BoxDecoration(
-        color: Color(0xFFFAFAF1),
+      decoration: BoxDecoration(
+        color: AppColors.panelTint,
         border: Border(top: BorderSide(color: AppColors.border)),
       ),
       child: Column(
@@ -87,7 +87,7 @@ class PodcastPreviewBar extends StatelessWidget {
                       episode.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
@@ -123,7 +123,7 @@ class PodcastPreviewBar extends StatelessWidget {
               const SizedBox(width: 12),
               Text(
                 formatClock(controller.previewPosition),
-                style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
               ),
               Expanded(
                 flex: 4,
@@ -140,7 +140,7 @@ class PodcastPreviewBar extends StatelessWidget {
               ),
               Text(
                 formatClock(controller.previewDuration),
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(width: 6),
               IconButton(
@@ -192,15 +192,15 @@ class _IconCircleButton extends StatelessWidget {
             height: 32,
             child: Center(
               child: loading
-                  ? const SizedBox(
+                  ? SizedBox(
                       width: 14,
                       height: 14,
                       child: CircularProgressIndicator(
                         strokeWidth: 1.8,
-                        color: Colors.white,
+                        color: AppColors.onAccent,
                       ),
                     )
-                  : Icon(icon, size: 18, color: Colors.white),
+                  : Icon(icon, size: 18, color: AppColors.onAccent),
             ),
           ),
         ),

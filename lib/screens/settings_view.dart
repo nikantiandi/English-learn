@@ -21,7 +21,7 @@ import '../widgets/top_strip.dart';
 import '../widgets/update_controls.dart';
 
 enum _SettingsSection {
-  base(Icons.tune, '基础设置', '查看本机生成环境与全局快捷键。'),
+  base(Icons.tune, '基础设置', '选择界面风格、查看本机生成环境与全局快捷键。'),
   listening(Icons.headphones_outlined, '听力精听', '调整打开一集精听时的初始状态与播放行为。'),
   practice(Icons.quiz_outlined, '题目练习', '考研真题原件目录、默认科目、计时方式与 AI 缓存管理。');
 
@@ -134,7 +134,7 @@ class _SettingsViewState extends State<SettingsView> {
           header: true,
           child: Text(
             _section.label,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 19,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -144,7 +144,7 @@ class _SettingsViewState extends State<SettingsView> {
         const SizedBox(height: 5),
         Text(
           _section.description,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             height: 1.6,
             color: AppColors.muted,
@@ -164,6 +164,16 @@ class _SettingsViewState extends State<SettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        SettingsCard(
+          icon: Icons.palette_outlined,
+          title: '界面风格',
+          description: '在保留原色的基础上，支持一键切换亮色与暗色工作台，选择后立即作用于全部页面并自动保存。',
+          child: _ThemeStyleSelector(
+            selected: app.themeStyle,
+            onSelected: app.setThemeStyle,
+          ),
+        ),
+        const SizedBox(height: 12),
         SettingsCard(
           icon: Icons.memory,
           title: 'AI 模型',
@@ -233,7 +243,7 @@ class _SettingsViewState extends State<SettingsView> {
               const SettingsInfoRow('精听管线', 'BiliSub · Whisper · OpenAI 兼容'),
               const SettingsInfoRow('数据', '本地优先 · 无账号'),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 '音频下载与转写在本机完成；字幕翻译会调用所选翻译服务。',
                 style: settingsCaptionStyle,
               ),
@@ -266,7 +276,7 @@ class _SettingsViewState extends State<SettingsView> {
                 },
               ),
               const SizedBox(height: 8),
-              const Text('英文只看英文字幕；中英对照；盲听先隐藏文本。', style: settingsCaptionStyle),
+              Text('英文只看英文字幕；中英对照；盲听先隐藏文本。', style: settingsCaptionStyle),
               const SizedBox(height: 18),
               const SettingsFieldLabel('默认速度'),
               const SizedBox(height: 8),
@@ -285,7 +295,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ],
               ),
               const SizedBox(height: 8),
-              const Text(
+              Text(
                 '在精听页里仍可临时调整，这里只决定每次打开时的初始值。',
                 style: settingsCaptionStyle,
               ),
@@ -340,7 +350,7 @@ class _SettingsViewState extends State<SettingsView> {
                 '空格 播/停 · ↑↓ 切句 · R 重播 · L 循环 · V 显隐 · S 收藏 · [ ] 倍速',
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 '字幕模式与速度的初始值在上方「学习偏好」中设置。',
                 style: settingsCaptionStyle,
               ),
@@ -549,7 +559,7 @@ class _AiModelControls extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         if (app.aiModelsLoading && models == null)
-          const Padding(
+          Padding(
             padding: EdgeInsets.only(bottom: 12),
             child: Row(
               children: [
@@ -610,7 +620,7 @@ class _AiModelControls extends StatelessWidget {
               borderRadius: BorderRadius.circular(9),
               border: Border.all(color: AppColors.border),
             ),
-            child: const Text(
+            child: Text(
               '还没有翻译服务。点击「管理服务」添加一个 OpenAI 兼容接口，'
               '或者在生成时开启「跳过翻译」只出英文。',
               style: settingsCaptionStyle,
@@ -666,16 +676,16 @@ class _AiModelControls extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.dangerSoft,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: const Color(0xFFF0D3CD)),
+        border: Border.all(color: AppColors.dangerBorder),
       ),
       child: Row(
         children: [
-          const Icon(Icons.error_outline, size: 14, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 14, color: AppColors.danger),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               '读取模型配置失败：${ellipsize(app.aiModelsError ?? '', 100)}',
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 height: 1.5,
                 color: AppColors.danger,
@@ -745,12 +755,12 @@ class _SettingDropdown<T> extends StatelessWidget {
       tooltip: '',
       position: PopupMenuPosition.under,
       offset: const Offset(0, 4),
-      color: Colors.white,
+      color: AppColors.panel,
       surfaceTintColor: Colors.transparent,
       elevation: 8,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       constraints: const BoxConstraints(minWidth: 280, maxWidth: 520),
       onSelected: onSelected,
@@ -765,7 +775,7 @@ class _SettingDropdown<T> extends StatelessWidget {
                   SizedBox(
                     width: 18,
                     child: item.value == value
-                        ? const Icon(
+                        ? Icon(
                             Icons.check,
                             size: 14,
                             color: AppColors.greenDeep,
@@ -794,7 +804,7 @@ class _SettingDropdown<T> extends StatelessWidget {
                           item.description,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
                             color: AppColors.muted,
                           ),
@@ -811,9 +821,9 @@ class _SettingDropdown<T> extends StatelessWidget {
         height: 38,
         padding: const EdgeInsets.symmetric(horizontal: 11),
         decoration: BoxDecoration(
-          color: enabled ? Colors.white : AppColors.logBg,
+          color: enabled ? AppColors.panel : AppColors.logBg,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFE7E5D1)),
+          border: Border.all(color: AppColors.border),
         ),
         child: Row(
           children: [
@@ -828,7 +838,7 @@ class _SettingDropdown<T> extends StatelessWidget {
                 ),
               ),
             ),
-            const Icon(Icons.expand_more, size: 14, color: AppColors.muted),
+            Icon(Icons.expand_more, size: 14, color: AppColors.muted),
           ],
         ),
       ),
@@ -847,7 +857,7 @@ class _SettingsNav extends StatelessWidget {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
           child: Text(
             '设置',
@@ -859,7 +869,7 @@ class _SettingsNav extends StatelessWidget {
           ),
         ),
         const SizedBox(height: 6),
-        const Padding(
+        Padding(
           padding: EdgeInsets.symmetric(horizontal: 8),
           child: Text(
             '按模块调整学习与生成设置。',
@@ -881,7 +891,7 @@ class _SettingsNav extends StatelessWidget {
           const SizedBox(height: 3),
         ],
         const Spacer(),
-        const Padding(
+        Padding(
           padding: EdgeInsets.fromLTRB(8, 0, 8, 4),
           child: Text(
             '更多设置会随学习模块上线。',
@@ -991,11 +1001,11 @@ class _ChoiceChip extends StatelessWidget {
             duration: const Duration(milliseconds: 140),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
-              color: selected ? AppColors.greenSoft : Colors.white,
+              color: selected ? AppColors.greenSoft : AppColors.panel,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: selected
-                    ? const Color(0xFFB7C68F)
+                    ? AppColors.greenBorder
                     : AppColors.cardBorder,
               ),
             ),
@@ -1080,7 +1090,7 @@ class _ModeButton extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-                color: selected ? Colors.white : AppColors.inkSoft,
+                color: selected ? AppColors.onAccent : AppColors.inkSoft,
               ),
             ),
           ),
@@ -1119,11 +1129,11 @@ class _SpeedChip extends StatelessWidget {
             duration: const Duration(milliseconds: 140),
             padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
             decoration: BoxDecoration(
-              color: selected ? AppColors.greenSoft : Colors.white,
+              color: selected ? AppColors.greenSoft : AppColors.panel,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: selected
-                    ? const Color(0xFFB7C68F)
+                    ? AppColors.greenBorder
                     : AppColors.cardBorder,
               ),
             ),
@@ -1157,7 +1167,7 @@ class _Shortcut extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: const TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+          style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
         ),
       ],
     );
@@ -1175,13 +1185,13 @@ class _KeyCap extends StatelessWidget {
       margin: const EdgeInsets.only(right: 3),
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(5),
         border: Border.all(color: AppColors.border),
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 10, color: AppColors.inkSoft),
+        style: TextStyle(fontSize: 10, color: AppColors.inkSoft),
       ),
     );
   }
@@ -1191,4 +1201,269 @@ String _speedLabel(double speed) {
   if (speed == 1.0) return '1.0×';
   final text = speed.toStringAsFixed(2);
   return '${text.endsWith('0') ? text.substring(0, text.length - 1) : text}×';
+}
+
+class _ThemeStyleSelector extends StatelessWidget {
+  const _ThemeStyleSelector({
+    required this.selected,
+    required this.onSelected,
+  });
+
+  final AppThemeStyle selected;
+  final ValueChanged<AppThemeStyle> onSelected;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final twoColumns = constraints.maxWidth >= 460;
+        final itemWidth = twoColumns
+            ? (constraints.maxWidth - 10) / 2
+            : constraints.maxWidth;
+        return Wrap(
+          spacing: 10,
+          runSpacing: 10,
+          children: [
+            for (final style in AppThemeStyle.values)
+              SizedBox(
+                width: itemWidth,
+                child: _ThemeStyleTile(
+                  style: style,
+                  selected: style == selected,
+                  onTap: () => onSelected(style),
+                ),
+              ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+class _ThemeStyleTile extends StatelessWidget {
+  const _ThemeStyleTile({
+    required this.style,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppThemeStyle style;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final preview = style.palette;
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '${style.label}，${style.isDark ? '暗色' : '亮色'}，${style.description}',
+      child: Material(
+        key: ValueKey('theme-style-${style.name}'),
+        color: selected ? AppColors.greenSoft : AppColors.panelTint,
+        borderRadius: BorderRadius.circular(11),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(11),
+          hoverColor: AppColors.hover.withValues(alpha: 0.7),
+          onTap: onTap,
+          child: Container(
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(11),
+              border: Border.all(
+                color: selected ? AppColors.greenBorder : AppColors.border,
+                width: selected ? 1.5 : 1,
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _ThemeStylePreview(palette: preview),
+                const SizedBox(height: 10),
+                Row(
+                  children: [
+                    Text(
+                      style.label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: selected ? AppColors.greenDeep : AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.panel,
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Text(
+                        style.isDark ? '暗色' : '亮色',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                    const Spacer(),
+                    if (selected)
+                      Icon(
+                        Icons.check_circle_rounded,
+                        size: 16,
+                        color: AppColors.greenDeep,
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  style.description,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ThemeStylePreview extends StatelessWidget {
+  const _ThemeStylePreview({required this.palette});
+
+  final AppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      height: 54,
+      padding: const EdgeInsets.all(5),
+      decoration: BoxDecoration(
+        color: palette.bg,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: palette.border),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 34,
+            padding: const EdgeInsets.all(4),
+            decoration: BoxDecoration(
+              color: palette.bg,
+              borderRadius: BorderRadius.circular(5),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  height: 6,
+                  decoration: BoxDecoration(
+                    color: palette.navActive,
+                    borderRadius: BorderRadius.circular(3),
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Container(
+                  height: 4,
+                  width: 18,
+                  decoration: BoxDecoration(
+                    color: palette.muted.withValues(alpha: 0.45),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                const SizedBox(height: 3),
+                Container(
+                  height: 4,
+                  width: 22,
+                  decoration: BoxDecoration(
+                    color: palette.muted.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 5),
+          Expanded(
+            child: Container(
+              padding: const EdgeInsets.all(6),
+              decoration: BoxDecoration(
+                color: palette.panel,
+                borderRadius: BorderRadius.circular(6),
+                border: Border.all(color: palette.border),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Row(
+                    children: [
+                      Container(
+                        width: 28,
+                        height: 5,
+                        decoration: BoxDecoration(
+                          color: palette.ink.withValues(alpha: 0.78),
+                          borderRadius: BorderRadius.circular(2),
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        width: 14,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: palette.accent,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                      ),
+                    ],
+                  ),
+                  Container(
+                    height: 14,
+                    padding: const EdgeInsets.symmetric(horizontal: 4),
+                    decoration: BoxDecoration(
+                      color: palette.highlight,
+                      borderRadius: BorderRadius.circular(4),
+                      border: Border.all(color: palette.highlightBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 2,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: palette.accent,
+                            borderRadius: BorderRadius.circular(1),
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: Container(
+                            height: 4,
+                            decoration: BoxDecoration(
+                              color: palette.inkSoft.withValues(alpha: 0.65),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }

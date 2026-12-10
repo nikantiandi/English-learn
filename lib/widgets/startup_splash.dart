@@ -37,11 +37,11 @@ class _StartupSplashState extends State<StartupSplash>
     return Material(
       type: MaterialType.transparency,
       child: DecoratedBox(
-        decoration: const BoxDecoration(
+        decoration: BoxDecoration(
           gradient: RadialGradient(
-            center: Alignment(0, -0.35),
+            center: const Alignment(0, -0.35),
             radius: 0.95,
-            colors: [Color(0xFFFDFDF7), AppColors.bg],
+            colors: [AppColors.panelTint, AppColors.bg],
           ),
         ),
         child: Center(
@@ -73,12 +73,12 @@ class _StartupSplashState extends State<StartupSplash>
                             child: Container(
                               width: 158,
                               height: 158,
-                              decoration: const BoxDecoration(
+                              decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 gradient: RadialGradient(
                                   colors: [
-                                    Color(0xFFEFF3DE),
-                                    Color(0x00EFF3DE),
+                                    AppColors.greenSoft,
+                                    AppColors.greenSoft.withValues(alpha: 0),
                                   ],
                                 ),
                               ),
@@ -95,7 +95,7 @@ class _StartupSplashState extends State<StartupSplash>
                       ),
                     ),
                     const SizedBox(height: 2),
-                    const Text(
+                    Text(
                       'English-learn',
                       style: TextStyle(
                         fontSize: 17,
@@ -105,7 +105,7 @@ class _StartupSplashState extends State<StartupSplash>
                       ),
                     ),
                     const SizedBox(height: 7),
-                    const Text(
+                    Text(
                       '正在准备今天的学习空间',
                       style: TextStyle(
                         fontSize: 11.5,
@@ -158,7 +158,7 @@ class _LoadingDots extends StatelessWidget {
         child: Container(
           width: 5,
           height: 5,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.greenDeep,
             shape: BoxShape.circle,
           ),

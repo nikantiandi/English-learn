@@ -84,14 +84,14 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
     final action = await showMenu<String>(
       context: context,
       position: position,
-      color: Colors.white,
+      color: AppColors.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       constraints: const BoxConstraints(minWidth: 210),
       items: [
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'rename',
           height: 38,
           child: Row(
@@ -109,7 +109,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
             ],
           ),
         ),
-        const PopupMenuItem<String>(
+        PopupMenuItem<String>(
           value: 'editContent',
           height: 38,
           child: Row(
@@ -128,7 +128,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
           ),
         ),
         if (sourceUrl != null)
-          const PopupMenuItem<String>(
+          PopupMenuItem<String>(
             value: 'copyUrl',
             height: 38,
             child: Row(
@@ -142,8 +142,8 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
               ],
             ),
           ),
-        const PopupMenuDivider(height: 1, color: AppColors.cardBorder),
-        const PopupMenuItem<String>(
+        PopupMenuDivider(height: 1, color: AppColors.cardBorder),
+        PopupMenuItem<String>(
           value: 'delete',
           height: 38,
           child: Row(
@@ -203,7 +203,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
               Expanded(
                 child: Semantics(
                   header: true,
-                  child: const Text(
+                  child: Text(
                     '最近阅读',
                     style: TextStyle(
                       fontSize: 11,
@@ -225,7 +225,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                   query.isEmpty
                       ? '${controller.articles.length}'
                       : '${items.length}/${controller.articles.length}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11,
                     color: AppColors.muted,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -242,8 +242,8 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
             padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
             decoration: BoxDecoration(
               color: _searchFocused
-                  ? Colors.white
-                  : Colors.white.withValues(alpha: 0.78),
+                  ? AppColors.panel
+                  : AppColors.panel.withValues(alpha: 0.78),
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
                 color: _searchFocused ? AppColors.greenDeep : AppColors.border,
@@ -264,11 +264,11 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                     focusNode: _searchFocus,
                     controller: _searchController,
                     onChanged: (_) => setState(() {}),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.ink,
                     ),
-                    decoration: const InputDecoration(
+                    decoration: InputDecoration(
                       border: InputBorder.none,
                       enabledBorder: InputBorder.none,
                       focusedBorder: InputBorder.none,
@@ -293,7 +293,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                           _searchController.clear();
                           setState(() {});
                         },
-                        child: const Padding(
+                        child: Padding(
                           padding: EdgeInsets.all(4),
                           child: Icon(
                             Icons.close,
@@ -311,7 +311,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
         ],
         Expanded(
           child: controller.articles.isEmpty
-              ? const Padding(
+              ? Padding(
                   padding: EdgeInsets.fromLTRB(8, 8, 8, 0),
                   child: Text(
                     '暂无阅读文章',
@@ -323,7 +323,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                   ),
                 )
               : items.isEmpty
-              ? const Padding(
+              ? Padding(
                   padding: EdgeInsets.fromLTRB(8, 10, 8, 0),
                   child: Text(
                     '没有找到匹配的文章',
@@ -459,7 +459,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                             meta,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 10.5,
                               color: AppColors.muted,
                             ),
@@ -476,7 +476,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                                 borderRadius: BorderRadius.circular(5),
                                 hoverColor: AppColors.navActive,
                                 onTap: () => _triggerMore(buttonContext),
-                                child: const Padding(
+                                child: Padding(
                                   padding: EdgeInsets.all(2),
                                   child: Icon(
                                     Icons.more_horiz,
@@ -497,7 +497,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                       child: LinearProgressIndicator(
                         value: item.percent,
                         minHeight: 2.5,
-                        backgroundColor: const Color(0xFFE2DFCC),
+                        backgroundColor: AppColors.border,
                         color: item.isCompleted
                             ? AppColors.greenDeep
                             : AppColors.green,

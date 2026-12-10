@@ -181,10 +181,10 @@ class _ReadingComposerState extends State<ReadingComposer> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _focused ? AppColors.greenDeep : const Color(0xFFDEDCC4),
+          color: _focused ? AppColors.greenDeep : AppColors.border,
           width: _focused ? 1.5 : 1,
         ),
         boxShadow: [
@@ -221,7 +221,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
             maxLines: 4,
             textInputAction: TextInputAction.done,
             onChanged: (_) => setState(() {}),
-            style: const TextStyle(fontSize: 14.5, color: AppColors.ink),
+            style: TextStyle(fontSize: 14.5, color: AppColors.ink),
             decoration: InputDecoration(
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
@@ -231,7 +231,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
               hintText: local != null
                   ? '已选择本地文档，点「开始导入」后可编辑标题并删除噪音段落…'
                   : '粘贴文章链接 / 英文正文，或选择 TXT / Markdown / EPUB / PDF…',
-              hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
+              hintStyle: TextStyle(fontSize: 14, color: AppColors.muted),
             ),
           ),
           if (_error != null) ...[
@@ -240,7 +240,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
               liveRegion: true,
               child: Text(
                 _error!,
-                style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 11.5, color: AppColors.danger),
               ),
             ),
           ],
@@ -250,7 +250,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
               IconButton(
                 tooltip: '选择本地 TXT / Markdown / EPUB / PDF',
                 onPressed: _loading ? null : _pickFile,
-                icon: const Icon(Icons.add, size: 20, color: AppColors.inkSoft),
+                icon: Icon(Icons.add, size: 20, color: AppColors.inkSoft),
                 constraints: const BoxConstraints.tightFor(
                   width: 34,
                   height: 34,
@@ -276,7 +276,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
                     const SizedBox(width: 5),
                     Text(
                       _looksLikeUrl ? '识别为文章链接' : '链接 / 正文自动识别',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.inkSoft,
                       ),
@@ -285,9 +285,9 @@ class _ReadingComposerState extends State<ReadingComposer> {
                 ),
               ),
               const Spacer(),
-              const Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
+              Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
               const SizedBox(width: 5),
-              const Text(
+              Text(
                 '保存到本机',
                 style: TextStyle(fontSize: 10.5, color: AppColors.muted),
               ),
@@ -296,19 +296,19 @@ class _ReadingComposerState extends State<ReadingComposer> {
                 key: const ValueKey('reading-composer-submit'),
                 onPressed: _canSubmit ? _submit : null,
                 icon: _loading
-                    ? const SizedBox(
+                    ? SizedBox(
                         width: 13,
                         height: 13,
                         child: CircularProgressIndicator(
                           strokeWidth: 1.8,
-                          color: Colors.white,
+                          color: AppColors.onAccent,
                         ),
                       )
                     : const Icon(Icons.arrow_upward, size: 15),
                 label: Text(_loading ? '正在导入…' : '开始导入'),
                 style: FilledButton.styleFrom(
                   backgroundColor: AppColors.accent,
-                  foregroundColor: Colors.white,
+                  foregroundColor: AppColors.onAccent,
                   minimumSize: const Size(0, 34),
                   padding: const EdgeInsets.symmetric(horizontal: 14),
                   shape: RoundedRectangleBorder(
@@ -337,12 +337,12 @@ class _LocalFileChip extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: const Color(0xFFC4D39D)),
+        border: Border.all(color: AppColors.greenBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.description_outlined,
             size: 14,
             color: AppColors.greenDeep,
@@ -353,7 +353,7 @@ class _LocalFileChip extends StatelessWidget {
               fileName,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 color: AppColors.greenDeep,
               ),
@@ -368,7 +368,7 @@ class _LocalFileChip extends StatelessWidget {
               child: InkWell(
                 borderRadius: BorderRadius.circular(5),
                 onTap: onClear,
-                child: const Padding(
+                child: Padding(
                   padding: EdgeInsets.all(3),
                   child: Icon(
                     Icons.close,

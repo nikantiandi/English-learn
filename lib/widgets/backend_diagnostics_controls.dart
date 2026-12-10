@@ -126,7 +126,7 @@ class _BackendDiagnosticsControlsState
               padding: const EdgeInsets.only(bottom: 6),
               child: Text(
                 '${issue.title}：${issue.detail}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   height: 1.5,
                   color: AppColors.danger,
@@ -147,7 +147,7 @@ class _BackendDiagnosticsControlsState
           const SizedBox(height: 8),
         ],
         if (_loading) ...[
-          const Text(
+          Text(
             '正在检查后端环境…',
             style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),

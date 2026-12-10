@@ -50,7 +50,7 @@ class PracticeAiCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.auto_awesome_outlined,
                 size: 15,
                 color: AppColors.greenDeep,
@@ -59,7 +59,7 @@ class PracticeAiCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   hasRecord ? 'AI 辅助解析（${record!.modelName}）' : 'AI 辅助',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -94,7 +94,7 @@ class PracticeAiCard extends StatelessWidget {
                   label: Text(actionLabel),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppColors.onAccent,
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
                       vertical: 6,
@@ -110,7 +110,7 @@ class PracticeAiCard extends StatelessWidget {
           ),
           if (showTextOnlyVisualNotice) ...[
             const SizedBox(height: 6),
-            const Text(
+            Text(
               '注：当前以纯文本指令批改（未附原图视觉识别），如需对照原图立意可点击上方「打开逐年解析 PDF」。',
               style: TextStyle(
                 fontSize: 11,
@@ -132,7 +132,7 @@ class PracticeAiCard extends StatelessWidget {
                 children: [
                   Text(
                     error!.message,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       height: 1.5,
                       color: AppColors.danger,
@@ -161,7 +161,7 @@ class PracticeAiCard extends StatelessWidget {
                           },
                           style: FilledButton.styleFrom(
                             backgroundColor: AppColors.accent,
-                            foregroundColor: Colors.white,
+                            foregroundColor: AppColors.onAccent,
                             minimumSize: const Size(0, 28),
                             padding: const EdgeInsets.symmetric(horizontal: 10),
                             textStyle: const TextStyle(fontSize: 11.5),
@@ -191,7 +191,7 @@ class PracticeAiCard extends StatelessWidget {
                     Text(
                       'AI 建议得分：${record!.suggestedScore!.toStringAsFixed(1)}'
                       '${maxScore != null ? ' / ${maxScore!.toStringAsFixed(0)}' : ''}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: AppColors.greenDeep,
@@ -202,7 +202,7 @@ class PracticeAiCard extends StatelessWidget {
                       onPressed: () => onAdoptScore!(record!.suggestedScore!),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.greenDeep,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppColors.onAccent,
                         minimumSize: const Size(0, 28),
                         padding: const EdgeInsets.symmetric(horizontal: 12),
                         shape: RoundedRectangleBorder(
@@ -219,7 +219,7 @@ class PracticeAiCard extends StatelessWidget {
             const SizedBox(height: 8),
             SelectableText(
               record!.contentMarkdown,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 height: 1.65,
                 color: AppColors.ink,

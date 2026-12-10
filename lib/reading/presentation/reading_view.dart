@@ -138,7 +138,7 @@ class _ReadingHeader extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 56,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
       child: Padding(
@@ -148,7 +148,7 @@ class _ReadingHeader extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: const Color(0xFFF5F4E6),
+                color: AppColors.panelTint,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: AppColors.border),
               ),
@@ -195,7 +195,7 @@ class _ReadingHeader extends StatelessWidget {
                     vertical: 7,
                   ),
                   decoration: BoxDecoration(
-                    color: const Color(0xFFF9F9EF),
+                    color: AppColors.panelTint,
                     borderRadius: BorderRadius.circular(20),
                     border: Border.all(color: AppColors.border),
                   ),
@@ -223,7 +223,7 @@ class _ReadingHeader extends StatelessWidget {
                           },
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                             color: AppColors.inkSoft,
@@ -235,7 +235,7 @@ class _ReadingHeader extends StatelessWidget {
                         child: Container(
                           width: 6,
                           height: 6,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             color: AppColors.green,
                             shape: BoxShape.circle,
                           ),
@@ -278,7 +278,7 @@ class _TabChip extends StatelessWidget {
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? Colors.white : Colors.transparent,
+        color: selected ? AppColors.panel : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
         elevation: selected ? 0.5 : 0,
         shadowColor: const Color(0x18000000),
@@ -354,7 +354,7 @@ class _ImportTabBody extends StatelessWidget {
                 children: [
                   Semantics(
                     header: true,
-                    child: const Text(
+                    child: Text(
                       '导入新的阅读材料',
                       style: TextStyle(
                         fontSize: 24,
@@ -366,7 +366,7 @@ class _ImportTabBody extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 8),
-                  const Text(
+                  Text(
                     '支持粘贴文章链接、直接粘贴英文正文，或导入本地 TXT / Markdown / EPUB / PDF。网页正文会在本机提取并保存。',
                     style: TextStyle(
                       fontSize: 13,
@@ -387,7 +387,7 @@ class _ImportTabBody extends StatelessWidget {
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: AppColors.border),
                     ),
-                    child: const Row(
+                    child: Row(
                       children: [
                         Icon(
                           Icons.keyboard,
@@ -491,7 +491,7 @@ class _FlowStep extends StatelessWidget {
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                color: Colors.white,
+                color: AppColors.panel,
                 borderRadius: BorderRadius.circular(9),
                 border: Border.all(color: AppColors.cardBorder),
               ),
@@ -501,7 +501,7 @@ class _FlowStep extends StatelessWidget {
             const SizedBox(width: 8),
             Text(
               number,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10,
                 letterSpacing: 0.6,
                 color: AppColors.muted,
@@ -512,7 +512,7 @@ class _FlowStep extends StatelessWidget {
         const SizedBox(height: 10),
         Text(
           title,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
@@ -521,7 +521,7 @@ class _FlowStep extends StatelessWidget {
         const SizedBox(height: 3),
         Text(
           caption,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 10.5,
             height: 1.55,
             color: AppColors.muted,
@@ -537,7 +537,7 @@ class _FlowArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Padding(
+    return Padding(
       padding: EdgeInsets.fromLTRB(10, 8, 10, 0),
       child: Icon(Icons.arrow_forward, size: 13, color: AppColors.muted),
     );
@@ -560,7 +560,7 @@ class _ErrorState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.error_outline,
                 size: 34,
                 color: AppColors.danger,
@@ -569,7 +569,7 @@ class _ErrorState extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   height: 1.7,
                   color: AppColors.inkSoft,

@@ -241,7 +241,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   hint: const Text('全部难度'),
                   isDense: true,
                   underline: const SizedBox.shrink(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.inkSoft,
                   ),
@@ -264,7 +264,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   value: _sort,
                   isDense: true,
                   underline: const SizedBox.shrink(),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12,
                     color: AppColors.inkSoft,
                   ),
@@ -284,7 +284,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                     hint: const Text('全部文件夹'),
                     isDense: true,
                     underline: const SizedBox.shrink(),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.inkSoft,
                     ),
@@ -306,7 +306,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                     hint: const Text('全部标签'),
                     isDense: true,
                     underline: const SizedBox.shrink(),
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       color: AppColors.inkSoft,
                     ),
@@ -909,7 +909,7 @@ class _TodayReadingCard extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFC4D39D)),
+        border: Border.all(color: AppColors.greenBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -923,13 +923,13 @@ class _TodayReadingCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.timer_outlined,
                     size: 16,
                     color: AppColors.greenDeep,
                   ),
                   const SizedBox(width: 6),
-                  const Text(
+                  Text(
                     '今日阅读',
                     style: TextStyle(
                       fontSize: 13,
@@ -950,7 +950,7 @@ class _TodayReadingCard extends StatelessWidget {
               ),
               Text(
                 checkedIn ? '已达成 10 分钟打卡' : '满 10 分钟自动打卡',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
@@ -964,7 +964,7 @@ class _TodayReadingCard extends StatelessWidget {
             child: LinearProgressIndicator(
               value: (stats.activeSeconds / 600).clamp(0.0, 1.0).toDouble(),
               minHeight: 4,
-              backgroundColor: Colors.white,
+              backgroundColor: AppColors.panel,
               color: AppColors.green,
             ),
           ),
@@ -989,7 +989,7 @@ class _ReadingMetric extends StatelessWidget {
       children: [
         Text(
           value,
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
             color: AppColors.ink,
@@ -999,7 +999,7 @@ class _ReadingMetric extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+          style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
         ),
       ],
     );
@@ -1028,11 +1028,11 @@ class _ContinueCard extends StatelessWidget {
                 width: 42,
                 height: 42,
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.panel,
                   borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: const Color(0xFFB7C68F)),
+                  border: Border.all(color: AppColors.greenBorder),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.menu_book_outlined,
                   color: AppColors.greenDeep,
                 ),
@@ -1042,7 +1042,7 @@ class _ContinueCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       '继续阅读',
                       style: TextStyle(
                         fontSize: 11,
@@ -1055,7 +1055,7 @@ class _ContinueCard extends StatelessWidget {
                       item.article.title,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 15,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
@@ -1064,7 +1064,7 @@ class _ContinueCard extends StatelessWidget {
                     const SizedBox(height: 3),
                     Text(
                       '已读 ${(item.percent * 100).round()}% · ${item.savedWordCount} 个语境生词',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.inkSoft,
                       ),
@@ -1072,7 +1072,7 @@ class _ContinueCard extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(
+              Icon(
                 Icons.arrow_forward_rounded,
                 color: AppColors.greenDeep,
               ),
@@ -1134,7 +1134,7 @@ class _ArticleCard extends StatelessWidget {
                             article.title,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.ink,
@@ -1143,7 +1143,7 @@ class _ArticleCard extends StatelessWidget {
                         ),
                         const SizedBox(width: 8),
                         if (item.isCompleted)
-                          const _Tag(text: '已读完', color: AppColors.greenDeep),
+                          _Tag(text: '已读完', color: AppColors.greenDeep),
                         if (article.difficulty !=
                             ArticleDifficulty.unknown) ...[
                           const SizedBox(width: 6),
@@ -1157,7 +1157,7 @@ class _ArticleCard extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       '${article.wordCount} 词 · 约 ${estimateReadingMinutesForWords(article.wordCount)} 分钟 · ${article.difficulty.label} · ${article.difficulty.examLabel} · ${article.sourceType.label}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -1196,7 +1196,7 @@ class _ArticleCard extends StatelessWidget {
                       const SizedBox(height: 6),
                       Text(
                         '${item.annotationCount} 条笔记/书签 · ${item.savedWordCount} 个语境生词',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10.5,
                           color: AppColors.inkSoft,
                         ),
@@ -1209,7 +1209,7 @@ class _ArticleCard extends StatelessWidget {
                 PopupMenuButton<_ArticleAction>(
                   tooltip: '文章操作',
                   color: AppColors.panel,
-                  icon: const Icon(
+                  icon: Icon(
                     Icons.more_horiz,
                     size: 19,
                     color: AppColors.muted,
@@ -1281,7 +1281,7 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Icon(
+          Icon(
             Icons.menu_book_outlined,
             size: 42,
             color: AppColors.muted,
@@ -1289,7 +1289,7 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 12),
           Text(
             hasArticles ? '没有符合条件的文章' : '还没有阅读文章',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 15,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -1298,7 +1298,7 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             hasArticles ? '试试调整搜索词或筛选条件' : '导入一篇英文文章，开始沉浸式阅读',
-            style: const TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
           if (!hasArticles) ...[
             const SizedBox(height: 14),

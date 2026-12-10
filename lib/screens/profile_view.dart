@@ -90,7 +90,7 @@ class _ProfileViewState extends State<ProfileView> {
       context: context,
       builder: (dialogContext) => AlertDialog(
         title: const Text('恢复全量学习数据'),
-        content: const Text(
+        content: Text(
           '恢复会覆盖当前的阅读文章与积累本、考研练习记录与错题本、精听进度、打卡记录及偏好设置。确认继续？',
           style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
         ),
@@ -451,7 +451,7 @@ class _ProfileViewState extends State<ProfileView> {
                             ],
                           ),
                           const SizedBox(height: 12),
-                          const Text(
+                          Text(
                             '备份说明：「一键备份」会打包阅读与积累本、考研练习与错题本、精听进度、打卡和播客订阅；大体积音视频精听素材可直接复制输出目录。',
                             style: TextStyle(
                               fontSize: 11,
@@ -490,7 +490,7 @@ class _ProfileViewState extends State<ProfileView> {
                               borderRadius: BorderRadius.circular(10),
                               border: Border.all(color: AppColors.cardBorder),
                             ),
-                            child: const Row(
+                            child: Row(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 Icon(
@@ -529,7 +529,7 @@ class _ProfileViewState extends State<ProfileView> {
     return Container(
       padding: const EdgeInsets.all(20),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
@@ -551,10 +551,10 @@ class _ProfileViewState extends State<ProfileView> {
               borderRadius: BorderRadius.circular(18),
             ),
             alignment: Alignment.center,
-            child: const Text(
+            child: Text(
               'E',
               style: TextStyle(
-                color: Colors.white,
+                color: AppColors.panel,
                 fontSize: 30,
                 fontWeight: FontWeight.w600,
                 fontFamily: 'Georgia',
@@ -568,7 +568,7 @@ class _ProfileViewState extends State<ProfileView> {
               children: [
                 Row(
                   children: [
-                    const Text(
+                    Text(
                       '本地学习档案',
                       style: TextStyle(
                         fontSize: 20,
@@ -581,12 +581,12 @@ class _ProfileViewState extends State<ProfileView> {
                   ],
                 ),
                 const SizedBox(height: 6),
-                const Text(
+                Text(
                   'English-learn · 不需要登录',
                   style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
                 ),
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   '精听记录、阅读积累和考研练习都会归档在这台电脑上。',
                   style: TextStyle(
                     fontSize: 12,
@@ -619,7 +619,7 @@ class _SectionHeading extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             title,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               fontWeight: FontWeight.w600,
               color: AppColors.inkSoft,
@@ -652,7 +652,7 @@ class _StatTile extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.cardBorder),
         ),
@@ -668,7 +668,7 @@ class _StatTile extends StatelessWidget {
                     label,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: AppColors.muted,
                     ),
@@ -686,7 +686,7 @@ class _StatTile extends StatelessWidget {
                     value,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
                       color: AppColors.ink,
@@ -700,7 +700,7 @@ class _StatTile extends StatelessWidget {
                     unit,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: AppColors.muted,
                     ),
@@ -714,7 +714,7 @@ class _StatTile extends StatelessWidget {
                 subtitle!,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
             ],
           ],
@@ -743,7 +743,7 @@ class _InfoLine extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           label,
-          style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
         ),
         const Spacer(),
         Flexible(
@@ -752,7 +752,7 @@ class _InfoLine extends StatelessWidget {
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
-            style: const TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
           ),
         ),
       ],

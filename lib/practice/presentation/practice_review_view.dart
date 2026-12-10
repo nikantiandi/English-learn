@@ -57,7 +57,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         _buildTopBar(context, controller, session, slice, fontSize),
         _buildSummaryBanner(attempt, session),
         if (session.slices.length > 1) _buildSliceStrip(controller, session),
-        const Divider(height: 1, color: AppColors.cardBorder),
+        Divider(height: 1, color: AppColors.cardBorder),
         Expanded(
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -81,7 +81,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   ),
                 ),
               ),
-              const VerticalDivider(width: 1, color: AppColors.cardBorder),
+              VerticalDivider(width: 1, color: AppColors.cardBorder),
               Expanded(
                 flex: 9,
                 child: _buildReviewList(context, controller, session, slice),
@@ -174,7 +174,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               '复盘 · ${slice.paper.year} ${slice.paper.examType.displayName}',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
@@ -185,7 +185,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             key: const ValueKey('practice-import-reading'),
             tooltip: '转入文本阅读精读',
             onPressed: () => _importToReading(slice),
-            icon: const Icon(
+            icon: Icon(
               Icons.menu_book_outlined,
               size: 18,
               color: AppColors.greenDeep,
@@ -199,7 +199,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   : AppColors.muted,
               backgroundColor: session.lookupEnabled
                   ? AppColors.greenSoft
-                  : Colors.white,
+                  : AppColors.panel,
               minimumSize: const Size(0, 30),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               textStyle: const TextStyle(fontSize: 11.5),
@@ -241,7 +241,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             onPressed: () => controller.retrySession(session),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onAccent,
               minimumSize: const Size(0, 30),
               padding: const EdgeInsets.symmetric(horizontal: 12),
               textStyle: const TextStyle(fontSize: 11.5),
@@ -278,7 +278,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               if (attempt.objectiveMaxScore > 0)
                 Text(
                   '客观题 ${objScore.toStringAsFixed(1)} / ${attempt.objectiveMaxScore.toStringAsFixed(0)}（对 ${attempt.correctObjectiveCount}/${attempt.totalObjectiveCount}）',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.greenDeep,
@@ -287,7 +287,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               if (attempt.subjectiveMaxScore > 0)
                 Text(
                   '主观估分 ${subjScore.toStringAsFixed(1)} / ${attempt.subjectiveMaxScore.toStringAsFixed(0)}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -295,7 +295,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                 ),
               Text(
                 '总分 ${total.toStringAsFixed(1)} / ${totalMax.toStringAsFixed(0)} · 用时 ${formatClock(Duration(seconds: attempt.elapsedSeconds))}',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.inkSoft,
@@ -339,7 +339,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
   ) {
     return Container(
       height: 40,
-      color: Colors.white,
+      color: AppColors.panel,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -399,7 +399,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           if (filteredObj.isEmpty && filteredSubj.isEmpty)
-            const Padding(
+            Padding(
               padding: EdgeInsets.all(24),
               child: Center(
                 child: Text(
@@ -449,10 +449,10 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isCorrect ? const Color(0xFFD5E2BE) : const Color(0xFFE7C5BF),
+          color: isCorrect ? AppColors.greenBorder : AppColors.dangerBorder,
         ),
       ),
       child: Column(
@@ -478,7 +478,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               const SizedBox(width: 8),
               Text(
                 '你的选择：${selected.isEmpty ? '未选' : selected} · 标准答案：${q.correctOption}',
-                style: const TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
               ),
               const Spacer(),
               IconButton(
@@ -488,7 +488,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   ans?.isFlagged == true ? Icons.flag : Icons.outlined_flag,
                   size: 16,
                   color: ans?.isFlagged == true
-                      ? const Color(0xFFB56A1E)
+                      ? AppColors.starActive
                       : AppColors.muted,
                 ),
                 visualDensity: VisualDensity.compact,
@@ -621,7 +621,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.cardBorder),
       ),
@@ -632,7 +632,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             children: [
               Text(
                 '第 ${item.number} 题 · 满分 ${item.maxScore.toStringAsFixed(0)} 分',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
@@ -652,7 +652,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               ),
               Text(
                 '${score.toStringAsFixed(1)} 分',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.greenDeep,

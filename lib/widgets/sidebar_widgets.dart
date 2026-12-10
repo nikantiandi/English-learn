@@ -54,7 +54,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
       height: 32,
       padding: const EdgeInsets.only(left: 8, right: 3),
       decoration: BoxDecoration(
-        color: _focused ? Colors.white : Colors.white.withValues(alpha: 0.78),
+        color: _focused ? AppColors.panel : AppColors.panel.withValues(alpha: 0.78),
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
           color: _focused ? AppColors.greenDeep : AppColors.border,
@@ -77,8 +77,8 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
               onChanged: widget.onChanged,
               cursorColor: AppColors.greenDeep,
               cursorHeight: 13,
-              style: const TextStyle(fontSize: 12, color: AppColors.ink),
-              decoration: const InputDecoration(
+              style: TextStyle(fontSize: 12, color: AppColors.ink),
+              decoration: InputDecoration(
                 isCollapsed: true,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -98,7 +98,7 @@ class _LibrarySearchFieldState extends State<LibrarySearchField> {
                   key: const ValueKey('library-search-clear'),
                   borderRadius: BorderRadius.circular(5),
                   onTap: widget.onClear,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.all(4),
                     child: Icon(Icons.close, size: 13, color: AppColors.muted),
                   ),
@@ -162,10 +162,10 @@ class LibrarySortButton extends StatelessWidget {
     final selected = await showMenu<LibrarySortMode>(
       context: context,
       position: position,
-      color: Colors.white,
+      color: AppColors.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       constraints: const BoxConstraints(minWidth: 240),
       items: [
@@ -205,7 +205,7 @@ class LibrarySortButton extends StatelessWidget {
                         option.description,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           color: AppColors.muted,
                         ),
@@ -214,12 +214,12 @@ class LibrarySortButton extends StatelessWidget {
                   ),
                 ),
                 if (option == mode)
-                  const Icon(Icons.check, size: 14, color: AppColors.greenDeep),
+                  Icon(Icons.check, size: 14, color: AppColors.greenDeep),
               ],
             ),
           ),
-        const PopupMenuDivider(height: 1, color: AppColors.cardBorder),
-        const PopupMenuItem<LibrarySortMode>(
+        PopupMenuDivider(height: 1, color: AppColors.cardBorder),
+        PopupMenuItem<LibrarySortMode>(
           enabled: false,
           height: 30,
           child: Text(
@@ -248,7 +248,7 @@ class LibrarySortButton extends StatelessWidget {
             borderRadius: BorderRadius.circular(6),
             hoverColor: AppColors.hover,
             onTap: () => _openMenu(context),
-            child: const SizedBox(
+            child: SizedBox(
               width: 24,
               height: 24,
               child: Center(
@@ -314,7 +314,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                   AnimatedRotation(
                     turns: widget.expanded ? 0 : -0.25,
                     duration: const Duration(milliseconds: 140),
-                    child: const Icon(
+                    child: Icon(
                       Icons.expand_more,
                       size: 14,
                       color: AppColors.muted,
@@ -336,7 +336,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                       widget.series,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         fontWeight: FontWeight.w500,
                         color: AppColors.inkSoft,
@@ -352,7 +352,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                           borderRadius: BorderRadius.circular(5),
                           hoverColor: AppColors.navActive,
                           onTap: () => _triggerMore(buttonContext),
-                          child: const Padding(
+                          child: Padding(
                             padding: EdgeInsets.all(2),
                             child: Icon(
                               Icons.more_horiz,
@@ -366,7 +366,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                   else
                     Text(
                       '${widget.count}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.muted,
                         fontFeatures: [FontFeature.tabularFigures()],
@@ -398,7 +398,7 @@ class SectionLabel extends StatelessWidget {
             header: true,
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
                 color: AppColors.muted,
@@ -620,7 +620,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                           widget.subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 10.5,
                             color: AppColors.muted,
                           ),
@@ -632,7 +632,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                             child: LinearProgressIndicator(
                               value: widget.progress!.clamp(0.0, 1.0),
                               minHeight: 2.5,
-                              backgroundColor: const Color(0xFFE2DFCC),
+                              backgroundColor: AppColors.border,
                               color: widget.completed
                                   ? AppColors.greenDeep
                                   : AppColors.green,
@@ -654,7 +654,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                           borderRadius: BorderRadius.circular(5),
                           hoverColor: AppColors.navActive,
                           onTap: () => _triggerMore(buttonContext),
-                          child: const Padding(
+                          child: Padding(
                             padding: EdgeInsets.all(3),
                             child: Icon(
                               Icons.more_horiz,
@@ -746,11 +746,11 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       key: const ValueKey('rename-folder-dialog'),
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(
         widget.title,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
           color: AppColors.ink,
@@ -764,7 +764,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
           children: [
             Text(
               widget.description,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 height: 1.7,
                 color: AppColors.inkSoft,
@@ -781,12 +781,12 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);
               },
-              style: const TextStyle(fontSize: 13, color: AppColors.ink),
+              style: TextStyle(fontSize: 13, color: AppColors.ink),
               decoration: InputDecoration(
                 isDense: true,
                 filled: true,
-                fillColor: Colors.white,
-                prefixIcon: const Icon(
+                fillColor: AppColors.panel,
+                prefixIcon: Icon(
                   Icons.folder_outlined,
                   size: 16,
                   color: AppColors.muted,
@@ -806,7 +806,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: const BorderSide(color: AppColors.green),
+                  borderSide: BorderSide(color: AppColors.green),
                 ),
               ),
             ),
@@ -814,7 +814,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
               const SizedBox(height: 8),
               Text(
                 _error!,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   height: 1.5,
                   color: AppColors.danger,
@@ -839,7 +839,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
           onPressed: _saving ? null : _save,
           style: FilledButton.styleFrom(
             backgroundColor: AppColors.accent,
-            foregroundColor: Colors.white,
+            foregroundColor: AppColors.onAccent,
             minimumSize: const Size(0, 34),
             padding: const EdgeInsets.symmetric(horizontal: 16),
             shape: RoundedRectangleBorder(

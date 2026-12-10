@@ -85,7 +85,7 @@ class _ArticleImportPreviewDialogState
       backgroundColor: AppColors.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       title: const Text('确认导入文章'),
       content: SizedBox(
@@ -130,12 +130,12 @@ class _ArticleImportPreviewDialogState
                   decoration: BoxDecoration(
                     color: AppColors.highlight,
                     borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: const Color(0xFFE8D7B5)),
+                    border: Border.all(color: AppColors.highlightBorder),
                   ),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Row(
+                      Row(
                         children: [
                           Icon(
                             Icons.warning_amber_rounded,
@@ -157,7 +157,7 @@ class _ArticleImportPreviewDialogState
                       for (final warning in preview.warnings)
                         Text(
                           '• $warning',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11.5,
                             height: 1.5,
                             color: AppColors.inkSoft,
@@ -174,11 +174,11 @@ class _ArticleImportPreviewDialogState
                   decoration: BoxDecoration(
                     color: AppColors.greenSoft,
                     borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: const Color(0xFFC4D39D)),
+                    border: Border.all(color: AppColors.greenBorder),
                   ),
                   child: Text(
                     '这篇文章已经导入过：「${duplicate.title}」。可以直接打开已有文章，避免重复收藏。',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       height: 1.55,
                       color: AppColors.greenDeep,
@@ -189,7 +189,7 @@ class _ArticleImportPreviewDialogState
               const SizedBox(height: 14),
               Row(
                 children: [
-                  const Text(
+                  Text(
                     '正文段落',
                     style: TextStyle(
                       fontSize: 12,
@@ -257,7 +257,7 @@ class _ArticleImportPreviewDialogState
               ),
               if (content.trim().isEmpty) ...[
                 const SizedBox(height: 8),
-                const Text(
+                Text(
                   '至少保留一个正文段落。',
                   style: TextStyle(fontSize: 11.5, color: AppColors.danger),
                 ),
@@ -309,7 +309,7 @@ class _MetaPill extends StatelessWidget {
       ),
       child: Text(
         text,
-        style: const TextStyle(fontSize: 10.5, color: AppColors.greenDeep),
+        style: TextStyle(fontSize: 10.5, color: AppColors.greenDeep),
       ),
     );
   }

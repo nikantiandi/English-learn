@@ -200,12 +200,12 @@ class _SidebarState extends State<Sidebar> {
             ),
             if (isReading) ...[
               const SizedBox(height: 14),
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
               const Expanded(child: RecentReadingSidebar()),
             ] else if (showLibrary) ...[
               const SizedBox(height: 14),
-              const Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: AppColors.border),
               const SizedBox(height: 12),
               SectionLabel(
                 '最近精听',
@@ -230,7 +230,7 @@ class _SidebarState extends State<Sidebar> {
                         query.isEmpty
                             ? '${snapshot.episodes.length}'
                             : '${filteredEpisodes.length}/${snapshot.episodes.length}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: AppColors.muted,
                           fontFeatures: [FontFeature.tabularFigures()],
@@ -258,7 +258,7 @@ class _SidebarState extends State<Sidebar> {
                         child: Text(
                           snapshot.error ??
                               (snapshot.loading ? '正在扫描任务…' : '暂无任务'),
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
                             height: 1.6,
@@ -266,7 +266,7 @@ class _SidebarState extends State<Sidebar> {
                         ),
                       )
                     : filteredEpisodes.isEmpty
-                    ? const Padding(
+                    ? Padding(
                         padding: EdgeInsets.fromLTRB(8, 10, 8, 0),
                         child: Text(
                           '没有找到匹配的听力材料',
@@ -287,7 +287,7 @@ class _SidebarState extends State<Sidebar> {
                                 itemCount: recentEntries.length,
                                 proxyDecorator: (child, index, animation) {
                                   return Material(
-                                    color: Colors.white,
+                                    color: AppColors.panel,
                                     elevation: 6,
                                     borderRadius: BorderRadius.circular(8),
                                     child: child,
@@ -331,7 +331,7 @@ class _SidebarState extends State<Sidebar> {
             ] else
               const Spacer(),
             const SizedBox(height: 8),
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: AppColors.border),
             const SizedBox(height: 6),
             _footer(context, app),
           ],
@@ -358,7 +358,7 @@ class _SidebarState extends State<Sidebar> {
               child: IconButton(
                 key: const ValueKey('sidebar-collapse-toggle'),
                 onPressed: () => setState(() => _railCollapsed = false),
-                icon: const Icon(
+                icon: Icon(
                   Icons.chevron_right_rounded,
                   size: 18,
                   color: AppColors.inkSoft,
@@ -387,7 +387,7 @@ class _SidebarState extends State<Sidebar> {
               onTap: app.openOverview,
             ),
             const SizedBox(height: 8),
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: AppColors.border),
             const SizedBox(height: 8),
             NavTile(
               key: const ValueKey('nav-listening'),
@@ -416,7 +416,7 @@ class _SidebarState extends State<Sidebar> {
               onTap: app.openPractice,
             ),
             const Spacer(),
-            const Divider(height: 1, color: AppColors.border),
+            Divider(height: 1, color: AppColors.border),
             const SizedBox(height: 8),
             FooterIcon(
               icon: Icons.person_outline,
@@ -497,8 +497,8 @@ class _SidebarState extends State<Sidebar> {
         padding: EdgeInsets.only(bottom: isLastOfGroup ? 4 : 0),
         child: Container(
           margin: const EdgeInsets.only(left: 15),
-          decoration: const BoxDecoration(
-            border: Border(left: BorderSide(color: Color(0xFFE8E5D3))),
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: AppColors.cardBorder)),
           ),
           child: EpisodeProgressTile(
             episode: episode,
@@ -511,7 +511,7 @@ class _SidebarState extends State<Sidebar> {
                     child: ReorderableDragStartListener(
                       key: ValueKey('episode-drag-${episode.dirPath}'),
                       index: index,
-                      child: const Padding(
+                      child: Padding(
                         padding: EdgeInsets.all(4),
                         child: Icon(
                           Icons.drag_indicator,
@@ -620,13 +620,13 @@ class _SidebarState extends State<Sidebar> {
     final action = await showMenu<String>(
       context: context,
       position: position,
-      color: Colors.white,
+      color: AppColors.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       constraints: const BoxConstraints(minWidth: 210),
-      items: const [
+      items: [
         PopupMenuItem<String>(
           value: 'folder',
           height: 38,
@@ -705,13 +705,13 @@ class _SidebarState extends State<Sidebar> {
     final action = await showMenu<String>(
       context: context,
       position: position,
-      color: Colors.white,
+      color: AppColors.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       constraints: const BoxConstraints(minWidth: 210),
-      items: const [
+      items: [
         PopupMenuItem<String>(
           value: 'folder',
           height: 38,
@@ -795,11 +795,11 @@ class _SidebarState extends State<Sidebar> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.panel,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          title: const Text(
+          title: Text(
             '删除整个系列？',
             style: TextStyle(
               fontSize: 16,
@@ -811,7 +811,7 @@ class _SidebarState extends State<Sidebar> {
             '「$series」整个文件夹都会被移到 Windows 回收站。\n\n'
             '该目录下的所有分集、音频和字幕都会一起删除；'
             '之后可以从回收站恢复。',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               height: 1.7,
               color: AppColors.inkSoft,
@@ -831,7 +831,7 @@ class _SidebarState extends State<Sidebar> {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.onAccent,
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(
@@ -887,11 +887,11 @@ class _SidebarState extends State<Sidebar> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.panel,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          title: const Text(
+          title: Text(
             '移到回收站？',
             style: TextStyle(
               fontSize: 16,
@@ -902,7 +902,7 @@ class _SidebarState extends State<Sidebar> {
           content: Text(
             '「${episode.title}」的文件夹会被移到 Windows 回收站，'
             '以后可以从回收站恢复。',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               height: 1.7,
               color: AppColors.inkSoft,
@@ -922,7 +922,7 @@ class _SidebarState extends State<Sidebar> {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.onAccent,
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(
@@ -958,7 +958,7 @@ class _SidebarState extends State<Sidebar> {
           elevation: 8,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: const BorderSide(color: AppColors.border),
+            side: BorderSide(color: AppColors.border),
           ),
           duration: Duration(seconds: success ? 3 : 5),
           behavior: SnackBarBehavior.floating,
@@ -990,7 +990,7 @@ class _SidebarState extends State<Sidebar> {
                   children: [
                     Text(
                       success ? (entireSeries ? '系列已移到回收站' : '已移到回收站') : '删除失败',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13,
                         height: 1.25,
                         fontWeight: FontWeight.w600,
@@ -1002,7 +1002,7 @@ class _SidebarState extends State<Sidebar> {
                       success ? '可从 Windows 回收站恢复' : ellipsize(error, 90),
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         height: 1.45,
                         color: AppColors.inkSoft,
@@ -1022,7 +1022,7 @@ class _SidebarState extends State<Sidebar> {
       children: [
         const BrandMark(size: 30),
         const SizedBox(width: 9),
-        const Expanded(
+        Expanded(
           child: Text(
             'English-learn',
             maxLines: 1,
@@ -1039,7 +1039,7 @@ class _SidebarState extends State<Sidebar> {
           child: IconButton(
             key: const ValueKey('sidebar-collapse-toggle'),
             onPressed: () => setState(() => _railCollapsed = true),
-            icon: const Icon(
+            icon: Icon(
               Icons.chevron_left_rounded,
               size: 17,
               color: AppColors.muted,
@@ -1091,7 +1091,7 @@ class _SidebarState extends State<Sidebar> {
                             width: 22,
                             height: 22,
                             decoration: BoxDecoration(
-                              color: const Color(0xFFDDE4C8),
+                              color: AppColors.greenBorder,
                               shape: BoxShape.circle,
                               border: profileSelected
                                   ? Border.all(
@@ -1102,7 +1102,7 @@ class _SidebarState extends State<Sidebar> {
                                   : null,
                             ),
                             alignment: Alignment.center,
-                            child: const Text(
+                            child: Text(
                               'E',
                               style: TextStyle(
                                 fontSize: 11,

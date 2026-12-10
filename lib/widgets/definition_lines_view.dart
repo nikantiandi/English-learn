@@ -24,13 +24,13 @@ class DefinitionLinesView extends StatelessWidget {
   final double tagGap;
   final bool inlineTags;
 
-  static const _defaultBody = TextStyle(
+  static TextStyle get _defaultBody => TextStyle(
     fontSize: 14,
     height: 1.55,
     color: AppColors.ink,
   );
 
-  static const _defaultTag = TextStyle(
+  static TextStyle get _defaultTag => TextStyle(
     fontSize: 10.5,
     height: 1.75,
     fontWeight: FontWeight.w600,

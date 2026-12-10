@@ -134,10 +134,10 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                               : AppColors.inkSoft,
                           backgroundColor: subscribed
                               ? AppColors.greenSoft
-                              : Colors.white,
+                              : AppColors.panel,
                           side: BorderSide(
                             color: subscribed
-                                ? const Color(0xFFC4D39D)
+                                ? AppColors.greenBorder
                                 : AppColors.border,
                           ),
                           minimumSize: const Size(0, 32),
@@ -181,7 +181,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         children: [
                           Text(
                             show.title,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w600,
                               color: AppColors.ink,
@@ -196,7 +196,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                               if (controller.activeEpisodes.isNotEmpty)
                                 '已加载 ${controller.activeEpisodes.length} 集',
                             ].join(' · '),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12,
                               color: AppColors.muted,
                             ),
@@ -214,13 +214,13 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                     height: 34,
                     padding: const EdgeInsets.symmetric(horizontal: 10),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppColors.panel,
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(color: AppColors.border),
                     ),
                     child: Row(
                       children: [
-                        const Icon(
+                        Icon(
                           Icons.search,
                           size: 15,
                           color: AppColors.muted,
@@ -233,11 +233,11 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             onChanged: (_) => setState(() {
                               _visibleEpisodeCount = 20;
                             }),
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               color: AppColors.ink,
                             ),
-                            decoration: const InputDecoration(
+                            decoration: InputDecoration(
                               isDense: true,
                               border: InputBorder.none,
                               hintText: '在当前节目中筛选单集标题或关键词…',
@@ -254,7 +254,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                               _filterController.clear();
                               setState(() {});
                             },
-                            child: const Icon(
+                            child: Icon(
                               Icons.close,
                               size: 14,
                               color: AppColors.muted,
@@ -272,7 +272,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
         ),
         Expanded(
           child: controller.feedLoading && controller.activeEpisodes.isEmpty
-              ? const Center(
+              ? Center(
                   child: Column(
                     mainAxisSize: MainAxisSize.min,
                     children: [
@@ -303,7 +303,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                   onOpenSettings: app.openNetworkSettings,
                 )
               : filtered.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
                     '没有匹配的单集',
                     style: TextStyle(fontSize: 12.5, color: AppColors.muted),
@@ -360,7 +360,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             label: const Text('加载更多'),
                             style: OutlinedButton.styleFrom(
                               foregroundColor: AppColors.greenDeep,
-                              side: const BorderSide(color: AppColors.border),
+                              side: BorderSide(color: AppColors.border),
                               minimumSize: const Size(0, 32),
                               textStyle: const TextStyle(fontSize: 11.5),
                             ),
@@ -382,7 +382,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
       key: const ValueKey('podcast-show-intro'),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: AppColors.cardBorder),
       ),
@@ -391,13 +391,13 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
         children: [
           Row(
             children: [
-              const Icon(
+              Icon(
                 Icons.info_outline,
                 size: 14,
                 color: AppColors.greenDeep,
               ),
               const SizedBox(width: 6),
-              const Text(
+              Text(
                 '节目简介',
                 style: TextStyle(
                   fontSize: 12,
@@ -420,7 +420,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                     ),
                     child: Text(
                       _descriptionExpanded ? '收起简介' : '展开全部简介',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.greenDeep,
@@ -438,19 +438,19 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
               overflow: _descriptionExpanded || !isLong
                   ? TextOverflow.visible
                   : TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 12.5,
                 height: 1.55,
                 color: AppColors.inkSoft,
               ),
             )
           else if (controller.feedLoading)
-            const Text(
+            Text(
               '正在加载节目详细介绍…',
               style: TextStyle(fontSize: 12, color: AppColors.muted),
             )
           else
-            const Text(
+            Text(
               '该节目暂未提供详细介绍，可先浏览下方单集简介与试听。',
               style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
@@ -488,7 +488,7 @@ class _EpisodeRowCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isPlayingPreview ? AppColors.green : AppColors.cardBorder,
@@ -505,7 +505,7 @@ class _EpisodeRowCard extends StatelessWidget {
                   episode.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     height: 1.35,
@@ -515,7 +515,7 @@ class _EpisodeRowCard extends StatelessWidget {
                 const SizedBox(height: 4),
                 Text(
                   metaParts.join(' · '),
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     color: AppColors.muted,
                   ),
@@ -526,7 +526,7 @@ class _EpisodeRowCard extends StatelessWidget {
                     episode.summary,
                     maxLines: 3,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 12,
                       height: 1.5,
                       color: AppColors.inkSoft,
@@ -556,10 +556,10 @@ class _EpisodeRowCard extends StatelessWidget {
                       : AppColors.inkSoft,
                   backgroundColor: isPlayingPreview
                       ? AppColors.greenSoft
-                      : Colors.white,
+                      : AppColors.panel,
                   side: BorderSide(
                     color: isPlayingPreview
-                        ? const Color(0xFFC4D39D)
+                        ? AppColors.greenBorder
                         : AppColors.border,
                   ),
                   minimumSize: const Size(0, 32),
@@ -597,7 +597,7 @@ class _EpisodeRowCard extends StatelessWidget {
                   label: const Text('生成精听'),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppColors.onAccent,
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     textStyle: const TextStyle(fontSize: 12),
@@ -640,7 +640,7 @@ class _FeedErrorBox extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              const Icon(
+              Icon(
                 Icons.cloud_off_outlined,
                 size: 28,
                 color: AppColors.danger,
@@ -649,7 +649,7 @@ class _FeedErrorBox extends StatelessWidget {
               Text(
                 message,
                 textAlign: TextAlign.center,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   height: 1.6,
                   color: AppColors.inkSoft,
@@ -663,7 +663,7 @@ class _FeedErrorBox extends StatelessWidget {
                     onPressed: onOpenSettings,
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.inkSoft,
-                      side: const BorderSide(color: AppColors.border),
+                      side: BorderSide(color: AppColors.border),
                       minimumSize: const Size(0, 32),
                       textStyle: const TextStyle(fontSize: 12),
                     ),
@@ -674,7 +674,7 @@ class _FeedErrorBox extends StatelessWidget {
                     onPressed: onRetry,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onAccent,
                       minimumSize: const Size(0, 32),
                       textStyle: const TextStyle(fontSize: 12),
                     ),
@@ -720,7 +720,7 @@ class PodcastArtworkTile extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: const Color(0xFFD2DCBA)),
+        border: Border.all(color: AppColors.greenBorder),
       ),
       alignment: Alignment.center,
       child: Text(

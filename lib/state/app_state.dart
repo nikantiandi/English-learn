@@ -18,6 +18,7 @@ import '../services/preferences_service.dart';
 import '../services/task_history_service.dart';
 import '../services/trash_service.dart';
 import '../source_identity.dart';
+import '../theme.dart';
 
 enum AppView { overview, home, study, reading, practice, profile, settings }
 
@@ -42,7 +43,9 @@ class AppState extends ChangeNotifier {
     ListeningProgressService? listeningProgressService,
     CheckInStore? checkInStore,
     TaskHistoryService? taskHistoryService,
+    StudyPreferences? initialPreferences,
   }) : _preferencesService = preferencesService ?? PreferencesService(),
+       preferences = initialPreferences ?? const StudyPreferences(),
        _trashService = trashService ?? TrashService(),
        _aiModelStore =
            aiModelStore ?? BiliSubAiModelStore(configPath: config.configFile),
@@ -81,7 +84,8 @@ class AppState extends ChangeNotifier {
   bool initialized = false;
   bool _refreshing = false;
 
-  StudyPreferences preferences = const StudyPreferences();
+  StudyPreferences preferences;
+  AppThemeStyle get themeStyle => preferences.themeStyle;
   LibraryViewPreferences libraryView = const LibraryViewPreferences();
   ListeningProgressData listeningProgress = const ListeningProgressData();
   Future<void> _progressSaveChain = Future<void>.value();
@@ -276,6 +280,7 @@ class AppState extends ChangeNotifier {
 
   Future<void> _loadPreferences({bool notify = true}) async {
     preferences = await _preferencesService.load();
+    AppColors.apply(preferences.themeStyle);
     if (notify) notifyListeners();
   }
 
@@ -1150,8 +1155,16 @@ class AppState extends ChangeNotifier {
     await _persistPreferences();
   }
 
+  Future<void> setThemeStyle(AppThemeStyle style) async {
+    if (preferences.themeStyle == style) return;
+    preferences = preferences.copyWith(themeStyle: style);
+    AppColors.apply(style);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
   Future<void> resetPreferences() async {
-    preferences = const StudyPreferences();
+    preferences = StudyPreferences(themeStyle: preferences.themeStyle);
     notifyListeners();
     await _persistPreferences();
   }

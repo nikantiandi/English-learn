@@ -65,7 +65,7 @@ Future<_ExistingClipAction?> _confirmExistingClipAction(
       title: const Text('已存在该来源的片段'),
       content: Text(
         '已生成片段「${existing.title}」。你可以直接打开已有片段，或重新配置生成完整版 / 其他时间段。',
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 13,
           height: 1.6,
           color: AppColors.inkSoft,

@@ -53,7 +53,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.panel,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.cardBorder),
                 ),
@@ -65,7 +65,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Text(
+                        Text(
                           '科目：',
                           style: TextStyle(
                             fontSize: 12,
@@ -81,7 +81,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                             selectedColor: AppColors.navActive,
                           ),
                         const SizedBox(width: 12),
-                        const Text(
+                        Text(
                           '年份：',
                           style: TextStyle(
                             fontSize: 12,
@@ -113,7 +113,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                       runSpacing: 8,
                       crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        const Text(
+                        Text(
                           '题型：',
                           style: TextStyle(
                             fontSize: 12,
@@ -137,7 +137,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
               const SizedBox(height: 16),
               Text(
                 '共匹配 ${items.length} 个专项单元（默认正计时）',
-                style: const TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
               const SizedBox(height: 10),
               LayoutBuilder(
@@ -159,7 +159,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                               vertical: 12,
                             ),
                             decoration: BoxDecoration(
-                              color: Colors.white,
+                              color: AppColors.panel,
                               borderRadius: BorderRadius.circular(12),
                               border: Border.all(color: AppColors.cardBorder),
                             ),
@@ -172,7 +172,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                     children: [
                                       Text(
                                         '${item.paper.year} ${item.paper.examType.displayName} · ${item.unit.title}',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w600,
                                           color: AppColors.ink,
@@ -181,7 +181,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                       const SizedBox(height: 3),
                                       Text(
                                         '${item.unit.questionCount} 题 · 满分 ${item.unit.maxScore.toStringAsFixed(0)} 分',
-                                        style: const TextStyle(
+                                        style: TextStyle(
                                           fontSize: 11.5,
                                           color: AppColors.muted,
                                         ),
@@ -196,7 +196,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                   ),
                                   style: FilledButton.styleFrom(
                                     backgroundColor: AppColors.accent,
-                                    foregroundColor: Colors.white,
+                                    foregroundColor: AppColors.onAccent,
                                     minimumSize: const Size(0, 32),
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 14,

@@ -26,6 +26,7 @@ import 'services/check_in_store.dart';
 import 'services/config_repository.dart';
 import 'services/download_settings_store.dart';
 import 'services/pipeline_service.dart';
+import 'services/preferences_service.dart';
 import 'services/secret_store.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
@@ -40,8 +41,21 @@ Future<void> main() async {
     AppLogger.write('MediaKit.ensureInitialized', error, stack);
   }
   final config = await AppConfig.load();
+  StudyPreferences initialPreferences = const StudyPreferences();
+  try {
+    initialPreferences = await PreferencesService().load();
+  } catch (error, stack) {
+    AppLogger.write('PreferencesService.load', error, stack);
+  }
+  AppColors.apply(initialPreferences.themeStyle);
   final customChrome = _setupWindow();
-  runApp(BiliSubApp(config: config, customChrome: customChrome));
+  runApp(
+    BiliSubApp(
+      config: config,
+      customChrome: customChrome,
+      initialPreferences: initialPreferences,
+    ),
+  );
 }
 
 void _installErrorHandlers() {
@@ -56,20 +70,20 @@ void _installErrorHandlers() {
   };
 
   ErrorWidget.builder = (details) {
-    return const Directionality(
+    return Directionality(
       textDirection: TextDirection.ltr,
       child: ColoredBox(
-        color: Color(0xFFF6F4E8),
+        color: AppColors.bg,
         child: Center(
           child: Padding(
-            padding: EdgeInsets.all(24),
+            padding: const EdgeInsets.all(24),
             child: Text(
               '这个界面暂时无法显示，请关闭后重新打开应用。',
               textAlign: TextAlign.center,
               style: TextStyle(
                 fontSize: 13,
                 height: 1.6,
-                color: Color(0xFF5F5C50),
+                color: AppColors.muted,
               ),
             ),
           ),
@@ -103,6 +117,7 @@ class BiliSubApp extends StatefulWidget {
     super.key,
     required this.config,
     this.customChrome = false,
+    this.initialPreferences,
     this.configRepository,
     this.secretStore,
     this.aiModelStore,
@@ -111,6 +126,7 @@ class BiliSubApp extends StatefulWidget {
 
   final AppConfig config;
   final bool customChrome;
+  final StudyPreferences? initialPreferences;
   final ConfigRepository? configRepository;
   final SecretStore? secretStore;
   final BiliSubAiModelStore? aiModelStore;
@@ -168,6 +184,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
         ChangeNotifierProvider(
           create: (_) => AppState(
             widget.config,
+            initialPreferences: widget.initialPreferences,
             aiModelStore: _aiModelStore,
             downloadSettingsStore: _downloadSettingsStore,
             pipelineService: _pipelineService,
@@ -221,11 +238,20 @@ class _BiliSubAppState extends State<BiliSubApp> {
           )..init(),
         ),
       ],
-      child: MaterialApp(
-        title: 'English-learn',
-        debugShowCheckedModeBanner: false,
-        theme: buildAppTheme(),
-        home: _StartupHost(customChrome: widget.customChrome),
+      child: Selector<AppState, AppThemeStyle>(
+        selector: (_, app) => app.themeStyle,
+        builder: (context, themeStyle, _) {
+          return MaterialApp(
+            title: 'English-learn',
+            debugShowCheckedModeBanner: false,
+            theme: buildAppTheme(themeStyle),
+            themeAnimationDuration: Duration.zero,
+            builder: (context, child) => _ThemeRepaintHost(
+              child: child ?? const SizedBox.shrink(),
+            ),
+            home: _StartupHost(customChrome: widget.customChrome),
+          );
+        },
       ),
     );
   }
@@ -317,4 +343,56 @@ class _StartupHostState extends State<_StartupHost>
       ],
     );
   }
+}
+
+/// 监听全局界面风格切换并在不销毁页面状态的前提下触发整棵子树重绘。
+class _ThemeRepaintHost extends StatefulWidget {
+  const _ThemeRepaintHost({required this.child});
+
+  final Widget child;
+
+  @override
+  State<_ThemeRepaintHost> createState() => _ThemeRepaintHostState();
+}
+
+class _ThemeRepaintHostState extends State<_ThemeRepaintHost> {
+  AppState? _app;
+  AppThemeStyle _appliedStyle = AppColors.currentStyle;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = Provider.of<AppState>(context, listen: false);
+    if (!identical(_app, app)) {
+      _app?.removeListener(_handleAppChanged);
+      _app = app;
+      _appliedStyle = app.themeStyle;
+      app.addListener(_handleAppChanged);
+    }
+  }
+
+  void _handleAppChanged() {
+    final app = _app;
+    if (!mounted || app == null) return;
+    final next = app.themeStyle;
+    if (next == _appliedStyle) return;
+    _appliedStyle = next;
+    AppColors.apply(next);
+    final root = context as Element;
+    void markDirty(Element element) {
+      element.markNeedsBuild();
+      element.visitChildren(markDirty);
+    }
+
+    root.visitChildren(markDirty);
+  }
+
+  @override
+  void dispose() {
+    _app?.removeListener(_handleAppChanged);
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => widget.child;
 }

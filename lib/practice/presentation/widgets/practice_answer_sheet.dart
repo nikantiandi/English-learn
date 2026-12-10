@@ -18,7 +18,7 @@ Future<void> showPracticeAnswerSheet({
         backgroundColor: AppColors.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: AppColors.border),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640, maxHeight: 560),
@@ -29,7 +29,7 @@ Future<void> showPracticeAnswerSheet({
               children: [
                 Row(
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.grid_view_rounded,
                       size: 18,
                       color: AppColors.greenDeep,
@@ -37,7 +37,7 @@ Future<void> showPracticeAnswerSheet({
                     const SizedBox(width: 8),
                     Semantics(
                       header: true,
-                      child: const Text(
+                      child: Text(
                         '答题卡',
                         style: TextStyle(
                           fontSize: 16,
@@ -55,12 +55,12 @@ Future<void> showPracticeAnswerSheet({
                   ],
                 ),
                 const SizedBox(height: 8),
-                const Wrap(
+                Wrap(
                   spacing: 14,
                   runSpacing: 6,
                   children: [
                     _LegendChip(color: AppColors.greenSoft, label: '已作答'),
-                    _LegendChip(color: Colors.white, label: '未作答'),
+                    _LegendChip(color: AppColors.panel, label: '未作答'),
                     _LegendChip(
                       color: AppColors.highlight,
                       label: '已标记疑问',
@@ -68,7 +68,7 @@ Future<void> showPracticeAnswerSheet({
                   ],
                 ),
                 const SizedBox(height: 12),
-                const Divider(height: 1, color: AppColors.cardBorder),
+                Divider(height: 1, color: AppColors.cardBorder),
                 const SizedBox(height: 12),
                 Expanded(
                   child: SingleChildScrollView(
@@ -78,7 +78,7 @@ Future<void> showPracticeAnswerSheet({
                         for (final slice in session.slices) ...[
                           Text(
                             '${slice.paper.year} ${slice.paper.examType.displayName} · ${slice.unit.title}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.inkSoft,
@@ -164,7 +164,7 @@ class _QuestionCell extends StatelessWidget {
     } else if (flagged) {
       bg = AppColors.highlight;
       fg = AppColors.ink;
-      border = const Color(0xFFD6A868);
+      border = AppColors.highlightBorder;
     } else if (answered) {
       bg = AppColors.greenSoft;
       fg = AppColors.greenDeep;
@@ -222,10 +222,10 @@ class _QuestionCell extends StatelessWidget {
                     ),
                   ),
                 if (flagged)
-                  const Positioned(
+                  Positioned(
                     right: 4,
                     top: 3,
-                    child: Icon(Icons.flag, size: 10, color: Color(0xFFB56A1E)),
+                    child: Icon(Icons.flag, size: 10, color: AppColors.starActive),
                   ),
               ],
             ),
@@ -259,7 +259,7 @@ class _LegendChip extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
         ),
       ],
     );

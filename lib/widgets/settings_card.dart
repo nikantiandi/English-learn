@@ -23,7 +23,7 @@ class SettingsCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 18),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
@@ -52,7 +52,7 @@ class SettingsCard extends StatelessWidget {
               const SizedBox(width: 8),
               Text(
                 title,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
@@ -66,7 +66,7 @@ class SettingsCard extends StatelessWidget {
             const SizedBox(height: 8),
             Text(
               description!,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 height: 1.6,
                 color: AppColors.muted,
@@ -106,7 +106,7 @@ class SettingsInfoRow extends StatelessWidget {
             width: 88,
             child: Text(
               label,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
             ),
           ),
           Expanded(
@@ -137,10 +137,10 @@ class StatusPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: active ? AppColors.greenSoft : const Color(0xFFF4F3E2),
+        color: active ? AppColors.greenSoft : AppColors.panelTint,
         borderRadius: BorderRadius.circular(20),
         border: Border.all(
-          color: active ? const Color(0xFFDDE7C8) : const Color(0xFFE4E1C8),
+          color: active ? AppColors.greenBorder : AppColors.border,
         ),
       ),
       child: Text(
@@ -175,7 +175,7 @@ class SoftActionButton extends StatelessWidget {
       label: Text(label, style: const TextStyle(fontSize: 11.5)),
       style: OutlinedButton.styleFrom(
         foregroundColor: AppColors.inkSoft,
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
         backgroundColor: AppColors.panelTint,
         minimumSize: Size.zero,
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),

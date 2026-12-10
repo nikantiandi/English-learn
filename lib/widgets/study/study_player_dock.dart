@@ -73,7 +73,7 @@ class StudyPlayerDock extends StatelessWidget {
                 textAlign: TextAlign.right,
                 maxLines: 1,
                 softWrap: false,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   color: AppColors.inkSoft,
                   fontFamily: 'Consolas',
@@ -93,7 +93,7 @@ class StudyPlayerDock extends StatelessWidget {
                 formatClock(duration),
                 maxLines: 1,
                 softWrap: false,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11.5,
                   color: AppColors.muted,
                   fontFamily: 'Consolas',
@@ -162,7 +162,7 @@ class StudyPlayerDock extends StatelessWidget {
                   child: Icon(
                     playing ? Icons.pause : Icons.play_arrow,
                     size: 20,
-                    color: !hasAudio ? AppColors.inkSoft : Colors.white,
+                    color: !hasAudio ? AppColors.inkSoft : AppColors.onAccent,
                   ),
                 ),
               ),
@@ -237,7 +237,7 @@ class StudyPlayerDock extends StatelessWidget {
                   ),
                   child: Text(
                     label,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       color: AppColors.inkSoft,
                       fontWeight: FontWeight.w500,

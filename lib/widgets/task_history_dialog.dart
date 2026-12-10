@@ -22,11 +22,11 @@ class _TaskHistoryDialog extends StatelessWidget {
     final app = context.watch<AppState>();
     final entries = app.taskHistory;
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720, maxHeight: 620),
@@ -38,13 +38,13 @@ class _TaskHistoryDialog extends StatelessWidget {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.history_rounded,
                     size: 20,
                     color: AppColors.greenDeep,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '生成任务历史',
                       style: TextStyle(
@@ -73,7 +73,7 @@ class _TaskHistoryDialog extends StatelessWidget {
               ),
               const SizedBox(height: 8),
               if (entries.isEmpty)
-                const Padding(
+                Padding(
                   padding: EdgeInsets.symmetric(vertical: 36),
                   child: Text(
                     '还没有生成任务记录。',
@@ -142,7 +142,7 @@ class _HistoryRow extends StatelessWidget {
                   entry.title,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                     color: AppColors.ink,
@@ -151,7 +151,7 @@ class _HistoryRow extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '${_formatDate(entry.startedAt)}$clip',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
                     color: AppColors.muted,
                   ),
@@ -162,7 +162,7 @@ class _HistoryRow extends StatelessWidget {
                     entry.error!,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       color: AppColors.danger,
                     ),

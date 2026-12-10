@@ -12,19 +12,19 @@ class AppCaption extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       height: 40,
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.bg,
         border: Border(bottom: BorderSide(color: AppColors.border)),
       ),
       child: WindowCaption(
         backgroundColor: Colors.transparent,
-        brightness: Brightness.light,
+        brightness: Theme.of(context).brightness,
         title: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
             const BrandMark(size: 19),
             const SizedBox(width: 8),
-            const Text(
+            Text(
               'English-learn',
               style: TextStyle(
                 fontSize: 12.5,

@@ -149,7 +149,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
           _buildTopToolbar(context, controller, session, fontSize),
           if (session.slices.length > 1)
             _buildUnitStrip(controller, session),
-          const Divider(height: 1, color: AppColors.cardBorder),
+          Divider(height: 1, color: AppColors.cardBorder),
           Expanded(
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -183,7 +183,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                     ),
                   ),
                 ),
-                const VerticalDivider(width: 1, color: AppColors.cardBorder),
+                VerticalDivider(width: 1, color: AppColors.cardBorder),
                 Expanded(
                   flex: 9,
                   child: RepaintBoundary(
@@ -236,7 +236,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
@@ -252,7 +252,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                 child: Material(
                   color: session.timerPaused
                       ? AppColors.highlight
-                      : Colors.white,
+                      : AppColors.panel,
                   borderRadius: BorderRadius.circular(8),
                   child: InkWell(
                     onTap: controller.toggleTimerPause,
@@ -267,7 +267,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                         borderRadius: BorderRadius.circular(8),
                         border: Border.all(
                           color: session.timerPaused
-                              ? const Color(0xFFD6B17C)
+                              ? AppColors.highlightBorder
                               : AppColors.border,
                         ),
                       ),
@@ -280,7 +280,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                                 : Icons.timer_outlined,
                             size: 14,
                             color: session.timerPaused
-                                ? const Color(0xFF8C5A12)
+                                ? AppColors.starActive
                                 : AppColors.greenDeep,
                           ),
                           const SizedBox(width: 5),
@@ -296,7 +296,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                                   : elapsed;
                               return Text(
                                 '${formatClock(Duration(seconds: displaySeconds))}${session.timerPaused ? ' · 已暂停' : ''}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 12,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.ink,
@@ -328,7 +328,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                 foregroundColor:
                     session.lookupEnabled ? AppColors.greenDeep : AppColors.muted,
                 backgroundColor:
-                    session.lookupEnabled ? AppColors.greenSoft : Colors.white,
+                    session.lookupEnabled ? AppColors.greenSoft : AppColors.panel,
                 side: BorderSide(
                   color: session.lookupEnabled
                       ? AppColors.green
@@ -352,7 +352,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
             label: const Text('答题卡'),
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.ink,
-              side: const BorderSide(color: AppColors.border),
+              side: BorderSide(color: AppColors.border),
               minimumSize: const Size(0, 32),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               textStyle: const TextStyle(fontSize: 12),
@@ -363,7 +363,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
             onPressed: () => _confirmSubmit(context, controller, session),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onAccent,
               minimumSize: const Size(0, 32),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               shape: RoundedRectangleBorder(
@@ -384,7 +384,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
   ) {
     return Container(
       height: 42,
-      color: Colors.white,
+      color: AppColors.panel,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -547,14 +547,14 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.panel,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text('确认交卷？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
         content: Text(
           remaining > 0
               ? '还有 $remaining 道题未填写内容，交卷后客观题将立即判分并进入复盘。'
               : '全部题目已作答，交卷后客观题将立即判分并进入复盘。',
-          style: const TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
+          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
         ),
         actions: [
           TextButton(
@@ -579,10 +579,10 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
       context: context,
       barrierDismissible: false,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: Colors.white,
+        backgroundColor: AppColors.panel,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
         title: const Text('模考倒计时已结束', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        content: const Text(
+        content: Text(
           '180 分钟模考时间已到。所有已填写答案都已保留，你可以选择立即交卷或继续补完。',
           style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
         ),
@@ -633,7 +633,7 @@ class _FontSizeButton extends StatelessWidget {
         onPressed: () => onChanged(next),
         style: OutlinedButton.styleFrom(
           foregroundColor: AppColors.inkSoft,
-          side: const BorderSide(color: AppColors.border),
+          side: BorderSide(color: AppColors.border),
           minimumSize: const Size(0, 32),
           padding: const EdgeInsets.symmetric(horizontal: 10),
           textStyle: const TextStyle(
@@ -668,7 +668,7 @@ class _PartBOptionPoolBox extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          const Text(
+          Text(
             '备选选项池',
             style: TextStyle(
               fontSize: 12,
@@ -736,7 +736,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isFocused ? AppColors.green : AppColors.cardBorder,
@@ -759,7 +759,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                   ),
                   child: Text(
                     '第 ${question.number} 题 (${question.points} 分)',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: AppColors.greenDeep,
@@ -774,7 +774,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                     isFlagged ? Icons.flag : Icons.outlined_flag,
                     size: 16,
                     color: isFlagged
-                        ? const Color(0xFFB56A1E)
+                        ? AppColors.starActive
                         : AppColors.muted,
                   ),
                   visualDensity: VisualDensity.compact,
@@ -785,7 +785,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
               const SizedBox(height: 8),
               Text(
                 question.stem,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13.5,
                   height: 1.55,
                   fontWeight: FontWeight.w500,
@@ -864,7 +864,7 @@ class _OptionRow extends StatelessWidget {
               height: 22,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: selected ? AppColors.greenDeep : Colors.white,
+                color: selected ? AppColors.greenDeep : AppColors.panel,
                 shape: BoxShape.circle,
                 border: Border.all(
                   color: selected ? AppColors.greenDeep : AppColors.border,
@@ -875,7 +875,7 @@ class _OptionRow extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
-                  color: selected ? Colors.white : AppColors.inkSoft,
+                  color: selected ? AppColors.onAccent : AppColors.inkSoft,
                 ),
               ),
             ),
@@ -919,15 +919,15 @@ class _CompactOptionButton extends StatelessWidget {
       onPressed: onTap,
       style: OutlinedButton.styleFrom(
         foregroundColor: selected
-            ? Colors.white
+            ? AppColors.onAccent
             : usedElsewhere
             ? AppColors.muted
             : AppColors.ink,
         backgroundColor: selected
             ? AppColors.greenDeep
             : usedElsewhere
-            ? const Color(0xFFF6F6EE)
-            : Colors.white,
+            ? AppColors.panelTint
+            : AppColors.panel,
         side: BorderSide(
           color: selected ? AppColors.greenDeep : AppColors.border,
         ),
@@ -970,7 +970,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.cardBorder),
       ),
@@ -987,7 +987,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                 ),
                 child: Text(
                   '第 ${item.number} 题（满分 ${item.maxScore.toStringAsFixed(0)} 分）',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.greenDeep,
@@ -1002,7 +1002,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                   isFlagged ? Icons.flag : Icons.outlined_flag,
                   size: 16,
                   color:
-                      isFlagged ? const Color(0xFFB56A1E) : AppColors.muted,
+                      isFlagged ? AppColors.starActive : AppColors.muted,
                 ),
                 visualDensity: VisualDensity.compact,
               ),
@@ -1018,7 +1018,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
               ),
               child: SelectableText(
                 item.promptText,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 13,
                   height: 1.55,
                   color: AppColors.ink,
@@ -1039,11 +1039,11 @@ class _SubjectiveEditorCard extends StatelessWidget {
               fillColor: AppColors.panelTint,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: AppColors.border),
+                borderSide: BorderSide(color: AppColors.border),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: const BorderSide(color: AppColors.border),
+                borderSide: BorderSide(color: AppColors.border),
               ),
             ),
           ),
@@ -1058,7 +1058,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                         '${item.wordTargetMin != null && item.wordTargetMax != null ? '（建议 ${item.wordTargetMin}–${item.wordTargetMax} 词）' : ''}';
               return Text(
                 countText,
-                style: const TextStyle(fontSize: 11.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               );
             },
           ),

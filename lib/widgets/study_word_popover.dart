@@ -437,7 +437,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
     if (isActive) {
       final activeStyle =
           widget.activeTokenStyle ??
-          const TextStyle(
+          TextStyle(
             backgroundColor: AppColors.greenSoft,
             color: AppColors.greenDeep,
             decoration: TextDecoration.underline,
@@ -448,7 +448,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
     } else if (isHovered) {
       var hoveredStyle =
           widget.hoveredTokenStyle ??
-          const TextStyle(
+          TextStyle(
             backgroundColor: AppColors.hover,
             decoration: TextDecoration.underline,
             decorationColor: AppColors.muted,

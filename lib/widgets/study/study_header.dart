@@ -56,7 +56,7 @@ class StudyHeader extends StatelessWidget {
 
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         color: AppColors.panel,
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
@@ -65,7 +65,7 @@ class StudyHeader extends StatelessWidget {
           IconButton(
             tooltip: '返回听力工作台 (Esc)',
             onPressed: onBack,
-            icon: const Icon(
+            icon: Icon(
               Icons.arrow_back,
               size: 18,
               color: AppColors.inkSoft,
@@ -90,7 +90,7 @@ class StudyHeader extends StatelessWidget {
                     episode.folder,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 15,
                       fontWeight: FontWeight.w600,
                       color: AppColors.ink,
@@ -102,7 +102,7 @@ class StudyHeader extends StatelessWidget {
                   metaParts.join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     color: AppColors.muted,
                     fontFeatures: [FontFeature.tabularFigures()],
@@ -152,7 +152,7 @@ class StudyHeader extends StatelessWidget {
             key: const ValueKey('study-import-reading'),
             tooltip: '转入文本阅读精读',
             onPressed: onImportReading,
-            icon: const Icon(
+            icon: Icon(
               Icons.menu_book_outlined,
               size: 17,
               color: AppColors.greenDeep,
@@ -162,7 +162,7 @@ class StudyHeader extends StatelessWidget {
             style: IconButton.styleFrom(
               backgroundColor: AppColors.greenSoft,
               hoverColor: AppColors.hover,
-              side: const BorderSide(color: AppColors.greenBorder),
+              side: BorderSide(color: AppColors.greenBorder),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),

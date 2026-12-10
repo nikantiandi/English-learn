@@ -46,7 +46,23 @@ DayPhase dayPhaseOf(DateTime time) {
   return DayPhase.night;
 }
 
-SkyPalette skyPaletteOf(DayPhase phase) {
+SkyPalette skyPaletteOf(DayPhase phase, {bool dark = false}) {
+  if (dark) {
+    final topBase = Color.lerp(AppColors.panelTint, AppColors.accent, 0.14)!;
+    final midBase = Color.lerp(AppColors.panel, AppColors.panelTint, 0.55)!;
+    final lowBase = AppColors.panel;
+    return SkyPalette(
+      top: topBase,
+      mid: midBase,
+      low: lowBase,
+      title: AppColors.ink,
+      accent: AppColors.accent,
+      cloud: AppColors.ink.withValues(alpha: 0.08),
+      orb: AppColors.starActive,
+      star: AppColors.ink.withValues(alpha: 0.85),
+      cloudOpacity: 0.35,
+    );
+  }
   return switch (phase) {
     DayPhase.morning => const SkyPalette(
       top: Color(0xFFD3E7DA),
@@ -352,7 +368,7 @@ class _HeroBannerState extends State<HeroBanner>
   @override
   Widget build(BuildContext context) {
     final phase = dayPhaseOf(_now);
-    final palette = skyPaletteOf(phase);
+    final palette = skyPaletteOf(phase, dark: AppColors.isDark);
     final greeting = greetingOf(phase, _now);
     final subtitle = _subtitle(greeting);
 
@@ -597,12 +613,14 @@ class _StatusRow extends StatelessWidget {
             waitDuration: const Duration(milliseconds: 350),
             child: Material(
               color: checkedToday
-                  ? Colors.white.withValues(alpha: 0.45)
-                  : Colors.white.withValues(alpha: 0.72),
+                  ? AppColors.panel.withValues(alpha: AppColors.isDark ? 0.55 : 0.45)
+                  : AppColors.panel.withValues(alpha: AppColors.isDark ? 0.82 : 0.72),
               borderRadius: BorderRadius.circular(20),
               child: InkWell(
                 borderRadius: BorderRadius.circular(20),
-                hoverColor: Colors.white.withValues(alpha: 0.92),
+                hoverColor: AppColors.isDark
+                    ? AppColors.hover
+                    : Colors.white.withValues(alpha: 0.92),
                 onTap: checkedToday ? null : onCheckIn,
                 child: Container(
                   padding: const EdgeInsets.symmetric(
@@ -658,7 +676,7 @@ class _StatusRow extends StatelessWidget {
         children: [
           TextSpan(
             text: value,
-            style: const TextStyle(
+            style: TextStyle(
               fontWeight: FontWeight.w700,
               color: AppColors.ink,
               fontFeatures: [ui.FontFeature.tabularFigures()],
@@ -667,7 +685,7 @@ class _StatusRow extends StatelessWidget {
           TextSpan(text: label),
         ],
       ),
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         height: 1.3,
         color: AppColors.inkSoft,
@@ -703,9 +721,15 @@ class _QuotePanel extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.56),
+        color: AppColors.isDark
+            ? AppColors.panelTint.withValues(alpha: 0.78)
+            : Colors.white.withValues(alpha: 0.56),
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.66)),
+        border: Border.all(
+          color: AppColors.isDark
+              ? AppColors.border
+              : Colors.white.withValues(alpha: 0.66),
+        ),
       ),
       child: SelectionArea(
         child: Column(
@@ -715,7 +739,7 @@ class _QuotePanel extends StatelessWidget {
             Text(
               '“${quote.english}”',
               key: const ValueKey('daily-quote-english'),
-              style: const TextStyle(
+              style: TextStyle(
                 fontFamily: 'Georgia',
                 fontSize: 21,
                 height: 1.5,
@@ -728,7 +752,7 @@ class _QuotePanel extends StatelessWidget {
             Text(
               quote.chinese,
               key: const ValueKey('daily-quote-chinese'),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 13,
                 height: 1.7,
                 color: AppColors.inkSoft,
@@ -738,7 +762,7 @@ class _QuotePanel extends StatelessWidget {
             Text(
               '— ${quote.author} · ${quote.source}',
               key: const ValueKey('daily-quote-source'),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 10.5,
                 height: 1.6,
                 color: AppColors.muted,
@@ -825,7 +849,7 @@ class _Mascot extends StatelessWidget {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: const Color(0xFFFDFBF5),
+                      color: AppColors.panelTint,
                       borderRadius: BorderRadius.circular(10),
                       border: Border.all(color: AppColors.cardBorder),
                       boxShadow: const [
@@ -838,7 +862,7 @@ class _Mascot extends StatelessWidget {
                     ),
                     child: Text(
                       bubble!,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12,
                         height: 1.4,
                         color: AppColors.ink,

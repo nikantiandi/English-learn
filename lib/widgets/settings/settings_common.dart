@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
 
-const settingsCaptionStyle = TextStyle(
+TextStyle get settingsCaptionStyle => TextStyle(
   fontSize: 11,
   height: 1.6,
   color: AppColors.muted,
@@ -17,7 +17,7 @@ class SettingsFieldLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w500,
         color: AppColors.inkSoft,
@@ -63,7 +63,7 @@ class SettingsToggleRow extends StatelessWidget {
                     children: [
                       Text(
                         label,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.ink,

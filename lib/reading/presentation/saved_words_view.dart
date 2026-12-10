@@ -441,11 +441,11 @@ class _EntryList extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.bookmark_border, size: 42, color: AppColors.muted),
+            Icon(Icons.bookmark_border, size: 42, color: AppColors.muted),
             const SizedBox(height: 12),
             Text(
               emptyTitle,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
@@ -455,7 +455,7 @@ class _EntryList extends StatelessWidget {
             Text(
               emptyHint,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ],
         ),
@@ -484,7 +484,7 @@ class _SummaryMetric extends StatelessWidget {
         children: [
           Text(
             value,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
@@ -493,7 +493,7 @@ class _SummaryMetric extends StatelessWidget {
           const SizedBox(height: 2),
           Text(
             label,
-            style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 10.5, color: AppColors.muted),
           ),
         ],
       ),
@@ -541,7 +541,7 @@ class _SavedWordCard extends StatelessWidget {
                       children: [
                         Text(
                           word.lemma,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
                             color: AppColors.ink,
@@ -550,7 +550,7 @@ class _SavedWordCard extends StatelessWidget {
                         if (word.pronunciation?.isNotEmpty == true)
                           Text(
                             word.pronunciation!,
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               color: AppColors.muted,
                               fontFamily: 'Consolas',
@@ -564,7 +564,7 @@ class _SavedWordCard extends StatelessWidget {
                     const SizedBox(height: 5),
                     Text(
                       word.definition,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         height: 1.5,
                         color: AppColors.inkSoft,
@@ -574,7 +574,7 @@ class _SavedWordCard extends StatelessWidget {
                       const SizedBox(height: 4),
                       Text(
                         '语境义：${word.contextMeaning}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: AppColors.greenDeep,
                         ),
@@ -594,7 +594,7 @@ class _SavedWordCard extends StatelessWidget {
                           children: [
                             Text(
                               word.sentence,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 height: 1.55,
                                 color: AppColors.inkSoft,
@@ -605,7 +605,7 @@ class _SavedWordCard extends StatelessWidget {
                               const SizedBox(height: 3),
                               Text(
                                 word.sentenceTranslation!,
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11,
                                   height: 1.45,
                                   color: AppColors.muted,
@@ -620,7 +620,7 @@ class _SavedWordCard extends StatelessWidget {
                       const SizedBox(height: 5),
                       Text(
                         '笔记：${word.note}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: AppColors.muted,
                         ),
@@ -631,7 +631,7 @@ class _SavedWordCard extends StatelessWidget {
                       _sourceFooter(entry),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.muted,
                       ),
@@ -642,7 +642,7 @@ class _SavedWordCard extends StatelessWidget {
               IconButton(
                 tooltip: '删除收藏',
                 onPressed: onDelete,
-                icon: const Icon(
+                icon: Icon(
                   Icons.delete_outline,
                   size: 17,
                   color: AppColors.muted,
@@ -714,7 +714,7 @@ class _SavedAnnotationCard extends StatelessWidget {
                       const SizedBox(height: 5),
                       Text(
                         '释义：${annotation.meaning}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           color: AppColors.greenDeep,
                         ),
@@ -727,7 +727,7 @@ class _SavedAnnotationCard extends StatelessWidget {
                         annotation.selectedText!,
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11.5,
                           height: 1.5,
                           color: AppColors.inkSoft,
@@ -739,7 +739,7 @@ class _SavedAnnotationCard extends StatelessWidget {
                       '${entry.article.article.title} · 第 ${annotation.paragraphIndex + 1} 段 · ${_formatDate(annotation.createdAt)}',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.muted,
                       ),
@@ -750,7 +750,7 @@ class _SavedAnnotationCard extends StatelessWidget {
               IconButton(
                 tooltip: '删除',
                 onPressed: onDelete,
-                icon: const Icon(
+                icon: Icon(
                   Icons.delete_outline,
                   size: 17,
                   color: AppColors.muted,
@@ -779,7 +779,7 @@ class _MetaText extends StatelessWidget {
       ),
       child: Text(
         label,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10,
           fontWeight: FontWeight.w600,
           color: AppColors.greenDeep,

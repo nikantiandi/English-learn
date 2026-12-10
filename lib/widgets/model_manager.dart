@@ -55,12 +55,12 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
     final screen = MediaQuery.sizeOf(context);
 
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -72,21 +72,21 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             _header(context),
-            const Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: AppColors.cardBorder),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
                 child: _body(context, app, providers),
               ),
             ),
-            const Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: AppColors.cardBorder),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 12, 18, 12),
               child: Row(
                 children: [
                   Text(
                     '${providers.length} 个服务',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       color: AppColors.muted,
                     ),
@@ -98,7 +98,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                     label: const Text('添加服务'),
                     style: OutlinedButton.styleFrom(
                       foregroundColor: AppColors.inkSoft,
-                      side: const BorderSide(color: AppColors.border),
+                      side: BorderSide(color: AppColors.border),
                       backgroundColor: AppColors.panelTint,
                       minimumSize: const Size(0, 34),
                       padding: const EdgeInsets.symmetric(horizontal: 13),
@@ -131,14 +131,14 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
               borderRadius: BorderRadius.circular(8),
             ),
             alignment: Alignment.center,
-            child: const Icon(
+            child: Icon(
               Icons.hub_outlined,
               size: 15,
               color: AppColors.greenDeep,
             ),
           ),
           const SizedBox(width: 10),
-          const Expanded(
+          Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
@@ -165,7 +165,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
           IconButton(
             tooltip: '关闭',
             onPressed: () => Navigator.of(context).pop(),
-            icon: const Icon(Icons.close, size: 17, color: AppColors.muted),
+            icon: Icon(Icons.close, size: 17, color: AppColors.muted),
             constraints: const BoxConstraints.tightFor(width: 30, height: 30),
             padding: EdgeInsets.zero,
           ),
@@ -198,7 +198,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.border),
         ),
-        child: const Column(
+        child: Column(
           children: [
             Icon(Icons.cloud_off_outlined, size: 24, color: AppColors.muted),
             SizedBox(height: 8),
@@ -242,16 +242,16 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
       decoration: BoxDecoration(
         color: AppColors.dangerSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: const Color(0xFFF0D3CD)),
+        border: Border.all(color: AppColors.dangerBorder),
       ),
       child: Column(
         children: [
-          const Icon(Icons.error_outline, size: 22, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 22, color: AppColors.danger),
           const SizedBox(height: 8),
           Text(
             '读取模型配置失败：${ellipsize(app.aiModelsError ?? '', 160)}',
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               height: 1.6,
               color: AppColors.danger,
@@ -284,10 +284,10 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 11, 8, 11),
       decoration: BoxDecoration(
-        color: active ? const Color(0xFFF8FAF0) : Colors.white,
+        color: active ? AppColors.greenSoft : AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: active ? const Color(0xFFDCE5C8) : AppColors.cardBorder,
+          color: active ? AppColors.greenBorder : AppColors.cardBorder,
         ),
       ),
       child: Row(
@@ -296,7 +296,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
             width: 26,
             height: 26,
             decoration: BoxDecoration(
-              color: active ? AppColors.greenSoft : const Color(0xFFF4F4E8),
+              color: active ? AppColors.greenSoft : AppColors.panelTint,
               borderRadius: BorderRadius.circular(7),
             ),
             alignment: Alignment.center,
@@ -318,7 +318,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                         provider.name,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.ink,
@@ -336,7 +336,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                   '${provider.model} · ${provider.baseUrl}',
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 10.5,
                     color: AppColors.muted,
                   ),
@@ -410,11 +410,11 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
       context: context,
       builder: (dialogContext) {
         return AlertDialog(
-          backgroundColor: Colors.white,
+          backgroundColor: AppColors.panel,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(16),
           ),
-          title: const Text(
+          title: Text(
             '删除翻译服务？',
             style: TextStyle(
               fontSize: 16,
@@ -424,7 +424,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
           ),
           content: Text(
             '会移除「${provider.name}」的配置，并清除保存在 Windows 安全存储中的对应密钥。',
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 12.5,
               height: 1.7,
               color: AppColors.inkSoft,
@@ -444,7 +444,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: Colors.white,
+                foregroundColor: AppColors.onAccent,
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(
@@ -525,12 +525,12 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(18),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: BoxConstraints(
@@ -552,14 +552,14 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       children: [
                         Text(
                           _isNew ? '添加翻译服务' : '编辑翻译服务',
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
                         const SizedBox(height: 4),
-                        const Text(
+                        Text(
                           '任何兼容 OpenAI /chat/completions 的服务都可以接入。',
                           style: TextStyle(
                             fontSize: 11,
@@ -575,7 +575,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                     onPressed: _saving
                         ? null
                         : () => Navigator.of(context).pop(),
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.close,
                       size: 17,
                       color: AppColors.muted,
@@ -589,7 +589,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                 ],
               ),
             ),
-            const Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: AppColors.cardBorder),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(20, 16, 20, 12),
@@ -632,7 +632,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       onChanged: _clearError,
                     ),
                     const SizedBox(height: 4),
-                    const Text(
+                    Text(
                       '程序会在这个地址后追加 /chat/completions。',
                       style: TextStyle(fontSize: 10.5, color: AppColors.muted),
                     ),
@@ -662,7 +662,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       widget.provider?.hasKey == true
                           ? '密钥已保存在 Windows 安全存储；留空不会覆盖原值。'
                           : '密钥保存在 Windows 安全存储，不写入 config.json，也不会回显。',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.muted,
                       ),
@@ -680,7 +680,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                         ),
                         child: Text(
                           _error!,
-                          style: const TextStyle(
+                          style: TextStyle(
                             fontSize: 11,
                             height: 1.5,
                             color: AppColors.danger,
@@ -692,7 +692,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                 ),
               ),
             ),
-            const Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: AppColors.cardBorder),
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
               child: Row(
@@ -713,7 +713,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                     onPressed: _saving ? null : _save,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onAccent,
                       minimumSize: const Size(0, 34),
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       shape: RoundedRectangleBorder(
@@ -746,13 +746,13 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       enableSuggestions: !obscure,
       autocorrect: !obscure,
       onChanged: (_) => onChanged(),
-      style: const TextStyle(fontSize: 12.5, color: AppColors.ink),
+      style: TextStyle(fontSize: 12.5, color: AppColors.ink),
       decoration: InputDecoration(
         isDense: true,
         filled: true,
-        fillColor: Colors.white,
+        fillColor: AppColors.panel,
         hintText: hint,
-        hintStyle: const TextStyle(fontSize: 12, color: AppColors.muted),
+        hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 11,
           vertical: 11,
@@ -767,7 +767,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: AppColors.green),
+          borderSide: BorderSide(color: AppColors.green),
         ),
       ),
     );
@@ -823,7 +823,7 @@ class _FieldLabel extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       text,
-      style: const TextStyle(
+      style: TextStyle(
         fontSize: 12,
         fontWeight: FontWeight.w500,
         color: AppColors.inkSoft,
@@ -856,7 +856,7 @@ class _PresetChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white,
+      color: AppColors.panel,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -866,11 +866,11 @@ class _PresetChip extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: const Color(0xFFE7E5D1)),
+            border: Border.all(color: AppColors.border),
           ),
           child: Text(
             preset.name,
-            style: const TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
           ),
         ),
       ),

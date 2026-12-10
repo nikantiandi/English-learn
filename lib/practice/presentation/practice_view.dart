@@ -76,7 +76,7 @@ class _PracticeHeader extends StatelessWidget {
     return Container(
       height: 56,
       padding: const EdgeInsets.fromLTRB(24, 8, 16, 8),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
       child: Row(
@@ -84,7 +84,7 @@ class _PracticeHeader extends StatelessWidget {
           Container(
             padding: const EdgeInsets.all(3),
             decoration: BoxDecoration(
-              color: const Color(0xFFF5F4E6),
+              color: AppColors.panelTint,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.border),
             ),
@@ -127,20 +127,20 @@ class _PracticeHeader extends StatelessWidget {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: const Color(0xFFF9F9EF),
+                  color: AppColors.panelTint,
                   borderRadius: BorderRadius.circular(20),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    const Icon(
+                    Icon(
                       Icons.quiz_outlined,
                       size: 14,
                       color: AppColors.inkSoft,
                     ),
                     const SizedBox(width: 7),
-                    const Flexible(
+                    Flexible(
                       child: Text(
                         '题目练习 · 考研真题',
                         maxLines: 1,
@@ -157,7 +157,7 @@ class _PracticeHeader extends StatelessWidget {
                       child: Container(
                         width: 6,
                         height: 6,
-                        decoration: const BoxDecoration(
+                        decoration: BoxDecoration(
                           color: AppColors.green,
                           shape: BoxShape.circle,
                         ),
@@ -192,7 +192,7 @@ class _HeaderTabButton extends StatelessWidget {
       selected: selected,
       label: label,
       child: Material(
-        color: selected ? Colors.white : Colors.transparent,
+        color: selected ? AppColors.panel : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
         elevation: selected ? 0.5 : 0,
         shadowColor: const Color(0x18000000),
@@ -231,12 +231,12 @@ class _PracticeErrorState extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(Icons.error_outline, size: 34, color: AppColors.danger),
+            Icon(Icons.error_outline, size: 34, color: AppColors.danger),
             const SizedBox(height: 10),
             Text(
               message,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+              style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
             ),
             const SizedBox(height: 12),
             FilledButton(onPressed: onRetry, child: const Text('重试')),

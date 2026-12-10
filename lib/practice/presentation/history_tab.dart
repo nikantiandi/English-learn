@@ -26,14 +26,14 @@ class HistoryTab extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.panel,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.cardBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const Text(
+                    Text(
                       '各题型历史客观题正确率',
                       style: TextStyle(
                         fontSize: 14,
@@ -49,7 +49,7 @@ class HistoryTab extends StatelessWidget {
                             width: 72,
                             child: Text(
                               st.sectionKind.displayName,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 12,
                                 color: AppColors.inkSoft,
                               ),
@@ -61,7 +61,7 @@ class HistoryTab extends StatelessWidget {
                               child: LinearProgressIndicator(
                                 value: st.accuracy,
                                 minHeight: 8,
-                                backgroundColor: const Color(0xFFEEEEDC),
+                                backgroundColor: AppColors.panelTint,
                                 color: AppColors.greenDeep,
                               ),
                             ),
@@ -74,7 +74,7 @@ class HistoryTab extends StatelessWidget {
                                   ? '暂无作答'
                                   : '${(st.accuracy * 100).round()}% (${st.correctCount}/${st.totalAnswered})',
                               textAlign: TextAlign.right,
-                              style: const TextStyle(
+                              style: TextStyle(
                                 fontSize: 11.5,
                                 color: AppColors.inkSoft,
                               ),
@@ -92,11 +92,11 @@ class HistoryTab extends StatelessWidget {
                 Container(
                   padding: const EdgeInsets.all(36),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.panel,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: AppColors.cardBorder),
                   ),
-                  child: const Center(
+                  child: Center(
                     child: Text(
                       '还没有练习记录，去「套卷」或「专项」开始刷题吧。',
                       style: TextStyle(fontSize: 13, color: AppColors.muted),
@@ -135,7 +135,7 @@ class _HistoryItemCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.cardBorder),
       ),
@@ -151,7 +151,7 @@ class _HistoryItemCard extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
@@ -171,7 +171,7 @@ class _HistoryItemCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 11,
                           color: isDraft
-                              ? const Color(0xFF8C5D1B)
+                              ? AppColors.starActive
                               : AppColors.greenDeep,
                         ),
                       ),
@@ -186,7 +186,7 @@ class _HistoryItemCard extends StatelessWidget {
                           '${attempt.subjectiveMaxScore > 0 ? ' · 主观 ${attempt.subjectiveScore?.toStringAsFixed(1) ?? '0'}/${attempt.subjectiveMaxScore.toStringAsFixed(0)}' : ''}'
                           ' · 用时 ${formatClock(Duration(seconds: attempt.elapsedSeconds))}'
                           ' · ${formatDateLabel(attempt.updatedAtUtc.toLocal())}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     color: AppColors.inkSoft,
                   ),
@@ -205,7 +205,7 @@ class _HistoryItemCard extends StatelessWidget {
             },
             style: FilledButton.styleFrom(
               backgroundColor: isDraft ? AppColors.greenDeep : AppColors.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onAccent,
               minimumSize: const Size(0, 32),
               padding: const EdgeInsets.symmetric(horizontal: 14),
               shape: RoundedRectangleBorder(
@@ -219,7 +219,7 @@ class _HistoryItemCard extends StatelessWidget {
           IconButton(
             tooltip: '删除记录',
             onPressed: () => controller.deleteAttempt(attempt.id),
-            icon: const Icon(
+            icon: Icon(
               Icons.delete_outline,
               size: 18,
               color: AppColors.muted,

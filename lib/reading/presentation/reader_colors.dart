@@ -55,12 +55,13 @@ class ReaderColors {
   final Color danger;
 
   factory ReaderColors.fromTheme(ReadingPageTheme theme) {
+    final globalDark = AppColors.isDark;
     return switch (theme) {
-      ReadingPageTheme.paper => const ReaderColors(
+      ReadingPageTheme.paper => ReaderColors(
         background: AppColors.bg,
         panel: AppColors.panel,
         panelTint: AppColors.panelTint,
-        noteTint: Color(0xFFFBF4E4),
+        noteTint: globalDark ? AppColors.highlight : const Color(0xFFFBF4E4),
         border: AppColors.border,
         cardBorder: AppColors.cardBorder,
         text: AppColors.ink,
@@ -70,33 +71,37 @@ class ReaderColors {
         accentSoft: AppColors.greenSoft,
         accentBorder: AppColors.greenBorder,
         action: AppColors.accent,
-        onAction: Colors.white,
+        onAction: AppColors.onAccent,
         hover: AppColors.hover,
         highlight: AppColors.highlight,
-        searchHighlight: Color(0xFFF6DF8F),
-        onSearchHighlight: Color(0xFF2B2200),
+        searchHighlight: globalDark
+            ? const Color(0xFF6B5A23)
+            : const Color(0xFFF6DF8F),
+        onSearchHighlight: globalDark
+            ? const Color(0xFFFFF8DF)
+            : const Color(0xFF2B2200),
         danger: AppColors.danger,
       ),
-      ReadingPageTheme.white => const ReaderColors(
+      ReadingPageTheme.white => ReaderColors(
         background: Colors.white,
         panel: Colors.white,
-        panelTint: Color(0xFFF5F5EE),
-        noteTint: Color(0xFFFDF6E8),
-        border: AppColors.border,
-        cardBorder: AppColors.cardBorder,
-        text: AppColors.ink,
-        secondary: AppColors.inkSoft,
-        muted: AppColors.muted,
-        accent: AppColors.greenDeep,
-        accentSoft: AppColors.greenSoft,
-        accentBorder: AppColors.greenBorder,
-        action: AppColors.accent,
+        panelTint: const Color(0xFFF5F5EE),
+        noteTint: const Color(0xFFFDF6E8),
+        border: const Color(0xFFE4E2CA),
+        cardBorder: const Color(0xFFEBE9D8),
+        text: const Color(0xFF27301F),
+        secondary: const Color(0xFF4C5442),
+        muted: const Color(0xFF636B58),
+        accent: const Color(0xFF42582B),
+        accentSoft: const Color(0xFFEFF4E0),
+        accentBorder: const Color(0xFFB7C68F),
+        action: const Color(0xFF1F2819),
         onAction: Colors.white,
-        hover: AppColors.hover,
-        highlight: AppColors.highlight,
-        searchHighlight: Color(0xFFFBE394),
-        onSearchHighlight: Color(0xFF2B2200),
-        danger: AppColors.danger,
+        hover: const Color(0xFFEAEAD3),
+        highlight: const Color(0xFFF9F3E4),
+        searchHighlight: const Color(0xFFFBE394),
+        onSearchHighlight: const Color(0xFF2B2200),
+        danger: const Color(0xFFB0493B),
       ),
       ReadingPageTheme.dark => const ReaderColors(
         background: Color(0xFF171A16),

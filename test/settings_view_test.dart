@@ -130,9 +130,13 @@ Widget _wrap(AppState state, Widget child, {PracticeController? practice}) {
         value: practiceController,
       ),
     ],
-    child: MaterialApp(
-      theme: buildAppTheme(),
-      home: Scaffold(body: child),
+    child: Selector<AppState, AppThemeStyle>(
+      selector: (_, app) => app.themeStyle,
+      builder: (_, themeStyle, _) => MaterialApp(
+        theme: buildAppTheme(themeStyle),
+        themeAnimationDuration: Duration.zero,
+        home: Scaffold(body: child),
+      ),
     ),
   );
 }
@@ -392,5 +396,53 @@ void main() {
     await tester.tap(find.text('正计时'));
     await tester.pumpAndSettle();
     expect(practice.settings.defaultTimerMode, TimerMode.stopwatch);
+  });
+
+  testWidgets('在基础设置中支持切换四种界面风格并立即作用于全局主题', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() {
+      AppColors.apply(AppThemeStyle.classic);
+      return tester.binding.setSurfaceSize(null);
+    });
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpAndSettle();
+
+    expect(find.text('界面风格'), findsOneWidget);
+    expect(find.text('经典原色'), findsOneWidget);
+    expect(find.text('松纸亮色'), findsOneWidget);
+    expect(find.text('石墨暗色'), findsOneWidget);
+    expect(find.text('暖碳羊皮'), findsOneWidget);
+    expect(state.themeStyle, AppThemeStyle.classic);
+
+    await tester.tap(find.byKey(const ValueKey('theme-style-graphiteDark')));
+    await tester.pumpAndSettle();
+    expect(state.themeStyle, AppThemeStyle.graphiteDark);
+    expect(AppColors.currentStyle, AppThemeStyle.graphiteDark);
+    expect(AppColors.isDark, isTrue);
+    var theme = Theme.of(tester.element(find.byType(SettingsView)));
+    expect(theme.brightness, Brightness.dark);
+    expect(theme.scaffoldBackgroundColor, AppPalette.graphiteDark.bg);
+
+    await tester.tap(find.byKey(const ValueKey('theme-style-warmCharcoal')));
+    await tester.pumpAndSettle();
+    expect(state.themeStyle, AppThemeStyle.warmCharcoal);
+    theme = Theme.of(tester.element(find.byType(SettingsView)));
+    expect(theme.brightness, Brightness.dark);
+    expect(theme.scaffoldBackgroundColor, AppPalette.warmCharcoal.bg);
+
+    await tester.tap(find.byKey(const ValueKey('theme-style-pinePaper')));
+    await tester.pumpAndSettle();
+    expect(state.themeStyle, AppThemeStyle.pinePaper);
+    theme = Theme.of(tester.element(find.byType(SettingsView)));
+    expect(theme.brightness, Brightness.light);
+    expect(theme.scaffoldBackgroundColor, AppPalette.pinePaper.bg);
+
+    await tester.tap(find.byKey(const ValueKey('theme-style-classic')));
+    await tester.pumpAndSettle();
+    expect(state.themeStyle, AppThemeStyle.classic);
+    expect(AppColors.bg, AppPalette.classic.bg);
   });
 }

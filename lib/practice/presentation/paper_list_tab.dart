@@ -134,11 +134,11 @@ class _DraftResumeBanner extends StatelessWidget {
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: const Color(0xFFD5DFBC)),
+        border: Border.all(color: AppColors.greenBorder),
       ),
       child: Row(
         children: [
-          const Icon(
+          Icon(
             Icons.play_circle_outline,
             size: 22,
             color: AppColors.greenDeep,
@@ -150,7 +150,7 @@ class _DraftResumeBanner extends StatelessWidget {
               children: [
                 Text(
                   '未完成草稿：$label',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -159,7 +159,7 @@ class _DraftResumeBanner extends StatelessWidget {
                 const SizedBox(height: 2),
                 Text(
                   '已用时 ${formatClock(Duration(seconds: draft.elapsedSeconds))} · 上次保存于 ${formatDateLabel(draft.updatedAtUtc.toLocal())}',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     color: AppColors.inkSoft,
                   ),
@@ -172,7 +172,7 @@ class _DraftResumeBanner extends StatelessWidget {
             onPressed: () => controller.resumeAttempt(draft.id),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onAccent,
               minimumSize: const Size(0, 34),
               padding: const EdgeInsets.symmetric(horizontal: 16),
               shape: RoundedRectangleBorder(
@@ -203,7 +203,7 @@ class _PaperCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(color: AppColors.cardBorder),
       ),
@@ -215,7 +215,7 @@ class _PaperCard extends StatelessWidget {
               Expanded(
                 child: Text(
                   '${summary.year} 年考研${summary.examType.displayName}真题',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
@@ -234,7 +234,7 @@ class _PaperCard extends StatelessWidget {
                   ),
                   child: Text(
                     '最高客观 ${progress!.bestObjectiveScore!.toStringAsFixed(1)}/60',
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 11,
                       fontWeight: FontWeight.w600,
                       color: AppColors.greenDeep,
@@ -252,7 +252,7 @@ class _PaperCard extends StatelessWidget {
                     borderRadius: BorderRadius.circular(6),
                     border: Border.all(color: AppColors.border),
                   ),
-                  child: const Text(
+                  child: Text(
                     '未作答',
                     style: TextStyle(fontSize: 11, color: AppColors.muted),
                   ),
@@ -263,13 +263,13 @@ class _PaperCard extends StatelessWidget {
           Text(
             '完形 10 · 阅读 40 · 新题型 10 · 主观 40'
             '${wrongCount > 0 ? ' · 待攻克错题 $wrongCount' : ''}',
-            style: const TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
           ),
           const SizedBox(height: 4),
           Text(
             '${summary.qualityNote}'
             '${summary.hasAnalysisPdf ? ' · 含逐年解析 PDF' : ' · 客观题答案已入库（无逐年解析 PDF）'}',
-            style: const TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -282,7 +282,7 @@ class _PaperCard extends StatelessWidget {
                       controller.resumeAttempt(progress!.draftAttemptId!),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.greenDeep,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppColors.onAccent,
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
@@ -297,7 +297,7 @@ class _PaperCard extends StatelessWidget {
                   onPressed: () => controller.startFullPaper(summary.paperId),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.accent,
-                    foregroundColor: Colors.white,
+                    foregroundColor: AppColors.onAccent,
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
@@ -313,7 +313,7 @@ class _PaperCard extends StatelessWidget {
                       controller.openReview(progress!.latestAttemptId!),
                   style: OutlinedButton.styleFrom(
                     foregroundColor: AppColors.ink,
-                    side: const BorderSide(color: AppColors.border),
+                    side: BorderSide(color: AppColors.border),
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),
                     shape: RoundedRectangleBorder(
@@ -354,7 +354,7 @@ class _ExamSegment extends StatelessWidget {
               onPressed: () => onChanged(exam),
               style: TextButton.styleFrom(
                 foregroundColor:
-                    selected == exam ? Colors.white : AppColors.inkSoft,
+                    selected == exam ? AppColors.onAccent : AppColors.inkSoft,
                 backgroundColor:
                     selected == exam ? AppColors.accent : Colors.transparent,
                 minimumSize: const Size(0, 30),
@@ -393,7 +393,7 @@ class _FilterPill extends StatelessWidget {
       selected: selected,
       onSelected: (_) => onTap(),
       selectedColor: AppColors.navActive,
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       side: BorderSide(
         color: selected ? AppColors.green : AppColors.border,
       ),

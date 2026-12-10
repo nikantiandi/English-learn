@@ -235,7 +235,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                           ),
                           child: Text(
                             '${paper.year} ${paper.examType.displayName} · ${unit.title}',
-                            style: const TextStyle(
+                            style: TextStyle(
                               fontSize: 11.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.greenDeep,
@@ -258,14 +258,14 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                                   color: AppColors.highlight,
                                   borderRadius: BorderRadius.circular(6),
                                   border: Border.all(
-                                    color: const Color(0xFFE5D2B5),
+                                    color: AppColors.highlightBorder,
                                   ),
                                 ),
-                                child: const Text(
+                                child: Text(
                                   'OCR 清洗版 · 对照原卷',
                                   style: TextStyle(
                                     fontSize: 11,
-                                    color: Color(0xFF8C5D1B),
+                                    color: AppColors.starActive,
                                   ),
                                 ),
                               ),
@@ -385,7 +385,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         chipLabel = wordText != null ? '[$qNum] $wordText' : '[$qNum] $selected';
       }
 
-      Color bg = isActive ? AppColors.greenSoft : const Color(0xFFF3F2DF);
+      Color bg = isActive ? AppColors.greenSoft : AppColors.panelTint;
       Color fg = isActive ? AppColors.greenDeep : AppColors.ink;
       Color border = isActive ? AppColors.green : AppColors.border;
       if (widget.isSubmitted && ans?.isCorrect != null) {
@@ -444,7 +444,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         text: null,
         span: TextSpan(
           text: ' ${m.group(0)} ',
-          style: const TextStyle(
+          style: TextStyle(
             backgroundColor: AppColors.greenSoft,
             color: AppColors.greenDeep,
             fontWeight: FontWeight.w700,
@@ -476,7 +476,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
             children: [
               for (var i = 0; i < unit.sequenceSlots.length; i++) ...[
                 if (i > 0)
-                  const Icon(
+                  Icon(
                     Icons.arrow_forward,
                     size: 14,
                     color: AppColors.muted,
@@ -492,7 +492,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: Colors.white,
+              color: AppColors.panel,
               borderRadius: BorderRadius.circular(10),
               border: Border.all(color: AppColors.cardBorder),
             ),
@@ -501,7 +501,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
               children: [
                 Text(
                   '[${opt.label}]',
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w700,
                     color: AppColors.greenDeep,
@@ -547,7 +547,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         ),
         child: Text(
           '固定 ${slot.fixedLabel ?? ''}',
-          style: const TextStyle(
+          style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
@@ -563,7 +563,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: selected.isNotEmpty ? AppColors.greenSoft : Colors.white,
+          color: selected.isNotEmpty ? AppColors.greenSoft : AppColors.panel,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
             color: selected.isNotEmpty ? AppColors.green : AppColors.border,
@@ -587,7 +587,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         showDialog<void>(
           context: context,
           builder: (dialogContext) => Dialog(
-            backgroundColor: Colors.white,
+            backgroundColor: AppColors.panel,
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -612,7 +612,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       child: Container(
         padding: const EdgeInsets.all(10),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(color: AppColors.cardBorder),
         ),
@@ -630,7 +630,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
               ),
             ),
             const SizedBox(height: 6),
-            const Row(
+            Row(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
                 Icon(Icons.zoom_in, size: 14, color: AppColors.muted),
@@ -806,7 +806,7 @@ class _InteractiveRichParagraphState extends State<_InteractiveRichParagraph> {
           TextSpan(
             text: tok.text,
             style: isHovered
-                ? const TextStyle(
+                ? TextStyle(
                     backgroundColor: AppColors.hover,
                     decoration: TextDecoration.underline,
                     decorationColor: AppColors.muted,

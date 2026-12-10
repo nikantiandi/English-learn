@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import '../models.dart';
+import '../theme.dart';
 import 'app_paths.dart';
 import 'json_state_file.dart';
 
@@ -10,24 +11,28 @@ class StudyPreferences {
     this.speed = 1.0,
     this.sentenceBySentence = false,
     this.autoFollow = true,
+    this.themeStyle = AppThemeStyle.classic,
   });
 
   final StudyMode mode;
   final double speed;
   final bool sentenceBySentence;
   final bool autoFollow;
+  final AppThemeStyle themeStyle;
 
   StudyPreferences copyWith({
     StudyMode? mode,
     double? speed,
     bool? sentenceBySentence,
     bool? autoFollow,
+    AppThemeStyle? themeStyle,
   }) {
     return StudyPreferences(
       mode: mode ?? this.mode,
       speed: speed ?? this.speed,
       sentenceBySentence: sentenceBySentence ?? this.sentenceBySentence,
       autoFollow: autoFollow ?? this.autoFollow,
+      themeStyle: themeStyle ?? this.themeStyle,
     );
   }
 }
@@ -56,6 +61,7 @@ class PreferencesService {
       autoFollow: decoded['autoFollow'] is bool
           ? decoded['autoFollow'] as bool
           : true,
+      themeStyle: _decodeThemeStyle(decoded['themeStyle']),
     );
   }
 
@@ -65,7 +71,16 @@ class PreferencesService {
       'playbackSpeed': preferences.speed,
       'sentenceBySentence': preferences.sentenceBySentence,
       'autoFollow': preferences.autoFollow,
+      'themeStyle': preferences.themeStyle.name,
     });
+  }
+
+  AppThemeStyle _decodeThemeStyle(Object? raw) {
+    if (raw is! String) return AppThemeStyle.classic;
+    for (final style in AppThemeStyle.values) {
+      if (style.name == raw) return style;
+    }
+    return AppThemeStyle.classic;
   }
 
   StudyMode _decodeMode(Object? raw) {

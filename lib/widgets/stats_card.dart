@@ -135,7 +135,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(24, 15, 24, 15),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.cardBorder),
         ),
@@ -150,7 +150,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                     children: [
                       Semantics(
                         header: true,
-                        child: const Text(
+                        child: Text(
                           '学习记录',
                           style: TextStyle(
                             fontSize: 13.5,
@@ -169,7 +169,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10.5,
                           color: AppColors.muted,
                         ),
@@ -244,7 +244,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
+                    style: TextStyle(
                       fontSize: 10.5,
                       color: AppColors.muted,
                     ),
@@ -259,7 +259,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
               const SizedBox(height: 6),
               Text(
                 data.error!,
-                style: const TextStyle(fontSize: 10.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 10.5, color: AppColors.danger),
               ),
             ],
             if (reading != null)
@@ -397,13 +397,13 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
     );
     final barColor = _metric == _ReadingTrendMetric.minutes
         ? AppColors.green
-        : const Color(0xFFD6B65C);
+        : AppColors.starActive;
 
     return Container(
       key: const ValueKey('reading-trend-card'),
       margin: const EdgeInsets.only(top: 14),
       padding: const EdgeInsets.only(top: 13),
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.cardBorder)),
       ),
       child: Column(
@@ -420,7 +420,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
                 children: [
                   Semantics(
                     header: true,
-                    child: const Text(
+                    child: Text(
                       '阅读趋势',
                       style: TextStyle(
                         fontSize: 12.5,
@@ -479,7 +479,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
               Text(
                 '今日 ${_formatDuration(today.activeSeconds)} · ${today.wordsRead} 词',
                 key: const ValueKey('reading-trend-today'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   color: AppColors.inkSoft,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -488,7 +488,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
               Text(
                 '近 $_range 天 ${_formatDuration(totalSeconds)} · $totalWords 词',
                 key: const ValueKey('reading-trend-total'),
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 11,
                   color: AppColors.inkSoft,
                   fontFeatures: [FontFeature.tabularFigures()],
@@ -536,11 +536,11 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
             children: [
               Text(
                 _formatDate(days.first.date),
-                style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 9.5, color: AppColors.muted),
               ),
               Text(
                 _formatDate(days.last.date),
-                style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 9.5, color: AppColors.muted),
               ),
             ],
           ),
@@ -589,10 +589,10 @@ class _CheckInButton extends StatelessWidget {
         label: Text(label),
         style: FilledButton.styleFrom(
           backgroundColor: AppColors.accent,
-          foregroundColor: Colors.white,
+          foregroundColor: AppColors.onAccent,
           disabledBackgroundColor: checked
               ? AppColors.greenSoft
-              : const Color(0xFFF1F1E6),
+              : AppColors.hover,
           disabledForegroundColor: checked
               ? AppColors.greenDeep
               : AppColors.muted,
@@ -643,10 +643,10 @@ class _AutoCheckInStatusStrip extends StatelessWidget {
       key: const ValueKey('auto-check-in-status'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: checkedToday ? const Color(0xFFF3F7E7) : const Color(0xFFF9F9F1),
+        color: checkedToday ? AppColors.greenSoft : AppColors.panelTint,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: checkedToday ? const Color(0xFFD5E1B5) : AppColors.cardBorder,
+          color: checkedToday ? AppColors.greenBorder : AppColors.cardBorder,
         ),
       ),
       child: Row(
@@ -704,7 +704,7 @@ class _MonthStepper extends StatelessWidget {
             '${month.year} 年 ${month.month} 月',
             key: const ValueKey('calendar-month-label'),
             textAlign: TextAlign.center,
-            style: const TextStyle(
+            style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w500,
               color: AppColors.inkSoft,
@@ -774,7 +774,7 @@ class _WeekdayHeader extends StatelessWidget {
             child: Text(
               label,
               textAlign: TextAlign.center,
-              style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 9.5, color: AppColors.muted),
             ),
           ),
       ],
@@ -816,12 +816,12 @@ class _CalendarDay extends StatelessWidget {
     final backgroundColor = checked
         ? AppColors.green
         : isToday
-        ? const Color(0xFFF3F7E7)
+        ? AppColors.greenSoft
         : isFuture
-        ? const Color(0xFFFAFAF4)
-        : const Color(0xFFF8F8EF);
+        ? AppColors.panelTint
+        : AppColors.panelTint;
     final foregroundColor = checked
-        ? Colors.white
+        ? AppColors.onAccent
         : isFuture
         ? AppColors.muted.withValues(alpha: 0.55)
         : isToday
@@ -848,7 +848,7 @@ class _CalendarDay extends StatelessWidget {
           borderRadius: BorderRadius.circular(7),
           border: isToday
               ? Border.all(
-                  color: checked ? Colors.white : AppColors.greenDeep,
+                  color: checked ? AppColors.onAccent : AppColors.greenDeep,
                   width: 1.2,
                 )
               : null,
@@ -873,7 +873,7 @@ class _CalendarDay extends StatelessWidget {
                   width: 4,
                   height: 4,
                   decoration: BoxDecoration(
-                    color: checked ? Colors.white : AppColors.green,
+                    color: checked ? AppColors.onAccent : AppColors.green,
                     shape: BoxShape.circle,
                   ),
                 ),
@@ -900,7 +900,7 @@ class _LegendMark extends StatelessWidget {
           width: 8,
           height: 8,
           decoration: BoxDecoration(
-            color: filled ? AppColors.green : Colors.white,
+            color: filled ? AppColors.green : AppColors.panel,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
               color: filled ? AppColors.green : AppColors.cardBorder,
@@ -910,7 +910,7 @@ class _LegendMark extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 9.5, color: AppColors.muted),
         ),
       ],
     );
@@ -930,7 +930,7 @@ class _LegendDot extends StatelessWidget {
         Container(
           width: 5,
           height: 5,
-          decoration: const BoxDecoration(
+          decoration: BoxDecoration(
             color: AppColors.green,
             shape: BoxShape.circle,
           ),
@@ -938,7 +938,7 @@ class _LegendDot extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: const TextStyle(fontSize: 9.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 9.5, color: AppColors.muted),
         ),
       ],
     );

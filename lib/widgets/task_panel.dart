@@ -137,9 +137,9 @@ class _TaskPanelState extends State<TaskPanel> {
       height: 306,
       child: Container(
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: const Color(0xFFDEDCC4)),
+          border: Border.all(color: AppColors.border),
           boxShadow: const [
             BoxShadow(
               color: Color(0x0A000000),
@@ -192,7 +192,7 @@ class _TaskPanelState extends State<TaskPanel> {
                 color: AppColors.greenSoft,
                 borderRadius: BorderRadius.circular(5),
               ),
-              child: const Text(
+              child: Text(
                 '本地文件',
                 style: TextStyle(fontSize: 10, color: AppColors.greenDeep),
               ),
@@ -207,7 +207,7 @@ class _TaskPanelState extends State<TaskPanel> {
               ),
               child: Text(
                 '第 ${app.taskPage} 集',
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 10,
                   color: AppColors.greenDeep,
                 ),
@@ -226,7 +226,7 @@ class _TaskPanelState extends State<TaskPanel> {
               child: Text(
                 '片段 ${formatGenerationClock(app.taskClipStartSeconds ?? 0)}-'
                 '${app.taskClipEndSeconds == null ? '尾' : formatGenerationClock(app.taskClipEndSeconds!)}',
-                style: const TextStyle(fontSize: 10, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 10, color: AppColors.inkSoft),
               ),
             ),
           ],
@@ -234,7 +234,7 @@ class _TaskPanelState extends State<TaskPanel> {
           if (app.phase == TaskPhase.running) ...[
             Text(
               '步骤 ${app.stepIndex + 1}/5',
-              style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
             ),
             const SizedBox(width: 8),
             ValueListenableBuilder<Duration>(
@@ -245,7 +245,7 @@ class _TaskPanelState extends State<TaskPanel> {
                   children: [
                     Text(
                       '已用时 ${formatClock(elapsed)}',
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11,
                         color: AppColors.muted,
                       ),
@@ -254,7 +254,7 @@ class _TaskPanelState extends State<TaskPanel> {
                       const SizedBox(width: 8),
                       Text(
                         '粗估 ${formatClock(estimate)}',
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 11,
                           color: AppColors.muted,
                         ),
@@ -332,7 +332,7 @@ class _TaskPanelState extends State<TaskPanel> {
         ? AppColors.green
         : active
         ? AppColors.accent
-        : const Color(0xFFE7E5D2);
+        : AppColors.border;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -364,11 +364,11 @@ class _TaskPanelState extends State<TaskPanel> {
       decoration: BoxDecoration(
         color: AppColors.logBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: const Color(0xFFF0EEDF)),
+        border: Border.all(color: AppColors.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: app.logs.isEmpty
-          ? const Center(
+          ? Center(
               child: Text(
                 '等待 Python 输出…',
                 style: TextStyle(fontSize: 11.5, color: AppColors.muted),
@@ -392,7 +392,7 @@ class _TaskPanelState extends State<TaskPanel> {
                         fontFamily: 'Consolas',
                         color: entry.isError
                             ? AppColors.danger
-                            : const Color(0xFF5B6152),
+                            : AppColors.muted,
                       ),
                     ),
                   );
@@ -404,7 +404,7 @@ class _TaskPanelState extends State<TaskPanel> {
 
   Widget _footer(BuildContext context, AppState app) {
     final content = switch (app.phase) {
-      TaskPhase.running => const Row(
+      TaskPhase.running => Row(
         children: [
           SizedBox(
             width: 11,
@@ -423,9 +423,9 @@ class _TaskPanelState extends State<TaskPanel> {
       ),
       TaskPhase.success => Row(
         children: [
-          const Icon(Icons.check_circle, size: 13, color: AppColors.greenDeep),
+          Icon(Icons.check_circle, size: 13, color: AppColors.greenDeep),
           const SizedBox(width: 6),
-          const Text(
+          Text(
             '材料已写入输出目录',
             style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
           ),
@@ -446,7 +446,7 @@ class _TaskPanelState extends State<TaskPanel> {
                 : () => app.openEpisode(app.lastGenerated!),
             style: FilledButton.styleFrom(
               backgroundColor: AppColors.accent,
-              foregroundColor: Colors.white,
+              foregroundColor: AppColors.onAccent,
               minimumSize: const Size(0, 30),
               padding: const EdgeInsets.symmetric(horizontal: 14),
               shape: RoundedRectangleBorder(
@@ -465,7 +465,7 @@ class _TaskPanelState extends State<TaskPanel> {
               app.taskError ?? '生成失败',
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 11, color: AppColors.danger),
+              style: TextStyle(fontSize: 11, color: AppColors.danger),
             ),
           ),
           if (!app.taskIsLocal && _mentionsNetworkOrCookie(app.taskError))
@@ -492,7 +492,7 @@ class _TaskPanelState extends State<TaskPanel> {
       ),
       TaskPhase.stopped => Row(
         children: [
-          const Text(
+          Text(
             '任务已停止，可以重新开始。',
             style: TextStyle(fontSize: 11, color: AppColors.muted),
           ),

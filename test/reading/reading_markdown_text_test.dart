@@ -18,7 +18,7 @@ void main() {
                 '# Heading\n\n> Quoted **bold** text\n\n'
                 '- First *italic* item\n'
                 '1. Second `code` item',
-            style: const TextStyle(fontSize: 17, color: AppColors.ink),
+            style: TextStyle(fontSize: 17, color: AppColors.ink),
             lookupEnabled: true,
             colors: colors,
           ),
@@ -54,7 +54,7 @@ void main() {
         home: Scaffold(
           body: ReadingMarkdownText(
             text: 'A reader opened the book.',
-            style: const TextStyle(fontSize: 17, color: AppColors.ink),
+            style: TextStyle(fontSize: 17, color: AppColors.ink),
             lookupEnabled: true,
             colors: colors,
             savedLemmas: const {'reader'},

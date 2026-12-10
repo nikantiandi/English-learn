@@ -109,11 +109,11 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
   Widget build(BuildContext context) {
     final duration = widget.request.durationSeconds;
     return Dialog(
-      backgroundColor: Colors.white,
+      backgroundColor: AppColors.panel,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: const BorderSide(color: AppColors.border),
+        side: BorderSide(color: AppColors.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 540),
@@ -125,13 +125,13 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
             children: [
               Row(
                 children: [
-                  const Icon(
+                  Icon(
                     Icons.tune_rounded,
                     size: 20,
                     color: AppColors.greenDeep,
                   ),
                   const SizedBox(width: 8),
-                  const Expanded(
+                  Expanded(
                     child: Text(
                       '生成设置',
                       style: TextStyle(
@@ -160,7 +160,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                     : widget.request.url,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12.5,
                   height: 1.5,
                   color: AppColors.inkSoft,
@@ -170,11 +170,11 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 const SizedBox(height: 2),
                 Text(
                   '素材总时长 ${formatGenerationClock(duration)}',
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
                 ),
               ],
               const SizedBox(height: 18),
-              const Text(
+              Text(
                 '片段范围',
                 style: TextStyle(
                   fontSize: 12.5,
@@ -183,7 +183,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 ),
               ),
               const SizedBox(height: 4),
-              const Text(
+              Text(
                 '留空表示生成完整材料。时间支持 mm:ss（如 05:30）或秒数。',
                 style: TextStyle(
                   fontSize: 11,
@@ -231,7 +231,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 const SizedBox(height: 10),
                 Text(
                   _error!,
-                  style: const TextStyle(
+                  style: TextStyle(
                     fontSize: 11.5,
                     color: AppColors.danger,
                   ),
@@ -251,7 +251,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                     onPressed: _submit,
                     style: FilledButton.styleFrom(
                       backgroundColor: AppColors.accent,
-                      foregroundColor: Colors.white,
+                      foregroundColor: AppColors.onAccent,
                       minimumSize: const Size(0, 36),
                       padding: const EdgeInsets.symmetric(horizontal: 18),
                       shape: RoundedRectangleBorder(
@@ -289,12 +289,12 @@ class _TimeField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: const TextStyle(fontSize: 11, color: AppColors.muted),
+          style: TextStyle(fontSize: 11, color: AppColors.muted),
         ),
         const SizedBox(height: 4),
         TextField(
           controller: controller,
-          style: const TextStyle(fontSize: 13, color: AppColors.ink),
+          style: TextStyle(fontSize: 13, color: AppColors.ink),
           decoration: InputDecoration(
             hintText: hint,
             isDense: true,
@@ -302,11 +302,11 @@ class _TimeField extends StatelessWidget {
             fillColor: AppColors.panelTint,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: AppColors.border),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(8),
-              borderSide: const BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: AppColors.border),
             ),
           ),
         ),
@@ -346,7 +346,7 @@ class _OptionSwitchRow extends StatelessWidget {
                   children: [
                     Text(
                       title,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 12.5,
                         color: AppColors.ink,
                       ),
@@ -354,7 +354,7 @@ class _OptionSwitchRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       subtitle,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         color: AppColors.muted,
                       ),

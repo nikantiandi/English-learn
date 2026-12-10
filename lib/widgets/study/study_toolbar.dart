@@ -109,7 +109,7 @@ class StudyToolbar extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(color: AppColors.border),
       ),
@@ -149,7 +149,7 @@ class StudyToolbar extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? Colors.white : AppColors.inkSoft,
+                color: selected ? AppColors.onAccent : AppColors.inkSoft,
               ),
             ),
           ),
@@ -171,7 +171,7 @@ class StudyToolbar extends StatelessWidget {
             child: Row(
               children: [
                 if (speed == rate)
-                  const Icon(Icons.check, size: 13, color: AppColors.greenDeep)
+                  Icon(Icons.check, size: 13, color: AppColors.greenDeep)
                 else
                   const SizedBox(width: 13),
                 const SizedBox(width: 6),
@@ -183,7 +183,7 @@ class StudyToolbar extends StatelessWidget {
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(7),
           border: Border.all(color: AppColors.border),
         ),
@@ -191,7 +191,7 @@ class StudyToolbar extends StatelessWidget {
           children: [
             Text(
               _speedLabel(rate),
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11.5,
                 fontWeight: FontWeight.w500,
                 color: AppColors.inkSoft,
@@ -199,7 +199,7 @@ class StudyToolbar extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 2),
-            const Icon(Icons.expand_more, size: 12, color: AppColors.muted),
+            Icon(Icons.expand_more, size: 12, color: AppColors.muted),
           ],
         ),
       ),

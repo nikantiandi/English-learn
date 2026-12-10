@@ -394,10 +394,10 @@ class _ComposerState extends State<_Composer> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _urlFocused ? AppColors.greenDeep : const Color(0xFFDEDCC4),
+          color: _urlFocused ? AppColors.greenDeep : AppColors.border,
           width: _urlFocused ? 1.5 : 1,
         ),
         boxShadow: [
@@ -434,7 +434,7 @@ class _ComposerState extends State<_Composer> {
             focusNode: _urlFocusNode,
             controller: _controller,
             textInputAction: TextInputAction.done,
-            style: const TextStyle(fontSize: 14.5, color: AppColors.ink),
+            style: TextStyle(fontSize: 14.5, color: AppColors.ink),
             decoration: InputDecoration(
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
@@ -444,7 +444,7 @@ class _ComposerState extends State<_Composer> {
               hintText: local != null
                   ? '已选择本地音视频，直接点「开始生成」，或输入链接替换…'
                   : '粘贴视频链接 / 分享文案，或点左下角「+」选择本地音视频…',
-              hintStyle: const TextStyle(fontSize: 14, color: AppColors.muted),
+              hintStyle: TextStyle(fontSize: 14, color: AppColors.muted),
             ),
           ),
           const SizedBox(height: 2),
@@ -527,12 +527,12 @@ class _LocalFileChip extends StatelessWidget {
         decoration: BoxDecoration(
           color: AppColors.greenSoft,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: const Color(0xFFC9D5A7)),
+          border: Border.all(color: AppColors.greenBorder),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            const Icon(
+            Icon(
               Icons.audio_file_outlined,
               size: 14,
               color: AppColors.greenDeep,
@@ -544,7 +544,7 @@ class _LocalFileChip extends StatelessWidget {
                 fileName,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
+                style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.ink,
@@ -561,7 +561,7 @@ class _LocalFileChip extends StatelessWidget {
                   key: const ValueKey('composer-local-file-clear'),
                   borderRadius: BorderRadius.circular(10),
                   onTap: onClear,
-                  child: const Padding(
+                  child: Padding(
                     padding: EdgeInsets.all(2),
                     child: Icon(
                       Icons.close,
@@ -580,10 +580,10 @@ class _LocalFileChip extends StatelessWidget {
 }
 
 class _SquareToolBody extends StatelessWidget {
-  const _SquareToolBody({required this.icon, this.color = AppColors.inkSoft});
+  const _SquareToolBody({required this.icon, this.color});
 
   final IconData icon;
-  final Color color;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
@@ -592,10 +592,10 @@ class _SquareToolBody extends StatelessWidget {
       height: 28,
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: const Color(0xFFE7E5D1)),
+        border: Border.all(color: AppColors.border),
       ),
       alignment: Alignment.center,
-      child: Icon(icon, size: 15, color: color),
+      child: Icon(icon, size: 15, color: color ?? AppColors.inkSoft),
     );
   }
 }
@@ -619,16 +619,16 @@ class _PageField extends StatelessWidget {
         height: 30,
         padding: const EdgeInsets.symmetric(horizontal: 8),
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(8),
           border: Border.all(
-            color: valid ? const Color(0xFFE7E5D1) : AppColors.danger,
+            color: valid ? AppColors.border : AppColors.danger,
           ),
         ),
         child: Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            const Text(
+            Text(
               '第',
               style: TextStyle(
                 fontSize: 12,
@@ -656,7 +656,7 @@ class _PageField extends StatelessWidget {
                     height: 1.2,
                     color: valid ? AppColors.ink : AppColors.danger,
                   ),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     isDense: true,
                     isCollapsed: true,
                     border: InputBorder.none,
@@ -672,7 +672,7 @@ class _PageField extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            const Text(
+            Text(
               '集',
               style: TextStyle(
                 fontSize: 12,
@@ -768,18 +768,18 @@ class _OptionsChipState extends State<_OptionsChip> {
               duration: const Duration(milliseconds: 140),
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
-                color: _open ? AppColors.navActive : Colors.white,
+                color: _open ? AppColors.navActive : AppColors.panel,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
                   color: _open
-                      ? const Color(0xFFD8DAC2)
-                      : const Color(0xFFE7E5D1),
+                      ? AppColors.border
+                      : AppColors.border,
                 ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Text(
+                  Text(
                     '生成选项',
                     style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
                   ),
@@ -787,7 +787,7 @@ class _OptionsChipState extends State<_OptionsChip> {
                   AnimatedRotation(
                     turns: _open ? 0.5 : 0,
                     duration: const Duration(milliseconds: 140),
-                    child: const Icon(
+                    child: Icon(
                       Icons.expand_more,
                       size: 13,
                       color: AppColors.muted,
@@ -816,7 +816,7 @@ class _OptionsMenu extends StatelessWidget {
       width: 272,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: Colors.white,
+        color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(color: AppColors.border),
         boxShadow: const [
@@ -886,15 +886,15 @@ class _OptionRow extends StatelessWidget {
                 width: 17,
                 height: 17,
                 decoration: BoxDecoration(
-                  color: checked ? AppColors.greenSoft : Colors.white,
+                  color: checked ? AppColors.greenSoft : AppColors.panel,
                   borderRadius: BorderRadius.circular(5),
                   border: Border.all(
-                    color: checked ? const Color(0xFFB7C68F) : AppColors.border,
+                    color: checked ? AppColors.greenBorder : AppColors.border,
                   ),
                 ),
                 alignment: Alignment.center,
                 child: checked
-                    ? const Icon(
+                    ? Icon(
                         Icons.check,
                         size: 11,
                         color: AppColors.greenDeep,
@@ -917,7 +917,7 @@ class _OptionRow extends StatelessWidget {
                     const SizedBox(height: 2),
                     Text(
                       description,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 10.5,
                         height: 1.35,
                         color: AppColors.muted,
@@ -1062,7 +1062,7 @@ class _ModelChipState extends State<_ModelChip> {
               color: _open ? AppColors.navActive : Colors.transparent,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: _open ? const Color(0xFFD8DAC2) : Colors.transparent,
+                color: _open ? AppColors.border : Colors.transparent,
               ),
             ),
             child: Row(
@@ -1076,7 +1076,7 @@ class _ModelChipState extends State<_ModelChip> {
                     borderRadius: BorderRadius.circular(4),
                   ),
                   alignment: Alignment.center,
-                  child: const Icon(
+                  child: Icon(
                     Icons.graphic_eq,
                     size: 10,
                     color: AppColors.greenDeep,
@@ -1089,7 +1089,7 @@ class _ModelChipState extends State<_ModelChip> {
                       label,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
+                      style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.inkSoft,
                       ),
@@ -1099,7 +1099,7 @@ class _ModelChipState extends State<_ModelChip> {
                   AnimatedRotation(
                     turns: _open ? 0.5 : 0,
                     duration: const Duration(milliseconds: 140),
-                    child: const Icon(
+                    child: Icon(
                       Icons.expand_more,
                       size: 13,
                       color: AppColors.muted,
@@ -1139,7 +1139,7 @@ class _ModelMenu extends StatelessWidget {
         key: const ValueKey('composer-model-menu'),
         width: 300,
         decoration: BoxDecoration(
-          color: Colors.white,
+          color: AppColors.panel,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(color: AppColors.border),
           boxShadow: const [
@@ -1192,7 +1192,7 @@ class _ModelMenu extends StatelessWidget {
                 onTap: () => onSwitchWhisper(option.id),
               ),
             const SizedBox(height: 4),
-            const Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: AppColors.cardBorder),
             const SizedBox(height: 4),
             _AddModelRow(onTap: onAddModel),
           ],
@@ -1224,7 +1224,7 @@ class _ModelMenuSectionLabel extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(9, 7, 9, 5),
       child: Text(
         text,
-        style: const TextStyle(
+        style: TextStyle(
           fontSize: 10.5,
           letterSpacing: 0.2,
           color: AppColors.muted,
@@ -1263,7 +1263,7 @@ class _ModelMenuHint extends StatelessWidget {
           Expanded(
             child: Text(
               text,
-              style: const TextStyle(
+              style: TextStyle(
                 fontSize: 11,
                 height: 1.5,
                 color: AppColors.muted,
@@ -1296,7 +1296,7 @@ class _ModelMenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = Material(
-      color: selected ? const Color(0xFFF4F7EA) : Colors.transparent,
+      color: selected ? AppColors.greenSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
@@ -1334,7 +1334,7 @@ class _ModelMenuRow extends StatelessWidget {
                         subtitle!,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
+                        style: TextStyle(
                           fontSize: 10,
                           color: AppColors.muted,
                         ),
@@ -1345,7 +1345,7 @@ class _ModelMenuRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 6),
-                const Icon(Icons.check, size: 14, color: AppColors.greenDeep),
+                Icon(Icons.check, size: 14, color: AppColors.greenDeep),
               ],
             ],
           ),
@@ -1388,14 +1388,14 @@ class _AddModelRow extends StatelessWidget {
                   borderRadius: BorderRadius.circular(6),
                 ),
                 alignment: Alignment.center,
-                child: const Icon(
+                child: Icon(
                   Icons.add,
                   size: 13,
                   color: AppColors.greenDeep,
                 ),
               ),
               const SizedBox(width: 8),
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -1411,7 +1411,7 @@ class _AddModelRow extends StatelessWidget {
                   ],
                 ),
               ),
-              const Icon(Icons.chevron_right, size: 14, color: AppColors.muted),
+              Icon(Icons.chevron_right, size: 14, color: AppColors.muted),
             ],
           ),
         ),
@@ -1447,7 +1447,7 @@ class _GenerateButton extends StatelessWidget {
         child: Material(
           color: (enabled || loading)
               ? AppColors.accent
-              : const Color(0xFFCDCFC1),
+              : AppColors.borderStrong,
           borderRadius: BorderRadius.circular(17),
           child: InkWell(
             borderRadius: BorderRadius.circular(17),
@@ -1459,19 +1459,19 @@ class _GenerateButton extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   if (loading)
-                    const SizedBox(
+                    SizedBox(
                       width: 12,
                       height: 12,
                       child: CircularProgressIndicator(
                         strokeWidth: 1.8,
-                        color: Colors.white,
+                        color: AppColors.onAccent,
                       ),
                     )
                   else
-                    const Icon(
+                    Icon(
                       Icons.arrow_upward,
                       size: 14,
-                      color: Colors.white,
+                      color: AppColors.onAccent,
                     ),
                   const SizedBox(width: 5),
                   Text(
@@ -1480,7 +1480,7 @@ class _GenerateButton extends StatelessWidget {
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: (enabled || loading)
-                          ? Colors.white
+                          ? AppColors.onAccent
                           : AppColors.inkSoft,
                     ),
                   ),

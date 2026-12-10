@@ -149,7 +149,7 @@ class _FilterDropDown<T> extends StatelessWidget {
             child: Row(
               children: [
                 if (entry.key == value)
-                  const Icon(Icons.check, size: 13, color: AppColors.greenDeep)
+                  Icon(Icons.check, size: 13, color: AppColors.greenDeep)
                 else
                   const SizedBox(width: 13),
                 const SizedBox(width: 6),
@@ -170,10 +170,10 @@ class _FilterDropDown<T> extends StatelessWidget {
           children: [
             Text(
               label,
-              style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+              style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
             ),
             const SizedBox(width: 3),
-            const Icon(Icons.expand_more, size: 12, color: AppColors.muted),
+            Icon(Icons.expand_more, size: 12, color: AppColors.muted),
           ],
         ),
       ),

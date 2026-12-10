@@ -39,7 +39,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: Colors.white,
+                  color: AppColors.panel,
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(color: AppColors.cardBorder),
                 ),
@@ -94,7 +94,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                       label: Text('重练当前筛选错题 (${filtered.length})'),
                       style: FilledButton.styleFrom(
                         backgroundColor: AppColors.accent,
-                        foregroundColor: Colors.white,
+                        foregroundColor: AppColors.onAccent,
                         minimumSize: const Size(0, 34),
                         padding: const EdgeInsets.symmetric(horizontal: 14),
                         shape: RoundedRectangleBorder(
@@ -111,11 +111,11 @@ class _WrongBookTabState extends State<WrongBookTab> {
                 Container(
                   padding: const EdgeInsets.all(36),
                   decoration: BoxDecoration(
-                    color: Colors.white,
+                    color: AppColors.panel,
                     borderRadius: BorderRadius.circular(14),
                     border: Border.all(color: AppColors.cardBorder),
                   ),
-                  child: const Column(
+                  child: Column(
                     children: [
                       Icon(
                         Icons.check_circle_outline,
@@ -145,7 +145,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: Colors.white,
+                      color: AppColors.panel,
                       borderRadius: BorderRadius.circular(12),
                       border: Border.all(color: AppColors.cardBorder),
                     ),
@@ -161,7 +161,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                                 children: [
                                   Text(
                                     '${entry.year} ${entry.examType.displayName} · ${entry.sectionKind.displayName} 第 ${entry.questionNumber} 题',
-                                    style: const TextStyle(
+                                    style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
                                       color: AppColors.ink,
@@ -178,7 +178,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                                     ),
                                     child: Text(
                                       '错 ${entry.wrongCount} 次',
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 11,
                                         color: AppColors.danger,
                                       ),
@@ -190,7 +190,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                               Text(
                                 '上次错选：${entry.lastWrongAnswer.isEmpty ? '未选' : entry.lastWrongAnswer} · ${formatDateLabel(entry.lastWrongAtUtc.toLocal())}'
                                 '${entry.userNote.trim().isNotEmpty ? ' · 笔记：${entry.userNote}' : ''}',
-                                style: const TextStyle(
+                                style: TextStyle(
                                   fontSize: 11.5,
                                   color: AppColors.inkSoft,
                                 ),

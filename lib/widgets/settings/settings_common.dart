@@ -98,7 +98,7 @@ class _SettingsToggle extends StatelessWidget {
       height: 22,
       padding: const EdgeInsets.all(2),
       decoration: BoxDecoration(
-        color: value ? AppColors.greenDeep : AppColors.borderStrong,
+        color: value ? AppColors.accent : AppColors.borderStrong,
         borderRadius: BorderRadius.circular(11),
       ),
       child: AnimatedAlign(
@@ -107,10 +107,10 @@ class _SettingsToggle extends StatelessWidget {
         child: Container(
           width: 18,
           height: 18,
-          decoration: const BoxDecoration(
-            color: Colors.white,
+          decoration: BoxDecoration(
+            color: AppColors.onAccent,
             shape: BoxShape.circle,
-            boxShadow: [
+            boxShadow: const [
               BoxShadow(
                 color: Color(0x1F000000),
                 blurRadius: 2,

@@ -864,10 +864,10 @@ class _OptionRow extends StatelessWidget {
               height: 22,
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: selected ? AppColors.greenDeep : AppColors.panel,
+                color: selected ? AppColors.accent : AppColors.panel,
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: selected ? AppColors.greenDeep : AppColors.border,
+                  color: selected ? AppColors.accent : AppColors.border,
                 ),
               ),
               child: Text(
@@ -924,12 +924,12 @@ class _CompactOptionButton extends StatelessWidget {
             ? AppColors.muted
             : AppColors.ink,
         backgroundColor: selected
-            ? AppColors.greenDeep
+            ? AppColors.accent
             : usedElsewhere
             ? AppColors.panelTint
             : AppColors.panel,
         side: BorderSide(
-          color: selected ? AppColors.greenDeep : AppColors.border,
+          color: selected ? AppColors.accent : AppColors.border,
         ),
         minimumSize: const Size(44, 34),
         padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -10,6 +10,7 @@ import '../data/reading_backup.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../../theme.dart';
+import 'widgets/article_action_dialogs.dart';
 
 enum _ArticleFilter {
   all('全部'),
@@ -128,41 +129,62 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
         .where((item) => item.isStarted && !item.isCompleted)
         .firstOrNull;
 
+    final hasActiveFilters =
+        _filter != _ArticleFilter.all ||
+        _difficulty != null ||
+        effectiveFolder != null ||
+        effectiveTag != null ||
+        query.isNotEmpty;
+
     return Padding(
-      padding: const EdgeInsets.fromLTRB(28, 18, 28, 28),
+      padding: const EdgeInsets.fromLTRB(28, 14, 28, 24),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
           _TodayReadingCard(stats: controller.todayReadingStats),
-          const SizedBox(height: 14),
+          const SizedBox(height: 12),
           Row(
             children: [
               Expanded(
                 child: TextField(
                   controller: _searchController,
                   onChanged: (_) => setState(() {}),
-                  decoration: const InputDecoration(
+                  decoration: InputDecoration(
                     hintText: '搜索标题或正文',
-                    prefixIcon: Icon(Icons.search, size: 18),
-                    border: OutlineInputBorder(),
+                    prefixIcon: const Icon(Icons.search, size: 18),
+                    suffixIcon: _searchController.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: '清除搜索',
+                            onPressed: () {
+                              _searchController.clear();
+                              setState(() {});
+                            },
+                            icon: const Icon(Icons.close, size: 16),
+                          )
+                        : null,
+                    border: const OutlineInputBorder(),
                     isDense: true,
+                    contentPadding: const EdgeInsets.symmetric(
+                      horizontal: 12,
+                      vertical: 10,
+                    ),
                   ),
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 10),
               OutlinedButton.icon(
                 key: const ValueKey('reading-batch-mode'),
                 onPressed: _toggleBatchMode,
                 icon: Icon(
                   _batchMode ? Icons.check : Icons.checklist,
-                  size: 17,
+                  size: 16,
                 ),
                 label: Text(_batchMode ? '完成批量' : '批量管理'),
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               PopupMenuButton<_DataAction>(
                 tooltip: '数据管理',
-                icon: const Icon(Icons.dataset_outlined, size: 20),
+                icon: const Icon(Icons.dataset_outlined, size: 19),
                 onOpened: () => unawaited(
                   context.read<ReadingController>().refreshAiCacheStats(),
                 ),
@@ -186,21 +208,21 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   ),
                 ],
               ),
-              const SizedBox(width: 8),
+              const SizedBox(width: 6),
               OutlinedButton.icon(
                 onPressed: _openRecycleBin,
-                icon: const Icon(Icons.delete_outline, size: 17),
+                icon: const Icon(Icons.delete_outline, size: 16),
                 label: const Text('回收站'),
               ),
               const SizedBox(width: 8),
               FilledButton.icon(
                 onPressed: widget.onImport,
-                icon: const Icon(Icons.add, size: 17),
+                icon: const Icon(Icons.add, size: 16),
                 label: const Text('导入文章'),
               ),
             ],
           ),
-          const SizedBox(height: 12),
+          const SizedBox(height: 10),
           Wrap(
             spacing: 7,
             runSpacing: 7,
@@ -210,69 +232,115 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                 ChoiceChip(
                   label: Text(filter.label),
                   selected: _filter == filter,
+                  visualDensity: VisualDensity.compact,
                   onSelected: (_) => setState(() => _filter = filter),
                 ),
-              const SizedBox(width: 6),
-              DropdownButton<ArticleDifficulty?>(
-                value: _difficulty,
-                hint: const Text('全部难度'),
-                isDense: true,
-                underline: const SizedBox.shrink(),
-                items: [
-                  const DropdownMenuItem<ArticleDifficulty?>(
-                    value: null,
-                    child: Text('全部难度'),
+              _FilterDropdownPill(
+                child: DropdownButton<ArticleDifficulty?>(
+                  value: _difficulty,
+                  hint: const Text('全部难度'),
+                  isDense: true,
+                  underline: const SizedBox.shrink(),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.inkSoft,
                   ),
-                  for (final difficulty in ArticleDifficulty.values)
-                    DropdownMenuItem<ArticleDifficulty?>(
-                      value: difficulty,
-                      child: Text(difficulty.label),
+                  items: [
+                    const DropdownMenuItem<ArticleDifficulty?>(
+                      value: null,
+                      child: Text('全部难度'),
                     ),
-                ],
-                onChanged: (value) => setState(() => _difficulty = value),
+                    for (final difficulty in ArticleDifficulty.values)
+                      DropdownMenuItem<ArticleDifficulty?>(
+                        value: difficulty,
+                        child: Text(difficulty.label),
+                      ),
+                  ],
+                  onChanged: (value) => setState(() => _difficulty = value),
+                ),
               ),
-              DropdownButton<_ArticleSort>(
-                value: _sort,
-                isDense: true,
-                underline: const SizedBox.shrink(),
-                items: [
-                  for (final sort in _ArticleSort.values)
-                    DropdownMenuItem(value: sort, child: Text(sort.label)),
-                ],
-                onChanged: (value) {
-                  if (value != null) setState(() => _sort = value);
-                },
-              ),
-              DropdownButton<String?>(
-                value: effectiveFolder,
-                hint: const Text('全部文件夹'),
-                isDense: true,
-                underline: const SizedBox.shrink(),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('全部文件夹'),
+              _FilterDropdownPill(
+                child: DropdownButton<_ArticleSort>(
+                  value: _sort,
+                  isDense: true,
+                  underline: const SizedBox.shrink(),
+                  style: const TextStyle(
+                    fontSize: 12,
+                    color: AppColors.inkSoft,
                   ),
-                  for (final folder in folders)
-                    DropdownMenuItem(value: folder, child: Text(folder)),
-                ],
-                onChanged: (value) => setState(() => _folderFilter = value),
+                  items: [
+                    for (final sort in _ArticleSort.values)
+                      DropdownMenuItem(value: sort, child: Text(sort.label)),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => _sort = value);
+                  },
+                ),
               ),
-              DropdownButton<String?>(
-                value: effectiveTag,
-                hint: const Text('全部标签'),
-                isDense: true,
-                underline: const SizedBox.shrink(),
-                items: [
-                  const DropdownMenuItem<String?>(
-                    value: null,
-                    child: Text('全部标签'),
+              if (folders.isNotEmpty || effectiveFolder != null)
+                _FilterDropdownPill(
+                  child: DropdownButton<String?>(
+                    value: effectiveFolder,
+                    hint: const Text('全部文件夹'),
+                    isDense: true,
+                    underline: const SizedBox.shrink(),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkSoft,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('全部文件夹'),
+                      ),
+                      for (final folder in folders)
+                        DropdownMenuItem(value: folder, child: Text(folder)),
+                    ],
+                    onChanged: (value) => setState(() => _folderFilter = value),
                   ),
-                  for (final tag in tags)
-                    DropdownMenuItem(value: tag, child: Text(tag)),
-                ],
-                onChanged: (value) => setState(() => _tagFilter = value),
-              ),
+                ),
+              if (tags.isNotEmpty || effectiveTag != null)
+                _FilterDropdownPill(
+                  child: DropdownButton<String?>(
+                    value: effectiveTag,
+                    hint: const Text('全部标签'),
+                    isDense: true,
+                    underline: const SizedBox.shrink(),
+                    style: const TextStyle(
+                      fontSize: 12,
+                      color: AppColors.inkSoft,
+                    ),
+                    items: [
+                      const DropdownMenuItem<String?>(
+                        value: null,
+                        child: Text('全部标签'),
+                      ),
+                      for (final tag in tags)
+                        DropdownMenuItem(value: tag, child: Text(tag)),
+                    ],
+                    onChanged: (value) => setState(() => _tagFilter = value),
+                  ),
+                ),
+              if (hasActiveFilters)
+                TextButton.icon(
+                  onPressed: () {
+                    _searchController.clear();
+                    setState(() {
+                      _filter = _ArticleFilter.all;
+                      _difficulty = null;
+                      _folderFilter = null;
+                      _tagFilter = null;
+                    });
+                  },
+                  icon: const Icon(Icons.filter_alt_off_outlined, size: 14),
+                  label: const Text('重置筛选'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.greenDeep,
+                    minimumSize: const Size(0, 30),
+                    padding: const EdgeInsets.symmetric(horizontal: 8),
+                    textStyle: const TextStyle(fontSize: 11.5),
+                  ),
+                ),
             ],
           ),
           if (_batchMode) ...[
@@ -328,15 +396,16 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
             ),
             const SizedBox(height: 12),
           ],
-          const SizedBox(height: 16),
+          const SizedBox(height: 12),
           if (continueItem != null &&
               _filter == _ArticleFilter.all &&
-              query.isEmpty)
+              query.isEmpty) ...[
             _ContinueCard(
               item: continueItem,
               onOpen: () => widget.onOpen(continueItem),
             ),
-          const SizedBox(height: 16),
+            const SizedBox(height: 12),
+          ],
           Expanded(
             child: filtered.isEmpty
                 ? _EmptyState(
@@ -644,208 +713,12 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
   ) async {
     switch (action) {
       case _ArticleAction.delete:
-        await _confirmDelete(context, controller, item);
+        await showDeleteArticleDialog(context, controller, item);
       case _ArticleAction.rename:
       case _ArticleAction.organize:
-        await _editMetadata(context, controller, item);
+        await showEditArticleMetadataDialog(context, controller, item);
       case _ArticleAction.editContent:
-        await _editContent(context, controller, item);
-    }
-  }
-
-  Future<void> _editMetadata(
-    BuildContext context,
-    ReadingController controller,
-    ArticleListItem item,
-  ) async {
-    final ReadingArticle? article;
-    try {
-      article = await controller.getArticleForEdit(item.article.id);
-    } catch (error) {
-      _showError('读取文章失败：$error');
-      return;
-    }
-    if (article == null || !context.mounted) return;
-    final titleController = TextEditingController(text: article.title);
-    final folderController = TextEditingController(text: article.folder ?? '');
-    final tagsController = TextEditingController(text: article.tags.join(', '));
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('编辑文章信息'),
-        content: SizedBox(
-          width: 460,
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: titleController,
-                decoration: const InputDecoration(labelText: '标题'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: folderController,
-                decoration: const InputDecoration(labelText: '文件夹'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: tagsController,
-                decoration: const InputDecoration(
-                  labelText: '标签',
-                  hintText: '使用逗号分隔，例如：考研, 环境, 精读',
-                ),
-              ),
-            ],
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    final title = titleController.text;
-    final folder = folderController.text.trim();
-    final tags = tagsController.text
-        .split(RegExp(r'[,，]'))
-        .map((tag) => tag.trim())
-        .where((tag) => tag.isNotEmpty)
-        .toSet()
-        .toList(growable: false);
-    titleController.dispose();
-    folderController.dispose();
-    tagsController.dispose();
-    if (saved != true || !mounted) return;
-    try {
-      await controller.updateArticle(
-        id: article.id,
-        title: title,
-        content: article.content,
-        folder: folder.isEmpty ? null : folder,
-        tags: tags,
-      );
-    } catch (error) {
-      _showError('保存文章信息失败：$error');
-    }
-  }
-
-  Future<void> _editContent(
-    BuildContext context,
-    ReadingController controller,
-    ArticleListItem item,
-  ) async {
-    final ReadingArticle? article;
-    try {
-      article = await controller.getArticleForEdit(item.article.id);
-    } catch (error) {
-      _showError('读取文章失败：$error');
-      return;
-    }
-    if (article == null || !context.mounted) return;
-    final contentController = TextEditingController(text: article.content);
-    final saved = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('编辑文章正文'),
-        content: SizedBox(
-          width: 720,
-          child: TextField(
-            controller: contentController,
-            minLines: 12,
-            maxLines: 24,
-            decoration: const InputDecoration(
-              hintText: '粘贴或修改英文正文…',
-              border: OutlineInputBorder(),
-            ),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
-      ),
-    );
-    final content = contentController.text;
-    contentController.dispose();
-    if (saved != true || !mounted) return;
-    try {
-      await controller.updateArticle(
-        id: article.id,
-        title: article.title,
-        content: content,
-        folder: article.folder,
-        tags: article.tags,
-      );
-    } catch (error) {
-      _showError('保存正文失败：$error');
-    }
-  }
-
-  Future<void> _confirmDelete(
-    BuildContext context,
-    ReadingController controller,
-    ArticleListItem item,
-  ) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除这篇文章？'),
-        content: Text('「${item.article.title}」将移至回收站，阅读进度、笔记和语境生词会保留，可随时撤销。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
-    );
-    if (confirmed != true || !mounted) return;
-    try {
-      await controller.deleteArticle(item.article.id);
-      if (!context.mounted) return;
-      final messenger = ScaffoldMessenger.of(context);
-      messenger.hideCurrentSnackBar();
-      messenger.showSnackBar(
-        SnackBar(
-          content: Text('已移至回收站：${item.article.title}'),
-          behavior: SnackBarBehavior.floating,
-          action: SnackBarAction(
-            label: '撤销',
-            onPressed: () =>
-                unawaited(_restoreArticle(controller, item.article.id)),
-          ),
-        ),
-      );
-    } catch (error) {
-      _showError('删除文章失败：$error');
-    }
-  }
-
-  Future<void> _restoreArticle(
-    ReadingController controller,
-    String articleId,
-  ) async {
-    try {
-      await controller.restoreArticle(articleId);
-    } catch (error) {
-      _showError('恢复文章失败：$error');
+        await showEditArticleContentDialog(context, controller, item);
     }
   }
 }
@@ -1002,6 +875,25 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
   }
 }
 
+class _FilterDropdownPill extends StatelessWidget {
+  const _FilterDropdownPill({required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+      decoration: BoxDecoration(
+        color: AppColors.panelTint,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: child,
+    );
+  }
+}
+
 class _TodayReadingCard extends StatelessWidget {
   const _TodayReadingCard({required this.stats});
 
@@ -1011,49 +903,56 @@ class _TodayReadingCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final checkedIn = stats.activeSeconds >= 600;
     return Container(
-      padding: const EdgeInsets.all(14),
+      padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(12),
         border: Border.all(color: const Color(0xFFC4D39D)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: 16,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Icon(
-                Icons.timer_outlined,
-                size: 18,
-                color: AppColors.greenDeep,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  const Icon(
+                    Icons.timer_outlined,
+                    size: 16,
+                    color: AppColors.greenDeep,
+                  ),
+                  const SizedBox(width: 6),
+                  const Text(
+                    '今日阅读',
+                    style: TextStyle(
+                      fontSize: 13,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.greenDeep,
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  _ReadingMetric(value: '${stats.activeMinutes}', label: '分钟'),
+                  const SizedBox(width: 14),
+                  _ReadingMetric(value: '${stats.wordsRead}', label: '阅读词数'),
+                  const SizedBox(width: 14),
+                  _ReadingMetric(
+                    value: '${stats.articlesCompleted}',
+                    label: '读完文章',
+                  ),
+                ],
               ),
-              const SizedBox(width: 8),
-              const Text(
-                '今日阅读',
-                style: TextStyle(
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.greenDeep,
-                ),
-              ),
-              const Spacer(),
               Text(
                 checkedIn ? '已达成 10 分钟打卡' : '满 10 分钟自动打卡',
                 style: const TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
                 ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          Row(
-            children: [
-              _ReadingMetric(value: '${stats.activeMinutes}', label: '分钟'),
-              _ReadingMetric(value: '${stats.wordsRead}', label: '阅读词数'),
-              _ReadingMetric(
-                value: '${stats.articlesCompleted}',
-                label: '读完文章',
               ),
             ],
           ),
@@ -1081,25 +980,26 @@ class _ReadingMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Expanded(
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            style: const TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Text(
+          value,
+          style: const TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+            fontFeatures: [FontFeature.tabularFigures()],
           ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: const TextStyle(fontSize: 10.5, color: AppColors.inkSoft),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+        ),
+      ],
     );
   }
 }

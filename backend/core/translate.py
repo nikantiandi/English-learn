@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import time
+import urllib.parse
 from pathlib import Path
 
 import requests
@@ -41,6 +42,12 @@ def _endpoint_url(base_url: str) -> str:
     base = str(base_url or "").strip().rstrip("/")
     if not base:
         raise FatalTranslationError("未配置翻译接口地址（base_url）。")
+    parsed = urllib.parse.urlparse(base)
+    scheme = parsed.scheme.lower()
+    if scheme not in ("http", "https") or not parsed.netloc:
+        raise FatalTranslationError("翻译接口地址必须以 http:// 或 https:// 开头。")
+    if scheme != "https" and not fetch.is_local_host(base):
+        raise FatalTranslationError("非本机翻译接口必须使用 HTTPS 地址，禁止明文传输 API Key。")
     if base.endswith("/chat/completions"):
         return base
     return base + "/chat/completions"

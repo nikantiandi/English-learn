@@ -310,6 +310,7 @@ def run_pipeline(
 
 
 def main() -> int:
+    fetch.cleanup_stale_temp_cookie_files()
     ap = argparse.ArgumentParser(description="多平台视频或本地音视频转双语精听材料")
     ap.add_argument("url", nargs="?", help="视频链接、分享文案或本地音视频路径")
     ap.add_argument("-p", "--page", type=int, help="分P序号（B站多P视频）")

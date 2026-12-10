@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import io
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -211,6 +212,86 @@ class TestBackendSecurityAndContract(unittest.TestCase):
         out = json.loads(fake_stdout.getvalue().strip())
         self.assertTrue(out["ok"])
         self.assertEqual(out["query"], "tech")
+
+    def test_ssrf_blocks_private_loopback_and_redirect_targets(self) -> None:
+        for bad_url in (
+            "http://127.0.0.1/feed.xml",
+            "http://localhost:8080/feed.xml",
+            "http://169.254.169.254/latest/meta-data/",
+            "http://10.0.0.1/secret",
+            "http://[::1]/admin",
+        ):
+            with self.assertRaises(ValueError, msg=bad_url):
+                podcast.fetch_feed(bad_url)
+
+        # 重定向到内网地址必须被阻断
+        class FakeRedirectResp:
+            status_code = 302
+            headers = {"Location": "http://127.0.0.1:8080/internal"}
+            url = "https://example.com/start"
+
+            def close(self) -> None:
+                pass
+
+        with mock.patch("requests.Session.get", return_value=FakeRedirectResp()):
+            with self.assertRaises(ValueError):
+                podcast._http_get("https://example.com/start", download_cfg={"proxy_mode": "none"})
+
+    def test_xml_doctype_rejected_after_large_comment_prefix(self) -> None:
+        padded = "<!-- " + ("x" * 5000) + " --><!DOCTYPE rss [<!ENTITY x 'y'>]><rss><channel><title>T</title></channel></rss>"
+        with self.assertRaises(ValueError):
+            podcast.parse_feed_xml(padded, "https://example.com/feed.xml")
+
+    def test_sanitize_sensitive_text_masks_bearer_apikey_and_query_params(self) -> None:
+        raw = (
+            "GET https://api.example.com/v1?api_key=secret1&token=tok2 "
+            "Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.secret "
+            "key=sk-1234567890abcdef via http://alice:pw@127.0.0.1:7890"
+        )
+        cleaned = fetch.sanitize_sensitive_text(raw)
+        self.assertIn("?api_key=***&token=***", cleaned)
+        self.assertIn("Bearer ***", cleaned)
+        self.assertIn("sk-***", cleaned)
+        self.assertIn("http://***@127.0.0.1:7890", cleaned)
+        for secret in ("secret1", "tok2", "eyJhbGciOiJIUzI1NiJ9", "sk-1234567890abcdef", "alice:pw"):
+            self.assertNotIn(secret, cleaned)
+
+    def test_translate_and_podcast_llm_enforce_https_for_remote_hosts(self) -> None:
+        with self.assertRaises(translate.FatalTranslationError):
+            translate._endpoint_url("http://api.deepseek.com")
+        # 本机 Ollama/LM Studio 允许 HTTP
+        self.assertEqual(
+            translate._endpoint_url("http://127.0.0.1:11434/v1"),
+            "http://127.0.0.1:11434/v1/chat/completions",
+        )
+        # 域名包含 localhost 子串但并非本机，不能绕过本地判定或 HTTPS 校验
+        self.assertIsNone(
+            podcast._extract_llm_cfg(
+                {"base_url": "http://evil-localhost.com/v1", "api_key": "", "model": "m"}
+            )
+        )
+        self.assertIsNone(
+            podcast._extract_llm_cfg(
+                {"base_url": "http://api.example.com/v1", "api_key": "sk-12345678", "model": "m"}
+            )
+        )
+
+    def test_cleanup_stale_temp_cookie_files_removes_dead_pid_and_keeps_live(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            dead_file = base / "bilisub_merged_cookies_999999_stale.txt"
+            live_file = base / f"bilisub_merged_cookies_{os.getpid()}_live.txt"
+            unrelated = base / "other.txt"
+            for f in (dead_file, live_file, unrelated):
+                f.write_text("data", encoding="utf-8")
+
+            with mock.patch.object(fetch, "_is_pid_alive", side_effect=lambda p: p == os.getpid()):
+                removed = fetch.cleanup_stale_temp_cookie_files(base)
+
+            self.assertEqual(removed, 1)
+            self.assertFalse(dead_file.exists())
+            self.assertTrue(live_file.exists())
+            self.assertTrue(unrelated.exists())
 
 
 if __name__ == "__main__":

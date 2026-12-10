@@ -117,17 +117,21 @@ def _llm_endpoint_url(base_url: str) -> str:
     return f"{base}/chat/completions"
 
 
-def _validate_http_url(url: str, *, label: str = "链接") -> str:
-    cleaned = (url or "").strip()
-    parsed = urllib.parse.urlparse(cleaned)
-    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
-        raise ValueError(f"{label}必须是有效的 http:// 或 https:// 地址。")
-    return cleaned
+def _validate_http_url(
+    url: str,
+    *,
+    label: str = "链接",
+    check_dns: bool = False,
+) -> str:
+    return fetch.validate_public_http_url(url, label=label, check_dns=check_dns)
 
 
 def _is_http_url(url: str) -> bool:
-    parsed = urllib.parse.urlparse((url or "").strip())
-    return parsed.scheme.lower() in ("http", "https") and bool(parsed.netloc)
+    try:
+        fetch.validate_public_http_url(url, check_dns=False)
+        return True
+    except ValueError:
+        return False
 
 
 def translate_query_to_english(
@@ -146,11 +150,16 @@ def translate_query_to_english(
     base_url = str(cfg.get("base_url") or "").strip().rstrip("/")
     api_key = str(cfg.get("api_key") or "").strip()
     model = str(cfg.get("model") or "deepseek-chat").strip()
-    is_local = any(h in base_url.lower() for h in ("localhost", "127.0.0.1", "::1"))
+    is_local = fetch.is_local_host(base_url)
     if not base_url or (not api_key and not is_local):
         raise ValueError(
             "播客库仅支持英文节目，请直接输入英文关键词（或在「设置 → AI 模型」中配置模型以支持中文自动翻译搜索）。"
         )
+    parsed_llm = urllib.parse.urlparse(base_url)
+    if parsed_llm.scheme.lower() not in ("http", "https") or not parsed_llm.netloc:
+        raise ValueError("AI 模型接口地址无效。")
+    if parsed_llm.scheme.lower() != "https" and not is_local:
+        raise ValueError("非本机 AI 模型接口必须使用 HTTPS 地址。")
 
     headers = {"Content-Type": "application/json"}
     if api_key:
@@ -213,8 +222,13 @@ def _extract_llm_cfg(llm_cfg: dict | None) -> tuple[str, str, str] | None:
     base_url = str(cfg.get("base_url") or "").strip().rstrip("/")
     api_key = str(cfg.get("api_key") or "").strip()
     model = str(cfg.get("model") or "deepseek-chat").strip()
-    is_local = any(h in base_url.lower() for h in ("localhost", "127.0.0.1", "::1"))
+    is_local = fetch.is_local_host(base_url)
     if not base_url or (not api_key and not is_local):
+        return None
+    parsed = urllib.parse.urlparse(base_url)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        return None
+    if parsed.scheme.lower() != "https" and not is_local:
         return None
     return base_url, api_key, model
 
@@ -395,6 +409,10 @@ def _is_socks_proxy(proxy: str | None) -> bool:
     return low.startswith(("socks4://", "socks4a://", "socks5://", "socks5h://"))
 
 
+_MAX_HTTP_REDIRECTS = 5
+_MAX_NON_STREAM_BODY_BYTES = 20 * 1024 * 1024
+
+
 def _http_get(
     url: str,
     download_cfg: dict | None = None,
@@ -402,11 +420,13 @@ def _http_get(
     timeout: int = 20,
     stream: bool = False,
     headers: dict[str, str] | None = None,
+    max_bytes: int = _MAX_NON_STREAM_BODY_BYTES,
 ) -> _HttpResponse:
     """复用 fetch.resolve_proxy 执行 HTTP GET；SOCKS5 代理自动走 yt_dlp 网络层。"""
-    url = _validate_http_url(url, label="请求链接")
-    req_headers = {"User-Agent": USER_AGENT, **(headers or {})}
     proxy = fetch.resolve_proxy(url, download_cfg)
+    check_dns = not bool(proxy)
+    url = _validate_http_url(url, label="请求链接", check_dns=check_dns)
+    req_headers = {"User-Agent": USER_AGENT, **(headers or {})}
 
     if _is_socks_proxy(proxy):
         from yt_dlp import YoutubeDL
@@ -437,6 +457,12 @@ def _http_get(
 
         resp_headers = {str(k).lower(): str(v) for k, v in (resp.headers or {}).items()}
         final_url = str(getattr(resp, "url", None) or url)
+        try:
+            _validate_http_url(final_url, label="重定向链接", check_dns=False)
+        except ValueError:
+            resp.close()
+            ydl.close()
+            raise
         status = int(getattr(resp, "status", 200) or 200)
         if status >= 400:
             resp.close()
@@ -467,7 +493,9 @@ def _http_get(
             )
 
         try:
-            body = resp.read()
+            body = resp.read(max_bytes + 1)
+            if len(body) > max_bytes:
+                raise RuntimeError("外部响应内容超过大小限制，已中止读取。")
         finally:
             resp.close()
             ydl.close()
@@ -486,30 +514,50 @@ def _http_get(
     elif proxy:
         proxies = {"http": proxy, "https": proxy}
 
+    current_url = url
+    resp = None
     try:
-        try:
-            resp = session.get(
-                url,
-                headers=req_headers,
-                proxies=proxies,  # type: ignore[arg-type]
-                timeout=timeout,
-                allow_redirects=True,
-                stream=stream,
-            )
-        except requests.exceptions.ContentDecodingError:
-            retry_headers = {**req_headers, "Accept-Encoding": "identity"}
-            resp = session.get(
-                url,
-                headers=retry_headers,
-                proxies=proxies,  # type: ignore[arg-type]
-                timeout=timeout,
-                allow_redirects=True,
-                stream=stream,
-            )
+        for hop in range(_MAX_HTTP_REDIRECTS + 1):
+            try:
+                resp = session.get(
+                    current_url,
+                    headers=req_headers,
+                    proxies=proxies,  # type: ignore[arg-type]
+                    timeout=timeout,
+                    allow_redirects=False,
+                    stream=True,
+                )
+            except requests.exceptions.ContentDecodingError:
+                retry_headers = {**req_headers, "Accept-Encoding": "identity"}
+                resp = session.get(
+                    current_url,
+                    headers=retry_headers,
+                    proxies=proxies,  # type: ignore[arg-type]
+                    timeout=timeout,
+                    allow_redirects=False,
+                    stream=True,
+                )
+            if resp.status_code in (301, 302, 303, 307, 308):
+                location = (resp.headers.get("Location") or "").strip()
+                resp.close()
+                if not location:
+                    raise RuntimeError("外部链接返回了无效的重定向响应。")
+                if hop == _MAX_HTTP_REDIRECTS:
+                    raise RuntimeError("外部链接重定向次数过多，已中止。")
+                current_url = _validate_http_url(
+                    urllib.parse.urljoin(current_url, location),
+                    label="重定向链接",
+                    check_dns=check_dns,
+                )
+                continue
+            break
     except Exception:
+        if resp is not None:
+            resp.close()
         session.close()
         raise
 
+    assert resp is not None
     if resp.status_code >= 400:
         status = resp.status_code
         resp.close()
@@ -517,7 +565,7 @@ def _http_get(
         raise RuntimeError(f"HTTP {status}：无法访问该外部链接。")
 
     resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
-    final_url = str(resp.url or url)
+    final_url = str(resp.url or current_url)
     if stream:
 
         def _req_gen(chunk_size: int) -> Iterator[bytes]:
@@ -540,7 +588,16 @@ def _http_get(
         )
 
     try:
-        body = resp.content
+        chunks: list[bytes] = []
+        total = 0
+        for chunk in resp.iter_content(chunk_size=64 * 1024):
+            if not chunk:
+                continue
+            total += len(chunk)
+            if total > max_bytes:
+                raise RuntimeError("外部响应内容超过大小限制，已中止读取。")
+            chunks.append(chunk)
+        body = b"".join(chunks)
     finally:
         resp.close()
         session.close()
@@ -776,7 +833,7 @@ def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
     low_head = cleaned[:300].lower()
     if "<html" in low_head or "<!doctype html" in low_head:
         raise ValueError("该链接返回的是普通网页而非 RSS 订阅源，请粘贴有效的 RSS 或 Apple Podcasts 链接。")
-    if _UNSAFE_XML_DECL_RE.search(cleaned[:4096]):
+    if _UNSAFE_XML_DECL_RE.search(cleaned):
         raise ValueError("订阅源包含不受支持的 XML DOCTYPE/ENTITY 声明，已拒绝解析。")
 
     try:

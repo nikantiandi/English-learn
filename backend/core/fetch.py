@@ -2,15 +2,19 @@
 from __future__ import annotations
 
 import atexit
+import ctypes
 import importlib.util
+import ipaddress
 import json
 import os
 import re
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -106,6 +110,14 @@ _LOCAL_PATH_RE = re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
 _SENSITIVE_PROXY_RE = re.compile(
     r"((?:https?|socks(?:4a?|5h?)?)://)([^/\s@]+)@", re.IGNORECASE
 )
+_SENSITIVE_BEARER_RE = re.compile(
+    r"(Bearer\s+)[A-Za-z0-9._~+/=-]{6,}", re.IGNORECASE
+)
+_SENSITIVE_API_KEY_RE = re.compile(r"\bsk-[A-Za-z0-9_-]{8,}")
+_SENSITIVE_QUERY_SECRET_RE = re.compile(
+    r"([?&](?:api[_-]?key|access[_-]?token|token)=)[^&\s]+", re.IGNORECASE
+)
+_MERGED_COOKIE_PID_RE = re.compile(r"^bilisub_merged_cookies_(\d+)_.*\.txt$")
 _DOUYIN_ID_PATTERNS = (
     re.compile(r"/(?:share/)?(?:video|note)/(\d{15,22})"),
     re.compile(r"[?&](?:modal_id|vid)=(\d{15,22})"),
@@ -358,16 +370,103 @@ def resolve_proxy(url: str, download_cfg: dict | None) -> str | None:
     return sys_proxy or None
 
 
+def _is_non_public_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and ip.ipv4_mapped is not None:
+        ip = ip.ipv4_mapped
+    return (
+        ip.is_private
+        or ip.is_loopback
+        or ip.is_link_local
+        or ip.is_multicast
+        or ip.is_reserved
+        or ip.is_unspecified
+    )
+
+
+def validate_public_http_url(
+    url: str,
+    *,
+    label: str = "链接",
+    check_dns: bool = False,
+) -> str:
+    """校验外部 HTTP(S) 地址，拒绝 file:// 等非 HTTP 协议与本机/内网地址（防 SSRF）。"""
+    cleaned = (url or "").strip()
+    parsed = urllib.parse.urlparse(cleaned)
+    if parsed.scheme.lower() not in ("http", "https") or not parsed.netloc:
+        raise ValueError(f"{label}必须是有效的 http:// 或 https:// 地址。")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host:
+        raise ValueError(f"{label}缺少有效主机名。")
+    if (
+        host == "localhost"
+        or host.endswith(".localhost")
+        or host.endswith(".local")
+        or host.endswith(".internal")
+    ):
+        raise ValueError(f"{label}不允许访问本机或内网地址（{host}）。")
+
+    try:
+        ip = ipaddress.ip_address(host)
+    except ValueError:
+        ip = None
+    if ip is not None:
+        if _is_non_public_ip(ip):
+            raise ValueError(f"{label}不允许访问本机或内网地址（{host}）。")
+        return cleaned
+
+    if check_dns:
+        try:
+            infos = socket.getaddrinfo(host, None)
+        except OSError:
+            infos = []
+        for info in infos:
+            sockaddr = info[4]
+            raw_ip = sockaddr[0] if sockaddr else ""
+            if not raw_ip:
+                continue
+            try:
+                resolved_ip = ipaddress.ip_address(raw_ip.split("%", 1)[0])
+            except ValueError:
+                continue
+            if _is_non_public_ip(resolved_ip):
+                raise ValueError(f"{label}解析到了受限的本机或内网地址（{host}）。")
+    return cleaned
+
+
+class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def __init__(self, *, check_dns: bool, max_redirects: int = 5) -> None:
+        super().__init__()
+        self._check_dns = check_dns
+        self._max_redirects = max_redirects
+        self._hops = 0
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        self._hops += 1
+        if self._hops > self._max_redirects:
+            raise ValueError("短链重定向次数过多，已中止。")
+        resolved = urllib.parse.urljoin(req.full_url, newurl)
+        validate_public_http_url(resolved, label="重定向链接", check_dns=self._check_dns)
+        return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+
 def _expand_redirect(url: str, proxy: str | None) -> str:
-    """跟随短链重定向，返回最终落地 URL；失败时回退原 URL。"""
-    handlers: list[urllib.request.BaseHandler] = []
+    """跟随短链重定向，返回最终落地 URL；失败或重定向目标不安全时回退原 URL。"""
+    check_dns = not bool(proxy)
+    try:
+        safe_url = validate_public_http_url(url, label="短链地址", check_dns=check_dns)
+    except ValueError:
+        return url
+
+    handlers: list[urllib.request.BaseHandler] = [
+        _SafeRedirectHandler(check_dns=check_dns)
+    ]
     if proxy == "":
         handlers.append(urllib.request.ProxyHandler({}))
     elif proxy:
         handlers.append(urllib.request.ProxyHandler({"http": proxy, "https": proxy}))
     opener = urllib.request.build_opener(*handlers)
     req = urllib.request.Request(
-        url,
+        safe_url,
         headers={
             "User-Agent": (
                 "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
@@ -378,11 +477,18 @@ def _expand_redirect(url: str, proxy: str | None) -> str:
     )
     try:
         with opener.open(req, timeout=15) as resp:
-            return resp.geturl() or url
+            final_url = resp.geturl() or safe_url
+            validate_public_http_url(final_url, label="落地链接", check_dns=False)
+            return final_url
     except urllib.error.HTTPError as e:
-        return e.geturl() or url
+        final_url = e.geturl() or safe_url
+        try:
+            validate_public_http_url(final_url, label="落地链接", check_dns=False)
+            return final_url
+        except ValueError:
+            return safe_url
     except Exception:  # noqa: BLE001
-        return url
+        return safe_url
 
 
 def _normalize_douyin_url(url: str) -> str | None:
@@ -481,9 +587,17 @@ def _prepare_cookie_file(cookie_files: list[str]) -> str:
                 seen_rows.add(line)
                 lines.append(line)
 
-    fd, tmp_name = tempfile.mkstemp(prefix="bilisub_merged_cookies_", suffix=".txt")
+    cleanup_stale_temp_cookie_files()
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f"bilisub_merged_cookies_{os.getpid()}_",
+        suffix=".txt",
+    )
     merged = Path(tmp_name)
     try:
+        try:
+            os.chmod(merged, 0o600)
+        except OSError:
+            pass
         with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as fh:
             fh.write("\n".join(lines) + "\n")
     except Exception:
@@ -498,6 +612,80 @@ def _prepare_cookie_file(cookie_files: list[str]) -> str:
 
 _TEMP_COOKIE_FILES: set[Path] = set()
 _TEMP_COOKIE_LOCK = threading.Lock()
+
+
+def _is_pid_alive(target_pid: int) -> bool:
+    if target_pid <= 0:
+        return False
+    if target_pid == os.getpid():
+        return True
+    if os.name == "nt":
+        PROCESS_QUERY_LIMITED_INFORMATION = 0x1000
+        STILL_ACTIVE = 259
+        kernel32 = ctypes.windll.kernel32
+        handle = kernel32.OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, False, int(target_pid))
+        if not handle:
+            return False
+        try:
+            exit_code = ctypes.c_ulong(0)
+            if not kernel32.GetExitCodeProcess(handle, ctypes.byref(exit_code)):
+                return False
+            return exit_code.value == STILL_ACTIVE
+        finally:
+            kernel32.CloseHandle(handle)
+    try:
+        os.kill(target_pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def cleanup_stale_temp_cookie_files(
+    temp_dir: Path | None = None,
+    *,
+    max_age_seconds: float = 3600.0,
+) -> int:
+    """清理被 taskkill /F 强杀等异常退出后遗留在临时目录的明文合并 Cookie 文件。"""
+    base = temp_dir or Path(tempfile.gettempdir())
+    if not base.exists():
+        return 0
+    now = time.time()
+    removed = 0
+    with _TEMP_COOKIE_LOCK:
+        active = {p.resolve() for p in _TEMP_COOKIE_FILES}
+    try:
+        entries = list(base.glob("bilisub_merged_cookies_*.txt"))
+    except OSError:
+        return 0
+    for path in entries:
+        try:
+            if path.resolve() in active:
+                continue
+        except OSError:
+            pass
+        should_remove = False
+        match = _MERGED_COOKIE_PID_RE.match(path.name)
+        if match:
+            owner_pid = int(match.group(1))
+            if owner_pid != os.getpid() and not _is_pid_alive(owner_pid):
+                should_remove = True
+        else:
+            try:
+                if now - path.stat().st_mtime >= max_age_seconds:
+                    should_remove = True
+            except OSError:
+                continue
+        if should_remove:
+            try:
+                path.unlink(missing_ok=True)
+                removed += 1
+            except OSError:
+                pass
+    return removed
 
 
 def _register_temp_cookie_file(path: Path) -> None:
@@ -591,8 +779,12 @@ def build_ydl_opts(
 
 
 def sanitize_sensitive_text(text: str) -> str:
-    """隐藏代理地址中的用户名和密码，防止泄露到日志或错误提示。"""
-    return _SENSITIVE_PROXY_RE.sub(r"\1***@", str(text or ""))
+    """隐藏代理凭据、Bearer Token、API Key 与敏感 URL 参数，防止泄露到日志或错误提示。"""
+    cleaned = _SENSITIVE_PROXY_RE.sub(r"\1***@", str(text or ""))
+    cleaned = _SENSITIVE_BEARER_RE.sub(r"\1***", cleaned)
+    cleaned = _SENSITIVE_API_KEY_RE.sub("sk-***", cleaned)
+    cleaned = _SENSITIVE_QUERY_SECRET_RE.sub(r"\1***", cleaned)
+    return cleaned
 
 
 _ALREADY_FRIENDLY_PREFIXES = (

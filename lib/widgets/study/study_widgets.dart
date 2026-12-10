@@ -23,41 +23,46 @@ class StudyHeaderTogglePill extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? AppColors.greenSoft : Colors.white,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: label,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: active ? AppColors.greenSoft : Colors.white,
           borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: active ? const Color(0xFFB7C68F) : AppColors.border,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 14,
-                  color: active ? AppColors.greenDeep : AppColors.inkSoft,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(8),
+            hoverColor: AppColors.hover,
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(8),
+                border: Border.all(
+                  color: active ? const Color(0xFFB7C68F) : AppColors.border,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 14,
                     color: active ? AppColors.greenDeep : AppColors.inkSoft,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      color: active ? AppColors.greenDeep : AppColors.inkSoft,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -82,27 +87,32 @@ class StudyCompactStepButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.white,
           borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: enabled ? onTap : null,
-          child: Container(
-            width: 28,
-            height: 26,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(color: AppColors.border),
-            ),
-            alignment: Alignment.center,
-            child: Icon(
-              icon,
-              size: 16,
-              color: enabled ? AppColors.inkSoft : AppColors.muted,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(7),
+            hoverColor: AppColors.hover,
+            onTap: enabled ? onTap : null,
+            child: Container(
+              width: 30,
+              height: 28,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: AppColors.border),
+              ),
+              alignment: Alignment.center,
+              child: Icon(
+                icon,
+                size: 16,
+                color: enabled ? AppColors.inkSoft : AppColors.muted,
+              ),
             ),
           ),
         ),
@@ -129,41 +139,46 @@ class StudyToolbarToggleChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: Material(
-        color: active ? AppColors.greenSoft : Colors.white,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
+    return Semantics(
+      button: true,
+      toggled: active,
+      label: label,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: active ? AppColors.greenSoft : Colors.white,
           borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(7),
-              border: Border.all(
-                color: active ? const Color(0xFFB7C68F) : AppColors.border,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Icon(
-                  icon,
-                  size: 13,
-                  color: active ? AppColors.greenDeep : AppColors.muted,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(7),
+            hoverColor: AppColors.hover,
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(
+                  color: active ? const Color(0xFFB7C68F) : AppColors.border,
                 ),
-                const SizedBox(width: 4),
-                Text(
-                  label,
-                  style: TextStyle(
-                    fontSize: 11,
-                    fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    icon,
+                    size: 13.5,
                     color: active ? AppColors.greenDeep : AppColors.inkSoft,
                   ),
-                ),
-              ],
+                  const SizedBox(width: 4),
+                  Text(
+                    label,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: active ? FontWeight.w600 : FontWeight.w400,
+                      color: active ? AppColors.greenDeep : AppColors.inkSoft,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -223,10 +238,13 @@ class StudyLineTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      margin: const EdgeInsets.only(bottom: 2),
+      margin: const EdgeInsets.only(bottom: 3),
       decoration: BoxDecoration(
         color: active ? AppColors.highlight : Colors.transparent,
         borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: active ? const Color(0xFFE7D7BE) : Colors.transparent,
+        ),
       ),
       child: Material(
         color: Colors.transparent,
@@ -235,29 +253,44 @@ class StudyLineTile extends StatelessWidget {
           hoverColor: const Color(0x08000000),
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.fromLTRB(10, 10, 8, 10),
+            padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
             child: Row(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                SizedBox(
-                  width: 42,
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 140),
+                  width: 3,
+                  height: active ? 28 : 0,
+                  margin: const EdgeInsets.only(top: 3, right: 6),
+                  decoration: BoxDecoration(
+                    color: AppColors.greenDeep,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                ConstrainedBox(
+                  constraints: const BoxConstraints(minWidth: 42),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
                       Text(
                         '${sentence.index}',
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: Color(0xFFB3ACA2),
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: active
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                          color: active ? AppColors.greenDeep : AppColors.muted,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                       const SizedBox(height: 2),
                       Text(
                         formatClock(sentence.startTime),
                         style: const TextStyle(
-                          fontSize: 9.5,
-                          color: Color(0xFFB3ACA2),
+                          fontSize: 10,
+                          color: AppColors.muted,
                           fontFamily: 'Consolas',
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
                       ),
                     ],
@@ -275,7 +308,7 @@ class StudyLineTile extends StatelessWidget {
                           text: sentence.text,
                           style: const TextStyle(
                             fontSize: 15.5,
-                            height: 1.55,
+                            height: 1.58,
                             color: AppColors.ink,
                           ),
                           enabled: wordLookupEnabled,
@@ -309,7 +342,7 @@ class StudyLineTile extends StatelessWidget {
                           ? Icons.star_rounded
                           : Icons.star_border_rounded,
                       active: starred,
-                      activeColor: const Color(0xFFC58B1E),
+                      activeColor: const Color(0xFF9A650A),
                       tooltip: starred ? '取消难句收藏 (S)' : '收藏为难句 (S)',
                       onTap: onStar,
                     ),
@@ -339,29 +372,32 @@ class StudyLineTile extends StatelessWidget {
   }
 
   Widget _placeholder() {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Container(
-          height: 9,
-          decoration: BoxDecoration(
-            color: const Color(0xFFEAE7D5),
-            borderRadius: BorderRadius.circular(5),
-          ),
-        ),
-        const SizedBox(height: 6),
-        FractionallySizedBox(
-          alignment: Alignment.centerLeft,
-          widthFactor: 0.55,
-          child: Container(
+    return Semantics(
+      label: '盲听模式已隐藏字幕，按 V 逐级显示',
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Container(
             height: 9,
             decoration: BoxDecoration(
               color: const Color(0xFFEAE7D5),
               borderRadius: BorderRadius.circular(5),
             ),
           ),
-        ),
-      ],
+          const SizedBox(height: 6),
+          FractionallySizedBox(
+            alignment: Alignment.centerLeft,
+            widthFactor: 0.55,
+            child: Container(
+              height: 9,
+              decoration: BoxDecoration(
+                color: const Color(0xFFEAE7D5),
+                borderRadius: BorderRadius.circular(5),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }
@@ -396,40 +432,53 @@ class _StudyLineActionState extends State<StudyLineAction> {
     final background = widget.active
         ? (widget.activeColor ?? AppColors.accent)
         : (_hovered ? AppColors.hover : Colors.transparent);
-    final button = GestureDetector(
-      behavior: HitTestBehavior.opaque,
-      onTap: widget.onTap,
-      child: Container(
-        width: 27,
-        height: 27,
-        margin: const EdgeInsets.only(left: 2),
-        decoration: BoxDecoration(
-          color: background,
-          borderRadius: BorderRadius.circular(6),
-        ),
-        alignment: Alignment.center,
-        child: widget.icon != null
-            ? Icon(
-                widget.icon,
-                size: 14,
-                color: widget.active ? Colors.white : AppColors.muted,
-              )
-            : Text(
-                widget.text ?? '',
-                style: TextStyle(
-                  fontSize: 11.5,
-                  color: widget.active ? Colors.white : AppColors.muted,
+    return Semantics(
+      button: true,
+      toggled: widget.active,
+      label: widget.tooltip,
+      excludeSemantics: true,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: Material(
+            type: MaterialType.transparency,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(6),
+              hoverColor: Colors.transparent,
+              onTap: widget.onTap,
+              child: Container(
+                width: 28,
+                height: 28,
+                margin: const EdgeInsets.only(left: 2),
+                decoration: BoxDecoration(
+                  color: background,
+                  borderRadius: BorderRadius.circular(6),
                 ),
+                alignment: Alignment.center,
+                child: widget.icon != null
+                    ? Icon(
+                        widget.icon,
+                        size: 15,
+                        color: widget.active ? Colors.white : AppColors.inkSoft,
+                      )
+                    : Text(
+                        widget.text ?? '',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w500,
+                          color: widget.active
+                              ? Colors.white
+                              : AppColors.inkSoft,
+                        ),
+                      ),
               ),
+            ),
+          ),
+        ),
       ),
-    );
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: _hovered
-          ? Tooltip(message: widget.tooltip, child: button)
-          : button,
     );
   }
 }

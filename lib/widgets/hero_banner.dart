@@ -433,10 +433,14 @@ class _HeroBannerState extends State<HeroBanner>
                                     const SizedBox(height: 12),
                                     Text(
                                       subtitle,
-                                      style: const TextStyle(
+                                      style: TextStyle(
                                         fontSize: 14,
                                         height: 1.6,
-                                        color: AppColors.inkSoft,
+                                        color:
+                                            phase == DayPhase.night ||
+                                                phase == DayPhase.evening
+                                            ? AppColors.ink
+                                            : AppColors.inkSoft,
                                       ),
                                     ),
                                     const SizedBox(height: 18),
@@ -507,43 +511,48 @@ class _AnimatedTitle extends StatelessWidget {
       color: color,
     );
 
-    return RepaintBoundary(
-      child: AnimatedBuilder(
-        animation: controller,
-        builder: (context, _) {
-          final letters = <Widget>[];
-          for (var i = 0; i < chars.length; i++) {
-            final start = (i * 0.075).clamp(0.0, 0.78);
-            final end = math.min(1.0, start + 0.5);
-            final raw = ((controller.value - start) / (end - start))
-                .clamp(0.0, 1.0)
-                .toDouble();
-            final t = Curves.easeOutCubic.transform(raw);
-            final letterText = Text(
-              chars[i],
-              style: style.copyWith(color: color.withValues(alpha: t)),
-            );
-            if (t >= 1.0) {
-              letters.add(letterText);
-            } else {
-              letters.add(
-                Transform.translate(
-                  offset: Offset(0, (1 - t) * 18),
-                  child: Transform.rotate(
-                    angle: (1 - t) * -0.1,
-                    alignment: Alignment.bottomLeft,
-                    child: letterText,
-                  ),
-                ),
+    return Semantics(
+      header: true,
+      label: text,
+      excludeSemantics: true,
+      child: RepaintBoundary(
+        child: AnimatedBuilder(
+          animation: controller,
+          builder: (context, _) {
+            final letters = <Widget>[];
+            for (var i = 0; i < chars.length; i++) {
+              final start = (i * 0.075).clamp(0.0, 0.78);
+              final end = math.min(1.0, start + 0.5);
+              final raw = ((controller.value - start) / (end - start))
+                  .clamp(0.0, 1.0)
+                  .toDouble();
+              final t = Curves.easeOutCubic.transform(raw);
+              final letterText = Text(
+                chars[i],
+                style: style.copyWith(color: color.withValues(alpha: t)),
               );
+              if (t >= 1.0) {
+                letters.add(letterText);
+              } else {
+                letters.add(
+                  Transform.translate(
+                    offset: Offset(0, (1 - t) * 18),
+                    child: Transform.rotate(
+                      angle: (1 - t) * -0.1,
+                      alignment: Alignment.bottomLeft,
+                      child: letterText,
+                    ),
+                  ),
+                );
+              }
             }
-          }
-          return Row(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.end,
-            children: letters,
-          );
-        },
+            return Row(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.end,
+              children: letters,
+            );
+          },
+        ),
       ),
     );
   }
@@ -579,42 +588,61 @@ class _StatusRow extends StatelessWidget {
         const _StatusSeparator(),
         _valueLabel('$streak', ' 天连续'),
         const _StatusSeparator(),
-        Tooltip(
-          message: checkInTooltip,
-          waitDuration: const Duration(milliseconds: 350),
-          child: MouseRegion(
-            cursor: checkedToday
-                ? SystemMouseCursors.basic
-                : SystemMouseCursors.click,
-            child: GestureDetector(
-              behavior: HitTestBehavior.opaque,
-              onTap: checkedToday ? null : onCheckIn,
-              child: Padding(
-                padding: const EdgeInsets.symmetric(vertical: 2),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Container(
-                      width: 6,
-                      height: 6,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: checkedToday ? AppColors.green : AppColors.muted,
-                      ),
+        Semantics(
+          button: !checkedToday,
+          label: checkedToday ? '今天已打卡' : '点我打卡',
+          hint: checkInTooltip,
+          child: Tooltip(
+            message: checkInTooltip,
+            waitDuration: const Duration(milliseconds: 350),
+            child: Material(
+              color: checkedToday
+                  ? Colors.white.withValues(alpha: 0.45)
+                  : Colors.white.withValues(alpha: 0.72),
+              borderRadius: BorderRadius.circular(20),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(20),
+                hoverColor: Colors.white.withValues(alpha: 0.92),
+                onTap: checkedToday ? null : onCheckIn,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(
+                      color: checkedToday
+                          ? AppColors.green.withValues(alpha: 0.35)
+                          : AppColors.borderStrong,
                     ),
-                    const SizedBox(width: 6),
-                    Text(
-                      checkedToday ? '今天已打卡' : '点我打卡',
-                      style: TextStyle(
-                        fontSize: 12,
-                        height: 1.3,
-                        fontWeight: FontWeight.w600,
-                        color: checkedToday
-                            ? AppColors.greenDeep
-                            : AppColors.inkSoft,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color:
+                              checkedToday ? AppColors.green : AppColors.muted,
+                        ),
                       ),
-                    ),
-                  ],
+                      const SizedBox(width: 6),
+                      Text(
+                        checkedToday ? '今天已打卡' : '点我打卡',
+                        style: TextStyle(
+                          fontSize: 12,
+                          height: 1.3,
+                          fontWeight: FontWeight.w600,
+                          color: checkedToday
+                              ? AppColors.greenDeep
+                              : AppColors.ink,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -746,29 +774,38 @@ class _Mascot extends StatelessWidget {
           clipBehavior: Clip.none,
           children: [
             Positioned.fill(
-              child: MouseRegion(
-                cursor: SystemMouseCursors.click,
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onTap,
-                  child: AnimatedBuilder(
-                    animation: float,
-                    builder: (context, child) {
-                      final value = float.value;
-                      final lift = motion ? math.sin(value * math.pi) * 4 : 0.0;
-                      final angle = motion ? (value - 0.5) * 0.02 : 0.0;
-                      return Transform(
-                        alignment: Alignment.bottomCenter,
-                        transform: Matrix4.translationValues(0, -lift, 0)
-                          ..rotateZ(angle),
-                        child: child,
-                      );
-                    },
-                    child: Image.asset(
-                      asset,
-                      fit: BoxFit.contain,
-                      filterQuality: FilterQuality.medium,
-                      isAntiAlias: true,
+              child: Semantics(
+                button: true,
+                label: '学习吉祥物，点击查看今日小鼓励',
+                child: Material(
+                  type: MaterialType.transparency,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(18),
+                    hoverColor: Colors.transparent,
+                    splashColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
+                    onTap: onTap,
+                    child: AnimatedBuilder(
+                      animation: float,
+                      builder: (context, child) {
+                        final value = float.value;
+                        final lift =
+                            motion ? math.sin(value * math.pi) * 4 : 0.0;
+                        final angle = motion ? (value - 0.5) * 0.02 : 0.0;
+                        return Transform(
+                          alignment: Alignment.bottomCenter,
+                          transform: Matrix4.translationValues(0, -lift, 0)
+                            ..rotateZ(angle),
+                          child: child,
+                        );
+                      },
+                      child: Image.asset(
+                        asset,
+                        fit: BoxFit.contain,
+                        filterQuality: FilterQuality.medium,
+                        isAntiAlias: true,
+                        excludeFromSemantics: true,
+                      ),
                     ),
                   ),
                 ),
@@ -779,30 +816,33 @@ class _Mascot extends StatelessWidget {
                 // 按右边缘贴住人物，避免不同文案长度导致气泡忽远忽近。
                 right: constraints.maxWidth + 8,
                 top: 34,
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 158),
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 8,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFFDFBF5),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.cardBorder),
-                    boxShadow: const [
-                      BoxShadow(
-                        color: Color(0x14000000),
-                        blurRadius: 10,
-                        offset: Offset(0, 4),
+                child: Semantics(
+                  liveRegion: true,
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 158),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: const Color(0xFFFDFBF5),
+                      borderRadius: BorderRadius.circular(10),
+                      border: Border.all(color: AppColors.cardBorder),
+                      boxShadow: const [
+                        BoxShadow(
+                          color: Color(0x14000000),
+                          blurRadius: 10,
+                          offset: Offset(0, 4),
+                        ),
+                      ],
+                    ),
+                    child: Text(
+                      bubble!,
+                      style: const TextStyle(
+                        fontSize: 12,
+                        height: 1.4,
+                        color: AppColors.ink,
                       ),
-                    ],
-                  ),
-                  child: Text(
-                    bubble!,
-                    style: const TextStyle(
-                      fontSize: 12,
-                      height: 1.4,
-                      color: AppColors.ink,
                     ),
                   ),
                 ),

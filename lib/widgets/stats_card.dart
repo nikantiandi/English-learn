@@ -148,12 +148,15 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Text(
-                        '学习记录',
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                      Semantics(
+                        header: true,
+                        child: const Text(
+                          '学习记录',
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -406,31 +409,65 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              const Text(
-                '阅读趋势',
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: const Text(
+                      '阅读趋势',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  ChoiceChip(
+                    key: const ValueKey('reading-trend-minutes'),
+                    label: const Text('时长'),
+                    selected: _metric == _ReadingTrendMetric.minutes,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) =>
+                        setState(() => _metric = _ReadingTrendMetric.minutes),
+                  ),
+                  const SizedBox(width: 5),
+                  ChoiceChip(
+                    key: const ValueKey('reading-trend-words'),
+                    label: const Text('词数'),
+                    selected: _metric == _ReadingTrendMetric.words,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) =>
+                        setState(() => _metric = _ReadingTrendMetric.words),
+                  ),
+                ],
               ),
-              const Spacer(),
-              ChoiceChip(
-                key: const ValueKey('reading-trend-7'),
-                label: const Text('近 7 天'),
-                selected: _range == 7,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _range = 7),
-              ),
-              const SizedBox(width: 5),
-              ChoiceChip(
-                key: const ValueKey('reading-trend-30'),
-                label: const Text('近 30 天'),
-                selected: _range == 30,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) => setState(() => _range = 30),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  ChoiceChip(
+                    key: const ValueKey('reading-trend-7'),
+                    label: const Text('近 7 天'),
+                    selected: _range == 7,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _range = 7),
+                  ),
+                  const SizedBox(width: 5),
+                  ChoiceChip(
+                    key: const ValueKey('reading-trend-30'),
+                    label: const Text('近 30 天'),
+                    selected: _range == 30,
+                    visualDensity: VisualDensity.compact,
+                    onSelected: (_) => setState(() => _range = 30),
+                  ),
+                ],
               ),
             ],
           ),
@@ -443,43 +480,23 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
                 '今日 ${_formatDuration(today.activeSeconds)} · ${today.wordsRead} 词',
                 key: const ValueKey('reading-trend-today'),
                 style: const TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
                   color: AppColors.inkSoft,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
               Text(
                 '近 $_range 天 ${_formatDuration(totalSeconds)} · $totalWords 词',
                 key: const ValueKey('reading-trend-total'),
                 style: const TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 11,
                   color: AppColors.inkSoft,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              ChoiceChip(
-                key: const ValueKey('reading-trend-minutes'),
-                label: const Text('时长'),
-                selected: _metric == _ReadingTrendMetric.minutes,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) =>
-                    setState(() => _metric = _ReadingTrendMetric.minutes),
-              ),
-              const SizedBox(width: 5),
-              ChoiceChip(
-                key: const ValueKey('reading-trend-words'),
-                label: const Text('词数'),
-                selected: _metric == _ReadingTrendMetric.words,
-                visualDensity: VisualDensity.compact,
-                onSelected: (_) =>
-                    setState(() => _metric = _ReadingTrendMetric.words),
-              ),
-            ],
-          ),
-          const SizedBox(height: 4),
+          const SizedBox(height: 8),
           SizedBox(
             key: ValueKey('reading-trend-chart-${_metric.name}'),
             height: 58,
@@ -688,9 +705,10 @@ class _MonthStepper extends StatelessWidget {
             key: const ValueKey('calendar-month-label'),
             textAlign: TextAlign.center,
             style: const TextStyle(
-              fontSize: 11,
+              fontSize: 11.5,
               fontWeight: FontWeight.w500,
               color: AppColors.inkSoft,
+              fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
         ),
@@ -719,15 +737,24 @@ class _MonthArrow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkResponse(
-        onTap: onTap,
-        radius: 14,
-        child: SizedBox(
-          width: 24,
-          height: 26,
-          child: Icon(icon, size: 16, color: AppColors.muted),
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(6),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: AppColors.hover,
+            onTap: onTap,
+            child: SizedBox(
+              width: 24,
+              height: 26,
+              child: Icon(icon, size: 16, color: AppColors.inkSoft),
+            ),
+          ),
         ),
       ),
     );

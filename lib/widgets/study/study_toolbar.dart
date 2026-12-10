@@ -43,39 +43,58 @@ class StudyToolbar extends StatelessWidget {
         borderRadius: BorderRadius.circular(11),
         border: Border.all(color: AppColors.cardBorder),
       ),
-      child: Row(
-        children: [
-          _modeSwitch(),
-          const SizedBox(width: 8),
-          _speedChip(),
-          const Spacer(),
-          StudyToolbarToggleChip(
-            key: const ValueKey('study-word-lookup'),
-            icon: Icons.translate_rounded,
-            label: '实时查词',
-            active: wordLookupEnabled,
-            tooltip: '悬停或点击英文单词实时查看释义 (D)',
-            onTap: onToggleWordLookup,
-          ),
-          const SizedBox(width: 6),
-          StudyToolbarToggleChip(
-            key: const ValueKey('study-sentence-pause'),
-            icon: Icons.pause_circle_outline,
-            label: '逐句停顿',
-            active: sentenceBySentence,
-            tooltip: '每播完一句自动暂停，按空格接下一句 (P)',
-            onTap: onToggleSentenceBySentence,
-          ),
-          const SizedBox(width: 6),
-          StudyToolbarToggleChip(
-            key: const ValueKey('study-auto-follow'),
-            icon: autoFollow ? Icons.my_location : Icons.location_disabled,
-            label: '自动跟随',
-            active: autoFollow,
-            tooltip: '播放或切句时自动滚动居中当前句 (F)',
-            onTap: onToggleAutoFollow,
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final controls = Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              StudyToolbarToggleChip(
+                key: const ValueKey('study-word-lookup'),
+                icon: Icons.translate_rounded,
+                label: '实时查词',
+                active: wordLookupEnabled,
+                tooltip: '悬停或点击英文单词实时查看释义 (D)',
+                onTap: onToggleWordLookup,
+              ),
+              StudyToolbarToggleChip(
+                key: const ValueKey('study-sentence-pause'),
+                icon: Icons.pause_circle_outline,
+                label: '逐句停顿',
+                active: sentenceBySentence,
+                tooltip: '每播完一句自动暂停，按空格接下一句 (P)',
+                onTap: onToggleSentenceBySentence,
+              ),
+              StudyToolbarToggleChip(
+                key: const ValueKey('study-auto-follow'),
+                icon: autoFollow ? Icons.my_location : Icons.location_disabled,
+                label: '自动跟随',
+                active: autoFollow,
+                tooltip: '播放或切句时自动滚动居中当前句 (F)',
+                onTap: onToggleAutoFollow,
+              ),
+            ],
+          );
+
+          return Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            alignment: WrapAlignment.spaceBetween,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _modeSwitch(),
+                  const SizedBox(width: 8),
+                  _speedChip(),
+                ],
+              ),
+              controls,
+            ],
+          );
+        },
       ),
     );
   }
@@ -101,21 +120,32 @@ class StudyToolbar extends StatelessWidget {
 
   Widget _modeButton(String label, StudyMode mode) {
     final selected = this.mode == mode;
-    return InkWell(
-      borderRadius: BorderRadius.circular(6),
-      onTap: () => onModeChanged(mode),
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.accent : Colors.transparent,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '字幕模式：$label',
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(6),
+        child: InkWell(
           borderRadius: BorderRadius.circular(6),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11,
-            color: selected ? Colors.white : AppColors.inkSoft,
+          hoverColor: AppColors.hover,
+          onTap: () => onModeChanged(mode),
+          child: AnimatedContainer(
+            duration: const Duration(milliseconds: 140),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            decoration: BoxDecoration(
+              color: selected ? AppColors.accent : Colors.transparent,
+              borderRadius: BorderRadius.circular(6),
+            ),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? Colors.white : AppColors.inkSoft,
+              ),
+            ),
           ),
         ),
       ),

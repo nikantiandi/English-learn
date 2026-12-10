@@ -482,7 +482,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               ),
               const Spacer(),
               IconButton(
-                tooltip: '标记疑问',
+                tooltip: ans?.isFlagged == true ? '取消疑问标记' : '标记疑问',
                 onPressed: () => controller.toggleFlag(qKey, slice.unit.unitId),
                 icon: Icon(
                   ans?.isFlagged == true ? Icons.flag : Icons.outlined_flag,
@@ -510,7 +510,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             Padding(
               padding: const EdgeInsets.only(bottom: 4),
               child: Text(
-                '[${opt.label}] ${opt.text}',
+                '${opt.label == q.correctOption ? '✓ ' : (opt.label == selected && !isCorrect) ? '✗ ' : '  '}[${opt.label}] ${opt.text}',
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: opt.label == q.correctOption
@@ -640,6 +640,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               ),
               const Spacer(),
               IconButton(
+                tooltip: '减少 0.5 分',
                 onPressed: () => controller.setManualSubjectiveScore(
                   qKey,
                   slice.unit.unitId,
@@ -655,9 +656,11 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
                   color: AppColors.greenDeep,
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
               IconButton(
+                tooltip: '增加 0.5 分',
                 onPressed: () => controller.setManualSubjectiveScore(
                   qKey,
                   slice.unit.unitId,

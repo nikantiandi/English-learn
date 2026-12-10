@@ -75,26 +75,30 @@ class _ShellScreenState extends State<ShellScreen> {
           Expanded(
             child: Row(
               children: [
-                const RepaintBoundary(child: Sidebar()),
+                FocusTraversalGroup(
+                  child: const RepaintBoundary(child: Sidebar()),
+                ),
                 Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),
-                    child: RepaintBoundary(
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: AppColors.panel,
-                          borderRadius: BorderRadius.circular(18),
-                          border: Border.all(color: AppColors.border),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x06000000),
-                              blurRadius: 14,
-                              offset: Offset(0, 4),
-                            ),
-                          ],
+                  child: FocusTraversalGroup(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),
+                      child: RepaintBoundary(
+                        child: Container(
+                          decoration: BoxDecoration(
+                            color: AppColors.panel,
+                            borderRadius: BorderRadius.circular(18),
+                            border: Border.all(color: AppColors.border),
+                            boxShadow: const [
+                              BoxShadow(
+                                color: Color(0x06000000),
+                                blurRadius: 14,
+                                offset: Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          clipBehavior: Clip.antiAlias,
+                          child: const _ShellContent(),
                         ),
-                        clipBehavior: Clip.antiAlias,
-                        child: const _ShellContent(),
                       ),
                     ),
                   ),

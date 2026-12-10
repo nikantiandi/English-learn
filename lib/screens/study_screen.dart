@@ -1578,6 +1578,13 @@ class _StudyScreenState extends State<StudyScreen> {
     return focusContext.findAncestorWidgetOfExactType<EditableText>() != null;
   }
 
+  bool get _hasSliderFocus {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is Slider ||
+        focusContext.findAncestorWidgetOfExactType<Slider>() != null;
+  }
+
   bool _onHardwareKey(KeyEvent event) {
     if (_disposed || !mounted || event is! KeyDownEvent) return false;
     if (_app.view != AppView.study) return false;
@@ -1590,6 +1597,11 @@ class _StudyScreenState extends State<StudyScreen> {
     }
 
     final key = event.logicalKey;
+    if (_hasSliderFocus &&
+        (key == LogicalKeyboardKey.arrowLeft ||
+            key == LogicalKeyboardKey.arrowRight)) {
+      return false;
+    }
     if (key == LogicalKeyboardKey.space) {
       _togglePlay();
       return true;
@@ -1770,37 +1782,40 @@ class _StudyScreenState extends State<StudyScreen> {
   }
 
   Widget _audioBanner() {
-    return Container(
-      margin: const EdgeInsets.fromLTRB(8, 4, 8, 2),
-      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-      decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
-        borderRadius: BorderRadius.circular(10),
-      ),
-      child: Row(
-        children: [
-          const Icon(Icons.error_outline, size: 14, color: AppColors.danger),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Text(
-              _audioError!,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
-            ),
-          ),
-          if (_episode?.audioPath != null)
-            TextButton.icon(
-              key: const ValueKey('study-audio-retry'),
-              onPressed: _retryAudio,
-              icon: const Icon(Icons.refresh, size: 14),
-              label: const Text('重试'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.danger,
-                minimumSize: const Size(0, 28),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                textStyle: const TextStyle(fontSize: 11),
+    return Semantics(
+      liveRegion: true,
+      child: Container(
+        margin: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        decoration: BoxDecoration(
+          color: AppColors.dangerSoft,
+          borderRadius: BorderRadius.circular(10),
+        ),
+        child: Row(
+          children: [
+            const Icon(Icons.error_outline, size: 14, color: AppColors.danger),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                _audioError!,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
               ),
             ),
-        ],
+            if (_episode?.audioPath != null)
+              TextButton.icon(
+                key: const ValueKey('study-audio-retry'),
+                onPressed: _retryAudio,
+                icon: const Icon(Icons.refresh, size: 14),
+                label: const Text('重试'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.danger,
+                  minimumSize: const Size(0, 28),
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  textStyle: const TextStyle(fontSize: 11),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }

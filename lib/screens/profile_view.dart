@@ -219,7 +219,12 @@ class _ProfileViewState extends State<ProfileView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _profileHeader(),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
+                    const _SectionHeading(
+                      icon: Icons.headphones_outlined,
+                      title: '听力精听',
+                    ),
+                    const SizedBox(height: 8),
                     Row(
                       children: [
                         Expanded(
@@ -287,7 +292,12 @@ class _ProfileViewState extends State<ProfileView> {
                       ),
                     ),
                     if (reading != null) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 18),
+                      const _SectionHeading(
+                        icon: Icons.menu_book_outlined,
+                        title: '文本阅读',
+                      ),
+                      const SizedBox(height: 8),
                       IntrinsicHeight(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -326,7 +336,12 @@ class _ProfileViewState extends State<ProfileView> {
                       ),
                     ],
                     if (practice != null) ...[
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 18),
+                      const _SectionHeading(
+                        icon: Icons.quiz_outlined,
+                        title: '题目练习',
+                      ),
+                      const SizedBox(height: 8),
                       IntrinsicHeight(
                         child: Row(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -364,7 +379,7 @@ class _ProfileViewState extends State<ProfileView> {
                         ),
                       ),
                     ],
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 18),
                     SettingsCard(
                       icon: Icons.folder_open,
                       title: '数据与存储',
@@ -417,7 +432,7 @@ class _ProfileViewState extends State<ProfileView> {
                                 icon: Icons.archive_outlined,
                                 label: _backingUp ? '正在备份…' : '一键备份 (.zip)',
                                 onTap: _backingUp || _restoring
-                                    ? () {}
+                                    ? null
                                     : _exportBackup,
                               ),
                               SoftActionButton(
@@ -425,7 +440,7 @@ class _ProfileViewState extends State<ProfileView> {
                                 icon: Icons.unarchive_outlined,
                                 label: _restoring ? '正在恢复…' : '恢复备份 (.zip)',
                                 onTap: _backingUp || _restoring
-                                    ? () {}
+                                    ? null
                                     : _restoreBackup,
                               ),
                               SoftActionButton(
@@ -588,6 +603,34 @@ class _ProfileViewState extends State<ProfileView> {
   }
 }
 
+class _SectionHeading extends StatelessWidget {
+  const _SectionHeading({required this.icon, required this.title});
+
+  final IconData icon;
+  final String title;
+
+  @override
+  Widget build(BuildContext context) {
+    return Semantics(
+      header: true,
+      child: Row(
+        children: [
+          Icon(icon, size: 14, color: AppColors.greenDeep),
+          const SizedBox(width: 6),
+          Text(
+            title,
+            style: const TextStyle(
+              fontSize: 12.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.inkSoft,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _StatTile extends StatelessWidget {
   const _StatTile({
     required this.icon,
@@ -605,68 +648,77 @@ class _StatTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
-      decoration: BoxDecoration(
-        color: Colors.white,
-        borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
-            children: [
-              Icon(icon, size: 14, color: AppColors.muted),
-              const SizedBox(width: 6),
-              Flexible(
-                child: Text(
-                  label,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: 8),
-          Row(
-            crossAxisAlignment: CrossAxisAlignment.baseline,
-            textBaseline: TextBaseline.alphabetic,
-            children: [
-              Flexible(
-                child: Text(
-                  value,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+    return MergeSemantics(
+      child: Container(
+        padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
+        decoration: BoxDecoration(
+          color: Colors.white,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: AppColors.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, size: 14, color: AppColors.muted),
+                const SizedBox(width: 6),
+                Flexible(
+                  child: Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.muted,
+                    ),
                   ),
                 ),
-              ),
-              if (unit.isNotEmpty) ...[
-                const SizedBox(width: 4),
-                Text(
-                  unit,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
               ],
-            ],
-          ),
-          if (subtitle != null) ...[
-            const SizedBox(height: 4),
-            Text(
-              subtitle!,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(fontSize: 10.5, color: AppColors.muted),
             ),
+            const SizedBox(height: 8),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.baseline,
+              textBaseline: TextBaseline.alphabetic,
+              children: [
+                Flexible(
+                  child: Text(
+                    value,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+                if (unit.isNotEmpty) ...[
+                  const SizedBox(width: 4),
+                  Text(
+                    unit,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 11,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            if (subtitle != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                subtitle!,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(fontSize: 11, color: AppColors.muted),
+              ),
+            ],
           ],
-        ],
+        ),
       ),
     );
   }

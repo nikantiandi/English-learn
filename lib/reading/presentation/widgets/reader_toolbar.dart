@@ -57,20 +57,27 @@ class ReaderToolbar extends StatelessWidget {
             icon: Icon(Icons.arrow_back, size: 19, color: colors.secondary),
           ),
           Expanded(
-            child: Text(
-              title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 13.5,
-                fontWeight: FontWeight.w600,
-                color: colors.text,
+            child: Semantics(
+              header: true,
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.text,
+                ),
               ),
             ),
           ),
           Text(
             '${(percent * 100).round()}%',
-            style: TextStyle(fontSize: 11, color: colors.muted),
+            style: TextStyle(
+              fontSize: 11.5,
+              color: colors.muted,
+              fontFeatures: const [FontFeature.tabularFigures()],
+            ),
           ),
           const SizedBox(width: 6),
           if (hasToc)
@@ -99,12 +106,24 @@ class ReaderToolbar extends StatelessWidget {
           IconButton(
             tooltip: '缩小字号',
             onPressed: settings.fontSize <= 13 ? null : () => onFontChanged(-1),
-            icon: Icon(Icons.text_decrease, size: 18, color: colors.secondary),
+            icon: Icon(
+              Icons.text_decrease,
+              size: 18,
+              color: settings.fontSize <= 13
+                  ? colors.muted.withValues(alpha: 0.45)
+                  : colors.secondary,
+            ),
           ),
           IconButton(
             tooltip: '放大字号',
             onPressed: settings.fontSize >= 24 ? null : () => onFontChanged(1),
-            icon: Icon(Icons.text_increase, size: 18, color: colors.secondary),
+            icon: Icon(
+              Icons.text_increase,
+              size: 18,
+              color: settings.fontSize >= 24
+                  ? colors.muted.withValues(alpha: 0.45)
+                  : colors.secondary,
+            ),
           ),
           PopupMenuButton<double>(
             tooltip: '阅读宽度',
@@ -130,17 +149,21 @@ class ReaderToolbar extends StatelessWidget {
                 ),
             ],
           ),
-
-          IconButton(
-            key: const ValueKey('reading-toggle-bilingual'),
-            tooltip: settings.bilingualMode ? '关闭段落双语' : '开启段落双语',
-            onPressed: onToggleBilingual,
-            icon: Icon(
-              settings.bilingualMode
-                  ? Icons.subtitles
-                  : Icons.subtitles_outlined,
-              size: 18,
-              color: settings.bilingualMode ? colors.accent : colors.secondary,
+          Semantics(
+            toggled: settings.bilingualMode,
+            child: IconButton(
+              key: const ValueKey('reading-toggle-bilingual'),
+              tooltip: settings.bilingualMode ? '关闭段落双语' : '开启段落双语',
+              onPressed: onToggleBilingual,
+              icon: Icon(
+                settings.bilingualMode
+                    ? Icons.subtitles
+                    : Icons.subtitles_outlined,
+                size: 18,
+                color: settings.bilingualMode
+                    ? colors.accent
+                    : colors.secondary,
+              ),
             ),
           ),
           IconButton(
@@ -149,25 +172,31 @@ class ReaderToolbar extends StatelessWidget {
             onPressed: onOpenSettings,
             icon: Icon(Icons.tune, size: 18, color: colors.secondary),
           ),
-          IconButton(
-            tooltip: settings.lookupEnabled ? '关闭点词查词' : '开启点词查词',
-            onPressed: onToggleLookup,
-            icon: Icon(
-              settings.lookupEnabled
-                  ? Icons.translate_rounded
-                  : Icons.translate_outlined,
-              size: 18,
-              color: settings.lookupEnabled ? colors.accent : colors.muted,
+          Semantics(
+            toggled: settings.lookupEnabled,
+            child: IconButton(
+              tooltip: settings.lookupEnabled ? '关闭点词查词' : '开启点词查词',
+              onPressed: onToggleLookup,
+              icon: Icon(
+                settings.lookupEnabled
+                    ? Icons.translate_rounded
+                    : Icons.translate_outlined,
+                size: 18,
+                color: settings.lookupEnabled ? colors.accent : colors.muted,
+              ),
             ),
           ),
-          IconButton(
-            key: const ValueKey('reading-toggle-tools'),
-            tooltip: '本篇笔记与生词',
-            onPressed: onToggleNotes,
-            icon: Icon(
-              showTools ? Icons.sticky_note_2 : Icons.sticky_note_2_outlined,
-              size: 18,
-              color: showTools ? colors.accent : colors.secondary,
+          Semantics(
+            toggled: showTools,
+            child: IconButton(
+              key: const ValueKey('reading-toggle-tools'),
+              tooltip: '本篇笔记与生词',
+              onPressed: onToggleNotes,
+              icon: Icon(
+                showTools ? Icons.sticky_note_2 : Icons.sticky_note_2_outlined,
+                size: 18,
+                color: showTools ? colors.accent : colors.secondary,
+              ),
             ),
           ),
         ],

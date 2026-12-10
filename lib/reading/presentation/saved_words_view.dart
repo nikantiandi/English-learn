@@ -123,10 +123,20 @@ class _SavedWordsViewState extends State<SavedWordsView> {
             TextField(
               controller: _searchController,
               onChanged: (_) => setState(() {}),
-              decoration: const InputDecoration(
+              decoration: InputDecoration(
                 hintText: '搜索单词、释义、原句、笔记或文章',
-                prefixIcon: Icon(Icons.search, size: 18),
-                border: OutlineInputBorder(),
+                prefixIcon: const Icon(Icons.search, size: 18),
+                suffixIcon: _searchController.text.isNotEmpty
+                    ? IconButton(
+                        tooltip: '清除搜索',
+                        onPressed: () {
+                          _searchController.clear();
+                          setState(() {});
+                        },
+                        icon: const Icon(Icons.close, size: 16),
+                      )
+                    : null,
+                border: const OutlineInputBorder(),
                 isDense: true,
               ),
             ),

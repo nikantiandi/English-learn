@@ -12,9 +12,9 @@ Future<void> showHelpDialog(BuildContext context) {
         elevation: 12,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 500),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(22, 18, 22, 14),
+          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -27,23 +27,34 @@ Future<void> showHelpDialog(BuildContext context) {
                       color: AppColors.greenDeep,
                     ),
                     const SizedBox(width: 7),
-                    const Text(
-                      '怎么用',
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+                    Semantics(
+                      header: true,
+                      child: const Text(
+                        '怎么用',
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
                     ),
                     const Spacer(),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(6),
-                      onTap: () => Navigator.of(dialogContext).pop(),
-                      child: const Padding(
-                        padding: EdgeInsets.all(4),
-                        child: Icon(
-                          Icons.close,
-                          size: 16,
-                          color: AppColors.muted,
+                    IconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(dialogContext).pop(),
+                      icon: const Icon(
+                        Icons.close,
+                        size: 16,
+                        color: AppColors.muted,
+                      ),
+                      constraints: const BoxConstraints.tightFor(
+                        width: 30,
+                        height: 30,
+                      ),
+                      padding: EdgeInsets.zero,
+                      style: IconButton.styleFrom(
+                        hoverColor: AppColors.hover,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(7),
                         ),
                       ),
                     ),

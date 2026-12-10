@@ -35,16 +35,20 @@ Future<void> showPracticeAnswerSheet({
                       color: AppColors.greenDeep,
                     ),
                     const SizedBox(width: 8),
-                    const Text(
-                      '答题卡',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                    Semantics(
+                      header: true,
+                      child: const Text(
+                        '答题卡',
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
                       ),
                     ),
                     const Spacer(),
                     IconButton(
+                      tooltip: '关闭',
                       onPressed: () => Navigator.of(dialogContext).pop(),
                       icon: const Icon(Icons.close, size: 18),
                     ),
@@ -167,36 +171,65 @@ class _QuestionCell extends StatelessWidget {
       border = AppColors.green;
     }
 
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        width: 44,
-        height: 36,
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: bg,
+    final stateLabel = isSubmitted && isCorrect != null
+        ? (isCorrect ? '正确' : '错误')
+        : answered
+        ? '已作答'
+        : '未作答';
+    final semanticLabel = '第 $number 题，$stateLabel${flagged ? '，已标记疑问' : ''}';
+
+    return Semantics(
+      button: true,
+      label: semanticLabel,
+      excludeSemantics: true,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          onTap: onTap,
           borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: border),
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Text(
-              '$number',
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: fg,
+          child: Container(
+            width: 46,
+            height: 40,
+            alignment: Alignment.center,
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(
+                color: border,
+                width: answered || (isSubmitted && isCorrect != null) ? 1.4 : 1,
               ),
             ),
-            if (flagged)
-              const Positioned(
-                right: 4,
-                top: 3,
-                child: Icon(Icons.flag, size: 10, color: Color(0xFFB56A1E)),
-              ),
-          ],
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Text(
+                  '$number',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: fg,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+                if (isSubmitted && isCorrect != null)
+                  Positioned(
+                    left: 4,
+                    top: 3,
+                    child: Icon(
+                      isCorrect ? Icons.check : Icons.close,
+                      size: 10,
+                      color: fg,
+                    ),
+                  ),
+                if (flagged)
+                  const Positioned(
+                    right: 4,
+                    top: 3,
+                    child: Icon(Icons.flag, size: 10, color: Color(0xFFB56A1E)),
+                  ),
+              ],
+            ),
+          ),
         ),
       ),
     );

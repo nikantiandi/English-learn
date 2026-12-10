@@ -74,9 +74,10 @@ class StudyPlayerDock extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   color: AppColors.inkSoft,
                   fontFamily: 'Consolas',
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -93,9 +94,10 @@ class StudyPlayerDock extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 style: const TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   color: AppColors.muted,
                   fontFamily: 'Consolas',
+                  fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -137,21 +139,31 @@ class StudyPlayerDock extends StatelessWidget {
     return ValueListenableBuilder<bool>(
       valueListenable: playing,
       builder: (context, playing, _) {
-        return Tooltip(
-          message: playing ? '暂停 (空格)' : '播放 (空格)',
-          child: Material(
-            color: !hasAudio ? const Color(0xFFC9CCBE) : AppColors.accent,
-            shape: const CircleBorder(),
-            child: InkWell(
-              customBorder: const CircleBorder(),
-              onTap: onTogglePlay,
-              child: SizedBox(
-                width: 38,
-                height: 38,
-                child: Icon(
-                  playing ? Icons.pause : Icons.play_arrow,
-                  size: 20,
-                  color: Colors.white,
+        final label = !hasAudio
+            ? '当前无音频'
+            : playing
+            ? '暂停 (空格)'
+            : '播放 (空格)';
+        return Semantics(
+          button: true,
+          enabled: hasAudio,
+          label: label,
+          child: Tooltip(
+            message: label,
+            child: Material(
+              color: !hasAudio ? AppColors.borderStrong : AppColors.accent,
+              shape: const CircleBorder(),
+              child: InkWell(
+                customBorder: const CircleBorder(),
+                onTap: onTogglePlay,
+                child: SizedBox(
+                  width: 38,
+                  height: 38,
+                  child: Icon(
+                    playing ? Icons.pause : Icons.play_arrow,
+                    size: 20,
+                    color: !hasAudio ? AppColors.inkSoft : Colors.white,
+                  ),
                 ),
               ),
             ),
@@ -162,36 +174,41 @@ class StudyPlayerDock extends StatelessWidget {
   }
 
   Widget _progressSlider() {
-    return SizedBox(
-      height: 32,
-      child: ValueListenableBuilder<bool>(
-        valueListenable: ready,
-        builder: (context, ready, _) {
-          return ValueListenableBuilder<Duration>(
-            valueListenable: position,
-            builder: (context, position, _) {
-              return ValueListenableBuilder<Duration>(
-                valueListenable: duration,
-                builder: (_, duration, _) {
-                  final maxMs = duration.inMilliseconds > 0
-                      ? duration.inMilliseconds.toDouble()
-                      : 1.0;
-                  final value = position.inMilliseconds
-                      .clamp(0, maxMs.round())
-                      .toDouble();
-                  return Slider(
-                    min: 0,
-                    max: maxMs,
-                    value: value,
-                    onChangeStart: ready ? (_) => onSeekStart() : null,
-                    onChanged: ready ? onPositionChanged : null,
-                    onChangeEnd: ready ? onSeekEnd : null,
-                  );
-                },
-              );
-            },
-          );
-        },
+    return Semantics(
+      label: '播放进度条',
+      child: SizedBox(
+        height: 32,
+        child: ValueListenableBuilder<bool>(
+          valueListenable: ready,
+          builder: (context, ready, _) {
+            return ValueListenableBuilder<Duration>(
+              valueListenable: position,
+              builder: (context, position, _) {
+                return ValueListenableBuilder<Duration>(
+                  valueListenable: duration,
+                  builder: (_, duration, _) {
+                    final maxMs = duration.inMilliseconds > 0
+                        ? duration.inMilliseconds.toDouble()
+                        : 1.0;
+                    final value = position.inMilliseconds
+                        .clamp(0, maxMs.round())
+                        .toDouble();
+                    return Slider(
+                      min: 0,
+                      max: maxMs,
+                      value: value,
+                      semanticFormatterCallback: (ms) =>
+                          formatClock(Duration(milliseconds: ms.round())),
+                      onChangeStart: ready ? (_) => onSeekStart() : null,
+                      onChanged: ready ? onPositionChanged : null,
+                      onChangeEnd: ready ? onSeekEnd : null,
+                    );
+                  },
+                );
+              },
+            );
+          },
+        ),
       ),
     );
   }
@@ -201,20 +218,32 @@ class StudyPlayerDock extends StatelessWidget {
       valueListenable: active,
       builder: (context, active, _) {
         final label = total == 0 ? '0 / 0 句' : '第 ${active + 1} / $total 句';
-        return Tooltip(
-          message: '点击定位到当前句',
-          child: InkWell(
-            borderRadius: BorderRadius.circular(6),
-            hoverColor: AppColors.hover,
-            onTap: total > 0 ? onCurrentSentence : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-              child: Text(
-                label,
-                style: const TextStyle(
-                  fontSize: 11,
-                  color: AppColors.inkSoft,
-                  fontWeight: FontWeight.w500,
+        return Semantics(
+          button: total > 0,
+          label: '$label，点击定位到当前句',
+          child: Tooltip(
+            message: '点击定位到当前句',
+            child: Material(
+              color: Colors.transparent,
+              borderRadius: BorderRadius.circular(6),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(6),
+                hoverColor: AppColors.hover,
+                onTap: total > 0 ? onCurrentSentence : null,
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 4,
+                  ),
+                  child: Text(
+                    label,
+                    style: const TextStyle(
+                      fontSize: 11.5,
+                      color: AppColors.inkSoft,
+                      fontWeight: FontWeight.w500,
+                      fontFeatures: [FontFeature.tabularFigures()],
+                    ),
+                  ),
                 ),
               ),
             ),

@@ -136,10 +136,13 @@ class _ReadingHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       height: 56,
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+      ),
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 10, 8),
+        padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
         child: Row(
           children: [
             Container(
@@ -183,49 +186,64 @@ class _ReadingHeader extends StatelessWidget {
               ),
             ),
             const Spacer(),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF9F9EF),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(
-                    switch (tab) {
-                      0 => Icons.menu_book_outlined,
-                      1 => Icons.rss_feed,
-                      2 => Icons.link,
-                      _ => Icons.bookmark_border,
-                    },
-                    size: 14,
-                    color: AppColors.inkSoft,
+            Flexible(
+              child: Semantics(
+                header: true,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 7,
                   ),
-                  const SizedBox(width: 7),
-                  Text(
-                    switch (tab) {
-                      0 => '文本阅读 · 文章库',
-                      1 => '文本阅读 · 文章发现',
-                      2 => '文本阅读 · 在线导入',
-                      _ => '文本阅读 · 积累本',
-                    },
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.inkSoft,
-                    ),
+                  decoration: BoxDecoration(
+                    color: const Color(0xFFF9F9EF),
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: AppColors.border),
                   ),
-                  const SizedBox(width: 7),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: AppColors.green,
-                      shape: BoxShape.circle,
-                    ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        switch (tab) {
+                          0 => Icons.menu_book_outlined,
+                          1 => Icons.rss_feed,
+                          2 => Icons.link,
+                          _ => Icons.bookmark_border,
+                        },
+                        size: 14,
+                        color: AppColors.inkSoft,
+                      ),
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          switch (tab) {
+                            0 => '文本阅读 · 文章库',
+                            1 => '文本阅读 · 文章发现',
+                            2 => '文本阅读 · 在线导入',
+                            _ => '文本阅读 · 积累本',
+                          },
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.inkSoft,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      ExcludeSemantics(
+                        child: Container(
+                          width: 6,
+                          height: 6,
+                          decoration: const BoxDecoration(
+                            color: AppColors.green,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             const SizedBox(width: 8),
@@ -255,20 +273,28 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? Colors.white : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? AppColors.ink : AppColors.inkSoft,
+        elevation: selected ? 0.5 : 0,
+        shadowColor: const Color(0x18000000),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          hoverColor: AppColors.hover,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.ink : AppColors.inkSoft,
+              ),
             ),
           ),
         ),
@@ -326,53 +352,35 @@ class _ImportTabBody extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    '导入新的阅读材料',
-                    style: TextStyle(
-                      fontSize: 24,
-                      height: 1.3,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.8,
-                      color: AppColors.ink,
+                  Semantics(
+                    header: true,
+                    child: const Text(
+                      '导入新的阅读材料',
+                      style: TextStyle(
+                        fontSize: 24,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),
                   const Text(
-                    '支持粘贴文章链接、直接粘贴英文正文，或导入本地 TXT / Markdown。网页正文会在本机提取并保存。',
+                    '支持粘贴文章链接、直接粘贴英文正文，或导入本地 TXT / Markdown / EPUB / PDF。网页正文会在本机提取并保存。',
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.7,
                       color: AppColors.inkSoft,
                     ),
                   ),
-                  const SizedBox(height: 22),
+                  const SizedBox(height: 20),
                   const _FlowGuide(),
-                  const SizedBox(height: 18),
-                  const Center(
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.keyboard_arrow_down,
-                          size: 14,
-                          color: AppColors.muted,
-                        ),
-                        SizedBox(width: 4),
-                        Text(
-                          '在下方粘贴链接或选择本地文件，然后点「开始导入」',
-                          style: TextStyle(
-                            fontSize: 11,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 16),
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 12,
-                      vertical: 9,
+                      vertical: 8,
                     ),
                     decoration: BoxDecoration(
                       color: AppColors.panelTint,
@@ -383,13 +391,13 @@ class _ImportTabBody extends StatelessWidget {
                       children: [
                         Icon(
                           Icons.keyboard,
-                          size: 16,
+                          size: 15,
                           color: AppColors.greenDeep,
                         ),
                         SizedBox(width: 8),
                         Expanded(
                           child: Text(
-                            'Windows：Ctrl+V 粘贴链接或正文；本地 TXT / Markdown / EPUB / PDF 请点「+」选择。',
+                            '按 Ctrl+V 粘贴链接或英文正文，或点左下角「+」导入本地文档，然后点击「开始导入」。',
                             style: TextStyle(
                               fontSize: 11.5,
                               color: AppColors.inkSoft,

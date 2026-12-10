@@ -244,50 +244,71 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
             ),
           ),
           if (session.attempt.timerMode != TimerMode.none)
-            InkWell(
-              onTap: controller.toggleTimerPause,
-              borderRadius: BorderRadius.circular(8),
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                decoration: BoxDecoration(
-                  color: Colors.white,
+            Semantics(
+              button: true,
+              label: session.timerPaused ? '计时已暂停，点击继续计时' : '计时中，点击暂停计时',
+              child: Tooltip(
+                message: session.timerPaused ? '点击继续计时' : '点击暂停计时',
+                child: Material(
+                  color: session.timerPaused
+                      ? AppColors.highlight
+                      : Colors.white,
                   borderRadius: BorderRadius.circular(8),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Icon(
-                      session.timerPaused
-                          ? Icons.play_arrow_outlined
-                          : Icons.timer_outlined,
-                      size: 14,
-                      color: AppColors.greenDeep,
-                    ),
-                    const SizedBox(width: 5),
-                    ValueListenableBuilder<int>(
-                      valueListenable: controller.sessionElapsedSeconds,
-                      builder: (context, elapsed, _) {
-                        final limit = session.attempt.timeLimitSeconds;
-                        final displaySeconds =
-                            session.attempt.timerMode == TimerMode.countdown &&
-                                limit != null
-                            ? (limit - elapsed).clamp(0, limit)
-                            : elapsed;
-                        return Text(
-                          formatClock(Duration(seconds: displaySeconds)),
-                          style: const TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                  child: InkWell(
+                    onTap: controller.toggleTimerPause,
+                    borderRadius: BorderRadius.circular(8),
+                    hoverColor: AppColors.hover,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(
+                          color: session.timerPaused
+                              ? const Color(0xFFD6B17C)
+                              : AppColors.border,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            session.timerPaused
+                                ? Icons.play_arrow_outlined
+                                : Icons.timer_outlined,
+                            size: 14,
+                            color: session.timerPaused
+                                ? const Color(0xFF8C5A12)
+                                : AppColors.greenDeep,
                           ),
-                        );
-                      },
+                          const SizedBox(width: 5),
+                          ValueListenableBuilder<int>(
+                            valueListenable: controller.sessionElapsedSeconds,
+                            builder: (context, elapsed, _) {
+                              final limit = session.attempt.timeLimitSeconds;
+                              final displaySeconds =
+                                  session.attempt.timerMode ==
+                                          TimerMode.countdown &&
+                                      limit != null
+                                  ? (limit - elapsed).clamp(0, limit)
+                                  : elapsed;
+                              return Text(
+                                '${formatClock(Duration(seconds: displaySeconds))}${session.timerPaused ? ' · 已暂停' : ''}',
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.ink,
+                                  fontFeatures: [FontFeature.tabularFigures()],
+                                ),
+                              );
+                            },
+                          ),
+                        ],
+                      ),
                     ),
-                  ],
+                  ),
                 ),
               ),
             ),
@@ -606,16 +627,22 @@ class _FontSizeButton extends StatelessWidget {
         : fontSize < 16.5
         ? 'A'
         : 'A+';
-    return OutlinedButton(
-      onPressed: () => onChanged(next),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.inkSoft,
-        side: const BorderSide(color: AppColors.border),
-        minimumSize: const Size(0, 32),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        textStyle: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w600),
+    return Tooltip(
+      message: '切换文章字号（当前 ${fontSize.toStringAsFixed(1)}）',
+      child: OutlinedButton(
+        onPressed: () => onChanged(next),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.inkSoft,
+          side: const BorderSide(color: AppColors.border),
+          minimumSize: const Size(0, 32),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          textStyle: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        child: Text('字号 $label'),
       ),
-      child: Text('字号 $label'),
     );
   }
 }

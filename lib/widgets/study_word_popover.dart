@@ -271,11 +271,19 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
   }
 
   Color _annotationColor(String? value) {
+    final isDarkTheme =
+        ThemeData.estimateBrightnessForColor(
+          widget.style.color ?? AppColors.ink,
+        ) ==
+        Brightness.light;
+    final alpha = isDarkTheme ? 0.28 : 0.55;
     if (value != null && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
-      return Color(int.parse(value.substring(1), radix: 16))
-          .withValues(alpha: 0.55);
+      return Color(
+        int.parse(value.substring(1), radix: 16),
+      ).withValues(alpha: alpha);
     }
-    return AppColors.highlight.withValues(alpha: 0.75);
+    return (isDarkTheme ? const Color(0xFFF7E6A6) : AppColors.highlight)
+        .withValues(alpha: isDarkTheme ? 0.28 : 0.75);
   }
 
   List<_InlineSegment> _buildInlineSegments() {
@@ -650,9 +658,12 @@ class StudyWordPopover extends StatelessWidget {
               ),
             Divider(height: 1, color: colors.cardBorder),
             Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
-                child: _buildBody(current),
+              child: Semantics(
+                liveRegion: true,
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+                  child: _buildBody(current),
+                ),
               ),
             ),
             if (current != null) ...[
@@ -897,15 +908,22 @@ class _PopoverIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(6),
-        hoverColor: colors.hover,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.all(5),
-          child: Icon(icon, size: 15, color: colors.secondary),
+    return Semantics(
+      button: true,
+      label: tooltip,
+      child: Tooltip(
+        message: tooltip,
+        child: Material(
+          type: MaterialType.transparency,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(6),
+            hoverColor: colors.hover,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.all(6),
+              child: Icon(icon, size: 15, color: colors.secondary),
+            ),
+          ),
         ),
       ),
     );
@@ -980,20 +998,25 @@ class _SaveAction extends StatelessWidget {
       );
     }
 
-    return Material(
-      color: colors.action,
-      borderRadius: BorderRadius.circular(7),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      enabled: !saving,
+      label: saving ? '正在保存到积累本' : '收藏到积累本',
+      child: Material(
+        color: colors.action,
         borderRadius: BorderRadius.circular(7),
-        onTap: saving ? null : onSave,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4.5),
-          child: Text(
-            saving ? '保存中…' : '+ 收藏到积累本',
-            style: TextStyle(
-              fontSize: 11,
-              fontWeight: FontWeight.w500,
-              color: colors.onAction,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          onTap: saving ? null : onSave,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+            child: Text(
+              saving ? '保存中…' : '+ 收藏到积累本',
+              style: TextStyle(
+                fontSize: 11,
+                fontWeight: FontWeight.w500,
+                color: colors.onAction,
+              ),
             ),
           ),
         ),

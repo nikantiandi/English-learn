@@ -73,48 +73,21 @@ class _PracticeHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return SizedBox(
+    return Container(
       height: 56,
-      child: Stack(
+      padding: const EdgeInsets.fromLTRB(24, 8, 16, 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+      ),
+      child: Row(
         children: [
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-              decoration: BoxDecoration(
-                color: const Color(0xFFF9F9EF),
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  const Icon(
-                    Icons.quiz_outlined,
-                    size: 14,
-                    color: AppColors.inkSoft,
-                  ),
-                  const SizedBox(width: 7),
-                  const Text(
-                    '题目练习 · 考研真题',
-                    style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
-                  ),
-                  const SizedBox(width: 7),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: AppColors.green,
-                      shape: BoxShape.circle,
-                    ),
-                  ),
-                ],
-              ),
+          Container(
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: const Color(0xFFF5F4E6),
+              borderRadius: BorderRadius.circular(10),
+              border: Border.all(color: AppColors.border),
             ),
-          ),
-          Positioned(
-            right: 22,
-            top: 0,
-            bottom: 0,
             child: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
@@ -123,25 +96,76 @@ class _PracticeHeader extends StatelessWidget {
                   selected: tab == 0,
                   onTap: () => onTabChanged(0),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 _HeaderTabButton(
                   label: '专项',
                   selected: tab == 1,
                   onTap: () => onTabChanged(1),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 _HeaderTabButton(
                   label: '错题本',
                   selected: tab == 2,
                   onTap: () => onTabChanged(2),
                 ),
-                const SizedBox(width: 4),
+                const SizedBox(width: 2),
                 _HeaderTabButton(
                   label: '记录',
                   selected: tab == 3,
                   onTap: () => onTabChanged(3),
                 ),
               ],
+            ),
+          ),
+          const Spacer(),
+          Flexible(
+            child: Semantics(
+              header: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF9F9EF),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.border),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    const Icon(
+                      Icons.quiz_outlined,
+                      size: 14,
+                      color: AppColors.inkSoft,
+                    ),
+                    const SizedBox(width: 7),
+                    const Flexible(
+                      child: Text(
+                        '题目练习 · 考研真题',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: AppColors.green,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             ),
           ),
         ],
@@ -163,20 +187,32 @@ class _HeaderTabButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return TextButton(
-      onPressed: onTap,
-      style: TextButton.styleFrom(
-        foregroundColor: selected ? AppColors.ink : AppColors.muted,
-        backgroundColor: selected ? AppColors.navActive : Colors.transparent,
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        minimumSize: const Size(0, 32),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        textStyle: TextStyle(
-          fontSize: 12,
-          fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? Colors.white : Colors.transparent,
+        borderRadius: BorderRadius.circular(7),
+        elevation: selected ? 0.5 : 0,
+        shadowColor: const Color(0x18000000),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          hoverColor: AppColors.hover,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.ink : AppColors.inkSoft,
+              ),
+            ),
+          ),
         ),
       ),
-      child: Text(label),
     );
   }
 }

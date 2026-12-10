@@ -61,9 +61,15 @@ class ComposerArea extends StatelessWidget {
         height: phase == TaskPhase.idle ? null : 306,
         child: Stack(
           children: [
-            _Composer(
-              onPickLocalFile: onPickLocalFile,
-              onListEpisodes: onListEpisodes,
+            ExcludeSemantics(
+              excluding: phase != TaskPhase.idle,
+              child: FocusScope(
+                canRequestFocus: phase == TaskPhase.idle,
+                child: _Composer(
+                  onPickLocalFile: onPickLocalFile,
+                  onListEpisodes: onListEpisodes,
+                ),
+              ),
             ),
             if (phase != TaskPhase.idle)
               Positioned.fill(
@@ -96,6 +102,8 @@ class _Composer extends StatefulWidget {
 class _ComposerState extends State<_Composer> {
   final TextEditingController _controller = TextEditingController();
   final TextEditingController _pageController = TextEditingController();
+  final FocusNode _urlFocusNode = FocusNode();
+  bool _urlFocused = false;
   String? _lastAutoPage;
   XFile? _localFile;
   bool _probing = false;
@@ -104,6 +112,13 @@ class _ComposerState extends State<_Composer> {
   void initState() {
     super.initState();
     _controller.addListener(_onTextChanged);
+    _urlFocusNode.addListener(_onUrlFocusChanged);
+  }
+
+  void _onUrlFocusChanged() {
+    if (_urlFocused != _urlFocusNode.hasFocus) {
+      setState(() => _urlFocused = _urlFocusNode.hasFocus);
+    }
   }
 
   void _onTextChanged() {
@@ -130,6 +145,9 @@ class _ComposerState extends State<_Composer> {
 
   @override
   void dispose() {
+    _urlFocusNode
+      ..removeListener(_onUrlFocusChanged)
+      ..dispose();
     _controller
       ..removeListener(_onTextChanged)
       ..dispose();
@@ -373,16 +391,22 @@ class _ComposerState extends State<_Composer> {
   @override
   Widget build(BuildContext context) {
     final local = _localFile;
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFDEDCC4)),
-        boxShadow: const [
+        border: Border.all(
+          color: _urlFocused ? AppColors.greenDeep : const Color(0xFFDEDCC4),
+          width: _urlFocused ? 1.5 : 1,
+        ),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 10,
-            offset: Offset(0, 3),
+            color: _urlFocused
+                ? AppColors.greenDeep.withValues(alpha: 0.1)
+                : const Color(0x0A000000),
+            blurRadius: _urlFocused ? 14 : 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -407,11 +431,14 @@ class _ComposerState extends State<_Composer> {
             ),
           TextField(
             key: const ValueKey('composer-url-field'),
+            focusNode: _urlFocusNode,
             controller: _controller,
             textInputAction: TextInputAction.done,
             style: const TextStyle(fontSize: 14.5, color: AppColors.ink),
             decoration: InputDecoration(
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(vertical: 11),
               hintText: local != null
@@ -455,18 +482,23 @@ class _ComposerState extends State<_Composer> {
   }
 
   Widget _buildFilePicker() {
-    return Tooltip(
-      message: '导入本地音视频',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          key: const ValueKey('composer-pick-file-button'),
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: _pickFile,
-          child: _SquareToolBody(
-            icon: Icons.add,
-            color: _localFile != null ? AppColors.greenDeep : AppColors.inkSoft,
+    return Semantics(
+      button: true,
+      label: '导入本地音视频',
+      child: Tooltip(
+        message: '导入本地音视频',
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            key: const ValueKey('composer-pick-file-button'),
+            borderRadius: BorderRadius.circular(7),
+            hoverColor: AppColors.hover,
+            onTap: _pickFile,
+            child: _SquareToolBody(
+              icon: Icons.add,
+              color:
+                  _localFile != null ? AppColors.greenDeep : AppColors.inkSoft,
+            ),
           ),
         ),
       ),
@@ -520,13 +552,24 @@ class _LocalFileChip extends StatelessWidget {
               ),
             ),
             const SizedBox(width: 4),
-            InkWell(
-              key: const ValueKey('composer-local-file-clear'),
-              borderRadius: BorderRadius.circular(10),
-              onTap: onClear,
-              child: const Padding(
-                padding: EdgeInsets.all(2),
-                child: Icon(Icons.close, size: 13, color: AppColors.inkSoft),
+            Semantics(
+              button: true,
+              label: '移除已选本地文件',
+              child: Tooltip(
+                message: '移除本地文件',
+                child: InkWell(
+                  key: const ValueKey('composer-local-file-clear'),
+                  borderRadius: BorderRadius.circular(10),
+                  onTap: onClear,
+                  child: const Padding(
+                    padding: EdgeInsets.all(2),
+                    child: Icon(
+                      Icons.close,
+                      size: 13,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+                ),
               ),
             ),
           ],
@@ -1395,44 +1438,55 @@ class _GenerateButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: loading ? '正在检测分集…' : '开始生成',
-      child: InkWell(
-        borderRadius: BorderRadius.circular(17),
-        onTap: enabled ? onTap : null,
-        child: Container(
-          height: 34,
-          padding: const EdgeInsets.symmetric(horizontal: 13),
-          decoration: BoxDecoration(
-            color: (enabled || loading)
-                ? AppColors.accent
-                : const Color(0xFFCDCFC1),
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: loading ? '正在检测分集' : '开始生成',
+      child: Tooltip(
+        message: loading ? '正在检测分集…' : '开始生成',
+        child: Material(
+          color: (enabled || loading)
+              ? AppColors.accent
+              : const Color(0xFFCDCFC1),
+          borderRadius: BorderRadius.circular(17),
+          child: InkWell(
             borderRadius: BorderRadius.circular(17),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              if (loading)
-                const SizedBox(
-                  width: 12,
-                  height: 12,
-                  child: CircularProgressIndicator(
-                    strokeWidth: 1.8,
-                    color: Colors.white,
+            onTap: enabled ? onTap : null,
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 13),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  if (loading)
+                    const SizedBox(
+                      width: 12,
+                      height: 12,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: Colors.white,
+                      ),
+                    )
+                  else
+                    const Icon(
+                      Icons.arrow_upward,
+                      size: 14,
+                      color: Colors.white,
+                    ),
+                  const SizedBox(width: 5),
+                  Text(
+                    loading ? '检测分集…' : '开始生成',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: (enabled || loading)
+                          ? Colors.white
+                          : AppColors.inkSoft,
+                    ),
                   ),
-                )
-              else
-                const Icon(Icons.arrow_upward, size: 14, color: Colors.white),
-              const SizedBox(width: 5),
-              Text(
-                loading ? '检测分集…' : '开始生成',
-                style: const TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: Colors.white,
-                ),
+                ],
               ),
-            ],
+            ),
           ),
         ),
       ),

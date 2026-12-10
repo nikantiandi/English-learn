@@ -54,17 +54,28 @@ class StudyHeader extends StatelessWidget {
             if (starredCount > 0) '★ $starredCount 难句',
           ];
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 10, 16, 8),
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+      ),
       child: Row(
         children: [
-          InkWell(
-            borderRadius: BorderRadius.circular(7),
-            hoverColor: AppColors.hover,
-            onTap: onBack,
-            child: const Padding(
-              padding: EdgeInsets.all(7),
-              child: Icon(Icons.arrow_back, size: 17, color: AppColors.inkSoft),
+          IconButton(
+            tooltip: '返回听力工作台 (Esc)',
+            onPressed: onBack,
+            icon: const Icon(
+              Icons.arrow_back,
+              size: 18,
+              color: AppColors.inkSoft,
+            ),
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              hoverColor: AppColors.hover,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
             ),
           ),
           const SizedBox(width: 8),
@@ -72,14 +83,17 @@ class StudyHeader extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  episode.folder,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                Semantics(
+                  header: true,
+                  child: Text(
+                    episode.folder,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -87,7 +101,11 @@ class StudyHeader extends StatelessWidget {
                   metaParts.join(' · '),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: const TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.muted,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
             ),
@@ -118,7 +136,7 @@ class StudyHeader extends StatelessWidget {
                 label: const Text('从头'),
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.inkSoft,
-                  minimumSize: const Size(0, 30),
+                  minimumSize: const Size(0, 32),
                   padding: const EdgeInsets.symmetric(horizontal: 8),
                   textStyle: const TextStyle(fontSize: 11.5),
                 ),
@@ -135,6 +153,14 @@ class StudyHeader extends StatelessWidget {
               size: 18,
               color: AppColors.greenDeep,
             ),
+            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            padding: EdgeInsets.zero,
+            style: IconButton.styleFrom(
+              hoverColor: AppColors.greenSoft,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(8),
+              ),
+            ),
           ),
           Tooltip(
             message: episode.audioPath == null ? '打开该集的文件夹' : '在资源管理器中显示当前音频',
@@ -144,7 +170,7 @@ class StudyHeader extends StatelessWidget {
               label: const Text('文件'),
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.inkSoft,
-                minimumSize: const Size(0, 30),
+                minimumSize: const Size(0, 32),
                 padding: const EdgeInsets.symmetric(horizontal: 8),
                 textStyle: const TextStyle(fontSize: 11.5),
               ),

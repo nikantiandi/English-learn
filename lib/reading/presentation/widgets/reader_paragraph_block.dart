@@ -163,6 +163,9 @@ class ReaderParagraphBlock extends StatefulWidget {
 class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
   static const _actionsWidth = 192.0;
   bool _hovered = false;
+  bool _focused = false;
+
+  bool get _actionsVisible => _hovered || _focused;
 
   @override
   Widget build(BuildContext context) {
@@ -172,24 +175,42 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     final note = widget.annotations
         .where((item) => item.kind == ReadingAnnotationKind.note)
         .firstOrNull;
-    return MouseRegion(
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: LayoutBuilder(
-        builder: (context, constraints) {
-          final contentWidth = math.min(
-            widget.contentWidth,
-            constraints.maxWidth,
-          );
-          final sideGutter = (constraints.maxWidth - contentWidth) / 2;
-          final content = _buildContent();
-          if (widget.focusMode) {
-            return Center(
-              child: SizedBox(width: contentWidth, child: content),
+    return Focus(
+      canRequestFocus: false,
+      onFocusChange: (focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final contentWidth = math.min(
+              widget.contentWidth,
+              constraints.maxWidth,
             );
-          }
-          final actions = _buildActions(bookmark: bookmark, note: note);
-          if (sideGutter >= _actionsWidth + 8) {
+            final sideGutter = (constraints.maxWidth - contentWidth) / 2;
+            final content = _buildContent();
+            if (widget.focusMode) {
+              return Center(
+                child: SizedBox(width: contentWidth, child: content),
+              );
+            }
+            final actions = _buildActions(bookmark: bookmark, note: note);
+            if (sideGutter >= _actionsWidth + 8) {
+              return Stack(
+                children: [
+                  Center(
+                    child: SizedBox(width: contentWidth, child: content),
+                  ),
+                  Positioned(
+                    top: 0,
+                    left: sideGutter + contentWidth + 8,
+                    child: actions,
+                  ),
+                ],
+              );
+            }
             return Stack(
               children: [
                 Center(
@@ -197,45 +218,33 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                 ),
                 Positioned(
                   top: 0,
-                  left: sideGutter + contentWidth + 8,
-                  child: actions,
-                ),
-              ],
-            );
-          }
-          return Stack(
-            children: [
-              Center(
-                child: SizedBox(width: contentWidth, child: content),
-              ),
-              Positioned(
-                top: 0,
-                right: math.max(4.0, sideGutter - 8),
-                child: IgnorePointer(
-                  ignoring: !_hovered,
-                  child: Opacity(
-                    opacity: _hovered ? 1 : 0,
-                    child: Container(
-                      decoration: BoxDecoration(
-                        color: widget.colors.panel,
-                        borderRadius: BorderRadius.circular(20),
-                        border: Border.all(color: widget.colors.border),
-                        boxShadow: const [
-                          BoxShadow(
-                            color: Color(0x1F000000),
-                            blurRadius: 10,
-                            offset: Offset(0, 3),
-                          ),
-                        ],
+                  right: math.max(4.0, sideGutter - 8),
+                  child: IgnorePointer(
+                    ignoring: !_actionsVisible,
+                    child: Opacity(
+                      opacity: _actionsVisible ? 1 : 0,
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: widget.colors.panel,
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(color: widget.colors.border),
+                          boxShadow: const [
+                            BoxShadow(
+                              color: Color(0x1F000000),
+                              blurRadius: 10,
+                              offset: Offset(0, 3),
+                            ),
+                          ],
+                        ),
+                        child: actions,
                       ),
-                      child: actions,
                     ),
                   ),
                 ),
-              ),
-            ],
-          );
-        },
+              ],
+            );
+          },
+        ),
       ),
     );
   }
@@ -245,7 +254,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     required ReadingAnnotation? note,
   }) {
     return Opacity(
-      opacity: _hovered ? 1 : 0.55,
+      opacity: _actionsVisible ? 1 : 0.78,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [

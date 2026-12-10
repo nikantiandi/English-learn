@@ -75,8 +75,14 @@ class _HomeViewState extends State<HomeView> {
                 Stack(
                   children: [
                     Positioned.fill(
-                      child: PodcastDiscoverView(
-                        onGenerateEpisode: _generatePodcastEpisode,
+                      child: ExcludeSemantics(
+                        excluding: phase != TaskPhase.idle,
+                        child: FocusScope(
+                          canRequestFocus: phase == TaskPhase.idle,
+                          child: PodcastDiscoverView(
+                            onGenerateEpisode: _generatePodcastEpisode,
+                          ),
+                        ),
                       ),
                     ),
                     if (phase != TaskPhase.idle)
@@ -132,105 +138,114 @@ class _ListeningHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
-    return SizedBox(
+    return Container(
       height: 56,
-      child: Stack(
+      padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
+      decoration: const BoxDecoration(
+        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+      ),
+      child: Row(
         children: [
           if (showTabs)
-            Positioned(
-              left: 24,
-              top: 0,
-              bottom: 0,
-              child: Center(
-                child: Container(
-                  padding: const EdgeInsets.all(3),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFFF5F4E6),
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _TabChip(
-                        key: const ValueKey('home-tab-import'),
-                        label: '链接 / 本地导入',
-                        selected: tab == 1,
-                        onTap: () => onTabChanged(1),
-                      ),
-                      const SizedBox(width: 2),
-                      _TabChip(
-                        key: const ValueKey('home-tab-discover'),
-                        label: '发现音频',
-                        selected: tab == 0,
-                        onTap: () => onTabChanged(0),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-          Center(
-            child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+            Container(
+              padding: const EdgeInsets.all(3),
               decoration: BoxDecoration(
-                color: const Color(0xFFF9F9EF),
-                borderRadius: BorderRadius.circular(20),
+                color: const Color(0xFFF5F4E6),
+                borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: AppColors.border),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(
-                    tab == 0 ? Icons.podcasts : Icons.graphic_eq,
-                    size: 14,
-                    color: AppColors.inkSoft,
+                  _TabChip(
+                    key: const ValueKey('home-tab-import'),
+                    label: '链接 / 本地导入',
+                    selected: tab == 1,
+                    onTap: () => onTabChanged(1),
                   ),
-                  const SizedBox(width: 7),
-                  Text(
-                    tab == 0 ? '听力精听 · 音频发现' : '听力精听 · 本地生成',
-                    style: const TextStyle(
-                      fontSize: 12,
-                      color: AppColors.inkSoft,
-                    ),
-                  ),
-                  const SizedBox(width: 7),
-                  Container(
-                    width: 6,
-                    height: 6,
-                    decoration: const BoxDecoration(
-                      color: AppColors.green,
-                      shape: BoxShape.circle,
-                    ),
+                  const SizedBox(width: 2),
+                  _TabChip(
+                    key: const ValueKey('home-tab-discover'),
+                    label: '发现音频',
+                    selected: tab == 0,
+                    onTap: () => onTabChanged(0),
                   ),
                 ],
               ),
             ),
-          ),
-          Positioned(
-            right: 10,
-            top: 10,
-            child: Row(
-              children: [
-                _HeaderIconButton(
-                  icon: Icons.history,
-                  tooltip: '生成任务历史',
-                  onTap: () => showTaskHistoryDialog(context),
+          const Spacer(),
+          Flexible(
+            child: Semantics(
+              header: true,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 7,
                 ),
-                const SizedBox(width: 2),
-                _HeaderIconButton(
-                  icon: Icons.folder_open,
-                  tooltip: '打开输出目录',
-                  onTap: () => openInExplorer(app.config.outputDir),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFF9F9EF),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.border),
                 ),
-                const SizedBox(width: 2),
-                _HeaderIconButton(
-                  icon: Icons.refresh,
-                  tooltip: '刷新最近任务',
-                  onTap: app.refreshLibrary,
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(
+                      tab == 0 ? Icons.podcasts : Icons.graphic_eq,
+                      size: 14,
+                      color: AppColors.inkSoft,
+                    ),
+                    const SizedBox(width: 7),
+                    Flexible(
+                      child: Text(
+                        tab == 0 ? '听力精听 · 音频发现' : '听力精听 · 本地生成',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 7),
+                    ExcludeSemantics(
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: const BoxDecoration(
+                          color: AppColors.green,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
+          ),
+          const SizedBox(width: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              _HeaderIconButton(
+                icon: Icons.history,
+                tooltip: '生成任务历史',
+                onTap: () => showTaskHistoryDialog(context),
+              ),
+              const SizedBox(width: 2),
+              _HeaderIconButton(
+                icon: Icons.folder_open,
+                tooltip: '打开输出目录',
+                onTap: () => openInExplorer(app.config.outputDir),
+              ),
+              const SizedBox(width: 2),
+              _HeaderIconButton(
+                icon: Icons.refresh,
+                tooltip: '刷新最近任务',
+                onTap: app.refreshLibrary,
+              ),
+            ],
           ),
         ],
       ),
@@ -252,20 +267,28 @@ class _TabChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected ? Colors.white : Colors.transparent,
-      borderRadius: BorderRadius.circular(7),
-      child: InkWell(
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      child: Material(
+        color: selected ? Colors.white : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? AppColors.ink : AppColors.inkSoft,
+        elevation: selected ? 0.5 : 0,
+        shadowColor: const Color(0x18000000),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(7),
+          hoverColor: AppColors.hover,
+          onTap: onTap,
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                color: selected ? AppColors.ink : AppColors.inkSoft,
+              ),
             ),
           ),
         ),
@@ -323,14 +346,17 @@ class _ImportTabBody extends StatelessWidget {
                 mainAxisAlignment: MainAxisAlignment.center,
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  const Text(
-                    '生成新的精听材料',
-                    style: TextStyle(
-                      fontSize: 24,
-                      height: 1.3,
-                      fontWeight: FontWeight.w500,
-                      letterSpacing: 0.8,
-                      color: AppColors.ink,
+                  Semantics(
+                    header: true,
+                    child: const Text(
+                      '生成新的精听材料',
+                      style: TextStyle(
+                        fontSize: 24,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.4,
+                        color: AppColors.ink,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 8),

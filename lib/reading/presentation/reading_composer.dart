@@ -29,13 +29,30 @@ class ReadingComposer extends StatefulWidget {
 
 class _ReadingComposerState extends State<ReadingComposer> {
   final _controller = TextEditingController();
+  final _focusNode = FocusNode();
+  bool _focused = false;
   final _documentImportService = DocumentImportService();
   XFile? _localFile;
   bool _loading = false;
   String? _error;
 
   @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChanged);
+  }
+
+  void _onFocusChanged() {
+    if (_focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  @override
   void dispose() {
+    _focusNode
+      ..removeListener(_onFocusChanged)
+      ..dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -161,16 +178,22 @@ class _ReadingComposerState extends State<ReadingComposer> {
   @override
   Widget build(BuildContext context) {
     final local = _localFile;
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
       decoration: BoxDecoration(
         color: Colors.white,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: const Color(0xFFDEDCC4)),
-        boxShadow: const [
+        border: Border.all(
+          color: _focused ? AppColors.greenDeep : const Color(0xFFDEDCC4),
+          width: _focused ? 1.5 : 1,
+        ),
+        boxShadow: [
           BoxShadow(
-            color: Color(0x0A000000),
-            blurRadius: 10,
-            offset: Offset(0, 3),
+            color: _focused
+                ? AppColors.greenDeep.withValues(alpha: 0.1)
+                : const Color(0x0A000000),
+            blurRadius: _focused ? 14 : 10,
+            offset: const Offset(0, 3),
           ),
         ],
       ),
@@ -192,6 +215,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
             ),
           TextField(
             key: const ValueKey('reading-composer-field'),
+            focusNode: _focusNode,
             controller: _controller,
             minLines: 1,
             maxLines: 4,
@@ -200,6 +224,8 @@ class _ReadingComposerState extends State<ReadingComposer> {
             style: const TextStyle(fontSize: 14.5, color: AppColors.ink),
             decoration: InputDecoration(
               border: InputBorder.none,
+              enabledBorder: InputBorder.none,
+              focusedBorder: InputBorder.none,
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(vertical: 11),
               hintText: local != null
@@ -210,9 +236,12 @@ class _ReadingComposerState extends State<ReadingComposer> {
           ),
           if (_error != null) ...[
             const SizedBox(height: 4),
-            Text(
-              _error!,
-              style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
+            Semantics(
+              liveRegion: true,
+              child: Text(
+                _error!,
+                style: const TextStyle(fontSize: 11.5, color: AppColors.danger),
+              ),
             ),
           ],
           const SizedBox(height: 6),
@@ -331,12 +360,23 @@ class _LocalFileChip extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 4),
-          InkWell(
-            borderRadius: BorderRadius.circular(5),
-            onTap: onClear,
-            child: const Padding(
-              padding: EdgeInsets.all(3),
-              child: Icon(Icons.close, size: 13, color: AppColors.greenDeep),
+          Semantics(
+            button: true,
+            label: '移除本地文档',
+            child: Tooltip(
+              message: '移除本地文档',
+              child: InkWell(
+                borderRadius: BorderRadius.circular(5),
+                onTap: onClear,
+                child: const Padding(
+                  padding: EdgeInsets.all(3),
+                  child: Icon(
+                    Icons.close,
+                    size: 13,
+                    color: AppColors.greenDeep,
+                  ),
+                ),
+              ),
             ),
           ),
         ],

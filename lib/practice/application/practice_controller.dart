@@ -125,6 +125,7 @@ class PracticeController extends ChangeNotifier {
   final ValueNotifier<int> sessionElapsedSeconds = ValueNotifier<int>(0);
   Timer? _tickTimer;
   bool _pausedByNavigation = false;
+  int _sessionGeneration = 0;
   bool _disposed = false;
 
   List<ExamPaperSummary> get papers => manifest?.papers ?? const [];
@@ -169,6 +170,7 @@ class PracticeController extends ChangeNotifier {
   }
 
   Future<void> startFullPaper(String paperId, {TimerMode? timerMode}) async {
+    await flushPendingSaves();
     final summary = paperSummaryById(paperId);
     if (summary == null) return;
     final paper = await _assets.loadPaper(summary.paperAssetPath);
@@ -204,6 +206,7 @@ class PracticeController extends ChangeNotifier {
     String unitId, {
     TimerMode? timerMode,
   }) async {
+    await flushPendingSaves();
     final summary = paperSummaryById(paperId);
     if (summary == null) return;
     final paper = await _assets.loadPaper(summary.paperAssetPath);
@@ -241,6 +244,7 @@ class PracticeController extends ChangeNotifier {
 
   Future<void> startWrongRetry(List<WrongBookEntry> entries) async {
     if (entries.isEmpty) return;
+    await flushPendingSaves();
     final grouped = <(String, String), List<WrongBookEntry>>{};
     for (final entry in entries) {
       grouped.putIfAbsent((entry.paperId, entry.unitId), () => []).add(entry);
@@ -328,6 +332,7 @@ class PracticeController extends ChangeNotifier {
   }
 
   Future<void> _openAttempt(int attemptId, {required bool forReview}) async {
+    await flushPendingSaves();
     final loaded = await _repo.loadAttemptWithAnswers(attemptId);
     if (loaded == null) return;
     final attempt = loaded.attempt;
@@ -415,36 +420,83 @@ class PracticeController extends ChangeNotifier {
     return 'explain:$questionKey:$modelName:${normalized.isEmpty ? '_' : normalized}';
   }
 
+  /// 从统一积累本的来源标识（`paperId:unitId`）直接打开对应的真题单元或已有复盘/草稿。
+  Future<bool> openPracticeUnitFromSourceId(String sourceId) async {
+    final parts = sourceId.trim().split(':');
+    if (parts.length < 2) return false;
+    final paperId = parts.first.trim();
+    final unitId = parts.sublist(1).join(':').trim();
+    if (paperId.isEmpty || unitId.isEmpty) return false;
+    if (manifest == null) {
+      await init();
+    }
+    if (paperSummaryById(paperId) == null) return false;
+    final matchingDraft = attemptHistory
+        .where(
+          (a) =>
+              a.paperId == paperId &&
+              a.unitId == unitId &&
+              a.status == AttemptStatus.inProgress,
+        )
+        .firstOrNull;
+    if (matchingDraft != null) {
+      await resumeAttempt(matchingDraft.id);
+      return true;
+    }
+    final matchingReview = attemptHistory
+        .where(
+          (a) =>
+              a.paperId == paperId &&
+              a.unitId == unitId &&
+              a.status == AttemptStatus.submitted,
+        )
+        .firstOrNull;
+    if (matchingReview != null) {
+      await openReview(matchingReview.id);
+      return true;
+    }
+    await startSingleUnit(paperId, unitId);
+    return activeSession != null;
+  }
+
   Future<void> _preloadCachedAiForSession(
     List<SessionUnitSlice> slices,
     Map<String, AttemptAnswer> answers,
   ) async {
+    final gen = _sessionGeneration;
     String modelName;
     try {
       modelName = await _ai.activeModelName();
     } catch (_) {
       return;
     }
+    if (_disposed || gen != _sessionGeneration) return;
+    final cacheKeyToQuestionKey = <String, String>{};
     for (final slice in slices) {
       final pid = slice.paper.paperId;
       for (final q in slice.visibleQuestions) {
         final key = buildQuestionKey(pid, q.number);
         final userOption = answers[key]?.answerText ?? '';
         final cacheKey = _objectiveExplainCacheKey(key, modelName, userOption);
-        final rec = await _repo.loadAiExplanation(cacheKey);
-        if (rec != null) {
-          aiResultsByKey[key] = rec;
-        }
+        cacheKeyToQuestionKey[cacheKey] = key;
       }
       for (final s in slice.visibleSubjectiveItems) {
         final key = buildQuestionKey(pid, s.number);
         final ans = answers[key]?.answerText ?? '';
         if (ans.trim().isEmpty) continue;
         final cacheKey = 'grade:$key:${sha256Hex(ans.trim())}:$modelName';
-        final rec = await _repo.loadAiExplanation(cacheKey);
-        if (rec != null) {
-          aiResultsByKey[key] = rec;
-        }
+        cacheKeyToQuestionKey[cacheKey] = key;
+      }
+    }
+    if (cacheKeyToQuestionKey.isEmpty) return;
+    final batch = await _repo.loadAiExplanationsBatch(
+      cacheKeyToQuestionKey.keys,
+    );
+    if (_disposed || gen != _sessionGeneration) return;
+    for (final entry in batch.entries) {
+      final qKey = cacheKeyToQuestionKey[entry.key];
+      if (qKey != null) {
+        aiResultsByKey[qKey] = entry.value;
       }
     }
     _safeNotify();
@@ -464,6 +516,7 @@ class PracticeController extends ChangeNotifier {
   }
 
   void _activateSession(ActivePracticeSession session) {
+    _sessionGeneration++;
     _stopTickTimer();
     _cancelSubjectiveTimers();
     _pausedByNavigation = false;
@@ -532,6 +585,7 @@ class PracticeController extends ChangeNotifier {
   Future<void> exitActiveView() async {
     final session = activeSession;
     if (session == null) return;
+    _sessionGeneration++;
     _stopTickTimer();
     _pausedByNavigation = false;
     await flushPendingSaves();
@@ -1080,6 +1134,7 @@ class PracticeController extends ChangeNotifier {
   }) async {
     final qKey = request.questionKey;
     if (aiLoadingKeys.contains(qKey)) return;
+    final gen = _sessionGeneration;
     aiLoadingKeys.add(qKey);
     aiErrorsByKey.remove(qKey);
     _safeNotify();
@@ -1094,7 +1149,9 @@ class PracticeController extends ChangeNotifier {
       if (!forceRefresh) {
         final cached = await _repo.loadAiExplanation(cacheKey);
         if (cached != null) {
-          aiResultsByKey[qKey] = cached;
+          if (gen == _sessionGeneration) {
+            aiResultsByKey[qKey] = cached;
+          }
           return;
         }
       }
@@ -1112,17 +1169,25 @@ class PracticeController extends ChangeNotifier {
         createdAtUtc: clock.nowUtc(),
       );
       await _repo.saveAiExplanation(rec);
-      aiResultsByKey[qKey] = rec;
+      if (gen == _sessionGeneration) {
+        aiResultsByKey[qKey] = rec;
+      }
     } on PracticeAiException catch (e) {
-      aiErrorsByKey[qKey] = (
-        message: e.message,
-        isConfigMissing: e.isConfigMissing,
-      );
+      if (gen == _sessionGeneration) {
+        aiErrorsByKey[qKey] = (
+          message: e.message,
+          isConfigMissing: e.isConfigMissing,
+        );
+      }
     } catch (e) {
-      aiErrorsByKey[qKey] = (message: 'AI 讲题失败：$e', isConfigMissing: false);
+      if (gen == _sessionGeneration) {
+        aiErrorsByKey[qKey] = (message: 'AI 讲题失败：$e', isConfigMissing: false);
+      }
     } finally {
-      aiLoadingKeys.remove(qKey);
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        aiLoadingKeys.remove(qKey);
+        _safeNotify();
+      }
     }
   }
 
@@ -1141,6 +1206,7 @@ class PracticeController extends ChangeNotifier {
       return;
     }
 
+    final gen = _sessionGeneration;
     aiLoadingKeys.add(qKey);
     aiErrorsByKey.remove(qKey);
     _safeNotify();
@@ -1152,7 +1218,9 @@ class PracticeController extends ChangeNotifier {
       if (!forceRefresh) {
         final cached = await _repo.loadAiExplanation(cacheKey);
         if (cached != null) {
-          aiResultsByKey[qKey] = cached;
+          if (gen == _sessionGeneration) {
+            aiResultsByKey[qKey] = cached;
+          }
           return;
         }
       }
@@ -1167,17 +1235,25 @@ class PracticeController extends ChangeNotifier {
         createdAtUtc: clock.nowUtc(),
       );
       await _repo.saveAiExplanation(rec);
-      aiResultsByKey[qKey] = rec;
+      if (gen == _sessionGeneration) {
+        aiResultsByKey[qKey] = rec;
+      }
     } on PracticeAiException catch (e) {
-      aiErrorsByKey[qKey] = (
-        message: e.message,
-        isConfigMissing: e.isConfigMissing,
-      );
+      if (gen == _sessionGeneration) {
+        aiErrorsByKey[qKey] = (
+          message: e.message,
+          isConfigMissing: e.isConfigMissing,
+        );
+      }
     } catch (e) {
-      aiErrorsByKey[qKey] = (message: 'AI 批改失败：$e', isConfigMissing: false);
+      if (gen == _sessionGeneration) {
+        aiErrorsByKey[qKey] = (message: 'AI 批改失败：$e', isConfigMissing: false);
+      }
     } finally {
-      aiLoadingKeys.remove(qKey);
-      _safeNotify();
+      if (gen == _sessionGeneration) {
+        aiLoadingKeys.remove(qKey);
+        _safeNotify();
+      }
     }
   }
 
@@ -1216,6 +1292,7 @@ class PracticeController extends ChangeNotifier {
   Future<String> exportAllData() => _repo.exportAllData();
 
   Future<void> importAllData(String raw) async {
+    _sessionGeneration++;
     _stopTickTimer();
     _cancelSubjectiveTimers();
     activeSession = null;

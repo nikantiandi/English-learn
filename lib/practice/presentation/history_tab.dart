@@ -218,7 +218,40 @@ class _HistoryItemCard extends StatelessWidget {
           const SizedBox(width: 4),
           IconButton(
             tooltip: '删除记录',
-            onPressed: () => controller.deleteAttempt(attempt.id),
+            onPressed: () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                barrierColor: AppColors.dialogBarrier,
+                builder: (dialogContext) => AlertDialog(
+                  backgroundColor: AppColors.panel,
+                  title: Text(
+                    '删除练习记录？',
+                    style: TextStyle(color: AppColors.ink, fontSize: 16),
+                  ),
+                  content: Text(
+                    '确定要删除「$title」的这次练习记录吗？删除后无法恢复。',
+                    style: TextStyle(color: AppColors.inkSoft, fontSize: 13),
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      onPressed: () => Navigator.of(dialogContext).pop(true),
+                      style: FilledButton.styleFrom(
+                        backgroundColor: AppColors.danger,
+                        foregroundColor: AppColors.onDanger,
+                      ),
+                      child: const Text('删除'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed == true) {
+                await controller.deleteAttempt(attempt.id);
+              }
+            },
             icon: Icon(
               Icons.delete_outline,
               size: 18,

@@ -47,31 +47,38 @@ bool looksLikeLocalMediaPath(String text) {
 }
 
 class ComposerArea extends StatelessWidget {
-  const ComposerArea({super.key, this.onPickLocalFile, this.onListEpisodes});
+  const ComposerArea({
+    super.key,
+    this.onPickLocalFile,
+    this.onListEpisodes,
+    this.suppressTaskOverlay = false,
+  });
 
   final Future<XFile?> Function()? onPickLocalFile;
   final Future<ProbeEpisodesResult> Function(String url)? onListEpisodes;
+  final bool suppressTaskOverlay;
 
   @override
   Widget build(BuildContext context) {
     final phase = context.select<AppState, TaskPhase>((app) => app.phase);
+    final showOverlay = phase != TaskPhase.idle && !suppressTaskOverlay;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 820),
       child: SizedBox(
-        height: phase == TaskPhase.idle ? null : 306,
+        height: showOverlay ? 306 : null,
         child: Stack(
           children: [
             ExcludeSemantics(
-              excluding: phase != TaskPhase.idle,
+              excluding: showOverlay,
               child: FocusScope(
-                canRequestFocus: phase == TaskPhase.idle,
+                canRequestFocus: !showOverlay,
                 child: _Composer(
                   onPickLocalFile: onPickLocalFile,
                   onListEpisodes: onListEpisodes,
                 ),
               ),
             ),
-            if (phase != TaskPhase.idle)
+            if (showOverlay)
               Positioned.fill(
                 child: GestureDetector(
                   behavior: HitTestBehavior.opaque,

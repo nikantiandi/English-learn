@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../services/pronunciation_service.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../services/reading_markdown_exporter.dart';
@@ -27,6 +30,7 @@ class SavedWordsView extends StatefulWidget {
 
 class _SavedWordsViewState extends State<SavedWordsView> {
   final _searchController = TextEditingController();
+  final _pronunciation = SystemPronunciationService();
   String? _articleId;
   SavedWordSourceType? _sourceFilter;
   _NotebookSort _sort = _NotebookSort.recent;
@@ -36,7 +40,77 @@ class _SavedWordsViewState extends State<SavedWordsView> {
   @override
   void dispose() {
     _searchController.dispose();
+    _pronunciation.dispose();
     super.dispose();
+  }
+
+  Future<void> _editWordNote(
+    ReadingController controller,
+    SavedWordContext word,
+  ) async {
+    final textController = TextEditingController(text: word.note ?? '');
+    final saved = await showDialog<bool>(
+      context: context,
+      barrierColor: AppColors.dialogBarrier,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.panel,
+        title: Text(
+          '编辑笔记 · ${word.lemma}',
+          style: TextStyle(fontSize: 15, color: AppColors.ink),
+        ),
+        content: SizedBox(
+          width: 420,
+          child: TextField(
+            controller: textController,
+            autofocus: true,
+            maxLines: 4,
+            minLines: 2,
+            style: TextStyle(fontSize: 13, color: AppColors.ink),
+            decoration: const InputDecoration(
+              hintText: '记录记忆技巧、搭配或易错点…',
+              border: OutlineInputBorder(),
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            child: const Text('保存'),
+          ),
+        ],
+      ),
+    );
+    final note = textController.text;
+    textController.dispose();
+    if (saved == true && mounted) {
+      await controller.updateSavedWordNote(word.id, note);
+    }
+  }
+
+  Future<void> _deleteWordWithUndo(
+    ReadingController controller,
+    SavedWordContext word,
+  ) async {
+    await controller.deleteSavedWord(word.id);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('已移除生词「${word.lemma}」'),
+        behavior: SnackBarBehavior.floating,
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            unawaited(controller.restoreSavedWord(word));
+          },
+        ),
+      ),
+    );
   }
 
   @override
@@ -276,8 +350,12 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                             widget.onOpenExternalContext?.call(wordEntry);
                           }
                         },
+                        onSpeak: () =>
+                            unawaited(_pronunciation.speak(wordEntry.word.lemma)),
+                        onEditNote: () =>
+                            _editWordNote(controller, wordEntry.word),
                         onDelete: () =>
-                            controller.deleteSavedWord(wordEntry.word.id),
+                            _deleteWordWithUndo(controller, wordEntry.word),
                       );
                     },
                   ),
@@ -505,11 +583,15 @@ class _SavedWordCard extends StatelessWidget {
   const _SavedWordCard({
     required this.entry,
     required this.onOpen,
+    required this.onSpeak,
+    required this.onEditNote,
     required this.onDelete,
   });
 
   final SavedWordEntry entry;
   final VoidCallback onOpen;
+  final VoidCallback onSpeak;
+  final VoidCallback onEditNote;
   final VoidCallback onDelete;
 
   @override
@@ -639,14 +721,52 @@ class _SavedWordCard extends StatelessWidget {
                   ],
                 ),
               ),
-              IconButton(
-                tooltip: '删除收藏',
-                onPressed: onDelete,
-                icon: Icon(
-                  Icons.delete_outline,
-                  size: 17,
-                  color: AppColors.muted,
-                ),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  IconButton(
+                    tooltip: '朗读单词',
+                    onPressed: onSpeak,
+                    icon: Icon(
+                      Icons.volume_up_outlined,
+                      size: 17,
+                      color: AppColors.inkSoft,
+                    ),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                  IconButton(
+                    tooltip: '编辑笔记',
+                    onPressed: onEditNote,
+                    icon: Icon(
+                      Icons.edit_note_outlined,
+                      size: 18,
+                      color: AppColors.inkSoft,
+                    ),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                  IconButton(
+                    tooltip: '删除收藏',
+                    onPressed: onDelete,
+                    icon: Icon(
+                      Icons.delete_outline,
+                      size: 17,
+                      color: AppColors.muted,
+                    ),
+                    constraints: const BoxConstraints.tightFor(
+                      width: 32,
+                      height: 32,
+                    ),
+                    padding: EdgeInsets.zero,
+                  ),
+                ],
               ),
             ],
           ),

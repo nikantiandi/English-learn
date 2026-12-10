@@ -269,6 +269,30 @@ class PipelineService {
     await _terminateProcess(process);
   }
 
+  /// 应用退出阶段同步结束仍在运行的子进程树，避免留下孤立 Python / FFmpeg 进程。
+  void cancelSync() {
+    _cancelled = true;
+    final process = _process;
+    if (process == null) return;
+    if (Platform.isWindows) {
+      try {
+        Process.runSync('taskkill', [
+          '/PID',
+          '${process.pid}',
+          '/T',
+          '/F',
+        ], runInShell: false);
+      } catch (_) {
+        // 回退到直接杀主进程。
+      }
+    }
+    try {
+      process.kill();
+    } catch (_) {
+      // 进程可能已结束。
+    }
+  }
+
   Future<void> _terminateProcess(Process process) async {
     try {
       await Process.run('taskkill', [

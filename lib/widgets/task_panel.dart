@@ -59,16 +59,22 @@ class _TaskPanelState extends State<TaskPanel> {
 
   void _syncElapsedTimer(AppState app) {
     final running = app.phase == TaskPhase.running;
-    if (running && (!_wasRunning || _activeTaskUrl != app.taskUrl)) {
-      _startedAt = DateTime.now();
-      _elapsed.value = Duration.zero;
+    final sharedStart = app.taskStartedAt;
+    if (running &&
+        (!_wasRunning ||
+            _activeTaskUrl != app.taskUrl ||
+            (sharedStart != null && _startedAt != sharedStart))) {
+      _startedAt = sharedStart ?? DateTime.now();
+      final diff = DateTime.now().difference(_startedAt!);
+      _elapsed.value = diff.isNegative ? Duration.zero : diff;
     }
     _activeTaskUrl = app.taskUrl;
     if (running && _elapsedTimer == null) {
       _elapsedTimer = Timer.periodic(const Duration(seconds: 1), (_) {
         final startedAt = _startedAt;
         if (startedAt == null || !mounted) return;
-        _elapsed.value = DateTime.now().difference(startedAt);
+        final diff = DateTime.now().difference(startedAt);
+        _elapsed.value = diff.isNegative ? Duration.zero : diff;
       });
     } else if (!running) {
       _elapsedTimer?.cancel();

@@ -358,6 +358,12 @@ class _StudyScreenState extends State<StudyScreen> {
       restoreIndex = 0;
     }
 
+    final pendingJump = _app.takePendingStudySentenceIndex(episode.dirPath);
+    if (pendingJump != null && sentences.isNotEmpty) {
+      restoreIndex = pendingJump.clamp(0, maxAllowedIndex);
+      restoreMs = sentences[restoreIndex].startTime.inMilliseconds;
+    }
+
     _sentences = sentences;
     _starred
       ..clear()
@@ -406,7 +412,12 @@ class _StudyScreenState extends State<StudyScreen> {
   void _scheduleAudioOpen(Episode episode, int seq, int restoreMs) {
     final audioPath = episode.audioPath;
     if (audioPath == null) {
-      _audioError = '这一集没有找到音频文件（audio.*），只能阅读文本。';
+      const missingMsg = '这一集没有找到音频文件（audio.*），只能阅读文本。';
+      _audioError = missingMsg;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (_disposed || !mounted || _loadSeq != seq) return;
+        setState(() => _audioError = missingMsg);
+      });
       if (_player != null) {
         _switchingAudio = true;
         unawaited(_stopPlayerSafely(seq));
@@ -1586,6 +1597,16 @@ class _StudyScreenState extends State<StudyScreen> {
         focusContext.findAncestorWidgetOfExactType<Slider>() != null;
   }
 
+  bool get _hasInteractiveControlFocus {
+    final focusContext = FocusManager.instance.primaryFocus?.context;
+    if (focusContext == null) return false;
+    return focusContext.widget is ButtonStyleButton ||
+        focusContext.widget is IconButton ||
+        focusContext.findAncestorWidgetOfExactType<ButtonStyleButton>() !=
+            null ||
+        focusContext.findAncestorWidgetOfExactType<IconButton>() != null;
+  }
+
   bool _onHardwareKey(KeyEvent event) {
     if (_disposed || !mounted || event is! KeyDownEvent) return false;
     if (_app.view != AppView.study) return false;
@@ -1604,6 +1625,7 @@ class _StudyScreenState extends State<StudyScreen> {
       return false;
     }
     if (key == LogicalKeyboardKey.space) {
+      if (_hasInteractiveControlFocus) return false;
       _togglePlay();
       return true;
     }
@@ -2164,6 +2186,7 @@ class _StudyScreenState extends State<StudyScreen> {
               StudyHintItem(keys: ['S'], label: '难句'),
               StudyHintItem(keys: ['D'], label: '查词'),
               StudyHintItem(keys: ['[', ']'], label: '倍速'),
+              StudyHintItem(keys: ['Home'], label: '回顶部'),
             ],
             Semantics(
               button: true,

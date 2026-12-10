@@ -85,7 +85,7 @@ class _HomeViewState extends State<HomeView> {
                         ),
                       ),
                     ),
-                    if (phase != TaskPhase.idle)
+                    if (phase != TaskPhase.idle && effectiveTab == 0)
                       Positioned.fill(
                         child: GestureDetector(
                           behavior: HitTestBehavior.opaque,
@@ -115,7 +115,7 @@ class _HomeViewState extends State<HomeView> {
                 )
               else
                 const SizedBox.shrink(),
-              const _ImportTabBody(),
+              _ImportTabBody(suppressTaskOverlay: effectiveTab != 1),
             ],
           ),
         ),
@@ -327,7 +327,9 @@ class _HeaderIconButton extends StatelessWidget {
 }
 
 class _ImportTabBody extends StatelessWidget {
-  const _ImportTabBody();
+  const _ImportTabBody({this.suppressTaskOverlay = false});
+
+  final bool suppressTaskOverlay;
 
   @override
   Widget build(BuildContext context) {
@@ -392,7 +394,7 @@ class _ImportTabBody extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  const ComposerArea(),
+                  ComposerArea(suppressTaskOverlay: suppressTaskOverlay),
                 ],
               ),
             ),

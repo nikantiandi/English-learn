@@ -280,16 +280,16 @@ class _StartupHostState extends State<_StartupHost>
     super.initState();
     _fade = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 340),
+      duration: const Duration(milliseconds: 220),
     );
     _opacity = Tween<double>(
       begin: 1,
       end: 0,
     ).animate(CurvedAnimation(parent: _fade, curve: Curves.easeOutCubic));
-    // 从首帧真正渲染后开始计时，避免引擎冷启动较慢时启动页一闪而过。
+    // 从首帧真正渲染后短暂过渡，既避免闪屏又不拖慢主界面出现。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      _minimumTimer = Timer(const Duration(milliseconds: 1150), () {
+      _minimumTimer = Timer(const Duration(milliseconds: 350), () {
         if (!mounted) return;
         setState(() => _minimumElapsed = true);
         _maybeDismiss();

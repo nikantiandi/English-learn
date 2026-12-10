@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../../../reading/application/reading_controller.dart';
 import '../../../reading/domain/models.dart' show SavedWordSourceType;
+import '../../../reading/domain/text_utils.dart';
 import '../../../services/app_http_client.dart';
 import '../../../services/pronunciation_service.dart';
 import '../../../services/word_lookup_service.dart';
@@ -169,7 +170,10 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
 
     setState(() => _lookupSaving = true);
     try {
-      final sentence = _lookupSentenceContext ?? res.example ?? '';
+      final rawContext = _lookupSentenceContext ?? '';
+      final sentence = rawContext.trim().isNotEmpty
+          ? (firstSentenceContaining(rawContext, res.lemma) ?? rawContext)
+          : (res.example ?? '');
       final slice = widget.slice;
       final saved = await reading.saveExternalWord(
         sourceType: SavedWordSourceType.practice,

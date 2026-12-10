@@ -308,6 +308,23 @@ class PracticeRepository {
           ..where((t) => t.cacheKey.equals(cacheKey)))
         .getSingleOrNull();
     if (row == null) return null;
+    return _mapAiExplanation(row);
+  }
+
+  Future<Map<String, AiExplanationRecord>> loadAiExplanationsBatch(
+    Iterable<String> cacheKeys,
+  ) async {
+    final unique = cacheKeys.where((k) => k.isNotEmpty).toSet().toList();
+    if (unique.isEmpty) return const {};
+    final rows = await (_db.select(_db.aiExplanations)
+          ..where((t) => t.cacheKey.isIn(unique)))
+        .get();
+    return {
+      for (final row in rows) row.cacheKey: _mapAiExplanation(row),
+    };
+  }
+
+  AiExplanationRecord _mapAiExplanation(AiExplanationRow row) {
     return AiExplanationRecord(
       cacheKey: row.cacheKey,
       kind: row.kind,

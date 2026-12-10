@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -315,7 +317,14 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
           const SizedBox(width: 8),
           _FontSizeButton(
             fontSize: fontSize,
-            onChanged: (next) => setState(() => _fontSizeOverride = next),
+            onChanged: (next) {
+              setState(() => _fontSizeOverride = next);
+              unawaited(
+                controller.updateSettings(
+                  controller.settings.copyWith(readingFontSize: next),
+                ),
+              );
+            },
           ),
           const SizedBox(width: 6),
           Tooltip(

@@ -1,7 +1,10 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
+import '../../practice/application/practice_controller.dart';
 import '../../state/app_state.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
@@ -53,7 +56,7 @@ class _ReadingViewState extends State<ReadingView> {
             .where((ep) => p.equals(ep.dirPath, targetPath))
             .firstOrNull;
         if (match != null) {
-          app.openEpisode(match);
+          app.openEpisode(match, sentenceIndex: entry.word.paragraphIndex);
           return;
         }
       }
@@ -67,6 +70,15 @@ class _ReadingViewState extends State<ReadingView> {
     }
     if (entry.sourceType == SavedWordSourceType.practice) {
       app.openPractice();
+      final sourceId = entry.word.sourceId?.trim() ?? '';
+      if (sourceId.isNotEmpty) {
+        try {
+          final practice = context.read<PracticeController>();
+          unawaited(practice.openPracticeUnitFromSourceId(sourceId));
+        } catch (_) {
+          // 独立测试场景可能未注入 PracticeController，保留打开真题首页即可。
+        }
+      }
     }
   }
 

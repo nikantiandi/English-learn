@@ -144,6 +144,7 @@ class AppState extends ChangeNotifier {
   AppView view = AppView.overview;
   AppView _studyReturnView = AppView.home;
   Episode? activeEpisode;
+  ({String dirPath, int sentenceIndex})? _pendingStudyJump;
   bool settingsOpen = false;
   SettingsSection settingsSection = SettingsSection.general;
   bool _pendingAiProviderEditor = false;
@@ -153,6 +154,7 @@ class AppState extends ChangeNotifier {
   final List<String> steps = List<String>.generate(5, (_) => '');
   int stepIndex = -1;
   String? taskUrl;
+  DateTime? taskStartedAt;
   int? taskPage;
   bool taskIsLocal = false;
   bool taskDirectAudio = false;
@@ -212,8 +214,8 @@ class AppState extends ChangeNotifier {
     _disposed = true;
     _logNotifyTimer?.cancel();
     _logNotifyTimer = null;
-    // 应用退出时结束仍在运行的 Python 任务，避免留下孤立进程。
-    _pipelineService.cancel().ignore();
+    // 应用退出时同步结束仍在运行的 Python / FFmpeg 子进程树，避免留下孤立进程。
+    _pipelineService.cancelSync();
     super.dispose();
   }
 
@@ -974,7 +976,10 @@ class AppState extends ChangeNotifier {
     if (!p.isWithin(root, target)) {
       return '新名称不在输出目录中，已拒绝重命名。';
     }
-    if (target == source) return null;
+    final sourceDir = Directory(p.normalize(episode.dirPath));
+    final targetPath = p.join(p.dirname(sourceDir.path), name);
+    final isCaseOnlyRename = target == source && targetPath != sourceDir.path;
+    if (target == source && !isCaseOnlyRename) return null;
 
     if (activeEpisode?.dirPath == episode.dirPath) {
       if (view == AppView.study) {
@@ -985,13 +990,12 @@ class AppState extends ChangeNotifier {
       await Future<void>.delayed(const Duration(milliseconds: 250));
     }
 
-    final sourceDir = Directory(p.normalize(episode.dirPath));
-    final targetPath = p.join(p.dirname(sourceDir.path), name);
     if (!await sourceDir.exists()) {
       return '文件夹不存在，可能已被移动或删除。';
     }
-    if (await Directory(targetPath).exists() ||
-        await File(targetPath).exists()) {
+    if (!isCaseOnlyRename &&
+        (await Directory(targetPath).exists() ||
+            await File(targetPath).exists())) {
       return '同一位置已经有同名的文件或文件夹。';
     }
 
@@ -1026,7 +1030,10 @@ class AppState extends ChangeNotifier {
     if (!p.isWithin(root, target)) {
       return '新名称不在输出目录中，已拒绝重命名。';
     }
-    if (target == source) return null;
+    final sourceDir = Directory(directory);
+    final targetPath = p.join(p.dirname(sourceDir.path), name);
+    final isCaseOnlyRename = target == source && targetPath != sourceDir.path;
+    if (target == source && !isCaseOnlyRename) return null;
 
     final active = activeEpisode;
     if (active != null) {
@@ -1040,13 +1047,12 @@ class AppState extends ChangeNotifier {
       }
     }
 
-    final sourceDir = Directory(directory);
-    final targetPath = p.join(p.dirname(sourceDir.path), name);
     if (!await sourceDir.exists()) {
       return '文件夹不存在，可能已被移动或删除。';
     }
-    if (await Directory(targetPath).exists() ||
-        await File(targetPath).exists()) {
+    if (!isCaseOnlyRename &&
+        (await Directory(targetPath).exists() ||
+            await File(targetPath).exists())) {
       return '同一位置已经有同名的文件或文件夹。';
     }
 
@@ -1222,8 +1228,18 @@ class AppState extends ChangeNotifier {
     }
   }
 
-  void openEpisode(Episode episode) {
+  void openEpisode(Episode episode, {int? sentenceIndex}) {
+    final normalizedIndex = sentenceIndex != null && sentenceIndex >= 0
+        ? sentenceIndex
+        : null;
+    if (normalizedIndex != null) {
+      _pendingStudyJump = (
+        dirPath: episode.dirPath,
+        sentenceIndex: normalizedIndex,
+      );
+    }
     if (view == AppView.study && activeEpisode?.dirPath == episode.dirPath) {
+      if (normalizedIndex != null) notifyListeners();
       return;
     }
     if (view != AppView.study) {
@@ -1234,6 +1250,14 @@ class AppState extends ChangeNotifier {
     activeEpisode = episode;
     view = AppView.study;
     notifyListeners();
+  }
+
+  /// 取出精听页待跳转的指定句号（一次性消费）。
+  int? takePendingStudySentenceIndex(String dirPath) {
+    final pending = _pendingStudyJump;
+    if (pending == null || !p.equals(pending.dirPath, dirPath)) return null;
+    _pendingStudyJump = null;
+    return pending.sentenceIndex;
   }
 
   /// 从精听页返回打开它之前的页面：总览或听力列表。
@@ -1338,6 +1362,7 @@ class AppState extends ChangeNotifier {
     }
     stepIndex = 0;
     taskUrl = trimmed;
+    taskStartedAt = DateTime.now();
     taskPage = effectivePage;
     taskIsLocal = isLocal;
     taskDirectAudio = directAudio;

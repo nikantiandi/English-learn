@@ -7,9 +7,23 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../generation_models.dart';
+import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+
+final RegExp _querySecretPattern = RegExp(
+  r'([?&](?:api[_-]?key|access[_-]?token|token)=)[^&\s]+',
+  caseSensitive: false,
+);
+
+/// 导出任务日志前的脱敏函数：隐藏代理凭据、Bearer Token、API Key 与 URL 敏感参数。
+String sanitizeTaskLogLine(String value) {
+  return AppLogger.redactSensitive(value).replaceAllMapped(
+    _querySecretPattern,
+    (match) => '${match[1]}***',
+  );
+}
 
 class TaskPanel extends StatefulWidget {
   const TaskPanel({super.key});
@@ -94,8 +108,21 @@ class _TaskPanelState extends State<TaskPanel> {
       ],
     );
     if (location == null || !mounted) return;
-    final text = app.logs.map((entry) => _sanitizeLog(entry.text)).join('\n');
-    await File(location.path).writeAsString(text, encoding: utf8, flush: true);
+    final text = app.logs.map((entry) => sanitizeTaskLogLine(entry.text)).join('\n');
+    try {
+      await File(location.path).writeAsString(text, encoding: utf8, flush: true);
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text('任务日志导出失败：$error'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      return;
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
@@ -105,18 +132,6 @@ class _TaskPanelState extends State<TaskPanel> {
           behavior: SnackBarBehavior.floating,
         ),
       );
-  }
-
-  String _sanitizeLog(String value) {
-    return value
-        .replaceAll(RegExp(r'://([^/\s:@]+):([^/\s@]+)@'), '://***:***@')
-        .replaceAll(
-          RegExp(
-            r'([?&](?:api[_-]?key|access[_-]?token|token)=)[^&\s]+',
-            caseSensitive: false,
-          ),
-          r'$1***',
-        );
   }
 
   @override

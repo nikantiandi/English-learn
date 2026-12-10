@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:ffi/ffi.dart' show using;
 import 'package:path/path.dart' as p;
+import 'package:win32/win32.dart';
 
 import '../../utils.dart';
 
@@ -29,9 +31,24 @@ abstract interface class PdfLauncherService {
 }
 
 class WindowsPdfLauncherService implements PdfLauncherService {
-  String _resolve(String sourceRootDir, String relativePath) {
-    final cleanRel = relativePath.replaceAll('/', r'\');
-    return toWindowsPath(p.normalize(p.join(sourceRootDir.trim(), cleanRel)));
+  const WindowsPdfLauncherService({this.openFileOverride});
+
+  final Future<int> Function(String resolvedPath)? openFileOverride;
+
+  String? _resolveSafe(String sourceRootDir, String relativePath) {
+    final trimmedRoot = sourceRootDir.trim();
+    final trimmedRel = relativePath.trim();
+    if (trimmedRoot.isEmpty || trimmedRel.isEmpty) return null;
+    final cleanRel = trimmedRel.replaceAll('/', r'\');
+    final normalizedRoot = p.normalize(p.absolute(trimmedRoot));
+    final resolved = p.normalize(p.join(normalizedRoot, cleanRel));
+    if (!p.isWithin(p.canonicalize(normalizedRoot), p.canonicalize(resolved))) {
+      return null;
+    }
+    if (p.extension(resolved).toLowerCase() != '.pdf') {
+      return null;
+    }
+    return toWindowsPath(resolved);
   }
 
   @override
@@ -39,10 +56,9 @@ class WindowsPdfLauncherService implements PdfLauncherService {
     required String sourceRootDir,
     required String relativePath,
   }) {
-    if (sourceRootDir.trim().isEmpty || relativePath.trim().isEmpty) {
-      return false;
-    }
-    return File(_resolve(sourceRootDir, relativePath)).existsSync();
+    final resolved = _resolveSafe(sourceRootDir, relativePath);
+    if (resolved == null) return false;
+    return File(resolved).existsSync();
   }
 
   @override
@@ -56,8 +72,14 @@ class WindowsPdfLauncherService implements PdfLauncherService {
         errorMessage: '尚未设置考研真题 PDF 目录，请先在「设置 → 题目练习」中选择目录。',
       );
     }
-    final resolved = _resolve(sourceRootDir, relativePath);
-    if (!File(resolved).existsSync()) {
+    final resolved = _resolveSafe(sourceRootDir, relativePath);
+    if (resolved == null) {
+      return const PdfLaunchResult(
+        opened: false,
+        errorMessage: '无效的 PDF 文件路径，已拒绝打开。',
+      );
+    }
+    if (!await File(resolved).exists()) {
       return PdfLaunchResult(
         opened: false,
         resolvedPath: resolved,
@@ -65,11 +87,16 @@ class WindowsPdfLauncherService implements PdfLauncherService {
       );
     }
     try {
-      await Process.start(
-        'cmd',
-        ['/c', 'start', '', resolved],
-        mode: ProcessStartMode.detached,
-      );
+      final code = openFileOverride != null
+          ? await openFileOverride!(resolved)
+          : _shellOpenFile(resolved);
+      if (code <= 32) {
+        return PdfLaunchResult(
+          opened: false,
+          resolvedPath: resolved,
+          errorMessage: '无法调用默认 PDF 阅读器打开文件（系统错误码 $code）。',
+        );
+      }
       return PdfLaunchResult(opened: true, resolvedPath: resolved);
     } catch (e) {
       return PdfLaunchResult(
@@ -78,5 +105,19 @@ class WindowsPdfLauncherService implements PdfLauncherService {
         errorMessage: '打开 PDF 失败：$e',
       );
     }
+  }
+
+  static int _shellOpenFile(String resolvedPath) {
+    return using((arena) {
+      final result = ShellExecute(
+        null,
+        arena.pcwstr('open'),
+        arena.pcwstr(resolvedPath),
+        null,
+        null,
+        SW_SHOWNORMAL,
+      );
+      return result.address;
+    });
   }
 }

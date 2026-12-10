@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:bilisub_studio/services/app_logger.dart';
+import 'package:bilisub_studio/widgets/task_panel.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -44,5 +45,22 @@ void main() {
     expect(text, contains('http://***@127.0.0.1:7890'));
     expect(text, contains('Bearer ***'));
     expect(text, contains('sk-***'));
+  });
+
+  test('任务日志导出脱敏保留参数名并替换敏感值，不残留字面量 \$1', () {
+    final sanitized = sanitizeTaskLogLine(
+      'GET https://api.example.com/v1?api_key=secret123&token=tok456 '
+      'via http://user:pass@127.0.0.1:7890 Authorization: Bearer abcdef123456 '
+      'key=sk-abcdefgh123456',
+    );
+    expect(sanitized, contains('?api_key=***&token=***'));
+    expect(sanitized, isNot(contains(r'$1')));
+    expect(sanitized, isNot(contains('secret123')));
+    expect(sanitized, isNot(contains('tok456')));
+    expect(sanitized, isNot(contains('user:pass')));
+    expect(sanitized, isNot(contains('abcdef123456')));
+    expect(sanitized, isNot(contains('sk-abcdefgh123456')));
+    expect(sanitized, contains('Bearer ***'));
+    expect(sanitized, contains('sk-***'));
   });
 }

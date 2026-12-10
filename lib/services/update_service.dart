@@ -53,8 +53,7 @@ class UpdateService {
     this.allowInsecureLocalhost = false,
     Set<String>? allowedDownloadHosts,
     this.chunkTimeout = const Duration(seconds: 30),
-  }) : _client = client ?? HttpClient(),
-       _customClient = client != null,
+  }) : _customClient = client,
        _allowedDownloadHosts =
            allowedDownloadHosts ?? defaultAllowedDownloadHosts;
 
@@ -65,8 +64,7 @@ class UpdateService {
   };
 
   final String manifestUrl;
-  final HttpClient _client;
-  final bool _customClient;
+  final HttpClient? _customClient;
   final AppHttpClientFactory? httpClientFactory;
   final bool allowInsecureLocalhost;
   final Set<String> _allowedDownloadHosts;
@@ -74,6 +72,7 @@ class UpdateService {
   static const _maxRedirects = 5;
   static const _maxManifestBytes = 1024 * 1024;
   static const _maxInstallerBytes = 500 * 1024 * 1024;
+  static const _tempDirPrefix = 'english-learn-update-';
 
   Future<UpdateInfo?> checkForUpdate(String currentVersionText) async {
     final Version current;
@@ -87,22 +86,27 @@ class UpdateService {
       throw const UpdateServiceException('更新清单地址必须使用 HTTPS。');
     }
 
-    final response = await _openFollowingSecureRedirects(
+    final opened = await _openFollowingSecureRedirects(
       manifestUri,
       requestTimeout: const Duration(seconds: 15),
       validateDownloadHost: false,
     );
-    if (response.statusCode != HttpStatus.ok) {
-      await response.drain<void>();
-      throw UpdateServiceException('更新服务返回 HTTP ${response.statusCode}。');
-    }
-
+    final response = opened.response;
     final builder = BytesBuilder(copy: false);
-    await for (final chunk in response.timeout(chunkTimeout)) {
-      builder.add(chunk);
-      if (builder.length > _maxManifestBytes) {
-        throw const UpdateServiceException('更新清单内容过大。');
+    try {
+      if (response.statusCode != HttpStatus.ok) {
+        await response.drain<void>();
+        throw UpdateServiceException('更新服务返回 HTTP ${response.statusCode}。');
       }
+
+      await for (final chunk in response.timeout(chunkTimeout)) {
+        builder.add(chunk);
+        if (builder.length > _maxManifestBytes) {
+          throw const UpdateServiceException('更新清单内容过大。');
+        }
+      }
+    } finally {
+      if (opened.ownsClient) opened.client.close(force: true);
     }
 
     final dynamic decoded;
@@ -156,41 +160,45 @@ class UpdateService {
       );
     }
 
-    final directory = await Directory.systemTemp.createTemp(
-      'english-learn-update-',
-    );
+    await cleanupStaleTempDirs();
+    final directory = await Directory.systemTemp.createTemp(_tempDirPrefix);
     final destination = File(
       p.join(directory.path, 'english-learn-setup-${info.version}.exe'),
     );
     final partial = File('${destination.path}.part');
     try {
-      final response = await _openFollowingSecureRedirects(
+      final opened = await _openFollowingSecureRedirects(
         info.downloadUrl,
         requestTimeout: const Duration(seconds: 20),
         validateDownloadHost: true,
       );
-      if (response.statusCode != HttpStatus.ok) {
-        await response.drain<void>();
-        throw UpdateServiceException('安装包下载失败（HTTP ${response.statusCode}）。');
-      }
-
+      final response = opened.response;
       final digestSink = _DigestSink();
-      final hashInput = sha256.startChunkedConversion(digestSink);
-      final sink = partial.openWrite();
-      var length = 0;
       try {
-        await for (final chunk in response.timeout(chunkTimeout)) {
-          length += chunk.length;
-          if (length > _maxInstallerBytes) {
-            throw const UpdateServiceException('安装包超过 500MB，已取消下载。');
-          }
-          sink.add(chunk);
-          hashInput.add(chunk);
+        if (response.statusCode != HttpStatus.ok) {
+          await response.drain<void>();
+          throw UpdateServiceException('安装包下载失败（HTTP ${response.statusCode}）。');
         }
-        await sink.flush();
+
+        final hashInput = sha256.startChunkedConversion(digestSink);
+        final sink = partial.openWrite();
+        var length = 0;
+        try {
+          await for (final chunk in response.timeout(chunkTimeout)) {
+            length += chunk.length;
+            if (length > _maxInstallerBytes) {
+              throw const UpdateServiceException('安装包超过 500MB，已取消下载。');
+            }
+            sink.add(chunk);
+            hashInput.add(chunk);
+          }
+          await sink.flush();
+        } finally {
+          await sink.close();
+          hashInput.close();
+        }
       } finally {
-        await sink.close();
-        hashInput.close();
+        if (opened.ownsClient) opened.client.close(force: true);
       }
 
       final digest = digestSink.value;
@@ -205,44 +213,81 @@ class UpdateService {
     }
   }
 
-  Future<HttpClientResponse> _openFollowingSecureRedirects(
+  /// 清理系统临时目录下超过 [maxAge] 的旧更新安装目录，避免长期堆积。
+  static Future<int> cleanupStaleTempDirs({
+    Duration maxAge = const Duration(hours: 24),
+    Directory? rootDir,
+  }) async {
+    var removed = 0;
+    final dir = rootDir ?? Directory.systemTemp;
+    final cutoff = DateTime.now().subtract(maxAge);
+    try {
+      await for (final entity in dir.list(followLinks: false)) {
+        if (entity is! Directory) continue;
+        final name = p.basename(entity.path);
+        if (!name.startsWith(_tempDirPrefix)) continue;
+        try {
+          final stat = await entity.stat();
+          if (stat.modified.isBefore(cutoff)) {
+            await entity.delete(recursive: true);
+            removed++;
+          }
+        } catch (_) {
+          // 正被安装程序占用的目录直接跳过。
+        }
+      }
+    } catch (_) {
+      // 忽略系统临时目录枚举异常。
+    }
+    return removed;
+  }
+
+  Future<({HttpClient client, HttpClientResponse response, bool ownsClient})>
+  _openFollowingSecureRedirects(
     Uri initialUri, {
     required Duration requestTimeout,
     required bool validateDownloadHost,
   }) async {
-    if (!_customClient && httpClientFactory != null) {
-      await httpClientFactory!.configure(_client);
-    }
-    var current = initialUri;
-    for (var hop = 0; hop <= _maxRedirects; hop++) {
-      if (!_isSecureUri(current)) {
-        throw const UpdateServiceException('更新请求被重定向到不安全的非 HTTPS 地址，已中止。');
-      }
-      if (validateDownloadHost && !_isAllowedDownloadHost(current)) {
-        throw UpdateServiceException('安装包下载重定向到不受信任的域名（${current.host}）。');
-      }
-      final request = await _client.getUrl(current).timeout(requestTimeout);
-      request.followRedirects = false;
-      request.headers.set(
-        HttpHeaders.userAgentHeader,
-        'EnglishLearn-Updater/1.0',
-      );
-      final response = await request.close().timeout(requestTimeout);
-      if (_isRedirectStatus(response.statusCode)) {
-        final location = response.headers.value(HttpHeaders.locationHeader);
-        await response.drain<void>();
-        if (location == null || location.trim().isEmpty) {
-          throw const UpdateServiceException('更新服务返回了无效的重定向响应。');
+    final ownsClient = _customClient == null;
+    final client = _customClient ??
+        (httpClientFactory != null
+            ? await httpClientFactory!.create(connectionTimeout: requestTimeout)
+            : (HttpClient()..connectionTimeout = requestTimeout));
+    try {
+      var current = initialUri;
+      for (var hop = 0; hop <= _maxRedirects; hop++) {
+        if (!_isSecureUri(current)) {
+          throw const UpdateServiceException('更新请求被重定向到不安全的非 HTTPS 地址，已中止。');
         }
-        if (hop == _maxRedirects) {
-          throw const UpdateServiceException('更新服务重定向次数过多。');
+        if (validateDownloadHost && !_isAllowedDownloadHost(current)) {
+          throw UpdateServiceException('安装包下载重定向到不受信任的域名（${current.host}）。');
         }
-        current = current.resolve(location.trim());
-        continue;
+        final request = await client.getUrl(current).timeout(requestTimeout);
+        request.followRedirects = false;
+        request.headers.set(
+          HttpHeaders.userAgentHeader,
+          'EnglishLearn-Updater/1.0',
+        );
+        final response = await request.close().timeout(requestTimeout);
+        if (_isRedirectStatus(response.statusCode)) {
+          final location = response.headers.value(HttpHeaders.locationHeader);
+          await response.drain<void>();
+          if (location == null || location.trim().isEmpty) {
+            throw const UpdateServiceException('更新服务返回了无效的重定向响应。');
+          }
+          if (hop == _maxRedirects) {
+            throw const UpdateServiceException('更新服务重定向次数过多。');
+          }
+          current = current.resolve(location.trim());
+          continue;
+        }
+        return (client: client, response: response, ownsClient: ownsClient);
       }
-      return response;
+      throw const UpdateServiceException('更新服务重定向次数过多。');
+    } catch (_) {
+      if (ownsClient) client.close(force: true);
+      rethrow;
     }
-    throw const UpdateServiceException('更新服务重定向次数过多。');
   }
 
   bool _isRedirectStatus(int statusCode) =>
@@ -291,5 +336,5 @@ class UpdateService {
     return allowInsecureLocalhost && uri.scheme == 'http' && _isLocalhost(uri);
   }
 
-  void dispose() => _client.close(force: true);
+  void dispose() => _customClient?.close(force: true);
 }

@@ -101,6 +101,10 @@ CN_DIRECT_DOMAINS: tuple[str, ...] = (
     "guancha.cn",
     "xinhuanet.com",
     "people.com.cn",
+    "deepseek.com",
+    "iciba.com",
+    "youdao.com",
+    "dict.cn",
 )
 
 _URL_RE = re.compile(r"https?://[^\s<>'\"\u3000\u4e00-\u9fff]+")

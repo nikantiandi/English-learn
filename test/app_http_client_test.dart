@@ -52,4 +52,45 @@ void main() {
       'PROXY 127.0.0.1:7890',
     );
   });
+
+  test('跟随系统代理在 Windows 下解析 WinINET 代理与绕过规则', () {
+    addTearDown(() => windowsSystemProxyReaderOverride = null);
+    windowsSystemProxyReaderOverride = () => (
+      enabled: true,
+      server: 'http=127.0.0.1:7890;https=127.0.0.1:7891',
+      overrideList: '<local>;*.corp.internal',
+    );
+
+    expect(
+      resolveDartProxyDirective(
+        Uri.parse('https://api.openai.com/v1/chat/completions'),
+        proxyMode: ProxyMode.system,
+      ),
+      'PROXY 127.0.0.1:7891',
+    );
+    expect(
+      resolveDartProxyDirective(
+        Uri.parse('http://example.com/rss'),
+        proxyMode: ProxyMode.system,
+      ),
+      'PROXY 127.0.0.1:7890',
+    );
+    expect(
+      resolveDartProxyDirective(
+        Uri.parse('https://wiki.corp.internal/doc'),
+        proxyMode: ProxyMode.system,
+      ),
+      'DIRECT',
+    );
+    expect(
+      resolveDartProxyDirective(
+        Uri.parse('https://api.deepseek.com/chat/completions'),
+        proxyMode: ProxyMode.system,
+        bypassCnDirect: true,
+      ),
+      'DIRECT',
+    );
+    expect(isSocksProxyUrl('socks5://127.0.0.1:7891'), isTrue);
+    expect(isSocksProxyUrl('http://127.0.0.1:7890'), isFalse);
+  });
 }

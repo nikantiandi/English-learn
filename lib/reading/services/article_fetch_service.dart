@@ -8,6 +8,9 @@ import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html;
 import 'package:xml/xml.dart';
 
+import '../../models.dart' show ProxyMode;
+import '../../services/app_http_client.dart';
+
 class ArticleFetchException implements Exception {
   const ArticleFetchException(this.message);
 
@@ -151,17 +154,33 @@ class ArticleFetchService {
   final bool allowPrivateHosts;
   final HostLookup _hostLookup;
   bool _directConnection = false;
+  bool _bypassCnDirect = true;
   static const _maxRedirects = 5;
   static const _maxResponseBytes = 3 * 1024 * 1024;
 
-  void configureProxy({String? proxyUrl, bool direct = false}) {
+  void configureProxy({
+    String? proxyUrl,
+    bool direct = false,
+    bool bypassCnDirect = true,
+  }) {
     this.proxyUrl = proxyUrl;
     _directConnection = direct;
+    _bypassCnDirect = bypassCnDirect;
   }
 
   String? proxyForUri(Uri uri) {
+    if (isLocalHostName(uri.host)) return 'DIRECT';
+    if (_directConnection) return 'DIRECT';
+    if (_bypassCnDirect && isCnDirectHostName(uri.host)) return 'DIRECT';
     final proxy = _validatedProxyUri();
-    if (proxy == null) return _directConnection ? 'DIRECT' : null;
+    if (proxy == null) {
+      final systemDirective = resolveDartProxyDirective(
+        uri,
+        proxyMode: ProxyMode.system,
+        bypassCnDirect: _bypassCnDirect,
+      );
+      return systemDirective == 'DIRECT' ? null : systemDirective;
+    }
     return 'PROXY ${_proxyHost(proxy)}:${_proxyPort(proxy)}';
   }
 

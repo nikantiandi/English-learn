@@ -91,9 +91,17 @@ class _RecordingArticleFetchService extends ArticleFetchService {
   }
 
   @override
-  void configureProxy({String? proxyUrl, bool direct = false}) {
+  void configureProxy({
+    String? proxyUrl,
+    bool direct = false,
+    bool bypassCnDirect = true,
+  }) {
     proxyCalls.add((proxyUrl: proxyUrl, direct: direct));
-    super.configureProxy(proxyUrl: proxyUrl, direct: direct);
+    super.configureProxy(
+      proxyUrl: proxyUrl,
+      direct: direct,
+      bypassCnDirect: bypassCnDirect,
+    );
   }
 
   @override

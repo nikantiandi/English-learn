@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../../models.dart';
+import '../../services/app_http_client.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import 'settings_common.dart';
@@ -268,6 +269,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                   child: TextField(
                     key: const ValueKey('network-proxy-url-field'),
                     controller: _proxyController,
+                    onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _saveCustomProxy(),
                     style: TextStyle(
                       fontSize: 12.5,
@@ -323,6 +325,18 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
               ),
             ],
           ),
+          if (isSocksProxyUrl(_proxyController.text) ||
+              isSocksProxyUrl(settings.proxyUrl)) ...[
+            const SizedBox(height: 6),
+            Text(
+              '提示：SOCKS5 代理仅对视频/播客下载生效；阅读抓取、在线查词、AI 助手与检查更新需使用 http:// 或 https:// 代理地址。',
+              style: TextStyle(
+                fontSize: 11,
+                height: 1.5,
+                color: AppColors.accent,
+              ),
+            ),
+          ],
           if (settings.hasProxyAuth) ...[
             const SizedBox(height: 6),
             Text(

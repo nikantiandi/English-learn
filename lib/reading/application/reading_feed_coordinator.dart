@@ -54,6 +54,7 @@ class ReadingFeedCoordinator {
       _fetchService.configureProxy(
         proxyUrl: rawProxyUrl,
         direct: settings.proxyMode == ProxyMode.none,
+        bypassCnDirect: settings.bypassCnDirect,
       );
     } catch (_) {
       // 配置不可用时保持系统默认网络行为，不影响离线阅读。

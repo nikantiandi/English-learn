@@ -1,4 +1,8 @@
+import 'dart:ffi';
 import 'dart:io';
+
+import 'package:ffi/ffi.dart';
+import 'package:flutter/foundation.dart';
 
 import '../models.dart';
 
@@ -34,12 +38,213 @@ bool isCnDirectHostName(String host) {
   return false;
 }
 
+/// 判断代理地址是否为 SOCKS5 协议（Dart 原生 HttpClient 暂不支持 SOCKS5）。
+bool isSocksProxyUrl(String? rawProxyUrl) {
+  final value = rawProxyUrl?.trim().toLowerCase() ?? '';
+  return value.startsWith('socks5://') || value.startsWith('socks5h://');
+}
+
+typedef WindowsSystemProxySnapshot = ({
+  bool enabled,
+  String server,
+  String overrideList,
+});
+
+/// 仅供测试注入的 Windows 系统代理快照读取器。
+@visibleForTesting
+WindowsSystemProxySnapshot? Function()? windowsSystemProxyReaderOverride;
+
+WindowsSystemProxySnapshot? _cachedWindowsProxy;
+DateTime? _cachedWindowsProxyAt;
+const _windowsProxyCacheTtl = Duration(seconds: 5);
+
+typedef _RegGetValueWNative =
+    Int32 Function(
+      IntPtr hkey,
+      Pointer<Utf16> lpSubKey,
+      Pointer<Utf16> lpValue,
+      Uint32 dwFlags,
+      Pointer<Uint32> pdwType,
+      Pointer<Void> pvData,
+      Pointer<Uint32> pcbData,
+    );
+typedef _RegGetValueWDart =
+    int Function(
+      int hkey,
+      Pointer<Utf16> lpSubKey,
+      Pointer<Utf16> lpValue,
+      int dwFlags,
+      Pointer<Uint32> pdwType,
+      Pointer<Void> pvData,
+      Pointer<Uint32> pcbData,
+    );
+
+_RegGetValueWDart? _regGetValueW;
+
+_RegGetValueWDart? _loadRegGetValueW() {
+  if (_regGetValueW != null) return _regGetValueW;
+  try {
+    final advapi32 = DynamicLibrary.open('advapi32.dll');
+    _regGetValueW = advapi32
+        .lookupFunction<_RegGetValueWNative, _RegGetValueWDart>('RegGetValueW');
+    return _regGetValueW;
+  } catch (_) {
+    return null;
+  }
+}
+
+WindowsSystemProxySnapshot? _readWindowsSystemProxy() {
+  final override = windowsSystemProxyReaderOverride;
+  if (override != null) return override();
+  if (!Platform.isWindows || Platform.environment.containsKey('FLUTTER_TEST')) {
+    return null;
+  }
+  final now = DateTime.now();
+  if (_cachedWindowsProxyAt != null &&
+      now.difference(_cachedWindowsProxyAt!) < _windowsProxyCacheTtl) {
+    return _cachedWindowsProxy;
+  }
+  final regGetValue = _loadRegGetValueW();
+  if (regGetValue == null) return null;
+
+  const hkeyCurrentUser = 0x80000001;
+  const rrfRtRegDword = 0x00000010;
+  const rrfRtRegSz = 0x00000002;
+  const subKeyStr =
+      r'Software\Microsoft\Windows\CurrentVersion\Internet Settings';
+
+  final subKey = subKeyStr.toNativeUtf16();
+  try {
+    int readDword(String valueName) {
+      final namePtr = valueName.toNativeUtf16();
+      final dataPtr = calloc<Uint32>();
+      final sizePtr = calloc<Uint32>()..value = 4;
+      try {
+        final status = regGetValue(
+          hkeyCurrentUser,
+          subKey,
+          namePtr,
+          rrfRtRegDword,
+          nullptr,
+          dataPtr.cast(),
+          sizePtr,
+        );
+        return status == 0 ? dataPtr.value : 0;
+      } finally {
+        calloc.free(namePtr);
+        calloc.free(dataPtr);
+        calloc.free(sizePtr);
+      }
+    }
+
+    String readString(String valueName) {
+      final namePtr = valueName.toNativeUtf16();
+      final sizePtr = calloc<Uint32>();
+      try {
+        var status = regGetValue(
+          hkeyCurrentUser,
+          subKey,
+          namePtr,
+          rrfRtRegSz,
+          nullptr,
+          nullptr,
+          sizePtr,
+        );
+        if (status != 0 || sizePtr.value <= 2 || sizePtr.value > 32768) {
+          return '';
+        }
+        final buf = calloc<Uint8>(sizePtr.value);
+        try {
+          status = regGetValue(
+            hkeyCurrentUser,
+            subKey,
+            namePtr,
+            rrfRtRegSz,
+            nullptr,
+            buf.cast(),
+            sizePtr,
+          );
+          if (status != 0) return '';
+          return buf.cast<Utf16>().toDartString();
+        } finally {
+          calloc.free(buf);
+        }
+      } finally {
+        calloc.free(namePtr);
+        calloc.free(sizePtr);
+      }
+    }
+
+    final enabled = readDword('ProxyEnable') != 0;
+    final snapshot = (
+      enabled: enabled,
+      server: enabled ? readString('ProxyServer').trim() : '',
+      overrideList: enabled ? readString('ProxyOverride').trim() : '',
+    );
+    _cachedWindowsProxy = snapshot;
+    _cachedWindowsProxyAt = now;
+    return snapshot;
+  } catch (_) {
+    return null;
+  } finally {
+    calloc.free(subKey);
+  }
+}
+
+bool _matchesWindowsProxyOverride(Uri targetUri, String overrideList) {
+  if (overrideList.isEmpty) return false;
+  final host = targetUri.host.toLowerCase();
+  for (final rawRule in overrideList.split(';')) {
+    final rule = rawRule.trim().toLowerCase();
+    if (rule.isEmpty) continue;
+    if (rule == '<local>') {
+      if (!host.contains('.')) return true;
+      continue;
+    }
+    final pattern = RegExp(
+      '^${RegExp.escape(rule).replaceAll(r'\*', '.*')}\$',
+      caseSensitive: false,
+    );
+    if (pattern.hasMatch(host)) return true;
+  }
+  return false;
+}
+
+/// 解析 Windows 注册表 `ProxyServer` 字符串（支持 `host:port` 与 `http=...;https=...`）。
+@visibleForTesting
+String? parseWindowsProxyServerForUri(Uri targetUri, String proxyServer) {
+  final raw = proxyServer.trim();
+  if (raw.isEmpty) return null;
+  String? selected;
+  if (raw.contains('=')) {
+    final scheme = targetUri.scheme.toLowerCase();
+    final map = <String, String>{};
+    for (final part in raw.split(';')) {
+      final eq = part.indexOf('=');
+      if (eq <= 0) continue;
+      final key = part.substring(0, eq).trim().toLowerCase();
+      final val = part.substring(eq + 1).trim();
+      if (key.isNotEmpty && val.isNotEmpty) {
+        map[key] = val;
+      }
+    }
+    selected = map[scheme] ?? map['http'] ?? map['https'];
+  } else {
+    selected = raw;
+  }
+  if (selected == null || selected.isEmpty) return null;
+  final normalized = selected.contains('://') ? selected : 'http://$selected';
+  final parsed = _parseHttpProxyUri(normalized);
+  if (parsed == null) return null;
+  return 'PROXY ${_proxyHost(parsed)}:${_proxyPort(parsed)}';
+}
+
 /// 解析目标请求在 Dart [HttpClient.findProxy] 中应使用的代理指令。
 ///
 /// - 本机回环地址恒定返回 `DIRECT`；
 /// - `ProxyMode.none` 恒定返回 `DIRECT`；
 /// - `ProxyMode.custom` 且为 HTTP/HTTPS 代理时返回 `PROXY host:port`（若开启国内直连且命中则 `DIRECT`）；
-/// - `ProxyMode.system` 交由 [HttpClient.findProxyFromEnvironment] 处理。
+/// - `ProxyMode.system` 先检查环境变量，未配置时在 Windows 下读取 WinINET 系统代理设置。
 String resolveDartProxyDirective(
   Uri targetUri, {
   required ProxyMode proxyMode,
@@ -62,7 +267,19 @@ String resolveDartProxyDirective(
     }
     return 'DIRECT';
   }
-  return HttpClient.findProxyFromEnvironment(targetUri);
+  final envDirective = HttpClient.findProxyFromEnvironment(targetUri);
+  if (envDirective != 'DIRECT') {
+    return envDirective;
+  }
+  final winProxy = _readWindowsSystemProxy();
+  if (winProxy != null &&
+      winProxy.enabled &&
+      winProxy.server.isNotEmpty &&
+      !_matchesWindowsProxyOverride(targetUri, winProxy.overrideList)) {
+    final parsed = parseWindowsProxyServerForUri(targetUri, winProxy.server);
+    if (parsed != null) return parsed;
+  }
+  return 'DIRECT';
 }
 
 /// 将 [DownloadSettings] 与原始代理地址（含可选认证信息）应用到 Dart [HttpClient]。

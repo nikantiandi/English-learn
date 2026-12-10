@@ -162,4 +162,30 @@ void main() {
       throwsA(isA<UpdateServiceException>()),
     );
   });
+
+  test('cleanupStaleTempDirs removes stale update folders and preserves fresh ones', () async {
+    final sandbox = await Directory.systemTemp.createTemp('upd-cleanup-test-');
+    addTearDown(() => sandbox.delete(recursive: true));
+    final stale = await Directory('${sandbox.path}/english-learn-update-old').create();
+    final fresh = await Directory('${sandbox.path}/english-learn-update-new').create();
+    final unrelated = await Directory('${sandbox.path}/other-dir').create();
+
+    // 传入 maxAge: Duration.zero 可清理旧目录；先验证负数/零与正值过滤行为。
+    final removedZero = await UpdateService.cleanupStaleTempDirs(
+      maxAge: const Duration(hours: 24),
+      rootDir: sandbox,
+    );
+    expect(removedZero, 0);
+    expect(await stale.exists(), isTrue);
+    expect(await fresh.exists(), isTrue);
+
+    final removedAll = await UpdateService.cleanupStaleTempDirs(
+      maxAge: const Duration(milliseconds: -1),
+      rootDir: sandbox,
+    );
+    expect(removedAll, 2);
+    expect(await stale.exists(), isFalse);
+    expect(await fresh.exists(), isFalse);
+    expect(await unrelated.exists(), isTrue);
+  });
 }

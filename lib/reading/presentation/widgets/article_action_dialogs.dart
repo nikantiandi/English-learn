@@ -108,6 +108,8 @@ Future<void> showDeleteArticleDialog(
       SnackBar(
         content: Text('已移至回收站：${item.article.title}'),
         behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 4),
+        persist: false,
         action: SnackBarAction(
           label: '撤销',
           onPressed: () => unawaited(() async {

@@ -169,4 +169,98 @@ void main() {
     expect(reading.articles, hasLength(3));
     expect(reading.deletedArticles, isEmpty);
   });
+
+  testWidgets('删除单篇文章后的撤销提示会自动消失', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: db);
+    addTearDown(reading.dispose);
+    addTearDown(db.close);
+    await reading.init();
+    await reading.importText(
+      title: 'Auto dismiss article',
+      content: 'A readable article used to verify snackbar auto dismissal.',
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: reading,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: ArticleLibraryView(
+              onImport: () {},
+              onDiscover: () {},
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('文章操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除文章'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('已移至回收站：Auto dismiss article'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('批量删除文章后的撤销提示会自动消失', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: db);
+    addTearDown(reading.dispose);
+    addTearDown(db.close);
+    await reading.init();
+    for (final title in ['Batch Dismiss A', 'Batch Dismiss B']) {
+      await reading.importText(
+        title: title,
+        content: '$title has readable content for batch delete snackbar test.',
+      );
+    }
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: reading,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: ArticleLibraryView(
+              onImport: () {},
+              onDiscover: () {},
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('reading-batch-mode')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全选当前'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('批量删除'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除到回收站'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(SnackBar), findsOneWidget);
+    expect(find.text('已将 2 篇文章移至回收站'), findsOneWidget);
+
+    await tester.pump(const Duration(seconds: 5));
+    await tester.pumpAndSettle();
+    expect(find.byType(SnackBar), findsNothing);
+  });
 }

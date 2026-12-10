@@ -506,6 +506,8 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
         SnackBar(
           content: Text('已将 ${articleIds.length} 篇文章移至回收站'),
           behavior: SnackBarBehavior.floating,
+          duration: const Duration(seconds: 4),
+          persist: false,
           action: SnackBarAction(
             label: '撤销',
             onPressed: () =>

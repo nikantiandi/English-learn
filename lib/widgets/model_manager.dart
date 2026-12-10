@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -10,7 +12,7 @@ import 'settings_card.dart';
 Future<void> showAiProviderManager(BuildContext context) {
   return showDialog<void>(
     context: context,
-    barrierColor: const Color(0x33000000),
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => const _ProviderManagerDialog(),
   );
 }
@@ -22,7 +24,7 @@ Future<void> showAiProviderEditor(
 }) {
   return showDialog<void>(
     context: context,
-    barrierColor: const Color(0x33000000),
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => _ProviderEditorDialog(provider: provider),
   );
 }
@@ -35,6 +37,8 @@ class _ProviderManagerDialog extends StatefulWidget {
 }
 
 class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
+  String? _actionError;
+
   @override
   void initState() {
     super.initState();
@@ -65,7 +69,9 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 620,
-          maxHeight: (screen.height - 80).clamp(420.0, 760.0).toDouble(),
+          maxHeight: (screen.height - 80)
+              .clamp(math.min(420.0, math.max(160.0, screen.height - 80.0)), 760.0)
+              .toDouble(),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -73,6 +79,47 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
           children: [
             _header(context),
             Divider(height: 1, color: AppColors.cardBorder),
+            if (_actionError != null)
+              Container(
+                margin: const EdgeInsets.fromLTRB(18, 12, 18, 0),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.dangerSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(color: AppColors.dangerBorder),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 15,
+                      color: AppColors.danger,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        _actionError!,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.45,
+                          color: AppColors.danger,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: '关闭提示',
+                      visualDensity: VisualDensity.compact,
+                      iconSize: 15,
+                      color: AppColors.danger,
+                      onPressed: () => setState(() => _actionError = null),
+                      icon: const Icon(Icons.close),
+                    ),
+                  ],
+                ),
+              ),
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.fromLTRB(18, 16, 18, 12),
@@ -262,7 +309,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
             onPressed: app.reloadAiModels,
             style: OutlinedButton.styleFrom(
               foregroundColor: AppColors.danger,
-              side: const BorderSide(color: Color(0xFFE7C4BD)),
+              side: BorderSide(color: AppColors.dangerBorder),
               minimumSize: const Size(0, 32),
               textStyle: const TextStyle(fontSize: 11.5),
             ),
@@ -444,7 +491,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onAccent,
+                foregroundColor: AppColors.onDanger,
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(
@@ -471,15 +518,10 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
   }
 
   void _showSnack(BuildContext context, String message) {
-    ScaffoldMessenger.of(context)
-      ..hideCurrentSnackBar()
-      ..showSnackBar(
-        SnackBar(
-          content: Text('操作失败：${ellipsize(message, 140)}'),
-          duration: const Duration(seconds: 4),
-          behavior: SnackBarBehavior.floating,
-        ),
-      );
+    if (!mounted) return;
+    setState(() {
+      _actionError = '操作失败：${ellipsize(message, 140)}';
+    });
   }
 }
 
@@ -535,7 +577,12 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       child: ConstrainedBox(
         constraints: BoxConstraints(
           maxWidth: 560,
-          maxHeight: (screen.height - 80).clamp(420.0, 720.0).toDouble(),
+          maxHeight: (screen.height - 80)
+              .clamp(
+                math.min(420.0, math.max(160.0, screen.height - 80.0)),
+                720.0,
+              )
+              .toDouble(),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -759,11 +806,11 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: Color(0xFFE7E5D1)),
+          borderSide: BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),
-          borderSide: const BorderSide(color: Color(0xFFE7E5D1)),
+          borderSide: BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(8),

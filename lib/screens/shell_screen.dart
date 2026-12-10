@@ -21,9 +21,14 @@ import 'settings_view.dart';
 import 'study_screen.dart';
 
 class ShellScreen extends StatefulWidget {
-  const ShellScreen({super.key, this.customChrome = false});
+  const ShellScreen({
+    super.key,
+    this.customChrome = false,
+    this.allowGlobalShortcuts = true,
+  });
 
   final bool customChrome;
+  final bool allowGlobalShortcuts;
 
   @override
   State<ShellScreen> createState() => _ShellScreenState();
@@ -36,7 +41,7 @@ class _ShellScreenState extends State<ShellScreen> {
   bool _settingsDialogVisible = false;
   bool _closingSettingsDialog = false;
   NavigatorState? _settingsNavigator;
-  Route<dynamic>? _shellRoute;
+  Route<void>? _settingsRoute;
 
   @override
   void initState() {
@@ -63,7 +68,6 @@ class _ShellScreenState extends State<ShellScreen> {
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
-    _shellRoute = ModalRoute.of(context);
     final app = Provider.of<AppState>(context, listen: false);
     if (!identical(_app, app)) {
       _app?.removeListener(_handleAppChanged);
@@ -74,7 +78,9 @@ class _ShellScreenState extends State<ShellScreen> {
   }
 
   bool _onGlobalKey(KeyEvent event) {
-    if (!mounted || event is! KeyDownEvent) return false;
+    if (!mounted || !widget.allowGlobalShortcuts || event is! KeyDownEvent) {
+      return false;
+    }
     if (ModalRoute.of(context)?.isCurrent != true) return false;
     final keyboard = HardwareKeyboard.instance;
     final primaryModifier = keyboard.isControlPressed || keyboard.isMetaPressed;
@@ -109,14 +115,17 @@ class _ShellScreenState extends State<ShellScreen> {
       _settingsDialogVisible = false;
       return;
     }
-    final navigator = Navigator.of(context);
+    final navigator = Navigator.of(context, rootNavigator: true);
+    final route = createSettingsDialogRoute();
     _settingsNavigator = navigator;
+    _settingsRoute = route;
     try {
-      await showSettingsDialog(context);
+      await navigator.push<void>(route);
     } finally {
       _settingsDialogVisible = false;
       _closingSettingsDialog = false;
       _settingsNavigator = null;
+      _settingsRoute = null;
       if (_app != null && _app!.settingsOpen) {
         _app!.closeSettings();
       }
@@ -125,12 +134,22 @@ class _ShellScreenState extends State<ShellScreen> {
 
   void _dismissSettingsDialog() {
     final navigator = _settingsNavigator;
-    final shellRoute = _shellRoute;
-    if (navigator == null || !navigator.mounted || shellRoute == null) return;
+    final settingsRoute = _settingsRoute;
+    if (navigator == null || !navigator.mounted || settingsRoute == null) {
+      return;
+    }
     _closingSettingsDialog = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!navigator.mounted) return;
-      navigator.popUntil((route) => identical(route, shellRoute));
+      if (!navigator.mounted || !settingsRoute.isActive) return;
+      var reachedSettings = false;
+      navigator.popUntil((route) {
+        if (reachedSettings) return true;
+        if (identical(route, settingsRoute)) {
+          reachedSettings = true;
+          return false;
+        }
+        return false;
+      });
     });
   }
 

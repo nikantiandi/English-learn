@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -9,6 +10,7 @@ import '../models.dart';
 import '../practice/application/practice_controller.dart';
 import '../practice/domain/models.dart'
     show ExamType, PracticeSettings, TimerMode;
+import '../services/preferences_service.dart' show StudyPreferences;
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -74,20 +76,17 @@ const List<SettingsSection> _moduleSections = <SettingsSection>[
   SettingsSection.practice,
 ];
 
-/// 以居中独立窗口形式打开设置。
-Future<void> showSettingsDialog(
-  BuildContext context, {
+/// 创建居中独立设置弹窗路由（供 [showSettingsDialog] 与 [ShellScreen] 精确控制关闭）。
+Route<void> createSettingsDialogRoute({
   Future<XFile?> Function()? onPickCookieFile,
   Future<List<XFile>> Function()? onPickCookieFiles,
 }) {
-  final isDark = Theme.of(context).brightness == Brightness.dark;
-  return showGeneralDialog<void>(
-    context: context,
+  return RawDialogRoute<void>(
     barrierDismissible: true,
     barrierLabel: '关闭设置',
-    barrierColor: isDark ? const Color(0x8F000000) : const Color(0x42000000),
+    barrierColor: Colors.transparent,
     transitionDuration: const Duration(milliseconds: 180),
-    routeSettings: const RouteSettings(name: settingsDialogRouteName),
+    settings: const RouteSettings(name: settingsDialogRouteName),
     pageBuilder: (dialogContext, _, _) {
       return _SettingsModalDialog(
         onPickCookieFile: onPickCookieFile,
@@ -111,6 +110,20 @@ Future<void> showSettingsDialog(
   );
 }
 
+/// 以居中独立窗口形式打开设置。
+Future<void> showSettingsDialog(
+  BuildContext context, {
+  Future<XFile?> Function()? onPickCookieFile,
+  Future<List<XFile>> Function()? onPickCookieFiles,
+}) {
+  return Navigator.of(context, rootNavigator: true).push<void>(
+    createSettingsDialogRoute(
+      onPickCookieFile: onPickCookieFile,
+      onPickCookieFiles: onPickCookieFiles,
+    ),
+  );
+}
+
 class _SettingsModalDialog extends StatefulWidget {
   const _SettingsModalDialog({
     this.onPickCookieFile,
@@ -125,6 +138,9 @@ class _SettingsModalDialog extends StatefulWidget {
 }
 
 class _SettingsModalDialogState extends State<_SettingsModalDialog> {
+  final GlobalKey<_SettingsViewState> _settingsKey =
+      GlobalKey<_SettingsViewState>();
+
   @override
   void initState() {
     super.initState();
@@ -140,6 +156,13 @@ class _SettingsModalDialogState extends State<_SettingsModalDialog> {
   bool _onKey(KeyEvent event) {
     if (!mounted || event is! KeyDownEvent) return false;
     if (ModalRoute.of(context)?.isCurrent != true) return false;
+    if (event.logicalKey == LogicalKeyboardKey.escape) {
+      if (_settingsKey.currentState?.handleEscape() == true) {
+        return true;
+      }
+      Navigator.of(context).maybePop();
+      return true;
+    }
     final keyboard = HardwareKeyboard.instance;
     final primaryModifier = keyboard.isControlPressed || keyboard.isMetaPressed;
     if (primaryModifier &&
@@ -155,55 +178,84 @@ class _SettingsModalDialogState extends State<_SettingsModalDialog> {
   @override
   Widget build(BuildContext context) {
     final screen = MediaQuery.sizeOf(context);
-    final width = (screen.width - 64).clamp(640.0, 960.0).toDouble();
-    final height = (screen.height - 64).clamp(480.0, 740.0).toDouble();
+    final maxWidth = math.max(0.0, screen.width - 48.0);
+    final maxHeight = math.max(0.0, screen.height - 48.0);
+    final width = (screen.width - 64.0)
+        .clamp(math.min(640.0, maxWidth), math.min(960.0, maxWidth))
+        .toDouble();
+    final height = (screen.height - 64.0)
+        .clamp(math.min(480.0, maxHeight), math.min(740.0, maxHeight))
+        .toDouble();
 
-    return SafeArea(
-      child: Center(
-        child: Padding(
-          padding: const EdgeInsets.all(24),
-          child: SizedBox(
-            width: width,
-            height: height,
-            child: DecoratedBox(
-              key: const ValueKey('settings-modal-window'),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(16),
-                boxShadow: [
-                  BoxShadow(
-                    color: AppColors.isDark
-                        ? const Color(0x88000000)
-                        : const Color(0x28000000),
-                    blurRadius: 36,
-                    offset: const Offset(0, 14),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        Positioned.fill(
+          child: GestureDetector(
+            key: const ValueKey('settings-modal-barrier'),
+            behavior: HitTestBehavior.opaque,
+            onTap: () => Navigator.of(context).maybePop(),
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              color: AppColors.dialogBarrier,
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Center(
+            child: Padding(
+              padding: const EdgeInsets.all(24),
+              child: SizedBox(
+                width: width,
+                height: height,
+                child: DecoratedBox(
+                  key: const ValueKey('settings-modal-window'),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    boxShadow: [
+                      BoxShadow(
+                        color: AppColors.isDark
+                            ? const Color(0x88000000)
+                            : const Color(0x28000000),
+                        blurRadius: 36,
+                        offset: const Offset(0, 14),
+                      ),
+                      BoxShadow(
+                        color: AppColors.isDark
+                            ? const Color(0x4D000000)
+                            : const Color(0x14000000),
+                        blurRadius: 10,
+                        offset: const Offset(0, 3),
+                      ),
+                    ],
                   ),
-                  BoxShadow(
-                    color: AppColors.isDark
-                        ? const Color(0x4D000000)
-                        : const Color(0x14000000),
-                    blurRadius: 10,
-                    offset: const Offset(0, 3),
+                  child: Material(
+                    color: AppColors.panel,
+                    surfaceTintColor: Colors.transparent,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(16),
+                      side: BorderSide(color: AppColors.border),
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: ScaffoldMessenger(
+                      key: const ValueKey('settings-modal-messenger'),
+                      child: Scaffold(
+                        backgroundColor: Colors.transparent,
+                        body: SettingsView(
+                          key: _settingsKey,
+                          onClose: () => Navigator.of(context).maybePop(),
+                          onPickCookieFile: widget.onPickCookieFile,
+                          onPickCookieFiles: widget.onPickCookieFiles,
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-              ),
-              child: Material(
-                color: AppColors.panel,
-                surfaceTintColor: Colors.transparent,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(16),
-                  side: BorderSide(color: AppColors.border),
-                ),
-                clipBehavior: Clip.antiAlias,
-                child: SettingsView(
-                  onClose: () => Navigator.of(context).maybePop(),
-                  onPickCookieFile: widget.onPickCookieFile,
-                  onPickCookieFiles: widget.onPickCookieFiles,
                 ),
               ),
             ),
           ),
         ),
-      ),
+      ],
     );
   }
 }
@@ -228,7 +280,9 @@ class SettingsView extends StatefulWidget {
 
 class _SettingsViewState extends State<SettingsView> {
   final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
   final ScrollController _contentScrollController = ScrollController();
+  AppState? _app;
   late SettingsSection _section;
   SettingsSection? _lastSyncedAppSection;
   bool _pendingEditorScheduled = false;
@@ -242,6 +296,21 @@ class _SettingsViewState extends State<SettingsView> {
     return _checkedPdfDirExists;
   }
 
+  /// 搜索框有内容或处于聚焦状态时，先清空/失焦，避免首次按 Esc 直接关闭整个设置窗口。
+  bool handleEscape() {
+    if (_searchController.text.isNotEmpty) {
+      _searchController.clear();
+      _searchFocusNode.unfocus();
+      setState(() {});
+      return true;
+    }
+    if (_searchFocusNode.hasFocus) {
+      _searchFocusNode.unfocus();
+      return true;
+    }
+    return false;
+  }
+
   @override
   void initState() {
     super.initState();
@@ -252,8 +321,40 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = Provider.of<AppState>(context, listen: false);
+    if (!identical(_app, app)) {
+      _app?.removeListener(_handleAppStateChanged);
+      _app = app;
+      app.addListener(_handleAppStateChanged);
+    }
+  }
+
+  void _handleAppStateChanged() {
+    final app = _app;
+    if (!mounted || app == null) return;
+    if (app.settingsSection != _lastSyncedAppSection) {
+      _lastSyncedAppSection = app.settingsSection;
+      if (_searchController.text.isNotEmpty) {
+        _searchController.clear();
+      }
+      if (_searchFocusNode.hasFocus) {
+        _searchFocusNode.unfocus();
+      }
+      setState(() => _section = app.settingsSection);
+      if (_contentScrollController.hasClients) {
+        _contentScrollController.jumpTo(0);
+      }
+    }
+    _schedulePendingEditorIfNeeded(app);
+  }
+
+  @override
   void dispose() {
+    _app?.removeListener(_handleAppStateChanged);
     _searchController.dispose();
+    _searchFocusNode.dispose();
     _contentScrollController.dispose();
     super.dispose();
   }
@@ -286,15 +387,40 @@ class _SettingsViewState extends State<SettingsView> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    if (app.settingsSection != _lastSyncedAppSection) {
-      _lastSyncedAppSection = app.settingsSection;
-      _section = app.settingsSection;
-      if (_searchController.text.isNotEmpty) {
-        _searchController.clear();
-      }
-    }
-    _schedulePendingEditorIfNeeded(app);
+    context.select<
+      AppState,
+      ({
+        SettingsSection section,
+        AppThemeStyle themeStyle,
+        StudyPreferences preferences,
+        AiModelSettings? aiModels,
+        bool aiModelsLoading,
+        String? aiModelsError,
+        DownloadSettings downloadSettings,
+        bool downloadSettingsLoading,
+        String? downloadSettingsError,
+        bool hasPendingEditor,
+      })
+    >(
+      (state) => (
+        section: state.settingsSection,
+        themeStyle: state.themeStyle,
+        preferences: state.preferences,
+        aiModels: state.aiModels,
+        aiModelsLoading: state.aiModelsLoading,
+        aiModelsError: state.aiModelsError,
+        downloadSettings: state.downloadSettings,
+        downloadSettingsLoading: state.downloadSettingsLoading,
+        downloadSettingsError: state.downloadSettingsError,
+        hasPendingEditor: state.hasPendingAiProviderEditor,
+      ),
+    );
+    final app = context.read<AppState>();
+    final hasPractice = _hasPracticeController(context);
+    final activeSection =
+        (!hasPractice && _section == SettingsSection.practice)
+        ? SettingsSection.general
+        : _section;
 
     final query = _searchController.text.trim();
     final searching = query.isNotEmpty;
@@ -312,9 +438,11 @@ class _SettingsViewState extends State<SettingsView> {
               width: sidebarWidth,
               color: AppColors.panelTint,
               child: _SettingsNav(
-                section: _section,
+                section: activeSection,
                 searching: searching,
+                hasPractice: hasPractice,
                 searchController: _searchController,
+                searchFocusNode: _searchFocusNode,
                 onSearchChanged: (_) => setState(() {}),
                 onSearchClear: () {
                   _searchController.clear();
@@ -331,7 +459,7 @@ class _SettingsViewState extends State<SettingsView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     _ContentHeader(
-                      title: searching ? '搜索结果' : _section.label,
+                      title: searching ? '搜索结果' : activeSection.label,
                       subtitle: searching ? '共匹配与「$query」相关的设置项' : null,
                       horizontalPadding: horizontal,
                       onClose: widget.onClose,
@@ -353,7 +481,7 @@ class _SettingsViewState extends State<SettingsView> {
                               constraints: const BoxConstraints(maxWidth: 680),
                               child: searching
                                   ? _searchResultsBody(app, query)
-                                  : _sectionContent(app),
+                                  : _sectionContent(app, activeSection),
                             ),
                           ),
                         ),
@@ -369,12 +497,12 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
-  Widget _sectionContent(AppState app) {
+  Widget _sectionContent(AppState app, SettingsSection section) {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Text(
-          _section.description,
+          section.description,
           style: TextStyle(
             fontSize: 12.5,
             height: 1.55,
@@ -382,7 +510,7 @@ class _SettingsViewState extends State<SettingsView> {
           ),
         ),
         const SizedBox(height: 16),
-        switch (_section) {
+        switch (section) {
           SettingsSection.general => _generalBody(app),
           SettingsSection.appearance => _appearanceBody(app),
           SettingsSection.models => _modelsBody(app),
@@ -1595,7 +1723,9 @@ class _SettingsNav extends StatelessWidget {
   const _SettingsNav({
     required this.section,
     required this.searching,
+    required this.hasPractice,
     required this.searchController,
+    required this.searchFocusNode,
     required this.onSearchChanged,
     required this.onSearchClear,
     required this.onSelect,
@@ -1603,7 +1733,9 @@ class _SettingsNav extends StatelessWidget {
 
   final SettingsSection section;
   final bool searching;
+  final bool hasPractice;
   final TextEditingController searchController;
+  final FocusNode searchFocusNode;
   final ValueChanged<String> onSearchChanged;
   final VoidCallback onSearchClear;
   final ValueChanged<SettingsSection> onSelect;
@@ -1653,6 +1785,7 @@ class _SettingsNav extends StatelessWidget {
           padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
           child: _SettingsSearchField(
             controller: searchController,
+            focusNode: searchFocusNode,
             onChanged: onSearchChanged,
             onClear: onSearchClear,
           ),
@@ -1687,15 +1820,16 @@ class _SettingsNav extends StatelessWidget {
                     ),
                   ),
                 ),
-                for (final item in _moduleSections) ...[
-                  _SettingsNavTile(
-                    key: ValueKey('settings-nav-${item.name}'),
-                    section: item,
-                    selected: !searching && item == section,
-                    onTap: () => onSelect(item),
-                  ),
-                  const SizedBox(height: 2),
-                ],
+                for (final item in _moduleSections)
+                  if (hasPractice || item != SettingsSection.practice) ...[
+                    _SettingsNavTile(
+                      key: ValueKey('settings-nav-${item.name}'),
+                      section: item,
+                      selected: !searching && item == section,
+                      onTap: () => onSelect(item),
+                    ),
+                    const SizedBox(height: 2),
+                  ],
               ],
             ),
           ),
@@ -1708,11 +1842,13 @@ class _SettingsNav extends StatelessWidget {
 class _SettingsSearchField extends StatefulWidget {
   const _SettingsSearchField({
     required this.controller,
+    required this.focusNode,
     required this.onChanged,
     required this.onClear,
   });
 
   final TextEditingController controller;
+  final FocusNode focusNode;
   final ValueChanged<String> onChanged;
   final VoidCallback onClear;
 
@@ -1721,26 +1857,34 @@ class _SettingsSearchField extends StatefulWidget {
 }
 
 class _SettingsSearchFieldState extends State<_SettingsSearchField> {
-  final FocusNode _focusNode = FocusNode();
   bool _focused = false;
 
   @override
   void initState() {
     super.initState();
-    _focusNode.addListener(_onFocusChange);
+    _focused = widget.focusNode.hasFocus;
+    widget.focusNode.addListener(_onFocusChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _SettingsSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.focusNode, widget.focusNode)) {
+      oldWidget.focusNode.removeListener(_onFocusChange);
+      _focused = widget.focusNode.hasFocus;
+      widget.focusNode.addListener(_onFocusChange);
+    }
   }
 
   void _onFocusChange() {
-    if (_focused != _focusNode.hasFocus) {
-      setState(() => _focused = _focusNode.hasFocus);
+    if (_focused != widget.focusNode.hasFocus) {
+      setState(() => _focused = widget.focusNode.hasFocus);
     }
   }
 
   @override
   void dispose() {
-    _focusNode
-      ..removeListener(_onFocusChange)
-      ..dispose();
+    widget.focusNode.removeListener(_onFocusChange);
     super.dispose();
   }
 
@@ -1770,7 +1914,7 @@ class _SettingsSearchFieldState extends State<_SettingsSearchField> {
           Expanded(
             child: TextField(
               key: const ValueKey('settings-search-field'),
-              focusNode: _focusNode,
+              focusNode: widget.focusNode,
               controller: widget.controller,
               onChanged: widget.onChanged,
               cursorColor: AppColors.greenDeep,

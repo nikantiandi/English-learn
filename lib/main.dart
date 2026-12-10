@@ -326,7 +326,10 @@ class _StartupHostState extends State<_StartupHost>
     return Stack(
       fit: StackFit.expand,
       children: [
-        ShellScreen(customChrome: widget.customChrome),
+        ShellScreen(
+          customChrome: widget.customChrome,
+          allowGlobalShortcuts: !_splashVisible,
+        ),
         if (_splashVisible)
           Positioned(
             top: widget.customChrome ? 40 : 0,

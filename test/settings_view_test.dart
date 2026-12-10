@@ -13,6 +13,7 @@ import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:drift/native.dart';
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -502,5 +503,101 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-search-clear')));
     await tester.pumpAndSettle();
     expect(find.text('搜索结果'), findsNothing);
+  });
+
+  testWidgets('独立设置弹窗内按 Esc 先清空搜索再关闭，且弹窗内 SnackBar 挂载在弹窗自身信使上', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        Builder(
+          builder: (context) => Center(
+            child: FilledButton(
+              key: const ValueKey('open-settings-test-btn'),
+              onPressed: () => showSettingsDialog(context),
+              child: const Text('打开设置'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('open-settings-test-btn')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-modal-messenger')),
+      findsOneWidget,
+    );
+
+    // 在搜索框输入内容后，首次按 Esc 只清空搜索，不关闭弹窗
+    final searchField = find.byKey(const ValueKey('settings-search-field'));
+    await tester.tap(searchField);
+    await tester.enterText(searchField, '代理');
+    await tester.pumpAndSettle();
+    expect(find.text('搜索结果'), findsOneWidget);
+
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
+    expect(find.text('搜索结果'), findsNothing);
+
+    // 程序化切分区在有搜索词时也不应触发 build 阶段异常
+    await tester.enterText(searchField, '外观');
+    await tester.pumpAndSettle();
+    state.openNetworkSettings();
+    await tester.pumpAndSettle();
+    expect(state.settingsSection, SettingsSection.network);
+    expect(find.text('搜索结果'), findsNothing);
+
+    // 弹窗内触发的 SnackBar 归属于设置弹窗内部的 ScaffoldMessenger，位于遮罩之上
+    final settingsContext = tester.element(find.byType(SettingsView));
+    ScaffoldMessenger.of(settingsContext).showSnackBar(
+      const SnackBar(content: Text('弹窗内提示')),
+    );
+    await tester.pumpAndSettle();
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-modal-messenger')),
+        matching: find.text('弹窗内提示'),
+      ),
+      findsOneWidget,
+    );
+
+    // 搜索框为空且未聚焦时再次按 Esc，关闭设置弹窗
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsNothing);
+  });
+
+  testWidgets('未注入 PracticeController 时设置导航隐藏题目练习入口且不崩溃', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    state.selectSettingsSection(SettingsSection.practice);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: const Scaffold(body: SettingsView()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('settings-nav-practice')), findsNothing);
+    expect(find.byKey(const ValueKey('settings-nav-general')), findsOneWidget);
   });
 }

@@ -8,7 +8,7 @@ Inno Setup 脚本默认版本与 pubspec 保持一致；CI 会通过 `/DMyAppVer
 
 ## CI 流程
 
-- 日常验证：`.github/workflows/ci.yml`（监听 `push` 到 `main`/`master` 与 `pull_request`），运行 `flutter analyze`、`flutter test` 与 `tool/test_extract_kaoyan_exams.py`
+- 日常验证：`.github/workflows/ci.yml`（监听 `push` 到 `main`/`master` 与 `pull_request`），运行 `flutter analyze`、`flutter test`、`tool/test_extract_kaoyan_exams.py` 与 `backend/tests`
 - 发布构建：`.github/workflows/windows-release.yml`（监听 `v*` tag 与手动 `workflow_dispatch`）
 
 执行步骤：
@@ -16,13 +16,15 @@ Inno Setup 脚本默认版本与 pubspec 保持一致；CI 会通过 `/DMyAppVer
 1. `flutter pub get`
 2. `flutter analyze`
 3. `flutter test`
-4. `flutter build windows --release`
-5. 安装 Inno Setup 6
-6. 可选代码签名
-7. 生成安装包
-8. 生成 `update-manifest.json`
-9. 上传 Artifact
-10. tag 发布时创建 GitHub Release
+4. Python 真题提取与 BiliSub 后端单元测试
+5. 解析目标版本 `APP_VERSION`
+6. `flutter build windows --release --build-name=$env:APP_VERSION`
+7. 安装 Inno Setup 6
+8. 可选代码签名
+9. 生成安装包
+10. 从 `CHANGELOG.md` 提取对应版本说明并生成 `update-manifest.json`
+11. 上传 Artifact
+12. tag 发布时创建 GitHub Release
 
 ## 代码签名 Secrets
 

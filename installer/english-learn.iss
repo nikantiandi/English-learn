@@ -11,6 +11,9 @@ AppId={#MyAppId}
 AppName={#MyAppName}
 AppVersion={#MyAppVersion}
 AppPublisher={#MyAppPublisher}
+AppMutex=EnglishLearnStudioSingleInstanceMutex
+CloseApplications=yes
+RestartApplications=no
 DefaultDirName={localappdata}\Programs\English-learn
 DefaultGroupName=English-learn
 PrivilegesRequired=lowest
@@ -52,19 +55,24 @@ var
 function LoadExistingBackendPath(): String;
 var
   PointerFile: String;
-  Lines: TArrayOfString;
-  Candidate: String;
+  RawBytes: AnsiString;
+  Decoded: String;
+  LineEnd: Integer;
 begin
   Result := 'D:\BiliSub';
   PointerFile := ExpandConstant('{userappdata}\English-learn\backend_path.txt');
-  if FileExists(PointerFile) and LoadStringsFromFile(PointerFile, Lines) and (GetArrayLength(Lines) > 0) then
+  if FileExists(PointerFile) and LoadStringFromFile(PointerFile, RawBytes) then
   begin
-    Candidate := Trim(Lines[0]);
-    if (Length(Candidate) > 0) and (Candidate[1] = #$FEFF) then
-      Delete(Candidate, 1, 1);
-    Candidate := Trim(Candidate);
-    if Candidate <> '' then
-      Result := Candidate;
+    Decoded := Utf8ToString(RawBytes);
+    LineEnd := Pos(#10, Decoded);
+    if LineEnd > 0 then
+      Decoded := Copy(Decoded, 1, LineEnd - 1);
+    Decoded := Trim(Decoded);
+    if (Length(Decoded) > 0) and (Decoded[1] = #$FEFF) then
+      Delete(Decoded, 1, 1);
+    Decoded := Trim(Decoded);
+    if Decoded <> '' then
+      Result := Decoded;
   end;
 end;
 

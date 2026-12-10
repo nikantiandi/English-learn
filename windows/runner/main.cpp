@@ -7,6 +7,24 @@
 
 namespace {
 
+constexpr wchar_t kSingleInstanceMutexName[] =
+    L"EnglishLearnStudioSingleInstanceMutex";
+constexpr wchar_t kWindowTitle[] = L"English-learn · BiliSub Studio";
+constexpr wchar_t kLegacyWindowTitle[] = L"BiliSub Studio · 英语精听";
+
+void FocusExistingWindow() {
+  HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kWindowTitle);
+  if (existing == nullptr) {
+    existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kLegacyWindowTitle);
+  }
+  if (existing != nullptr) {
+    if (::IsIconic(existing)) {
+      ::ShowWindow(existing, SW_RESTORE);
+    }
+    ::SetForegroundWindow(existing);
+  }
+}
+
 /// 在系统错误报告接管前，把原生异常写进用户目录，方便下次定位闪退。
 LONG WINAPI LogNativeCrash(EXCEPTION_POINTERS* info) {
   if (info == nullptr || info->ExceptionRecord == nullptr) {
@@ -48,6 +66,16 @@ LONG WINAPI LogNativeCrash(EXCEPTION_POINTERS* info) {
 int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
                       _In_ wchar_t *command_line, _In_ int show_command) {
   ::SetUnhandledExceptionFilter(LogNativeCrash);
+
+  // 单实例保护：避免同时运行两个窗口并发写入本地 SQLite 与 JSON 状态。
+  HANDLE single_instance_mutex =
+      ::CreateMutexW(nullptr, FALSE, kSingleInstanceMutexName);
+  if (single_instance_mutex != nullptr &&
+      ::GetLastError() == ERROR_ALREADY_EXISTS) {
+    FocusExistingWindow();
+    ::CloseHandle(single_instance_mutex);
+    return EXIT_SUCCESS;
+  }
 
   // Attach to console when present (e.g., 'flutter run') or create a
   // new console when running with a debugger.
@@ -96,7 +124,10 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   Win32Window::Size size(width, height);
   Win32Window::Point origin(origin_x, origin_y);
-  if (!window.Create(L"BiliSub Studio · 英语精听", origin, size)) {
+  if (!window.Create(kWindowTitle, origin, size)) {
+    if (single_instance_mutex != nullptr) {
+      ::CloseHandle(single_instance_mutex);
+    }
     return EXIT_FAILURE;
   }
   window.SetQuitOnClose(true);
@@ -108,5 +139,8 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   }
 
   ::CoUninitialize();
+  if (single_instance_mutex != nullptr) {
+    ::CloseHandle(single_instance_mutex);
+  }
   return EXIT_SUCCESS;
 }

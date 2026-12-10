@@ -33,8 +33,40 @@ jobs:
       - name: Test
         run: flutter test
 
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.13'
+
+      - name: Install Python test dependencies
+        run: python -m pip install pymupdf requests numpy yt-dlp
+
+      - name: Ensure FFmpeg is available for backend audio tests
+        shell: pwsh
+        run: |
+          if (-not (Get-Command ffmpeg -ErrorAction SilentlyContinue)) {
+            choco install ffmpeg --no-progress -y
+          }
+
+      - name: Run Kaoyan extractor tests
+        run: python -m unittest discover -s tool -p "test_*.py" -v
+
+      - name: Run BiliSub backend tests
+        working-directory: backend
+        run: python -m unittest discover -s tests -v
+
+      - name: Resolve version
+        shell: pwsh
+        run: |
+          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') {
+            $env:GITHUB_REF_NAME -replace '^v', ''
+          } else {
+            (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^\s+]+)').Matches.Groups[1].Value
+          }
+          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
+
       - name: Build Windows release
-        run: flutter build windows --release
+        shell: pwsh
+        run: flutter build windows --release --build-name=$env:APP_VERSION
 
       - name: Install Inno Setup
         run: choco install innosetup --no-progress -y
@@ -54,22 +86,13 @@ jobs:
             Remove-Item $cert -Force -ErrorAction SilentlyContinue
           }
 
-      - name: Resolve version
-        shell: pwsh
-        run: |
-          $version = if ($env:GITHUB_REF_TYPE -eq 'tag') {
-            $env:GITHUB_REF_NAME -replace '^v', ''
-          } else {
-            (Select-String -Path pubspec.yaml -Pattern '^version:\s*([^\s+]+)').Matches.Groups[1].Value
-          }
-          "APP_VERSION=$version" | Out-File -FilePath $env:GITHUB_ENV -Encoding utf8 -Append
-
       - name: Build installer
         shell: pwsh
         run: |
           $iscc = 'C:\Program Files (x86)\Inno Setup 6\ISCC.exe'
           $arguments = @("/DMyAppVersion=$env:APP_VERSION")
-          if (Test-Path .\installer\backend\main.py) {
+          # 仅在提供了完整预打包后端（含虚拟环境与 main.py）时才打入安装包，避免把不含 Python 的源码目录打入。
+          if ((Test-Path .\installer\backend\main.py) -and (Test-Path .\installer\backend\.venv\Scripts\python.exe)) {
             $backend = (Resolve-Path .\installer\backend).Path
             $arguments += "/DBackendDir=$backend"
           }
@@ -94,13 +117,23 @@ jobs:
       - name: Prepare update manifest
         shell: pwsh
         run: |
+          $notes = "English-learn $env:APP_VERSION"
+          if (Test-Path .\CHANGELOG.md) {
+            $content = Get-Content -Path .\CHANGELOG.md -Raw -Encoding utf8
+            $escaped = [regex]::Escape($env:APP_VERSION)
+            $pattern = "(?ms)^##\s+v?$escaped\b[^\r\n]*\r?\n(.*?)(?=^##\s+|\z)"
+            $match = [regex]::Match($content, $pattern)
+            if ($match.Success -and $match.Groups[1].Value.Trim()) {
+              $notes = $match.Groups[1].Value.Trim()
+            }
+          }
           $url = "https://github.com/$env:GITHUB_REPOSITORY/releases/download/v$env:APP_VERSION/English-learn-setup-$env:APP_VERSION.exe"
           & .\tool\build_update_manifest.ps1 `
             -Version $env:APP_VERSION `
             -DownloadUrl $url `
             -InstallerPath ".\dist\English-learn-setup-$env:APP_VERSION.exe" `
             -OutputPath ".\dist\update-manifest.json" `
-            -Notes "English-learn $env:APP_VERSION"
+            -Notes $notes
 
       - name: Upload release artifacts
         uses: actions/upload-artifact@v4

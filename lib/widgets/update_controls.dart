@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
 import 'package:package_info_plus/package_info_plus.dart';
@@ -11,9 +12,14 @@ import 'brand_mark.dart';
 import 'settings_card.dart';
 
 class UpdateControls extends StatefulWidget {
-  const UpdateControls({super.key, this.service});
+  const UpdateControls({
+    super.key,
+    this.service,
+    this.onAfterLaunchInstaller,
+  });
 
   final UpdateService? service;
+  final VoidCallback? onAfterLaunchInstaller;
 
   @override
   State<UpdateControls> createState() => _UpdateControlsState();
@@ -87,12 +93,20 @@ class _UpdateControlsState extends State<UpdateControls> {
       }
       final confirmed = await showDialog<bool>(
         context: context,
+        barrierColor: AppColors.dialogBarrier,
         builder: (context) => AlertDialog(
-          title: Text('发现新版本 ${update.version}'),
+          backgroundColor: AppColors.panel,
+          title: Text(
+            '发现新版本 ${update.version}',
+            style: TextStyle(color: AppColors.ink),
+          ),
           content: SizedBox(
             width: 520,
             child: SingleChildScrollView(
-              child: Text(update.notes.isEmpty ? '暂无更新说明。' : update.notes),
+              child: Text(
+                update.notes.isEmpty ? '暂无更新说明。' : update.notes,
+                style: TextStyle(color: AppColors.inkSoft, height: 1.55),
+              ),
             ),
           ),
           actions: [
@@ -131,6 +145,14 @@ class _UpdateControlsState extends State<UpdateControls> {
       if (!mounted) return;
       setState(() => _message = '安装包已校验，正在启动安装程序…');
       await _service.launchInstaller(installer);
+      if (!mounted) return;
+      setState(() => _message = '安装程序已启动，应用即将关闭以完成升级…');
+      final afterLaunch = widget.onAfterLaunchInstaller;
+      if (afterLaunch != null) {
+        afterLaunch();
+      } else if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+        Timer(const Duration(milliseconds: 600), () => exit(0));
+      }
     } catch (error) {
       if (!mounted) return;
       setState(() {

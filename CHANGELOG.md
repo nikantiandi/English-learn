@@ -26,6 +26,5 @@
 ### 依赖
 
 - 升级 Flutter 依赖至当前兼容版本。
-- `fsrs_dart` 升级至 0.3.0，并保持 FSRS-6 排期行为。
 - 移除 EOL 的 `sqlite3_flutter_libs`，改由 `sqlite3` Native Assets 打包 SQLite。
-- 增加 Dependabot 自动依赖更新。
+- 增加 Dependabot 自动依赖更新（覆盖 Pub、GitHub Actions 与 Python 后端）。

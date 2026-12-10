@@ -237,6 +237,23 @@ def load_all_answer_keys(pdf_path: Path) -> dict[int, dict[int, str]]:
     return result
 
 
+def _cloze_monotonic_window(s: str, n: int, nums: list[int]) -> tuple[int, int]:
+    """Return [lo, hi) bounded by already-placed neighboring [[k]] tokens."""
+    lo = 0
+    hi = len(s)
+    for k in nums:
+        if k < n:
+            pos = s.find(f"[[{k}]]")
+            if pos != -1:
+                lo = max(lo, pos + len(f"[[{k}]]"))
+        elif k > n:
+            pos = s.find(f"[[{k}]]")
+            if pos != -1:
+                hi = min(hi, pos)
+                break
+    return (lo, hi) if lo < hi else (0, len(s))
+
+
 def normalize_cloze_blanks(text: str, expected_numbers: list[int] | None = None) -> str:
     """Normalize cloze blank placeholders into [[1]]..[[20]] without altering years/numbers."""
     nums = expected_numbers if expected_numbers is not None else list(range(1, 21))
@@ -253,16 +270,17 @@ def normalize_cloze_blanks(text: str, expected_numbers: list[int] | None = None)
         token = f"[[{n}]]"
         if token in s:
             continue
+        lo, hi = _cloze_monotonic_window(s, n, nums)
         pattern = re.compile(rf"(?<![\dA-Za-z.\-\[\(]){n}(?!\d)(?![\-\]\):%])")
-        for m in pattern.finditer(s):
+        for m in pattern.finditer(s, lo, hi):
             before = s[max(0, m.start() - 14) : m.start()].lower()
             after = s[m.end() : min(len(s), m.end() + 14)].lower()
-            if re.search(r"(sheet|part|text|section)\s*$", before):
+            if re.search(r"(sheet|part|text|section|january|february|march|april|may|june|july|august|september|october|november|december)\s*$", before):
                 continue
-            if re.match(r"^\s*(?:points|%|st|nd|rd|th)\b", after):
+            if re.match(r"^\s*(?:points|%|percent|st|nd|rd|th|months|years|days|feet)\b", after):
                 continue
-            # Avoid decimal like 3.5 -> after starts with '.' + digit, or before ends with digit + '.'
-            if re.match(r"^\.\d", after) or re.search(r"\d\.$", before):
+            # Avoid decimal like 3.5 or thousands like 12,000 / 3,000
+            if re.match(r"^\.\d", after) or re.search(r"\d\.$", before) or re.match(r"^,\d{3}\b", after):
                 continue
             s = s[: m.start()] + token + s[m.end() :]
             break
@@ -272,16 +290,17 @@ def normalize_cloze_blanks(text: str, expected_numbers: list[int] | None = None)
         token = f"[[{n}]]"
         if token in s:
             continue
+        lo, hi = _cloze_monotonic_window(s, n, nums)
         # Only match inside prose if not ordinal (1st, 2nd, 3rd, 4th) and not multi-digit number
         glued_pat = re.compile(
             rf"(?<![\d\[\(])(?<!\d\.)(?<![A-Za-z]\d){n}(?!(?:\d|st\b|nd\b|rd\b|th\b|\]\]))"
         )
-        for m in glued_pat.finditer(s):
+        for m in glued_pat.finditer(s, lo, hi):
             before = s[max(0, m.start() - 14) : m.start()].lower()
             after = s[m.end() : min(len(s), m.end() + 14)].lower()
-            if re.search(r"(sheet|part|text|section)\s*$", before):
+            if re.search(r"(sheet|part|text|section|january|february|march|april|may|june|july|august|september|october|november|december)\s*$", before):
                 continue
-            if re.match(r"^\s*points\b", after):
+            if re.match(r"^\s*(?:points|%|percent)\b", after) or re.match(r"^,\d{3}\b", after):
                 continue
             s = s[: m.start()] + f" {token} " + s[m.end() :]
             break
@@ -1146,9 +1165,12 @@ def validate_paper(paper: dict[str, Any], assets_root: Path | None = None) -> li
     # 1. Cloze (1..20)
     cloze = by_id["cloze"]
     cloze_text = "\n".join(cloze.get("paragraphs", []))
-    for n in range(1, 21):
-        if f"[[{n}]]" not in cloze_text:
-            errors.append(f"{pid}: cloze missing blank [[{n}]]")
+    missing_blanks = [n for n in range(1, 21) if f"[[{n}]]" not in cloze_text]
+    for n in missing_blanks:
+        errors.append(f"{pid}: cloze missing blank [[{n}]]")
+    cloze_blanks = [int(x) for x in re.findall(r"\[\[(\d+)\]\]", cloze_text)]
+    if not missing_blanks and cloze_blanks != list(range(1, 21)):
+        errors.append(f"{pid}: cloze blanks must be unique 1..20 in order, got {cloze_blanks}")
     cloze_qs = {q["number"]: q for q in cloze.get("questions", [])}
     for n in range(1, 21):
         q = cloze_qs.get(n)

@@ -392,6 +392,30 @@ Paragraph forty-five body text.
             "units": units,
         }
 
+    def test_normalize_cloze_blanks_skips_prose_numbers_and_respects_order(self):
+        raw = (
+            "On June 11, 2009, around 12,000 people were tested. "
+            "Children as young as 14 months can differentiate [13] good and bad. "
+            "Sixty toddlers were each 14 to an adult tester, and 20 percent smiled. "
+            "Each subject looked [15]. "
+        )
+        out = extractor.normalize_cloze_blanks(raw, expected_numbers=[13, 14, 15])
+        self.assertIn("June 11, 2009", out)
+        self.assertIn("12,000 people", out)
+        self.assertIn("14 months", out)
+        self.assertIn("[[13]]", out)
+        self.assertIn("each [[14]] to an adult", out)
+        self.assertIn("20 percent", out)
+        self.assertIn("[[15]]", out)
+
+    def test_validate_paper_rejects_out_of_order_or_duplicate_cloze_blanks(self):
+        paper = self._build_valid_paper()
+        paper["units"][0]["paragraphs"] = [
+            " ".join(f"word [[{n}]]" for n in [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 14, 13, 15, 16, 17, 18, 19, 20])
+        ]
+        errors = extractor.validate_paper(paper)
+        self.assertTrue(any("unique 1..20 in order" in e for e in errors), errors)
+
 
 if __name__ == "__main__":
     unittest.main()

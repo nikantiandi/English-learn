@@ -16,6 +16,7 @@ class ReaderColors {
     required this.background,
     required this.panel,
     required this.panelTint,
+    required this.noteTint,
     required this.border,
     required this.cardBorder,
     required this.text,
@@ -28,12 +29,15 @@ class ReaderColors {
     required this.onAction,
     required this.hover,
     required this.highlight,
+    required this.searchHighlight,
+    required this.onSearchHighlight,
     required this.danger,
   });
 
   final Color background;
   final Color panel;
   final Color panelTint;
+  final Color noteTint;
   final Color border;
   final Color cardBorder;
   final Color text;
@@ -46,6 +50,8 @@ class ReaderColors {
   final Color onAction;
   final Color hover;
   final Color highlight;
+  final Color searchHighlight;
+  final Color onSearchHighlight;
   final Color danger;
 
   factory ReaderColors.fromTheme(ReadingPageTheme theme) {
@@ -54,6 +60,7 @@ class ReaderColors {
         background: AppColors.bg,
         panel: AppColors.panel,
         panelTint: AppColors.panelTint,
+        noteTint: Color(0xFFFBF4E4),
         border: AppColors.border,
         cardBorder: AppColors.cardBorder,
         text: AppColors.ink,
@@ -61,17 +68,20 @@ class ReaderColors {
         muted: AppColors.muted,
         accent: AppColors.greenDeep,
         accentSoft: AppColors.greenSoft,
-        accentBorder: Color(0xFFB7C68F),
+        accentBorder: AppColors.greenBorder,
         action: AppColors.accent,
         onAction: Colors.white,
         hover: AppColors.hover,
         highlight: AppColors.highlight,
+        searchHighlight: Color(0xFFF6DF8F),
+        onSearchHighlight: Color(0xFF2B2200),
         danger: AppColors.danger,
       ),
       ReadingPageTheme.white => const ReaderColors(
         background: Colors.white,
         panel: Colors.white,
-        panelTint: Color(0xFFFAFAF7),
+        panelTint: Color(0xFFF5F5EE),
+        noteTint: Color(0xFFFDF6E8),
         border: AppColors.border,
         cardBorder: AppColors.cardBorder,
         text: AppColors.ink,
@@ -79,17 +89,20 @@ class ReaderColors {
         muted: AppColors.muted,
         accent: AppColors.greenDeep,
         accentSoft: AppColors.greenSoft,
-        accentBorder: Color(0xFFB7C68F),
+        accentBorder: AppColors.greenBorder,
         action: AppColors.accent,
         onAction: Colors.white,
         hover: AppColors.hover,
         highlight: AppColors.highlight,
+        searchHighlight: Color(0xFFFBE394),
+        onSearchHighlight: Color(0xFF2B2200),
         danger: AppColors.danger,
       ),
       ReadingPageTheme.dark => const ReaderColors(
         background: Color(0xFF171A16),
         panel: Color(0xFF20251E),
-        panelTint: Color(0xFF282E26),
+        panelTint: Color(0xFF262C24),
+        noteTint: Color(0xFF2C2920),
         border: Color(0xFF475042),
         cardBorder: Color(0xFF3A4236),
         text: Color(0xFFE8E6D8),
@@ -102,6 +115,8 @@ class ReaderColors {
         onAction: Color(0xFF171A16),
         hover: Color(0xFF30362B),
         highlight: Color(0xFF3B3325),
+        searchHighlight: Color(0xFF6B5A23),
+        onSearchHighlight: Color(0xFFFFF8DF),
         danger: Color(0xFFE69A8F),
       ),
     };

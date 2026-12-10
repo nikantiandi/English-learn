@@ -11,6 +11,8 @@ import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
 import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
+import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/presentation/reader_colors.dart';
 import 'package:bilisub_studio/screens/shell_screen.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/state/app_state.dart';
@@ -108,6 +110,40 @@ void main() {
       _contrastRatio(AppColors.danger, AppColors.dangerSoft),
       greaterThanOrEqualTo(4.5),
     );
+    expect(
+      _contrastRatio(Colors.white, AppColors.starActive),
+      greaterThanOrEqualTo(4.5),
+    );
+    expect(
+      _contrastRatio(AppColors.ink, AppColors.highlight),
+      greaterThan(10.0),
+    );
+  });
+
+  test('ReaderColors 三套主题正文、笔记块与搜索高亮对比度均满足 WCAG AA (>= 4.5:1)', () {
+    for (final theme in ReadingPageTheme.values) {
+      final colors = ReaderColors.fromTheme(theme);
+      expect(
+        _contrastRatio(colors.text, colors.background),
+        greaterThanOrEqualTo(7.0),
+        reason: '$theme text/background',
+      );
+      expect(
+        _contrastRatio(colors.secondary, colors.panelTint),
+        greaterThanOrEqualTo(4.5),
+        reason: '$theme secondary/panelTint',
+      );
+      expect(
+        _contrastRatio(colors.secondary, colors.noteTint),
+        greaterThanOrEqualTo(4.5),
+        reason: '$theme secondary/noteTint',
+      );
+      expect(
+        _contrastRatio(colors.onSearchHighlight, colors.searchHighlight),
+        greaterThanOrEqualTo(4.5),
+        reason: '$theme onSearchHighlight/searchHighlight',
+      );
+    }
   });
 
   testWidgets('侧边栏支持收起与展开并在收起态保持导航可用', (tester) async {

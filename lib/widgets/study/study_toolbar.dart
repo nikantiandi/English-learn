@@ -36,8 +36,8 @@ class StudyToolbar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('study-toolbar'),
-      margin: const EdgeInsets.fromLTRB(8, 8, 8, 4),
-      padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+      margin: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
         color: AppColors.panelTint,
         borderRadius: BorderRadius.circular(11),
@@ -87,6 +87,12 @@ class StudyToolbar extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   _modeSwitch(),
+                  const SizedBox(width: 8),
+                  Container(
+                    width: 1,
+                    height: 18,
+                    color: AppColors.cardBorder,
+                  ),
                   const SizedBox(width: 8),
                   _speedChip(),
                 ],
@@ -185,7 +191,12 @@ class StudyToolbar extends StatelessWidget {
           children: [
             Text(
               _speedLabel(rate),
-              style: const TextStyle(fontSize: 11, color: AppColors.inkSoft),
+              style: const TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: AppColors.inkSoft,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
             ),
             const SizedBox(width: 2),
             const Icon(Icons.expand_more, size: 12, color: AppColors.muted),

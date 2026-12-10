@@ -17,7 +17,11 @@ abstract final class AppColors {
   static const green = Color(0xFF5D7635);
   static const greenDeep = Color(0xFF42582B);
   static const greenSoft = Color(0xFFEFF4E0);
-  static const highlight = Color(0xFFFBF1E3);
+  static const greenBorder = Color(0xFFB7C68F);
+  static const highlight = Color(0xFFF9F3E4);
+  static const highlightBorder = Color(0xFFE2D7BE);
+  static const starActive = Color(0xFFA36B0C);
+  static const skeleton = Color(0xFFE8E6D4);
   static const focusRing = Color(0xFF4E6534);
   static const danger = Color(0xFFB0493B);
   static const dangerSoft = Color(0xFFFBEDEA);

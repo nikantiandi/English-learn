@@ -102,6 +102,7 @@ class _StudyScreenState extends State<StudyScreen> {
   bool _sentenceBySentence = false;
   bool _autoFollow = true;
   bool _onlyStarred = false;
+  bool _showAllHints = false;
 
   int _maxReachedIndex = 0;
   bool _completed = false;
@@ -1704,11 +1705,10 @@ class _StudyScreenState extends State<StudyScreen> {
     return Column(
       children: [
         _header(episode),
-        const Divider(height: 1, color: AppColors.cardBorder),
         Expanded(
           child: Center(
             child: ConstrainedBox(
-              constraints: const BoxConstraints(maxWidth: 1000),
+              constraints: const BoxConstraints(maxWidth: 920),
               child: Column(
                 children: [
                   if (_audioError != null) _audioBanner(),
@@ -1785,7 +1785,7 @@ class _StudyScreenState extends State<StudyScreen> {
     return Semantics(
       liveRegion: true,
       child: Container(
-        margin: const EdgeInsets.fromLTRB(8, 4, 8, 2),
+        margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
         decoration: BoxDecoration(
           color: AppColors.dangerSoft,
@@ -1867,7 +1867,7 @@ class _StudyScreenState extends State<StudyScreen> {
 
   Widget _blindHint() {
     return Padding(
-      padding: const EdgeInsets.fromLTRB(10, 0, 10, 4),
+      padding: const EdgeInsets.fromLTRB(18, 2, 16, 4),
       child: Row(
         children: [
           const Icon(
@@ -2001,7 +2001,7 @@ class _StudyScreenState extends State<StudyScreen> {
                 itemPositionsListener: _itemPositions,
                 initialScrollIndex: activeVisual >= 0 ? activeVisual : 0,
                 initialAlignment: activeVisual > 0 ? 0.28 : 0.0,
-                padding: const EdgeInsets.fromLTRB(8, 2, 8, 56),
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 60),
                 itemCount: visibleIndices.length,
                 itemBuilder: (context, visualIndex) {
                   final rawIndex = visibleIndices[visualIndex];
@@ -2143,24 +2143,66 @@ class _StudyScreenState extends State<StudyScreen> {
   Widget _hints() {
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
       child: Center(
         child: Wrap(
           spacing: 12,
-          runSpacing: 4,
+          runSpacing: 5,
+          alignment: WrapAlignment.center,
           crossAxisAlignment: WrapCrossAlignment.center,
-          children: const [
-            StudyHintItem(keys: ['空格'], label: '播 / 停'),
-            StudyHintItem(keys: ['↑', '↓'], label: '上 / 下一句'),
-            StudyHintItem(keys: ['←', '→'], label: '快退进 5 秒'),
-            StudyHintItem(keys: ['R'], label: '重播'),
-            StudyHintItem(keys: ['L'], label: '循环'),
-            StudyHintItem(keys: ['P'], label: '逐句'),
-            StudyHintItem(keys: ['F'], label: '跟随'),
-            StudyHintItem(keys: ['V'], label: '显隐'),
-            StudyHintItem(keys: ['S'], label: '难句'),
-            StudyHintItem(keys: ['[', ']'], label: '倍速'),
-            StudyHintItem(keys: ['1/2/3'], label: '模式'),
+          children: [
+            const StudyHintItem(keys: ['空格'], label: '播 / 停'),
+            const StudyHintItem(keys: ['↑', '↓'], label: '上 / 下一句'),
+            const StudyHintItem(keys: ['R'], label: '重播'),
+            const StudyHintItem(keys: ['L'], label: '循环'),
+            const StudyHintItem(keys: ['1/2/3'], label: '模式'),
+            if (_showAllHints) ...const [
+              StudyHintItem(keys: ['←', '→'], label: '快退进 5 秒'),
+              StudyHintItem(keys: ['P'], label: '逐句'),
+              StudyHintItem(keys: ['F'], label: '跟随'),
+              StudyHintItem(keys: ['V'], label: '显隐'),
+              StudyHintItem(keys: ['S'], label: '难句'),
+              StudyHintItem(keys: ['D'], label: '查词'),
+              StudyHintItem(keys: ['[', ']'], label: '倍速'),
+            ],
+            Semantics(
+              button: true,
+              toggled: _showAllHints,
+              label: _showAllHints ? '收起更多快捷键' : '展开全部快捷键',
+              child: InkWell(
+                key: const ValueKey('study-hints-toggle'),
+                borderRadius: BorderRadius.circular(5),
+                hoverColor: AppColors.hover,
+                onTap: () => setState(() => _showAllHints = !_showAllHints),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        _showAllHints ? '收起' : '更多快捷键',
+                        style: const TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.greenDeep,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        _showAllHints
+                            ? Icons.keyboard_arrow_up_rounded
+                            : Icons.keyboard_arrow_down_rounded,
+                        size: 13,
+                        color: AppColors.greenDeep,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           ],
         ),
       ),

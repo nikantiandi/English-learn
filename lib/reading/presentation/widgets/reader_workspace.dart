@@ -132,29 +132,36 @@ class ReaderWorkspace extends StatelessWidget {
                     Widget child;
                     if (index == 0) {
                       child = Padding(
-                        padding: const EdgeInsets.only(top: 26),
+                        padding: const EdgeInsets.only(top: 32),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.stretch,
                           children: [
                             Text(
                               article.title,
                               style: TextStyle(
-                                fontSize: 25,
-                                height: 1.35,
-                                fontWeight: FontWeight.w600,
+                                fontSize: 27,
+                                height: 1.3,
+                                letterSpacing: -0.3,
+                                fontWeight: FontWeight.w700,
                                 fontFamily: settings.font.fontFamily,
                                 color: colors.text,
                               ),
                             ),
-                            const SizedBox(height: 8),
+                            const SizedBox(height: 10),
                             Text(
                               metadata,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12,
+                                height: 1.45,
                                 color: colors.muted,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                               ),
                             ),
-                            const SizedBox(height: 26),
+                            const SizedBox(height: 18),
+                            Divider(height: 1, color: colors.cardBorder),
+                            const SizedBox(height: 22),
                           ],
                         ),
                       );
@@ -396,7 +403,25 @@ class ReaderWorkspace extends StatelessWidget {
                   onHorizontalDragEnd: callbacks.onToolsResizeEnd,
                   child: SizedBox(
                     width: 8,
-                    child: ColoredBox(color: colors.border),
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        Positioned(
+                          top: 0,
+                          bottom: 0,
+                          width: 1,
+                          child: ColoredBox(color: colors.cardBorder),
+                        ),
+                        Container(
+                          width: 3,
+                          height: 28,
+                          decoration: BoxDecoration(
+                            color: colors.border,
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

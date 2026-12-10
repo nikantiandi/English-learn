@@ -161,7 +161,7 @@ class ReaderParagraphBlock extends StatefulWidget {
 }
 
 class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
-  static const _actionsWidth = 192.0;
+  static const _actionsWidth = 144.0;
   bool _hovered = false;
   bool _focused = false;
 
@@ -253,45 +253,59 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     required bool bookmark,
     required ReadingAnnotation? note,
   }) {
-    return Opacity(
-      opacity: _actionsVisible ? 1 : 0.78,
+    final hasMarks = bookmark || note != null;
+    final restingOpacity = hasMarks ? 0.88 : 0.16;
+    return AnimatedOpacity(
+      duration: const Duration(milliseconds: 140),
+      opacity: _actionsVisible ? 1.0 : restingOpacity,
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          IconButton(
+          _actionIconButton(
             tooltip: bookmark ? '移除书签' : '收藏段落',
             onPressed: widget.onToggleBookmark,
-            icon: Icon(
-              bookmark ? Icons.bookmark : Icons.bookmark_border,
-              size: 16,
-              color: bookmark ? widget.colors.accent : widget.colors.muted,
-            ),
+            icon: bookmark ? Icons.bookmark : Icons.bookmark_border,
+            color: bookmark ? widget.colors.accent : widget.colors.muted,
           ),
-          IconButton(
+          _actionIconButton(
             tooltip: note == null ? '添加笔记' : '编辑笔记',
             onPressed: widget.onEditNote,
-            icon: Icon(
-              note == null ? Icons.note_add_outlined : Icons.note_outlined,
-              size: 16,
-              color: note == null ? widget.colors.muted : widget.colors.accent,
-            ),
+            icon: note == null ? Icons.note_add_outlined : Icons.note_outlined,
+            color: note == null ? widget.colors.muted : widget.colors.accent,
           ),
-          IconButton(
+          _actionIconButton(
             tooltip: '朗读段落',
             onPressed: widget.onSpeak,
-            icon: Icon(
-              Icons.volume_up_outlined,
-              size: 16,
-              color: widget.colors.muted,
-            ),
+            icon: Icons.volume_up_outlined,
+            color: widget.colors.muted,
           ),
-          IconButton(
+          _actionIconButton(
             tooltip: '段落翻译与逐句工具',
             onPressed: widget.onOpenTools,
-            icon: Icon(Icons.translate, size: 16, color: widget.colors.muted),
+            icon: Icons.translate,
+            color: widget.colors.muted,
           ),
         ],
       ),
+    );
+  }
+
+  Widget _actionIconButton({
+    required String tooltip,
+    required VoidCallback onPressed,
+    required IconData icon,
+    required Color color,
+  }) {
+    return IconButton(
+      tooltip: tooltip,
+      onPressed: onPressed,
+      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
+      padding: EdgeInsets.zero,
+      style: IconButton.styleFrom(
+        hoverColor: widget.colors.hover,
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+      icon: Icon(icon, size: 15.5, color: color),
     );
   }
 
@@ -307,7 +321,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
       color: widget.colors.text,
     );
     return Padding(
-      padding: const EdgeInsets.only(bottom: 20),
+      padding: const EdgeInsets.only(bottom: 22),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -343,78 +357,84 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
             Container(
               key: ValueKey('reading-paragraph-translation-${widget.index}'),
               width: double.infinity,
-              padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
+              clipBehavior: Clip.antiAlias,
               decoration: BoxDecoration(
                 color: widget.colors.panelTint,
                 borderRadius: BorderRadius.circular(8),
-                border: Border(
-                  left: BorderSide(color: widget.colors.accent, width: 2),
-                ),
+                border: Border.all(color: widget.colors.cardBorder),
               ),
-              child: widget.translationLoading
-                  ? Row(
-                      children: [
-                        SizedBox(
-                          width: 13,
-                          height: 13,
-                          child: CircularProgressIndicator(
-                            strokeWidth: 1.5,
-                            color: widget.colors.accent,
-                          ),
-                        ),
-                        const SizedBox(width: 7),
-                        Text(
-                          '正在生成本段译文…',
-                          style: TextStyle(
-                            fontSize: 12,
-                            color: widget.colors.muted,
-                          ),
-                        ),
-                      ],
-                    )
-                  : widget.translationError != null
-                  ? Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            widget.translationError!,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: widget.colors.danger,
+              child: Container(
+                padding: const EdgeInsets.fromLTRB(12, 10, 13, 10),
+                decoration: BoxDecoration(
+                  border: Border(
+                    left: BorderSide(color: widget.colors.accent, width: 2.5),
+                  ),
+                ),
+                child: widget.translationLoading
+                    ? Row(
+                        children: [
+                          SizedBox(
+                            width: 13,
+                            height: 13,
+                            child: CircularProgressIndicator(
+                              strokeWidth: 1.5,
+                              color: widget.colors.accent,
                             ),
                           ),
+                          const SizedBox(width: 7),
+                          Text(
+                            '正在生成本段译文…',
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: widget.colors.muted,
+                            ),
+                          ),
+                        ],
+                      )
+                    : widget.translationError != null
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.translationError!,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: widget.colors.danger,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: widget.onTranslate,
+                            child: const Text('重试'),
+                          ),
+                        ],
+                      )
+                    : widget.translation != null
+                    ? Text(
+                        widget.translation!,
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          height: 1.65,
+                          color: widget.colors.secondary,
                         ),
-                        TextButton(
+                      )
+                    : Align(
+                        alignment: Alignment.centerLeft,
+                        child: TextButton.icon(
                           onPressed: widget.onTranslate,
-                          child: const Text('重试'),
+                          icon: const Icon(Icons.translate, size: 14),
+                          label: const Text('翻译本段'),
                         ),
-                      ],
-                    )
-                  : widget.translation != null
-                  ? Text(
-                      widget.translation!,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.65,
-                        color: widget.colors.secondary,
                       ),
-                    )
-                  : Align(
-                      alignment: Alignment.centerLeft,
-                      child: TextButton.icon(
-                        onPressed: widget.onTranslate,
-                        icon: const Icon(Icons.translate, size: 14),
-                        label: const Text('翻译本段'),
-                      ),
-                    ),
+              ),
             ),
           ],
           if (note?.note?.isNotEmpty == true) ...[
-            const SizedBox(height: 6),
+            const SizedBox(height: 8),
             Container(
-              padding: const EdgeInsets.all(10),
+              padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
               decoration: BoxDecoration(
-                color: widget.colors.panelTint,
+                color: widget.colors.noteTint,
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(color: widget.colors.cardBorder),
               ),

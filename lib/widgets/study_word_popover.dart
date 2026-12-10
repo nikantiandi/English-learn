@@ -60,6 +60,7 @@ class InteractiveSentenceText extends StatefulWidget {
     this.highlightQuery,
     this.highlightMatchIndex,
     this.highlightColor,
+    this.highlightTextColor,
     this.speechHighlightQuery,
     this.speechHighlightColor,
     this.codeBackground,
@@ -84,6 +85,7 @@ class InteractiveSentenceText extends StatefulWidget {
   final String? highlightQuery;
   final int? highlightMatchIndex;
   final Color? highlightColor;
+  final Color? highlightTextColor;
   final String? speechHighlightQuery;
   final Color? speechHighlightColor;
   final Color? codeBackground;
@@ -125,6 +127,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         oldWidget.highlightQuery != widget.highlightQuery ||
         oldWidget.highlightMatchIndex != widget.highlightMatchIndex ||
         oldWidget.highlightColor != widget.highlightColor ||
+        oldWidget.highlightTextColor != widget.highlightTextColor ||
         oldWidget.speechHighlightQuery != widget.speechHighlightQuery ||
         oldWidget.speechHighlightColor != widget.speechHighlightColor ||
         oldWidget.codeBackground != widget.codeBackground ||
@@ -196,9 +199,16 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
             style = style?.merge(highlight) ?? highlight;
           }
           if (isSaved) {
-            const savedStyle = TextStyle(
+            final isDarkTextContext =
+                ThemeData.estimateBrightnessForColor(
+                  widget.style.color ?? AppColors.ink,
+                ) ==
+                Brightness.light;
+            final savedStyle = TextStyle(
               decoration: TextDecoration.underline,
-              decorationColor: AppColors.green,
+              decorationColor: isDarkTextContext
+                  ? AppColors.greenBorder
+                  : AppColors.green,
               decorationStyle: TextDecorationStyle.dotted,
             );
             style = style?.merge(savedStyle) ?? savedStyle;
@@ -324,13 +334,16 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
     }
 
     final searchQuery = widget.highlightQuery?.trim() ?? '';
+    final searchBg = widget.highlightColor ?? const Color(0xFFFFE08A);
+    final searchFg =
+        widget.highlightTextColor ??
+        (ThemeData.estimateBrightnessForColor(searchBg) == Brightness.dark
+            ? const Color(0xFFFFF8DF)
+            : const Color(0xFF3A2E00));
     var highlighted = _applyHighlight(
       segments,
       searchQuery,
-      TextStyle(
-        backgroundColor: widget.highlightColor ?? const Color(0xFFFFE08A),
-        color: const Color(0xFF3A2E00),
-      ),
+      TextStyle(backgroundColor: searchBg, color: searchFg),
       matchIndex: widget.highlightMatchIndex,
     );
     final speechQuery = widget.speechHighlightQuery?.trim() ?? '';

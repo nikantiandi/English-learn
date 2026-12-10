@@ -46,16 +46,16 @@ class StudyPlayerDock extends StatelessWidget {
   Widget build(BuildContext context) {
     return Container(
       key: const ValueKey('study-player-dock'),
-      margin: const EdgeInsets.fromLTRB(8, 6, 8, 2),
-      padding: const EdgeInsets.fromLTRB(12, 8, 12, 8),
+      margin: const EdgeInsets.fromLTRB(16, 6, 16, 4),
+      padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
+        color: AppColors.panel,
+        borderRadius: BorderRadius.circular(13),
+        border: Border.all(color: AppColors.border),
         boxShadow: const [
           BoxShadow(
-            color: Color(0x05000000),
-            blurRadius: 8,
+            color: Color(0x0A000000),
+            blurRadius: 12,
             offset: Offset(0, -2),
           ),
         ],

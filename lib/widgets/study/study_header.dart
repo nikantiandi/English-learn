@@ -55,8 +55,9 @@ class StudyHeader extends StatelessWidget {
           ];
 
     return Container(
-      padding: const EdgeInsets.fromLTRB(12, 10, 14, 10),
+      padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
       decoration: const BoxDecoration(
+        color: AppColors.panel,
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
       child: Row(
@@ -137,12 +138,15 @@ class StudyHeader extends StatelessWidget {
                 style: TextButton.styleFrom(
                   foregroundColor: AppColors.inkSoft,
                   minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  padding: const EdgeInsets.symmetric(horizontal: 9),
                   textStyle: const TextStyle(fontSize: 11.5),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
                 ),
               ),
             ),
-            const SizedBox(width: 2),
+            const SizedBox(width: 4),
           ],
           IconButton(
             key: const ValueKey('study-import-reading'),
@@ -150,18 +154,21 @@ class StudyHeader extends StatelessWidget {
             onPressed: onImportReading,
             icon: const Icon(
               Icons.menu_book_outlined,
-              size: 18,
+              size: 17,
               color: AppColors.greenDeep,
             ),
-            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
+            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
             padding: EdgeInsets.zero,
             style: IconButton.styleFrom(
-              hoverColor: AppColors.greenSoft,
+              backgroundColor: AppColors.greenSoft,
+              hoverColor: AppColors.hover,
+              side: const BorderSide(color: AppColors.greenBorder),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(8),
               ),
             ),
           ),
+          const SizedBox(width: 4),
           Tooltip(
             message: episode.audioPath == null ? '打开该集的文件夹' : '在资源管理器中显示当前音频',
             child: TextButton.icon(
@@ -171,8 +178,11 @@ class StudyHeader extends StatelessWidget {
               style: TextButton.styleFrom(
                 foregroundColor: AppColors.inkSoft,
                 minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
+                padding: const EdgeInsets.symmetric(horizontal: 9),
                 textStyle: const TextStyle(fontSize: 11.5),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(8),
+                ),
               ),
             ),
           ),

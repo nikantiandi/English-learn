@@ -41,7 +41,7 @@ class StudyHeaderTogglePill extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(8),
                 border: Border.all(
-                  color: active ? const Color(0xFFB7C68F) : AppColors.border,
+                  color: active ? AppColors.greenBorder : AppColors.border,
                 ),
               ),
               child: Row(
@@ -157,7 +157,7 @@ class StudyToolbarToggleChip extends StatelessWidget {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(7),
                 border: Border.all(
-                  color: active ? const Color(0xFFB7C68F) : AppColors.border,
+                  color: active ? AppColors.greenBorder : AppColors.border,
                 ),
               ),
               child: Row(
@@ -187,7 +187,7 @@ class StudyToolbarToggleChip extends StatelessWidget {
   }
 }
 
-class StudyLineTile extends StatelessWidget {
+class StudyLineTile extends StatefulWidget {
   const StudyLineTile({
     super.key,
     required this.index,
@@ -236,134 +236,162 @@ class StudyLineTile extends StatelessWidget {
   final VoidCallback onReveal;
 
   @override
+  State<StudyLineTile> createState() => _StudyLineTileState();
+}
+
+class _StudyLineTileState extends State<StudyLineTile> {
+  bool _hovered = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 3),
-      decoration: BoxDecoration(
-        color: active ? AppColors.highlight : Colors.transparent,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(
-          color: active ? const Color(0xFFE7D7BE) : Colors.transparent,
-        ),
-      ),
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
+    final emphasizeActions =
+        widget.active ||
+        _hovered ||
+        widget.starred ||
+        widget.looping ||
+        widget.revealActive;
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 4),
+        decoration: BoxDecoration(
+          color: widget.active ? AppColors.highlight : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
-          hoverColor: const Color(0x08000000),
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(8, 10, 8, 10),
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: 3,
-                  height: active ? 28 : 0,
-                  margin: const EdgeInsets.only(top: 3, right: 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.greenDeep,
-                    borderRadius: BorderRadius.circular(2),
+          border: Border.all(
+            color: widget.active
+                ? AppColors.highlightBorder
+                : (_hovered ? AppColors.cardBorder : Colors.transparent),
+          ),
+        ),
+        child: Material(
+          color: Colors.transparent,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(10),
+            hoverColor: const Color(0x06000000),
+            onTap: widget.onTap,
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 3,
+                    height: widget.active ? 28 : 0,
+                    margin: const EdgeInsets.only(top: 3, right: 8),
+                    decoration: BoxDecoration(
+                      color: AppColors.greenDeep,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
                   ),
-                ),
-                ConstrainedBox(
-                  constraints: const BoxConstraints(minWidth: 42),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Text(
-                        '${sentence.index}',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          fontWeight: active
-                              ? FontWeight.w600
-                              : FontWeight.w400,
-                          color: active ? AppColors.greenDeep : AppColors.muted,
-                          fontFeatures: const [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                      const SizedBox(height: 2),
-                      Text(
-                        formatClock(sentence.startTime),
-                        style: const TextStyle(
-                          fontSize: 10,
-                          color: AppColors.muted,
-                          fontFamily: 'Consolas',
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      if (hidden)
-                        _placeholder()
-                      else
-                        InteractiveSentenceText(
-                          text: sentence.text,
-                          style: const TextStyle(
-                            fontSize: 15.5,
-                            height: 1.58,
-                            color: AppColors.ink,
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(minWidth: 42),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Text(
+                          '${widget.sentence.index}',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: widget.active
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color: widget.active
+                                ? AppColors.greenDeep
+                                : AppColors.muted,
+                            fontFeatures: const [FontFeature.tabularFigures()],
                           ),
-                          enabled: wordLookupEnabled,
-                          activeTokenIndex: activeLookupTokenIndex,
-                          onWordHoverEnter: onWordHoverEnter,
-                          onWordHoverExit: onWordHoverExit,
-                          onWordTap: onWordTap,
                         ),
-                      if (showChinese)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            sentence.zh,
-                            style: const TextStyle(
-                              fontSize: 13.5,
-                              height: 1.65,
-                              color: AppColors.inkSoft,
+                        const SizedBox(height: 2),
+                        Text(
+                          formatClock(widget.sentence.startTime),
+                          style: const TextStyle(
+                            fontSize: 10,
+                            color: AppColors.muted,
+                            fontFamily: 'Consolas',
+                            fontFeatures: [FontFeature.tabularFigures()],
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 14),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        if (widget.hidden)
+                          _placeholder()
+                        else
+                          InteractiveSentenceText(
+                            text: widget.sentence.text,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              height: 1.6,
+                              fontWeight: widget.active
+                                  ? FontWeight.w500
+                                  : FontWeight.w400,
+                              color: AppColors.ink,
+                            ),
+                            enabled: widget.wordLookupEnabled,
+                            activeTokenIndex: widget.activeLookupTokenIndex,
+                            onWordHoverEnter: widget.onWordHoverEnter,
+                            onWordHoverExit: widget.onWordHoverExit,
+                            onWordTap: widget.onWordTap,
+                          ),
+                        if (widget.showChinese)
+                          Padding(
+                            padding: const EdgeInsets.only(top: 5),
+                            child: Text(
+                              widget.sentence.zh,
+                              style: const TextStyle(
+                                fontSize: 13.2,
+                                height: 1.62,
+                                color: AppColors.inkSoft,
+                              ),
                             ),
                           ),
-                        ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 6),
-                Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    StudyLineAction(
-                      key: ValueKey('study-star-$index'),
-                      icon: starred
-                          ? Icons.star_rounded
-                          : Icons.star_border_rounded,
-                      active: starred,
-                      activeColor: const Color(0xFF9A650A),
-                      tooltip: starred ? '取消难句收藏 (S)' : '收藏为难句 (S)',
-                      onTap: onStar,
+                  const SizedBox(width: 8),
+                  AnimatedOpacity(
+                    duration: const Duration(milliseconds: 130),
+                    opacity: emphasizeActions ? 1.0 : 0.36,
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        StudyLineAction(
+                          key: ValueKey('study-star-${widget.index}'),
+                          icon: widget.starred
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          active: widget.starred,
+                          activeColor: AppColors.starActive,
+                          tooltip: widget.starred ? '取消难句收藏 (S)' : '收藏为难句 (S)',
+                          onTap: widget.onStar,
+                        ),
+                        StudyLineAction(
+                          key: ValueKey('study-loop-${widget.index}'),
+                          icon: Icons.repeat,
+                          active: widget.looping,
+                          tooltip: '单句循环 (L)',
+                          onTap: widget.onLoop,
+                        ),
+                        if (widget.showReveal)
+                          StudyLineAction(
+                            key: ValueKey('study-reveal-${widget.index}'),
+                            text: widget.revealLabel,
+                            active: widget.revealActive,
+                            tooltip: widget.revealTooltip,
+                            onTap: widget.onReveal,
+                          ),
+                      ],
                     ),
-                    StudyLineAction(
-                      key: ValueKey('study-loop-$index'),
-                      icon: Icons.repeat,
-                      active: looping,
-                      tooltip: '单句循环 (L)',
-                      onTap: onLoop,
-                    ),
-                    if (showReveal)
-                      StudyLineAction(
-                        key: ValueKey('study-reveal-$index'),
-                        text: revealLabel,
-                        active: revealActive,
-                        tooltip: revealTooltip,
-                        onTap: onReveal,
-                      ),
-                  ],
-                ),
-              ],
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -380,7 +408,7 @@ class StudyLineTile extends StatelessWidget {
           Container(
             height: 9,
             decoration: BoxDecoration(
-              color: const Color(0xFFEAE7D5),
+              color: AppColors.skeleton,
               borderRadius: BorderRadius.circular(5),
             ),
           ),
@@ -391,7 +419,7 @@ class StudyLineTile extends StatelessWidget {
             child: Container(
               height: 9,
               decoration: BoxDecoration(
-                color: const Color(0xFFEAE7D5),
+                color: AppColors.skeleton,
                 borderRadius: BorderRadius.circular(5),
               ),
             ),

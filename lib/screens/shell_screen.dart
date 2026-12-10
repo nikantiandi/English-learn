@@ -1,3 +1,6 @@
+import 'dart:async';
+
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 import 'package:window_manager/window_manager.dart';
@@ -29,10 +32,16 @@ class ShellScreen extends StatefulWidget {
 class _ShellScreenState extends State<ShellScreen> {
   Window? _window;
   ListenerId? _focusListener;
+  AppState? _app;
+  bool _settingsDialogVisible = false;
+  bool _closingSettingsDialog = false;
+  NavigatorState? _settingsNavigator;
+  Route<dynamic>? _shellRoute;
 
   @override
   void initState() {
     super.initState();
+    HardwareKeyboard.instance.addHandler(_onGlobalKey);
     if (!widget.customChrome) return;
     try {
       final window = WindowManager.instance.getCurrent();
@@ -52,7 +61,83 @@ class _ShellScreenState extends State<ShellScreen> {
   }
 
   @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _shellRoute = ModalRoute.of(context);
+    final app = Provider.of<AppState>(context, listen: false);
+    if (!identical(_app, app)) {
+      _app?.removeListener(_handleAppChanged);
+      _app = app;
+      app.addListener(_handleAppChanged);
+      _handleAppChanged();
+    }
+  }
+
+  bool _onGlobalKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final primaryModifier = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (primaryModifier &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        event.logicalKey == LogicalKeyboardKey.comma) {
+      _app?.openSettings();
+      return true;
+    }
+    return false;
+  }
+
+  void _handleAppChanged() {
+    final app = _app;
+    if (!mounted || app == null) return;
+    if (app.settingsOpen && !_settingsDialogVisible) {
+      _settingsDialogVisible = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_presentSettingsDialog());
+      });
+    } else if (!app.settingsOpen &&
+        _settingsDialogVisible &&
+        !_closingSettingsDialog) {
+      _dismissSettingsDialog();
+    }
+  }
+
+  Future<void> _presentSettingsDialog() async {
+    final app = _app;
+    if (!mounted || app == null || !app.settingsOpen) {
+      _settingsDialogVisible = false;
+      return;
+    }
+    final navigator = Navigator.of(context);
+    _settingsNavigator = navigator;
+    try {
+      await showSettingsDialog(context);
+    } finally {
+      _settingsDialogVisible = false;
+      _closingSettingsDialog = false;
+      _settingsNavigator = null;
+      if (_app != null && _app!.settingsOpen) {
+        _app!.closeSettings();
+      }
+    }
+  }
+
+  void _dismissSettingsDialog() {
+    final navigator = _settingsNavigator;
+    final shellRoute = _shellRoute;
+    if (navigator == null || !navigator.mounted || shellRoute == null) return;
+    _closingSettingsDialog = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!navigator.mounted) return;
+      navigator.popUntil((route) => identical(route, shellRoute));
+    });
+  }
+
+  @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onGlobalKey);
+    _app?.removeListener(_handleAppChanged);
     final window = _window;
     final listener = _focusListener;
     if (window != null && listener != null) {
@@ -176,7 +261,6 @@ class _ShellContentState extends State<_ShellContent> {
       AppView.reading => const ReadingView(),
       AppView.practice => const PracticeView(),
       AppView.profile => const ProfileView(),
-      AppView.settings => const SettingsView(),
     };
   }
 }

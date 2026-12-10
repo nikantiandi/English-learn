@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,30 +12,107 @@ import '../practice/domain/models.dart'
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
-import '../widgets/dialogs.dart';
 import '../widgets/backend_diagnostics_controls.dart';
+import '../widgets/brand_mark.dart';
+import '../widgets/dialogs.dart';
 import '../widgets/model_manager.dart';
-import '../widgets/settings_card.dart';
 import '../widgets/settings/network_download_controls.dart';
 import '../widgets/settings/settings_common.dart';
-import '../widgets/top_strip.dart';
+import '../widgets/settings_card.dart';
 import '../widgets/update_controls.dart';
 
-enum _SettingsSection {
-  base(Icons.tune, '基础设置', '选择界面风格、查看本机生成环境与全局快捷键。'),
-  listening(Icons.headphones_outlined, '听力精听', '调整打开一集精听时的初始状态与播放行为。'),
-  practice(Icons.quiz_outlined, '题目练习', '考研真题原件目录、默认科目、计时方式与 AI 缓存管理。');
+const String settingsDialogRouteName = '/settings-modal';
 
-  const _SettingsSection(this.icon, this.label, this.description);
+extension _SettingsSectionMeta on SettingsSection {
+  IconData get icon => switch (this) {
+    SettingsSection.general => Icons.tune,
+    SettingsSection.appearance => Icons.palette_outlined,
+    SettingsSection.models => Icons.memory,
+    SettingsSection.network => Icons.public,
+    SettingsSection.environment => Icons.graphic_eq,
+    SettingsSection.shortcuts => Icons.keyboard_outlined,
+    SettingsSection.listening => Icons.headphones_outlined,
+    SettingsSection.practice => Icons.quiz_outlined,
+  };
 
-  final IconData icon;
-  final String label;
-  final String description;
+  String get label => switch (this) {
+    SettingsSection.general => '常规',
+    SettingsSection.appearance => '界面风格',
+    SettingsSection.models => 'AI 模型',
+    SettingsSection.network => '下载与网络',
+    SettingsSection.environment => '生成环境',
+    SettingsSection.shortcuts => '快捷键',
+    SettingsSection.listening => '听力精听',
+    SettingsSection.practice => '题目练习',
+  };
+
+  String get description => switch (this) {
+    SettingsSection.general => '应用版本更新、当前外观预览与本地数据说明。',
+    SettingsSection.appearance => '在保留原色的基础上，一键切换亮色与暗色工作台，选择后立即生效并自动保存。',
+    SettingsSection.models =>
+      '选择本机转写模型和翻译服务；API Key 保存在 Windows 安全存储，不写入 config.json。',
+    SettingsSection.network =>
+      '配置代理与浏览器 Cookie，用于 YouTube、抖音及海外新闻站点下载；代理凭据保存在 Windows 安全存储。',
+    SettingsSection.environment => '检查 BiliSub 后端、Python 环境与输出目录；更换路径后重启应用生效。',
+    SettingsSection.shortcuts => '查看全局及精听页内生效的键盘操作。',
+    SettingsSection.listening => '调整打开一集精听时的初始状态与播放行为。',
+    SettingsSection.practice => '考研真题原件目录、默认科目、计时方式与 AI 缓存管理。',
+  };
 }
 
-class SettingsView extends StatefulWidget {
-  const SettingsView({
-    super.key,
+const List<SettingsSection> _primarySections = <SettingsSection>[
+  SettingsSection.general,
+  SettingsSection.appearance,
+  SettingsSection.models,
+  SettingsSection.network,
+  SettingsSection.environment,
+  SettingsSection.shortcuts,
+];
+
+const List<SettingsSection> _moduleSections = <SettingsSection>[
+  SettingsSection.listening,
+  SettingsSection.practice,
+];
+
+/// 以居中独立窗口形式打开设置。
+Future<void> showSettingsDialog(
+  BuildContext context, {
+  Future<XFile?> Function()? onPickCookieFile,
+  Future<List<XFile>> Function()? onPickCookieFiles,
+}) {
+  final isDark = Theme.of(context).brightness == Brightness.dark;
+  return showGeneralDialog<void>(
+    context: context,
+    barrierDismissible: true,
+    barrierLabel: '关闭设置',
+    barrierColor: isDark ? const Color(0x8F000000) : const Color(0x42000000),
+    transitionDuration: const Duration(milliseconds: 180),
+    routeSettings: const RouteSettings(name: settingsDialogRouteName),
+    pageBuilder: (dialogContext, _, _) {
+      return _SettingsModalDialog(
+        onPickCookieFile: onPickCookieFile,
+        onPickCookieFiles: onPickCookieFiles,
+      );
+    },
+    transitionBuilder: (context, animation, _, child) {
+      final curved = CurvedAnimation(
+        parent: animation,
+        curve: Curves.easeOutCubic,
+        reverseCurve: Curves.easeInCubic,
+      );
+      return FadeTransition(
+        opacity: curved,
+        child: ScaleTransition(
+          scale: Tween<double>(begin: 0.97, end: 1.0).animate(curved),
+          child: child,
+        ),
+      );
+    },
+  );
+}
+
+class _SettingsModalDialog extends StatefulWidget {
+  const _SettingsModalDialog({
     this.onPickCookieFile,
     this.onPickCookieFiles,
   });
@@ -43,11 +121,117 @@ class SettingsView extends StatefulWidget {
   final Future<List<XFile>> Function()? onPickCookieFiles;
 
   @override
+  State<_SettingsModalDialog> createState() => _SettingsModalDialogState();
+}
+
+class _SettingsModalDialogState extends State<_SettingsModalDialog> {
+  @override
+  void initState() {
+    super.initState();
+    HardwareKeyboard.instance.addHandler(_onKey);
+  }
+
+  @override
+  void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onKey);
+    super.dispose();
+  }
+
+  bool _onKey(KeyEvent event) {
+    if (!mounted || event is! KeyDownEvent) return false;
+    if (ModalRoute.of(context)?.isCurrent != true) return false;
+    final keyboard = HardwareKeyboard.instance;
+    final primaryModifier = keyboard.isControlPressed || keyboard.isMetaPressed;
+    if (primaryModifier &&
+        !keyboard.isAltPressed &&
+        !keyboard.isShiftPressed &&
+        event.logicalKey == LogicalKeyboardKey.comma) {
+      Navigator.of(context).maybePop();
+      return true;
+    }
+    return false;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final screen = MediaQuery.sizeOf(context);
+    final width = (screen.width - 64).clamp(640.0, 960.0).toDouble();
+    final height = (screen.height - 64).clamp(480.0, 740.0).toDouble();
+
+    return SafeArea(
+      child: Center(
+        child: Padding(
+          padding: const EdgeInsets.all(24),
+          child: SizedBox(
+            width: width,
+            height: height,
+            child: DecoratedBox(
+              key: const ValueKey('settings-modal-window'),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                boxShadow: [
+                  BoxShadow(
+                    color: AppColors.isDark
+                        ? const Color(0x88000000)
+                        : const Color(0x28000000),
+                    blurRadius: 36,
+                    offset: const Offset(0, 14),
+                  ),
+                  BoxShadow(
+                    color: AppColors.isDark
+                        ? const Color(0x4D000000)
+                        : const Color(0x14000000),
+                    blurRadius: 10,
+                    offset: const Offset(0, 3),
+                  ),
+                ],
+              ),
+              child: Material(
+                color: AppColors.panel,
+                surfaceTintColor: Colors.transparent,
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(16),
+                  side: BorderSide(color: AppColors.border),
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: SettingsView(
+                  onClose: () => Navigator.of(context).maybePop(),
+                  onPickCookieFile: widget.onPickCookieFile,
+                  onPickCookieFiles: widget.onPickCookieFiles,
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class SettingsView extends StatefulWidget {
+  const SettingsView({
+    super.key,
+    this.initialSection,
+    this.onClose,
+    this.onPickCookieFile,
+    this.onPickCookieFiles,
+  });
+
+  final SettingsSection? initialSection;
+  final VoidCallback? onClose;
+  final Future<XFile?> Function()? onPickCookieFile;
+  final Future<List<XFile>> Function()? onPickCookieFiles;
+
+  @override
   State<SettingsView> createState() => _SettingsViewState();
 }
 
 class _SettingsViewState extends State<SettingsView> {
-  _SettingsSection _section = _SettingsSection.base;
+  final TextEditingController _searchController = TextEditingController();
+  final ScrollController _contentScrollController = ScrollController();
+  late SettingsSection _section;
+  SettingsSection? _lastSyncedAppSection;
+  bool _pendingEditorScheduled = false;
   String? _checkedPdfDir;
   bool _checkedPdfDirExists = false;
 
@@ -61,68 +245,127 @@ class _SettingsViewState extends State<SettingsView> {
   @override
   void initState() {
     super.initState();
+    final app = context.read<AppState>();
+    _lastSyncedAppSection = app.settingsSection;
+    _section = widget.initialSection ?? app.settingsSection;
+    _schedulePendingEditorIfNeeded(app);
+  }
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _contentScrollController.dispose();
+    super.dispose();
+  }
+
+  void _schedulePendingEditorIfNeeded(AppState app) {
+    if (_pendingEditorScheduled || !app.hasPendingAiProviderEditor) return;
+    _pendingEditorScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
+      _pendingEditorScheduled = false;
       if (!mounted) return;
-      final app = context.read<AppState>();
-      if (!app.consumePendingAiProviderEditor()) return;
+      final currentApp = context.read<AppState>();
+      if (!currentApp.consumePendingAiProviderEditor()) return;
       showAiProviderEditor(context);
     });
+  }
+
+  void _selectSection(SettingsSection section) {
+    final app = context.read<AppState>();
+    final hadSearch = _searchController.text.isNotEmpty;
+    if (hadSearch) {
+      _searchController.clear();
+    }
+    _lastSyncedAppSection = section;
+    app.selectSettingsSection(section);
+    setState(() => _section = section);
+    if (_contentScrollController.hasClients) {
+      _contentScrollController.jumpTo(0);
+    }
   }
 
   @override
   Widget build(BuildContext context) {
     final app = context.watch<AppState>();
-    return Column(
-      children: [
-        const TopStrip(
-          icon: Icons.settings_outlined,
-          label: '设置 · 本机',
-          showActions: false,
-        ),
-        Expanded(
-          child: LayoutBuilder(
-            builder: (context, constraints) {
-              final compact = constraints.maxWidth < 880;
-              final horizontal = compact ? 20.0 : 30.0;
-              return Padding(
-                padding: EdgeInsets.fromLTRB(horizontal, 4, horizontal, 20),
-                child: Row(
+    if (app.settingsSection != _lastSyncedAppSection) {
+      _lastSyncedAppSection = app.settingsSection;
+      _section = app.settingsSection;
+      if (_searchController.text.isNotEmpty) {
+        _searchController.clear();
+      }
+    }
+    _schedulePendingEditorIfNeeded(app);
+
+    final query = _searchController.text.trim();
+    final searching = query.isNotEmpty;
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final compact = constraints.maxWidth < 760;
+        final sidebarWidth = compact ? 204.0 : 236.0;
+        final horizontal = compact ? 18.0 : 28.0;
+
+        return Row(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Container(
+              width: sidebarWidth,
+              color: AppColors.panelTint,
+              child: _SettingsNav(
+                section: _section,
+                searching: searching,
+                searchController: _searchController,
+                onSearchChanged: (_) => setState(() {}),
+                onSearchClear: () {
+                  _searchController.clear();
+                  setState(() {});
+                },
+                onSelect: _selectSection,
+              ),
+            ),
+            Container(width: 1, color: AppColors.cardBorder),
+            Expanded(
+              child: ColoredBox(
+                color: AppColors.panel,
+                child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
-                    SizedBox(
-                      width: compact ? 180 : 208,
-                      child: _SettingsNav(
-                        section: _section,
-                        onSelect: (section) {
-                          setState(() => _section = section);
-                        },
-                      ),
+                    _ContentHeader(
+                      title: searching ? '搜索结果' : _section.label,
+                      subtitle: searching ? '共匹配与「$query」相关的设置项' : null,
+                      horizontalPadding: horizontal,
+                      onClose: widget.onClose,
                     ),
-                    SizedBox(width: compact ? 18 : 28),
-                    Container(width: 1, color: AppColors.cardBorder),
-                    SizedBox(width: compact ? 18 : 28),
                     Expanded(
-                      child: SingleChildScrollView(
-                        padding: EdgeInsets.only(
-                          right: compact ? 2 : 8,
-                          bottom: 24,
-                        ),
-                        child: Align(
-                          alignment: Alignment.topLeft,
-                          child: ConstrainedBox(
-                            constraints: const BoxConstraints(maxWidth: 880),
-                            child: _sectionContent(app),
+                      child: Scrollbar(
+                        controller: _contentScrollController,
+                        child: SingleChildScrollView(
+                          controller: _contentScrollController,
+                          padding: EdgeInsets.fromLTRB(
+                            horizontal,
+                            4,
+                            horizontal,
+                            28,
+                          ),
+                          child: Align(
+                            alignment: Alignment.topLeft,
+                            child: ConstrainedBox(
+                              constraints: const BoxConstraints(maxWidth: 680),
+                              child: searching
+                                  ? _searchResultsBody(app, query)
+                                  : _sectionContent(app),
+                            ),
                           ),
                         ),
                       ),
                     ),
                   ],
                 ),
-              );
-            },
-          ),
-        ),
-      ],
+              ),
+            ),
+          ],
+        );
+      },
     );
   }
 
@@ -130,81 +373,383 @@ class _SettingsViewState extends State<SettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Semantics(
-          header: true,
-          child: Text(
-            _section.label,
-            style: TextStyle(
-              fontSize: 19,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-        ),
-        const SizedBox(height: 5),
         Text(
           _section.description,
           style: TextStyle(
             fontSize: 12.5,
-            height: 1.6,
+            height: 1.55,
             color: AppColors.muted,
           ),
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 16),
         switch (_section) {
-          _SettingsSection.base => _baseBody(app),
-          _SettingsSection.listening => _listeningBody(app),
-          _SettingsSection.practice => _practiceBody(),
+          SettingsSection.general => _generalBody(app),
+          SettingsSection.appearance => _appearanceBody(app),
+          SettingsSection.models => _modelsBody(app),
+          SettingsSection.network => _networkBody(app),
+          SettingsSection.environment => _environmentBody(app),
+          SettingsSection.shortcuts => _shortcutsBody(),
+          SettingsSection.listening => _listeningBody(app),
+          SettingsSection.practice => _practiceBody(),
         },
       ],
     );
   }
 
-  Widget _baseBody(AppState app) {
+  Widget _searchResultsBody(AppState app, String rawQuery) {
+    final q = rawQuery.toLowerCase();
+    final hasPractice = _hasPracticeController(context);
+    final entries = <_SearchableSetting>[
+      _SearchableSetting(
+        section: SettingsSection.general,
+        title: '版本与更新',
+        keywords: const ['常规', '版本', '更新', 'update', '关于', 'english-learn'],
+        builder: () => const UpdateControls(),
+      ),
+      _SearchableSetting(
+        section: SettingsSection.appearance,
+        title: '界面风格',
+        keywords: const [
+          '界面',
+          '风格',
+          '主题',
+          'theme',
+          '亮色',
+          '暗色',
+          '护眼',
+          '经典原色',
+          '松纸亮色',
+          '石墨暗色',
+          '暖碳羊皮',
+          '配色',
+        ],
+        builder: () => _appearanceBody(app),
+      ),
+      _SearchableSetting(
+        section: SettingsSection.models,
+        title: 'AI 模型',
+        keywords: const [
+          'ai',
+          '模型',
+          '转写',
+          'whisper',
+          '翻译',
+          '服务',
+          'openai',
+          'api',
+          'key',
+          '密钥',
+          'provider',
+        ],
+        builder: () => _modelsBody(app),
+      ),
+      _SearchableSetting(
+        section: SettingsSection.network,
+        title: '下载与网络',
+        keywords: const [
+          '下载',
+          '网络',
+          '代理',
+          'proxy',
+          'cookie',
+          'cookies',
+          'youtube',
+          '抖音',
+          '浏览器',
+          '直连',
+          'edge',
+          'chrome',
+          'firefox',
+        ],
+        builder: () => _networkBody(app),
+      ),
+      _SearchableSetting(
+        section: SettingsSection.environment,
+        title: '生成环境',
+        keywords: const [
+          '生成',
+          '环境',
+          'bilisub',
+          '后端',
+          'python',
+          '目录',
+          '路径',
+          '输出',
+          '诊断',
+        ],
+        builder: () => _environmentBody(app),
+      ),
+      _SearchableSetting(
+        section: SettingsSection.shortcuts,
+        title: '快捷键',
+        keywords: const [
+          '快捷键',
+          '键盘',
+          'shortcut',
+          '空格',
+          'esc',
+          'ctrl',
+          '使用说明',
+          '帮助',
+        ],
+        builder: _shortcutsBody,
+      ),
+      _SearchableSetting(
+        section: SettingsSection.listening,
+        title: '听力精听',
+        keywords: const [
+          '听力',
+          '精听',
+          '学习偏好',
+          '模式',
+          '英文',
+          '中英',
+          '盲听',
+          '速度',
+          '倍速',
+          '逐句停顿',
+          '自动跟随',
+          '播放',
+          '循环',
+        ],
+        builder: () => _listeningBody(app),
+      ),
+      if (hasPractice)
+        _SearchableSetting(
+          section: SettingsSection.practice,
+          title: '题目练习',
+          keywords: const [
+            '题目',
+            '练习',
+            '考研',
+            '真题',
+            'pdf',
+            '目录',
+            '科目',
+            '英语一',
+            '英语二',
+            '计时',
+            '倒计时',
+            '正计时',
+            '字号',
+            '查词',
+            '缓存',
+          ],
+          builder: _practiceBody,
+        ),
+    ];
+
+    final matches = entries
+        .where((entry) => entry.matches(q))
+        .toList(growable: false);
+
+    if (matches.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.search_off_rounded, size: 34, color: AppColors.muted),
+              const SizedBox(height: 10),
+              Text(
+                '未找到与「$rawQuery」相关的设置',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.inkSoft,
+                ),
+              ),
+              const SizedBox(height: 4),
+              Text(
+                '试试搜索「主题」「模型」「代理」「Cookie」「倍速」或「真题」。',
+                style: settingsCaptionStyle,
+              ),
+              const SizedBox(height: 14),
+              SoftActionButton(
+                icon: Icons.clear,
+                label: '清除搜索',
+                onTap: () {
+                  _searchController.clear();
+                  setState(() {});
+                },
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (var i = 0; i < matches.length; i++) ...[
+          if (i > 0) const SizedBox(height: 18),
+          Row(
+            children: [
+              Icon(
+                matches[i].section.icon,
+                size: 13.5,
+                color: AppColors.muted,
+              ),
+              const SizedBox(width: 6),
+              Text(
+                matches[i].section.label,
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.muted,
+                ),
+              ),
+              const Spacer(),
+              TextButton(
+                onPressed: () => _selectSection(matches[i].section),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.greenDeep,
+                  minimumSize: Size.zero,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  textStyle: const TextStyle(fontSize: 11.5),
+                ),
+                child: const Text('前往该分类'),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          matches[i].builder(),
+        ],
+      ],
+    );
+  }
+
+  bool _hasPracticeController(BuildContext context) {
+    try {
+      context.read<PracticeController>();
+      return true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Widget _generalBody(AppState app) {
+    final palette = app.themeStyle.palette;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        const UpdateControls(),
+        const SizedBox(height: 18),
+        _CurrentThemeSummaryCard(
+          style: app.themeStyle,
+          palette: palette,
+          onChangeTheme: () => _selectSection(SettingsSection.appearance),
+        ),
+        const SizedBox(height: 14),
+        SettingsCard(
+          icon: Icons.info_outline,
+          title: '关于本机工作台',
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              const SettingsInfoRow('精听管线', 'BiliSub · Whisper · OpenAI 兼容'),
+              const SettingsInfoRow('数据存储', '本地优先 · 无账号，密钥保存在 Windows 安全存储'),
+              const SettingsInfoRow('快捷打开', '随时按 Ctrl + , 打开或关闭设置窗口'),
+              const SizedBox(height: 4),
+              Text(
+                '音频下载与转写在本机完成；字幕翻译与 AI 讲解会调用你所选的翻译服务。',
+                style: settingsCaptionStyle,
+              ),
+              const SizedBox(height: 12),
+              Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                children: [
+                  SoftActionButton(
+                    icon: Icons.menu_book_outlined,
+                    label: '打开使用说明',
+                    onTap: () => showHelpDialog(context),
+                  ),
+                  SoftActionButton(
+                    icon: Icons.memory,
+                    label: '管理 AI 模型',
+                    onTap: () => _selectSection(SettingsSection.models),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _appearanceBody(AppState app) {
+    return SettingsCard(
+      icon: Icons.palette_outlined,
+      title: '界面风格',
+      description: '共提供 4 套亮色与暗色工作台配色，点击卡片立即作用于全部页面并自动保存。',
+      child: _ThemeStyleSelector(
+        selected: app.themeStyle,
+        onSelected: app.setThemeStyle,
+      ),
+    );
+  }
+
+  Widget _modelsBody(AppState app) {
+    return SettingsCard(
+      icon: Icons.memory,
+      title: 'AI 模型',
+      description: '选择本机转写模型和翻译服务；API Key 保存在 Windows 安全存储，不写入 config.json。',
+      child: _AiModelControls(app: app),
+    );
+  }
+
+  Widget _networkBody(AppState app) {
+    return SettingsCard(
+      icon: Icons.public,
+      title: '下载与网络',
+      description:
+          '配置代理与浏览器 Cookie，用于 YouTube、抖音及海外新闻站点下载；代理凭据保存在 Windows 安全存储。',
+      child: NetworkDownloadControls(
+        app: app,
+        onPickCookieFile: widget.onPickCookieFile,
+        onPickCookieFiles: widget.onPickCookieFiles,
+      ),
+    );
+  }
+
+  Widget _environmentBody(AppState app) {
+    return SettingsCard(
+      icon: Icons.graphic_eq,
+      title: '生成环境',
+      description: '检查 BiliSub 后端、Python 环境与输出目录；更换路径后重启应用生效。',
+      child: BackendDiagnosticsControls(config: app.config),
+    );
+  }
+
+  Widget _shortcutsBody() {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         SettingsCard(
-          icon: Icons.palette_outlined,
-          title: '界面风格',
-          description: '在保留原色的基础上，支持一键切换亮色与暗色工作台，选择后立即作用于全部页面并自动保存。',
-          child: _ThemeStyleSelector(
-            selected: app.themeStyle,
-            onSelected: app.setThemeStyle,
+          icon: Icons.window_outlined,
+          title: '全局快捷键',
+          description: '在应用任意页面均可直接使用的桌面快捷键。',
+          child: const Wrap(
+            spacing: 18,
+            runSpacing: 12,
+            children: [
+              _Shortcut(keys: ['Ctrl', ','], label: '打开 / 关闭设置窗口'),
+              _Shortcut(keys: ['Esc'], label: '关闭当前弹窗'),
+            ],
           ),
-        ),
-        const SizedBox(height: 12),
-        SettingsCard(
-          icon: Icons.memory,
-          title: 'AI 模型',
-          description:
-              '选择本机转写模型和翻译服务；API Key 保存在 Windows 安全存储，不写入 config.json。',
-          child: _AiModelControls(app: app),
-        ),
-        const SizedBox(height: 12),
-        SettingsCard(
-          icon: Icons.public,
-          title: '下载与网络',
-          description:
-              '配置代理与浏览器 Cookie，用于 YouTube、抖音及海外新闻站点下载；代理凭据保存在 Windows 安全存储。',
-          child: NetworkDownloadControls(
-            app: app,
-            onPickCookieFile: widget.onPickCookieFile,
-            onPickCookieFiles: widget.onPickCookieFiles,
-          ),
-        ),
-        const SizedBox(height: 12),
-        SettingsCard(
-          icon: Icons.graphic_eq,
-          title: '生成环境',
-          description: '检查 BiliSub 后端、Python 环境与输出目录；更换路径后重启应用生效。',
-          child: BackendDiagnosticsControls(config: app.config),
         ),
         const SizedBox(height: 12),
         SettingsCard(
           icon: Icons.keyboard_outlined,
-          title: '快捷键',
-          description: '在精听页内生效的键盘操作。',
+          title: '精听页快捷键',
+          description: '在听力精听页面内生效的键盘操作。',
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
@@ -230,25 +775,6 @@ class _SettingsViewState extends State<SettingsView> {
                 label: '打开使用说明',
                 onTap: () => showHelpDialog(context),
               ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        SettingsCard(
-          icon: Icons.info_outline,
-          title: '关于',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SettingsInfoRow('精听管线', 'BiliSub · Whisper · OpenAI 兼容'),
-              const SettingsInfoRow('数据', '本地优先 · 无账号'),
-              const SizedBox(height: 4),
-              Text(
-                '音频下载与转写在本机完成；字幕翻译会调用所选翻译服务。',
-                style: settingsCaptionStyle,
-              ),
-              const SizedBox(height: 12),
-              const UpdateControls(),
             ],
           ),
         ),
@@ -350,10 +876,7 @@ class _SettingsViewState extends State<SettingsView> {
                 '空格 播/停 · ↑↓ 切句 · R 重播 · L 循环 · V 显隐 · S 收藏 · [ ] 倍速',
               ),
               const SizedBox(height: 4),
-              Text(
-                '字幕模式与速度的初始值在上方「学习偏好」中设置。',
-                style: settingsCaptionStyle,
-              ),
+              Text('字幕模式与速度的初始值在上方「学习偏好」中设置。', style: settingsCaptionStyle),
             ],
           ),
         ),
@@ -520,6 +1043,228 @@ class _SettingsViewState extends State<SettingsView> {
   }
 }
 
+class _SearchableSetting {
+  const _SearchableSetting({
+    required this.section,
+    required this.title,
+    required this.keywords,
+    required this.builder,
+  });
+
+  final SettingsSection section;
+  final String title;
+  final List<String> keywords;
+  final Widget Function() builder;
+
+  bool matches(String query) {
+    if (title.toLowerCase().contains(query)) return true;
+    if (section.label.toLowerCase().contains(query)) return true;
+    if (section.description.toLowerCase().contains(query)) return true;
+    for (final keyword in keywords) {
+      if (keyword.toLowerCase().contains(query)) return true;
+    }
+    return false;
+  }
+}
+
+class _ContentHeader extends StatelessWidget {
+  const _ContentHeader({
+    required this.title,
+    required this.horizontalPadding,
+    this.subtitle,
+    this.onClose,
+  });
+
+  final String title;
+  final String? subtitle;
+  final double horizontalPadding;
+  final VoidCallback? onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: EdgeInsets.fromLTRB(
+        horizontalPadding,
+        16,
+        onClose != null ? 14 : horizontalPadding,
+        12,
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    title,
+                    style: TextStyle(
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
+                    ),
+                  ),
+                ),
+                if (subtitle != null) ...[
+                  const SizedBox(height: 2),
+                  Text(
+                    subtitle!,
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                ],
+              ],
+            ),
+          ),
+          if (onClose != null)
+            Tooltip(
+              message: '关闭 (Esc)',
+              child: IconButton(
+                key: const ValueKey('settings-close-button'),
+                onPressed: onClose,
+                icon: Icon(Icons.close, size: 17, color: AppColors.muted),
+                constraints: const BoxConstraints.tightFor(
+                  width: 32,
+                  height: 32,
+                ),
+                padding: EdgeInsets.zero,
+                style: IconButton.styleFrom(
+                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                  hoverColor: AppColors.hover,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(8),
+                  ),
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+  }
+}
+
+class _CurrentThemeSummaryCard extends StatelessWidget {
+  const _CurrentThemeSummaryCard({
+    required this.style,
+    required this.palette,
+    required this.onChangeTheme,
+  });
+
+  final AppThemeStyle style;
+  final AppPalette palette;
+  final VoidCallback onChangeTheme;
+
+  @override
+  Widget build(BuildContext context) {
+    final swatches = <Color>[
+      palette.bg,
+      palette.accent,
+      palette.green,
+      palette.highlight,
+      palette.starActive,
+    ];
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          '当前界面风格',
+          style: TextStyle(
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+        const SizedBox(height: 3),
+        Text(
+          '自定义应用的亮暗配色与护眼画布',
+          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+        ),
+        const SizedBox(height: 10),
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+          decoration: BoxDecoration(
+            color: AppColors.panelTint,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(color: AppColors.cardBorder),
+          ),
+          child: Row(
+            children: [
+              SizedBox(width: 82, child: _ThemeStylePreview(palette: palette)),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          style.label,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: AppColors.panel,
+                            borderRadius: BorderRadius.circular(6),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: Text(
+                            style.isDark ? '暗色' : '亮色',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 7),
+                    Row(
+                      children: [
+                        for (var i = 0; i < swatches.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 4),
+                          Container(
+                            width: 11,
+                            height: 11,
+                            decoration: BoxDecoration(
+                              color: swatches[i],
+                              borderRadius: BorderRadius.circular(3),
+                              border: Border.all(
+                                color: AppColors.border.withValues(alpha: 0.8),
+                                width: 0.8,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              SoftActionButton(
+                icon: Icons.palette_outlined,
+                label: '切换风格',
+                onTap: onChangeTheme,
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
 class _AiModelControls extends StatelessWidget {
   const _AiModelControls({required this.app});
 
@@ -560,15 +1305,15 @@ class _AiModelControls extends StatelessWidget {
       children: [
         if (app.aiModelsLoading && models == null)
           Padding(
-            padding: EdgeInsets.only(bottom: 12),
+            padding: const EdgeInsets.only(bottom: 12),
             child: Row(
               children: [
-                SizedBox(
+                const SizedBox(
                   width: 12,
                   height: 12,
                   child: CircularProgressIndicator(strokeWidth: 1.5),
                 ),
-                SizedBox(width: 8),
+                const SizedBox(width: 8),
                 Text('正在读取模型配置…', style: settingsCaptionStyle),
               ],
             ),
@@ -847,10 +1592,21 @@ class _SettingDropdown<T> extends StatelessWidget {
 }
 
 class _SettingsNav extends StatelessWidget {
-  const _SettingsNav({required this.section, required this.onSelect});
+  const _SettingsNav({
+    required this.section,
+    required this.searching,
+    required this.searchController,
+    required this.onSearchChanged,
+    required this.onSearchClear,
+    required this.onSelect,
+  });
 
-  final _SettingsSection section;
-  final ValueChanged<_SettingsSection> onSelect;
+  final SettingsSection section;
+  final bool searching;
+  final TextEditingController searchController;
+  final ValueChanged<String> onSearchChanged;
+  final VoidCallback onSearchClear;
+  final ValueChanged<SettingsSection> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -858,51 +1614,194 @@ class _SettingsNav extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Padding(
-          padding: EdgeInsets.fromLTRB(8, 4, 8, 0),
-          child: Text(
-            '设置',
-            style: TextStyle(
-              fontSize: 24,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
+          padding: const EdgeInsets.fromLTRB(14, 16, 14, 12),
+          child: Row(
+            children: [
+              const BrandMark(size: 32),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'English-learn',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 1),
+                    Text(
+                      '本机设置',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ],
           ),
         ),
-        const SizedBox(height: 6),
         Padding(
-          padding: EdgeInsets.symmetric(horizontal: 8),
-          child: Text(
-            '按模块调整学习与生成设置。',
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.6,
-              color: AppColors.muted,
-            ),
+          padding: const EdgeInsets.fromLTRB(12, 0, 12, 10),
+          child: _SettingsSearchField(
+            controller: searchController,
+            onChanged: onSearchChanged,
+            onClear: onSearchClear,
           ),
         ),
-        const SizedBox(height: 22),
-        for (final item in _SettingsSection.values) ...[
-          _SettingsNavTile(
-            key: ValueKey('settings-nav-${item.name}'),
-            section: item,
-            selected: item == section,
-            onTap: () => onSelect(item),
-          ),
-          const SizedBox(height: 3),
-        ],
-        const Spacer(),
-        Padding(
-          padding: EdgeInsets.fromLTRB(8, 0, 8, 4),
-          child: Text(
-            '更多设置会随学习模块上线。',
-            style: TextStyle(
-              fontSize: 10.5,
-              height: 1.6,
-              color: AppColors.muted,
+        Expanded(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(10, 2, 10, 14),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                for (final item in _primarySections) ...[
+                  _SettingsNavTile(
+                    key: ValueKey('settings-nav-${item.name}'),
+                    section: item,
+                    selected: !searching && item == section,
+                    onTap: () => onSelect(item),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+                const SizedBox(height: 10),
+                Divider(height: 1, color: AppColors.cardBorder),
+                const SizedBox(height: 12),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(10, 0, 10, 6),
+                  child: Text(
+                    '学习模块',
+                    style: TextStyle(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.muted,
+                      letterSpacing: 0.3,
+                    ),
+                  ),
+                ),
+                for (final item in _moduleSections) ...[
+                  _SettingsNavTile(
+                    key: ValueKey('settings-nav-${item.name}'),
+                    section: item,
+                    selected: !searching && item == section,
+                    onTap: () => onSelect(item),
+                  ),
+                  const SizedBox(height: 2),
+                ],
+              ],
             ),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _SettingsSearchField extends StatefulWidget {
+  const _SettingsSearchField({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  State<_SettingsSearchField> createState() => _SettingsSearchFieldState();
+}
+
+class _SettingsSearchFieldState extends State<_SettingsSearchField> {
+  final FocusNode _focusNode = FocusNode();
+  bool _focused = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _focusNode.addListener(_onFocusChange);
+  }
+
+  void _onFocusChange() {
+    if (_focused != _focusNode.hasFocus) {
+      setState(() => _focused = _focusNode.hasFocus);
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode
+      ..removeListener(_onFocusChange)
+      ..dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasText = widget.controller.text.isNotEmpty;
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
+      height: 34,
+      padding: const EdgeInsets.only(left: 9, right: 4),
+      decoration: BoxDecoration(
+        color: AppColors.panel,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(
+          color: _focused ? AppColors.focusRing : AppColors.border,
+          width: _focused ? 1.5 : 1,
+        ),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.search,
+            size: 14.5,
+            color: _focused ? AppColors.greenDeep : AppColors.muted,
+          ),
+          const SizedBox(width: 6),
+          Expanded(
+            child: TextField(
+              key: const ValueKey('settings-search-field'),
+              focusNode: _focusNode,
+              controller: widget.controller,
+              onChanged: widget.onChanged,
+              cursorColor: AppColors.greenDeep,
+              cursorHeight: 13.5,
+              style: TextStyle(fontSize: 12, color: AppColors.ink),
+              decoration: InputDecoration(
+                isCollapsed: true,
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                hintText: '搜索设置...',
+                hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ),
+          ),
+          if (hasText)
+            Semantics(
+              button: true,
+              label: '清除搜索',
+              child: InkWell(
+                key: const ValueKey('settings-search-clear'),
+                borderRadius: BorderRadius.circular(5),
+                onTap: widget.onClear,
+                child: Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: Icon(Icons.close, size: 13, color: AppColors.muted),
+                ),
+              ),
+            ),
+        ],
+      ),
     );
   }
 }
@@ -915,7 +1814,7 @@ class _SettingsNavTile extends StatelessWidget {
     required this.onTap,
   });
 
-  final _SettingsSection section;
+  final SettingsSection section;
   final bool selected;
   final VoidCallback onTap;
 
@@ -927,25 +1826,15 @@ class _SettingsNavTile extends StatelessWidget {
       label: section.label,
       child: Material(
         color: selected ? AppColors.navActive : Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(8),
         child: InkWell(
-          borderRadius: BorderRadius.circular(9),
+          borderRadius: BorderRadius.circular(8),
           hoverColor: AppColors.hover,
           onTap: onTap,
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             child: Row(
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: 3,
-                  height: selected ? 14 : 0,
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.greenDeep,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
                 Icon(
                   section.icon,
                   size: 16,
@@ -1004,9 +1893,7 @@ class _ChoiceChip extends StatelessWidget {
               color: selected ? AppColors.greenSoft : AppColors.panel,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: selected
-                    ? AppColors.greenBorder
-                    : AppColors.cardBorder,
+                color: selected ? AppColors.greenBorder : AppColors.cardBorder,
               ),
             ),
             child: Text(
@@ -1132,9 +2019,7 @@ class _SpeedChip extends StatelessWidget {
               color: selected ? AppColors.greenSoft : AppColors.panel,
               borderRadius: BorderRadius.circular(8),
               border: Border.all(
-                color: selected
-                    ? AppColors.greenBorder
-                    : AppColors.cardBorder,
+                color: selected ? AppColors.greenBorder : AppColors.cardBorder,
               ),
             ),
             child: Text(
@@ -1356,7 +2241,7 @@ class _ThemeStylePreview extends StatelessWidget {
       child: Row(
         children: [
           Container(
-            width: 34,
+            width: 30,
             padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
               color: palette.bg,
@@ -1375,7 +2260,7 @@ class _ThemeStylePreview extends StatelessWidget {
                 const SizedBox(height: 4),
                 Container(
                   height: 4,
-                  width: 18,
+                  width: 16,
                   decoration: BoxDecoration(
                     color: palette.muted.withValues(alpha: 0.45),
                     borderRadius: BorderRadius.circular(2),
@@ -1384,7 +2269,7 @@ class _ThemeStylePreview extends StatelessWidget {
                 const SizedBox(height: 3),
                 Container(
                   height: 4,
-                  width: 22,
+                  width: 20,
                   decoration: BoxDecoration(
                     color: palette.muted.withValues(alpha: 0.3),
                     borderRadius: BorderRadius.circular(2),
@@ -1408,17 +2293,19 @@ class _ThemeStylePreview extends StatelessWidget {
                 children: [
                   Row(
                     children: [
-                      Container(
-                        width: 28,
-                        height: 5,
-                        decoration: BoxDecoration(
-                          color: palette.ink.withValues(alpha: 0.78),
-                          borderRadius: BorderRadius.circular(2),
+                      Flexible(
+                        child: Container(
+                          width: 24,
+                          height: 5,
+                          decoration: BoxDecoration(
+                            color: palette.ink.withValues(alpha: 0.78),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
                         ),
                       ),
-                      const Spacer(),
+                      const SizedBox(width: 4),
                       Container(
-                        width: 14,
+                        width: 12,
                         height: 6,
                         decoration: BoxDecoration(
                           color: palette.accent,

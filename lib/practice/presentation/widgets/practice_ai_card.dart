@@ -3,7 +3,6 @@ import 'package:provider/provider.dart';
 
 import '../../../state/app_state.dart';
 import '../../../theme.dart';
-import '../../application/practice_controller.dart';
 import '../../domain/models.dart';
 
 class PracticeAiCard extends StatelessWidget {
@@ -153,10 +152,8 @@ class PracticeAiCard extends StatelessWidget {
                       ),
                       if (error!.isConfigMissing)
                         FilledButton(
-                          onPressed: () async {
-                            final ctrl = context.read<PracticeController>();
+                          onPressed: () {
                             final app = _tryReadAppState(context);
-                            await ctrl.exitActiveView();
                             app?.openAiModelSettings(addProvider: true);
                           },
                           style: FilledButton.styleFrom(

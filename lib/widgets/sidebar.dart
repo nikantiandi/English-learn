@@ -108,6 +108,7 @@ class _SidebarState extends State<Sidebar> {
           AppState,
           ({
             AppView view,
+            bool settingsOpen,
             List<Episode> episodes,
             bool loading,
             String? error,
@@ -117,6 +118,7 @@ class _SidebarState extends State<Sidebar> {
         >(
           (app) => (
             view: app.view,
+            settingsOpen: app.settingsOpen,
             episodes: app.episodes,
             loading: app.libraryLoading,
             error: app.libraryError,
@@ -152,7 +154,12 @@ class _SidebarState extends State<Sidebar> {
     final canReorder =
         snapshot.sortMode == LibrarySortMode.custom && query.isEmpty;
     if (_railCollapsed) {
-      return _buildCollapsedRail(context, snapshot.view, app);
+      return _buildCollapsedRail(
+        context,
+        snapshot.view,
+        snapshot.settingsOpen,
+        app,
+      );
     }
     return SizedBox(
       width: 268,
@@ -343,6 +350,7 @@ class _SidebarState extends State<Sidebar> {
   Widget _buildCollapsedRail(
     BuildContext context,
     AppView view,
+    bool settingsOpen,
     AppState app,
   ) {
     final profileSelected = view == AppView.profile;
@@ -432,9 +440,11 @@ class _SidebarState extends State<Sidebar> {
             ),
             const SizedBox(height: 4),
             FooterIcon(
+              key: const ValueKey('sidebar-settings-button'),
               icon: Icons.settings_outlined,
               tooltip: '设置中心',
-              selected: view == AppView.settings,
+              shortcutKeys: const ['Ctrl', ','],
+              selected: settingsOpen,
               onTap: app.openSettings,
             ),
           ],
@@ -1145,9 +1155,11 @@ class _SidebarState extends State<Sidebar> {
         ),
         const SizedBox(width: 2),
         FooterIcon(
+          key: const ValueKey('sidebar-settings-button'),
           icon: Icons.settings_outlined,
           tooltip: '设置中心',
-          selected: app.view == AppView.settings,
+          shortcutKeys: const ['Ctrl', ','],
+          selected: app.settingsOpen,
           onTap: app.openSettings,
         ),
       ],

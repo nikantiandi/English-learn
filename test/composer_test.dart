@@ -259,7 +259,8 @@ void main() {
     expect(netBtn, findsOneWidget);
     await tester.tap(netBtn);
     await tester.pump();
-    expect(state.view, AppView.settings);
+    expect(state.settingsOpen, isTrue);
+    expect(state.settingsSection, SettingsSection.network);
 
     // 本地任务失败（即使路径包含 proxy/cookie）不应显示网络设置按钮
     state.taskIsLocal = true;

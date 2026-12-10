@@ -148,10 +148,15 @@ void main() {
 
     final store = _FakeDownloadSettingsStore();
     final state = _makeState(store);
-    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        const SettingsView(initialSection: SettingsSection.network),
+      ),
+    );
     await tester.pumpAndSettle();
 
-    expect(find.text('下载与网络'), findsOneWidget);
+    expect(find.text('下载与网络'), findsWidgets);
     expect(
       find.byKey(const ValueKey('network-bypass-cn-switch')),
       findsOneWidget,
@@ -208,7 +213,12 @@ void main() {
       ),
     );
     final state = _makeState(store);
-    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        const SettingsView(initialSection: SettingsSection.network),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(find.textContaining('已保存代理认证'), findsOneWidget);
@@ -223,7 +233,10 @@ void main() {
     await tester.pumpWidget(
       _wrap(
         state,
-        SettingsView(onPickCookieFile: () async => XFile(r'D:\cookies.txt')),
+        SettingsView(
+          initialSection: SettingsSection.network,
+          onPickCookieFile: () async => XFile(r'D:\cookies.txt'),
+        ),
       ),
     );
     await tester.pumpAndSettle();
@@ -277,7 +290,12 @@ void main() {
     // 模拟界面先于配置异步加载完成挂载（仍处于初始默认值）
     state.downloadSettings = const DownloadSettings();
 
-    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        const SettingsView(initialSection: SettingsSection.network),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('network-proxy-url-field')), findsNothing);
 
@@ -323,6 +341,7 @@ void main() {
       _wrap(
         state,
         SettingsView(
+          initialSection: SettingsSection.network,
           onPickCookieFiles: () async {
             callCount++;
             if (callCount == 1) {
@@ -398,7 +417,7 @@ void main() {
     expect(practice.settings.defaultTimerMode, TimerMode.stopwatch);
   });
 
-  testWidgets('在基础设置中支持切换四种界面风格并立即作用于全局主题', (tester) async {
+  testWidgets('在界面风格设置中支持切换四种风格并立即作用于全局主题', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 960));
     addTearDown(() {
       AppColors.apply(AppThemeStyle.classic);
@@ -410,7 +429,12 @@ void main() {
     await tester.pumpWidget(_wrap(state, const SettingsView()));
     await tester.pumpAndSettle();
 
-    expect(find.text('界面风格'), findsOneWidget);
+    // 从常规页的当前风格预览卡片点击「切换风格」进入界面风格页
+    expect(find.text('当前界面风格'), findsOneWidget);
+    await tester.tap(find.text('切换风格'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('界面风格'), findsWidgets);
     expect(find.text('经典原色'), findsOneWidget);
     expect(find.text('松纸亮色'), findsOneWidget);
     expect(find.text('石墨暗色'), findsOneWidget);
@@ -444,5 +468,39 @@ void main() {
     await tester.pumpAndSettle();
     expect(state.themeStyle, AppThemeStyle.classic);
     expect(AppColors.bg, AppPalette.classic.bg);
+  });
+
+  testWidgets('支持在设置窗口左侧实时搜索设置项并跳转到对应分类', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 960));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    await tester.pumpWidget(_wrap(state, const SettingsView()));
+    await tester.pumpAndSettle();
+
+    final searchField = find.byKey(const ValueKey('settings-search-field'));
+    expect(searchField, findsOneWidget);
+
+    await tester.enterText(searchField, '代理');
+    await tester.pumpAndSettle();
+    expect(find.text('搜索结果'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('network-proxy-mode-custom')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.text('前往该分类'));
+    await tester.pumpAndSettle();
+    expect(state.settingsSection, SettingsSection.network);
+    expect(find.text('搜索结果'), findsNothing);
+
+    await tester.enterText(searchField, '不存在的关键词xyz');
+    await tester.pumpAndSettle();
+    expect(find.text('未找到与「不存在的关键词xyz」相关的设置'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('settings-search-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('搜索结果'), findsNothing);
   });
 }

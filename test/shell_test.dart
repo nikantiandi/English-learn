@@ -21,6 +21,7 @@ import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/composer.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -542,7 +543,10 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('composer-add-model')));
     await tester.pumpAndSettle();
 
-    expect(state.view, AppView.settings);
+    expect(state.view, AppView.home);
+    expect(state.settingsOpen, isTrue);
+    expect(state.settingsSection, SettingsSection.models);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
     expect(find.text('添加翻译服务'), findsOneWidget);
   });
 
@@ -572,10 +576,18 @@ void main() {
     expect(find.text('导入新的阅读材料'), findsOneWidget);
     expect(find.text('最近阅读'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('设置中心'));
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings-button')));
     await tester.pumpAndSettle();
-    expect(find.text('生成环境'), findsOneWidget);
-    expect(find.text('基础设置'), findsWidgets);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-nav-general')), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('settings-nav-environment')),
+      findsOneWidget,
+    );
+
+    await tester.tap(find.byKey(const ValueKey('settings-close-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsNothing);
 
     await tester.tap(find.byTooltip('学习档案'));
     await tester.pumpAndSettle();
@@ -854,11 +866,17 @@ void main() {
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('设置中心'));
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings-button')));
     await tester.pumpAndSettle();
 
-    expect(state.view, AppView.settings);
-    expect(find.byKey(const ValueKey('settings-nav-base')), findsOneWidget);
+    // 独立设置窗口浮层打开，不改变底层当前页面
+    expect(state.view, AppView.overview);
+    expect(state.settingsOpen, isTrue);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-nav-general')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-nav-appearance')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-nav-models')), findsOneWidget);
+    expect(find.byKey(const ValueKey('settings-nav-network')), findsOneWidget);
     expect(
       find.byKey(const ValueKey('settings-nav-listening')),
       findsOneWidget,
@@ -890,6 +908,7 @@ void main() {
     expect(state.preferences.autoFollow, isFalse);
     expect(preferencesService.stored.autoFollow, isFalse);
 
+    await tester.ensureVisible(find.text('恢复默认偏好'));
     await tester.tap(find.text('恢复默认偏好'));
     await tester.pumpAndSettle();
     expect(state.preferences.mode, StudyMode.en);
@@ -916,9 +935,56 @@ void main() {
     expect(find.text('真题原件目录'), findsOneWidget);
     expect(find.text('刷题默认偏好'), findsOneWidget);
 
-    await tester.tap(find.byKey(const ValueKey('settings-nav-base')));
+    await tester.tap(find.byKey(const ValueKey('settings-nav-environment')));
     await tester.pumpAndSettle();
-    expect(find.text('生成环境'), findsOneWidget);
+    expect(find.text('BiliSub 目录'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('settings-close-button')));
+    await tester.pumpAndSettle();
+    expect(state.settingsOpen, isFalse);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsNothing);
+    expect(state.view, AppView.overview);
+  });
+
+  testWidgets('支持通过 Ctrl+, 打开和关闭独立设置窗口，并支持点击空白遮罩关闭', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final state = _stateWithDemoData();
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+
+    expect(state.settingsOpen, isFalse);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsNothing);
+
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(state.settingsOpen, isTrue);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
+
+    // 再次按下 Ctrl+, 关闭独立设置窗口
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.comma);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    expect(state.settingsOpen, isFalse);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsNothing);
+
+    // 再次打开后点击遮罩外侧关闭
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings-button')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsOneWidget);
+
+    await tester.tapAt(const Offset(10, 10));
+    await tester.pumpAndSettle();
+    expect(state.settingsOpen, isFalse);
+    expect(find.byKey(const ValueKey('settings-modal-window')), findsNothing);
   });
 
   testWidgets('设置里可以切换转写模型并添加翻译服务', (tester) async {
@@ -930,10 +996,12 @@ void main() {
     await tester.pumpWidget(_app(state));
     await tester.pumpAndSettle();
 
-    await tester.tap(find.byTooltip('设置中心'));
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-models')));
     await tester.pumpAndSettle();
 
-    expect(find.text('AI 模型'), findsOneWidget);
+    expect(find.text('AI 模型'), findsWidgets);
     expect(find.text('large-v3'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('whisper-model-select')));

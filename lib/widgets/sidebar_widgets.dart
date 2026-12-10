@@ -861,15 +861,78 @@ class FooterIcon extends StatelessWidget {
     required this.tooltip,
     required this.onTap,
     this.selected = false,
+    this.shortcutKeys,
   });
 
   final IconData icon;
   final String tooltip;
   final VoidCallback onTap;
   final bool selected;
+  final List<String>? shortcutKeys;
 
   @override
   Widget build(BuildContext context) {
+    final keys = shortcutKeys;
+    final child = InkWell(
+      borderRadius: BorderRadius.circular(7),
+      hoverColor: AppColors.hover,
+      onTap: onTap,
+      child: SizedBox(
+        width: 30,
+        height: 30,
+        child: Icon(
+          icon,
+          size: 16,
+          color: selected ? AppColors.ink : AppColors.inkSoft,
+        ),
+      ),
+    );
+
+    final wrapped = keys == null || keys.isEmpty
+        ? Tooltip(message: tooltip, child: child)
+        : Tooltip(
+            richMessage: TextSpan(
+              children: [
+                TextSpan(text: tooltip),
+                const WidgetSpan(child: SizedBox(width: 8)),
+                for (var i = 0; i < keys.length; i++) ...[
+                  if (i > 0) const WidgetSpan(child: SizedBox(width: 3)),
+                  WidgetSpan(
+                    alignment: PlaceholderAlignment.middle,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 5,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.isDark
+                            ? AppColors.panel
+                            : Colors.white.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(4),
+                        border: Border.all(
+                          color: AppColors.isDark
+                              ? AppColors.border
+                              : Colors.white.withValues(alpha: 0.24),
+                          width: 0.8,
+                        ),
+                      ),
+                      child: Text(
+                        keys[i],
+                        style: TextStyle(
+                          fontSize: 10,
+                          height: 1.15,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.isDark ? AppColors.ink : Colors.white,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+            child: child,
+          );
+
     return Semantics(
       button: true,
       selected: selected,
@@ -877,23 +940,7 @@ class FooterIcon extends StatelessWidget {
       child: Material(
         color: selected ? AppColors.navActive : Colors.transparent,
         borderRadius: BorderRadius.circular(7),
-        child: Tooltip(
-          message: tooltip,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(7),
-            hoverColor: AppColors.hover,
-            onTap: onTap,
-            child: SizedBox(
-              width: 30,
-              height: 30,
-              child: Icon(
-                icon,
-                size: 16,
-                color: selected ? AppColors.ink : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
+        child: wrapped,
       ),
     );
   }

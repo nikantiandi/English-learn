@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../services/app_http_client.dart';
 import '../services/update_service.dart';
 import '../theme.dart';
+import 'brand_mark.dart';
 import 'settings_card.dart';
 
 class UpdateControls extends StatefulWidget {
@@ -143,32 +144,69 @@ class _UpdateControlsState extends State<UpdateControls> {
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        SettingsInfoRow('当前版本', _currentVersion),
-        if (_message != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            _message!,
-            style: TextStyle(
-              fontSize: 11.5,
-              height: 1.5,
-              color: _messageIsError ? AppColors.danger : AppColors.greenDeep,
-            ),
+    final subtitle = _message ??
+        (_versionLoaded ? '当前版本 v$_currentVersion · 本地优先，无账号' : '正在读取应用版本…');
+    final subtitleColor = _message != null
+        ? (_messageIsError ? AppColors.danger : AppColors.greenDeep)
+        : AppColors.muted;
+
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+      decoration: BoxDecoration(
+        color: AppColors.panelTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          Row(
+            children: [
+              const BrandMark(size: 36),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      _versionLoaded
+                          ? 'English-learn v$_currentVersion'
+                          : 'English-learn',
+                      style: TextStyle(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.45,
+                        color: subtitleColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              SoftActionButton(
+                icon: Icons.system_update_alt,
+                label: _checking ? '检查中…' : '检查更新',
+                onTap: _checking || _downloading ? null : _check,
+              ),
+            ],
           ),
-          const SizedBox(height: 8),
+          if (_checking || _downloading) ...[
+            const SizedBox(height: 10),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: const LinearProgressIndicator(minHeight: 3),
+            ),
+          ],
         ],
-        if (_checking || _downloading) ...[
-          const LinearProgressIndicator(minHeight: 3),
-          const SizedBox(height: 10),
-        ],
-        SoftActionButton(
-          icon: Icons.system_update_alt,
-          label: _checking ? '正在检查更新…' : '检查更新',
-          onTap: _checking || _downloading ? () {} : _check,
-        ),
-      ],
+      ),
     );
   }
 

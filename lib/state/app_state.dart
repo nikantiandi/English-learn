@@ -20,7 +20,18 @@ import '../services/trash_service.dart';
 import '../source_identity.dart';
 import '../theme.dart';
 
-enum AppView { overview, home, study, reading, practice, profile, settings }
+enum AppView { overview, home, study, reading, practice, profile }
+
+enum SettingsSection {
+  general,
+  appearance,
+  models,
+  network,
+  environment,
+  shortcuts,
+  listening,
+  practice,
+}
 
 enum TaskPhase { idle, running, success, failure, stopped }
 
@@ -133,6 +144,8 @@ class AppState extends ChangeNotifier {
   AppView view = AppView.overview;
   AppView _studyReturnView = AppView.home;
   Episode? activeEpisode;
+  bool settingsOpen = false;
+  SettingsSection settingsSection = SettingsSection.general;
   bool _pendingAiProviderEditor = false;
 
   TaskPhase phase = TaskPhase.idle;
@@ -1101,25 +1114,43 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  void openSettings() {
+  void openSettings([SettingsSection section = SettingsSection.general]) {
     _pendingAiProviderEditor = false;
-    view = AppView.settings;
+    settingsSection = section;
+    settingsOpen = true;
     notifyListeners();
   }
 
-  /// 打开设置中心；`addProvider` 为 true 时，进入后直接弹出添加翻译服务表单。
+  void selectSettingsSection(SettingsSection section) {
+    if (settingsSection == section) return;
+    settingsSection = section;
+    notifyListeners();
+  }
+
+  void closeSettings() {
+    if (!settingsOpen && !_pendingAiProviderEditor) return;
+    settingsOpen = false;
+    _pendingAiProviderEditor = false;
+    notifyListeners();
+  }
+
+  /// 打开设置窗口并定位到 AI 模型；`addProvider` 为 true 时直接弹出添加翻译服务表单。
   void openAiModelSettings({bool addProvider = false}) {
     _pendingAiProviderEditor = addProvider;
-    view = AppView.settings;
+    settingsSection = SettingsSection.models;
+    settingsOpen = true;
     notifyListeners();
   }
 
-  /// 打开设置中心（基础设置），用于配置代理与 Cookie。
+  /// 打开设置窗口并定位到下载与网络，用于配置代理与 Cookie。
   void openNetworkSettings() {
     _pendingAiProviderEditor = false;
-    view = AppView.settings;
+    settingsSection = SettingsSection.network;
+    settingsOpen = true;
     notifyListeners();
   }
+
+  bool get hasPendingAiProviderEditor => _pendingAiProviderEditor;
 
   bool consumePendingAiProviderEditor() {
     if (!_pendingAiProviderEditor) return false;

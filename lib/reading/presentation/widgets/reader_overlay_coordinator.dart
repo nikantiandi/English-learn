@@ -3,8 +3,9 @@
 import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/gestures.dart' show PointerScrollEvent;
 import 'package:flutter/rendering.dart'
-    show RenderObject, RenderParagraph, SelectedContent;
+    show RenderBox, RenderObject, RenderParagraph, SelectedContent;
 import 'package:material_ui/material_ui.dart';
 
 import '../../application/reading_controller.dart';
@@ -47,7 +48,9 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   bool _disposed = false;
 
   List<String> _paragraphs = const [];
-  final Map<int, GlobalKey> _paragraphKeys = {};
+  final Map<int, GlobalKey<SelectionAreaState>> _paragraphKeys = {};
+  bool _isPointerDown = false;
+  bool _clearingSelection = false;
 
   int _lookupSeq = 0;
   String? _lookupQuery;
@@ -79,6 +82,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   bool get hasSelectionToolbar => _selectionToolbarOverlay != null;
   bool get hasSelectionResult => _selectionResultOverlay != null;
   bool get hasSavedWordHover => _savedWordHoverOverlay != null;
+  bool get hasSelection =>
+      _selectedText != null || _selectedParagraphIndex != null;
   bool get hasAnyOverlay =>
       hasLookup ||
       hasSelectionToolbar ||
@@ -88,8 +93,11 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   int? activeTokenIndexFor(int paragraphIndex) =>
       _lookupParagraphIndex == paragraphIndex ? _lookupTokenIndex : null;
 
-  GlobalKey selectionKeyFor(int paragraphIndex) =>
-      _paragraphKeys.putIfAbsent(paragraphIndex, GlobalKey.new);
+  GlobalKey<SelectionAreaState> selectionKeyFor(int paragraphIndex) =>
+      _paragraphKeys.putIfAbsent(
+        paragraphIndex,
+        GlobalKey<SelectionAreaState>.new,
+      );
 
   void updateParagraphs(List<String> paragraphs) {
     closeAll();
@@ -186,13 +194,49 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (hadToolbar) _notify();
   }
 
+  void _clearNativeSelectionFor(int paragraphIndex) {
+    final state = _paragraphKeys[paragraphIndex]?.currentState;
+    if (state == null || !state.mounted) return;
+    final region = state.selectableRegion;
+    region.hideToolbar();
+    region.clearSelection();
+  }
+
+  void clearSelection({bool closeResult = true}) {
+    if (_clearingSelection) return;
+    final selectedParagraph = _selectedParagraphIndex;
+    final hadState =
+        hasSelectionToolbar ||
+        (closeResult && hasSelectionResult) ||
+        _selectedText != null ||
+        selectedParagraph != null;
+    if (!hadState) return;
+    _clearingSelection = true;
+    try {
+      _removeSelectionToolbarOverlay();
+      if (closeResult) {
+        _removeSelectionResultOverlay();
+        _selectionResultTitle = null;
+        _selectionResultText = null;
+        _selectionResultLoading = false;
+      }
+      _selectedText = null;
+      _selectedParagraphIndex = null;
+      _selectedStartOffset = null;
+      _selectedEndOffset = null;
+      _selectionPointerAnchor = null;
+      _selectionAnchor = null;
+      if (selectedParagraph != null) {
+        _clearNativeSelectionFor(selectedParagraph);
+      }
+      _notify();
+    } finally {
+      _clearingSelection = false;
+    }
+  }
+
   void closeSelectionResult() {
-    final hadResult = hasSelectionResult;
-    _removeSelectionResultOverlay();
-    _selectionResultTitle = null;
-    _selectionResultText = null;
-    _selectionResultLoading = false;
-    if (hadResult) _notify();
+    clearSelection();
   }
 
   void closeSavedWordHover() {
@@ -205,9 +249,46 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
   void closeAll() {
     closeLookup();
-    closeSelectionToolbar();
-    closeSelectionResult();
+    clearSelection();
     closeSavedWordHover();
+  }
+
+  void onReaderPointerDown(Offset position) {
+    _isPointerDown = true;
+    final selectedParagraph = _selectedParagraphIndex;
+    if (selectedParagraph != null &&
+        !hasSelectionToolbar &&
+        !hasSelectionResult) {
+      final renderObject = _paragraphKeys[selectedParagraph]
+          ?.currentContext
+          ?.findRenderObject();
+      if (renderObject is RenderBox && renderObject.attached) {
+        final rect =
+            renderObject.localToGlobal(Offset.zero) & renderObject.size;
+        if (!rect.contains(position)) {
+          clearSelection();
+        }
+      }
+    }
+  }
+
+  void onReaderPointerUp(Offset position) {
+    _isPointerDown = false;
+    final paragraphIndex = _selectedParagraphIndex;
+    final context = _hostContext;
+    if (context == null ||
+        !context.mounted ||
+        paragraphIndex == null ||
+        _selectedText == null ||
+        hasSelectionToolbar ||
+        hasSelectionResult) {
+      return;
+    }
+    _showSelectionToolbarFor(paragraphIndex, position);
+  }
+
+  void onReaderPointerCancel() {
+    _isPointerDown = false;
   }
 
   Offset _positionForAnchor(
@@ -246,6 +327,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   ) async {
     _hostContext = context;
     closeLookup();
+    clearSelection();
     closeSavedWordHover();
     final paragraph = _paragraphs[paragraphIndex];
     final saved = _controller.savedWordFor(word);
@@ -518,40 +600,55 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     int paragraphIndex,
     SelectedContent? content,
   ) {
+    if (_clearingSelection) return;
     _hostContext = context;
     final text = content?.plainText.trim() ?? '';
     if (text.isEmpty) {
-      closeSelectionToolbar();
-      closeSelectionResult();
+      if (_selectedParagraphIndex != null &&
+          _selectedParagraphIndex != paragraphIndex) {
+        return;
+      }
+      final hadState =
+          hasSelectionToolbar ||
+          hasSelectionResult ||
+          _selectedText != null ||
+          _selectedParagraphIndex != null;
+      _removeSelectionToolbarOverlay();
+      _removeSelectionResultOverlay();
+      _selectionResultTitle = null;
+      _selectionResultText = null;
+      _selectionResultLoading = false;
       _selectedText = null;
       _selectedParagraphIndex = null;
       _selectedStartOffset = null;
       _selectedEndOffset = null;
       _selectionPointerAnchor = null;
       _selectionAnchor = null;
-      _notify();
+      if (hadState) _notify();
       return;
+    }
+    final previousParagraph = _selectedParagraphIndex;
+    if (previousParagraph != null && previousParagraph != paragraphIndex) {
+      _clearingSelection = true;
+      try {
+        _clearNativeSelectionFor(previousParagraph);
+      } finally {
+        _clearingSelection = false;
+      }
     }
     _selectedText = text;
     _selectedParagraphIndex = paragraphIndex;
     _notify();
+    if (_isPointerDown) return;
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (_disposed || _selectedText != text || !context.mounted) return;
-      final range = _selectionRangeFor(
-        paragraphIndex,
-        text,
-        _selectionPointerAnchor,
-      );
-      final fallbackStart = _paragraphs[paragraphIndex].indexOf(text);
-      _selectedStartOffset =
-          range?.$1 ?? (fallbackStart < 0 ? null : fallbackStart);
-      _selectedEndOffset =
-          range?.$2 ?? (fallbackStart < 0 ? null : fallbackStart + text.length);
-      final anchor = range?.$3 ?? _selectionPointerAnchor;
-      if (anchor != null) {
-        _selectionAnchor = anchor;
-        _insertSelectionToolbar(anchor);
+      if (_disposed ||
+          _isPointerDown ||
+          _selectedText != text ||
+          _selectedParagraphIndex != paragraphIndex ||
+          !context.mounted) {
+        return;
       }
+      _showSelectionToolbarFor(paragraphIndex, _selectionPointerAnchor);
     });
   }
 
@@ -561,6 +658,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     Offset position,
   ) {
     _hostContext = context;
+    _isPointerDown = false;
     _selectionPointerAnchor = position;
     final text = _selectedText;
     if (!context.mounted ||
@@ -568,15 +666,23 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         _selectedParagraphIndex != paragraphIndex) {
       return;
     }
-    final range = _selectionRangeFor(paragraphIndex, text, position);
+    _showSelectionToolbarFor(paragraphIndex, position);
+  }
+
+  void _showSelectionToolbarFor(int paragraphIndex, Offset? pointerPosition) {
+    final text = _selectedText;
+    if (text == null || _selectedParagraphIndex != paragraphIndex) return;
+    final range = _selectionRangeFor(paragraphIndex, text, pointerPosition);
     final fallbackStart = _paragraphs[paragraphIndex].indexOf(text);
     _selectedStartOffset =
         range?.$1 ?? (fallbackStart < 0 ? null : fallbackStart);
     _selectedEndOffset =
         range?.$2 ?? (fallbackStart < 0 ? null : fallbackStart + text.length);
-    _selectionAnchor = position;
+    final anchor = range?.$3 ?? pointerPosition;
+    if (anchor == null) return;
+    _selectionAnchor = anchor;
     _notify();
-    _insertSelectionToolbar(position);
+    _insertSelectionToolbar(anchor);
   }
 
   (int, int, Offset)? _selectionRangeFor(
@@ -614,7 +720,9 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         );
         if (boxes.isNotEmpty) {
           final rect = boxes.first.toRect();
-          final anchor = renderParagraph.localToGlobal(rect.topLeft);
+          final anchor = renderParagraph.localToGlobal(
+            Offset(rect.center.dx, rect.top),
+          );
           final center = renderParagraph.localToGlobal(rect.center);
           final distance = pointer == null
               ? localStart.toDouble()
@@ -755,9 +863,14 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         builder: (context) => Stack(
           children: [
             Positioned.fill(
-              child: GestureDetector(
+              child: Listener(
                 behavior: HitTestBehavior.opaque,
-                onTap: closeSelectionToolbar,
+                onPointerDown: (_) => clearSelection(),
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent) {
+                    clearSelection();
+                  }
+                },
                 child: const ColoredBox(color: Colors.transparent),
               ),
             ),
@@ -772,7 +885,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 onSpeak: _speakSelection,
                 onHighlight: _highlightSelection,
                 onSave: _saveSelection,
-                onClose: closeSelectionToolbar,
+                onClose: clearSelection,
               ),
             ),
           ],
@@ -816,7 +929,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   Future<void> _speakSelection() async {
     final text = _selectedText;
     if (text == null) return;
-    closeSelectionToolbar();
+    clearSelection();
     await _speechCoordinator.speakShort(text);
   }
 
@@ -833,7 +946,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       endOffset: _selectedEndOffset,
     );
     if (_disposed) return;
-    closeSelectionToolbar();
+    clearSelection();
     _showMessage('已添加划线高亮');
   }
 
@@ -849,7 +962,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       endOffset: _selectedEndOffset,
     );
     if (_disposed) return;
-    closeSelectionToolbar();
+    clearSelection();
     _showMessage('已收藏到本篇短语与句子');
   }
 
@@ -895,9 +1008,14 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         builder: (context) => Stack(
           children: [
             Positioned.fill(
-              child: GestureDetector(
+              child: Listener(
                 behavior: HitTestBehavior.opaque,
-                onTap: closeSelectionResult,
+                onPointerDown: (_) => clearSelection(),
+                onPointerSignal: (event) {
+                  if (event is PointerScrollEvent) {
+                    clearSelection();
+                  }
+                },
                 child: const ColoredBox(color: Colors.transparent),
               ),
             ),
@@ -909,7 +1027,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 text: _selectionResultText,
                 loading: _selectionResultLoading,
                 colors: _colors(),
-                onClose: closeSelectionResult,
+                onClose: clearSelection,
               ),
             ),
           ],

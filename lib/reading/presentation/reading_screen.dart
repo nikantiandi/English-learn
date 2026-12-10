@@ -525,10 +525,17 @@ class _ReadingScreenState extends State<ReadingScreen>
       focusNode: _readerFocusNode,
       autofocus: true,
       onKeyEvent: _keyboardController.handle,
-      child: ColoredBox(
-        color: colors.background,
-        child: Column(
-          children: [
+      child: Listener(
+        behavior: HitTestBehavior.translucent,
+        onPointerDown: (event) =>
+            _overlayCoordinator.onReaderPointerDown(event.position),
+        onPointerUp: (event) =>
+            _overlayCoordinator.onReaderPointerUp(event.position),
+        onPointerCancel: (_) => _overlayCoordinator.onReaderPointerCancel(),
+        child: ColoredBox(
+          color: colors.background,
+          child: Column(
+            children: [
             if (!settings.focusMode)
               ValueListenableBuilder<double>(
                 valueListenable: _progressNotifier,
@@ -604,7 +611,8 @@ class _ReadingScreenState extends State<ReadingScreen>
                     unawaited(_ttsController.setRate(rate)),
                 onClose: () => unawaited(_ttsController.stop()),
               ),
-          ],
+            ],
+          ),
         ),
       ),
     );

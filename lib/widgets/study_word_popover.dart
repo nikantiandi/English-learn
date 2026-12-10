@@ -478,6 +478,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
       recognizer: _recognizers[token.tokenIndex],
       onEnter: widget.enabled
           ? (event) {
+              if (!mounted) return;
               if (_hoveredTokenIndex != globalIndex) {
                 setState(() => _hoveredTokenIndex = globalIndex);
               }
@@ -490,6 +491,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
           : null,
       onExit: widget.enabled
           ? (_) {
+              if (!mounted) return;
               if (_hoveredTokenIndex == globalIndex) {
                 setState(() => _hoveredTokenIndex = null);
               }

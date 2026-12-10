@@ -39,12 +39,10 @@ class ReaderKeyboardController {
         overlayCoordinator.closeLookup();
         return KeyEventResult.handled;
       }
-      if (overlayCoordinator.hasSelectionResult) {
-        overlayCoordinator.closeSelectionResult();
-        return KeyEventResult.handled;
-      }
-      if (overlayCoordinator.hasSelectionToolbar) {
-        overlayCoordinator.closeSelectionToolbar();
+      if (overlayCoordinator.hasSelectionResult ||
+          overlayCoordinator.hasSelectionToolbar ||
+          overlayCoordinator.hasSelection) {
+        overlayCoordinator.clearSelection();
         return KeyEventResult.handled;
       }
       if (overlayCoordinator.hasSavedWordHover) {

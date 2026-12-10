@@ -270,20 +270,23 @@ void main() {
     expect(afterHover.left, closeTo(beforeHover.left, 0.01));
   });
 
-  testWidgets('窄窗口段落操作浮层不占正文宽度且悬停稳定', (tester) async {
+  testWidgets('宽阅读宽度与窄窗口下段落操作始终固定在正文右侧且不遮挡正文', (tester) async {
     final reading = await _createReading();
+    await reading.updateSettings(
+      reading.settings.copyWith(contentWidth: 920),
+    );
     final article = await reading.importText(
-      title: 'Narrow hover layout',
+      title: 'Wide layout',
       content:
-          'A narrow reader keeps the paragraph width stable while the '
-          'mouse moves across the text and the fixed action area.',
+          'A wide reader keeps the paragraph actions aligned to the right '
+          'of the article body instead of floating over the text.',
     );
     await reading.openArticle(article.id);
     await _pumpReader(
       tester,
       reading,
       article,
-      surfaceSize: const Size(900, 700),
+      surfaceSize: const Size(1100, 700),
     );
 
     final paragraph = find.byKey(const ValueKey('reading-paragraph-0'));
@@ -295,13 +298,16 @@ void main() {
       of: paragraph,
       matching: find.byTooltip('收藏段落'),
     );
+    final title = find.text('Wide layout').last;
     expect(text, findsOneWidget);
     expect(bookmark, findsOneWidget);
     final beforeHover = tester.getRect(text);
     final paragraphRect = tester.getRect(paragraph);
     final bookmarkRect = tester.getRect(bookmark);
-    expect(bookmarkRect.left, lessThan(beforeHover.right));
+    final titleRect = tester.getRect(title);
+    expect(bookmarkRect.left, greaterThanOrEqualTo(beforeHover.right));
     expect(bookmarkRect.right, lessThanOrEqualTo(paragraphRect.right));
+    expect(titleRect.left, closeTo(beforeHover.left, 0.5));
 
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
@@ -317,6 +323,103 @@ void main() {
     final afterHover = tester.getRect(text);
     expect(afterHover.width, closeTo(beforeHover.width, 0.01));
     expect(afterHover.left, closeTo(beforeHover.left, 0.01));
+
+    await tester.binding.setSurfaceSize(const Size(900, 700));
+    await tester.pumpAndSettle();
+    final narrowTextRect = tester.getRect(text);
+    final narrowParagraphRect = tester.getRect(paragraph);
+    final narrowBookmarkRect = tester.getRect(bookmark);
+    expect(narrowBookmarkRect.left, greaterThanOrEqualTo(narrowTextRect.right));
+    expect(
+      narrowBookmarkRect.right,
+      lessThanOrEqualTo(narrowParagraphRect.right),
+    );
+  });
+
+  testWidgets('划词选区可通过外部点击、关闭按钮与 Esc 一键取消且不残留高亮', (tester) async {
+    final reading = await _createReading();
+    const content =
+        'The remains of the elephant showed cut marks from stone tools.';
+    final article = await reading.importText(
+      title: 'Selection clear',
+      content: content,
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    RenderParagraph paragraphRender() {
+      final sentence = find.byWidgetPredicate(
+        (widget) => widget is InteractiveSentenceText && widget.text == content,
+      );
+      final textFinder = find.descendant(
+        of: sentence,
+        matching: find.byType(Text),
+      );
+      final richTextFinder = find.descendant(
+        of: textFinder,
+        matching: find.byType(RichText),
+      );
+      return tester.renderObject<RenderParagraph>(richTextFinder);
+    }
+
+    Future<void> dragSelectPhrase() async {
+      final renderParagraph = paragraphRender();
+      final start = content.indexOf('remains');
+      final end = content.indexOf('elephant') + 'elephant'.length;
+      final boxes = renderParagraph.getBoxesForSelection(
+        TextSelection(baseOffset: start, extentOffset: end),
+      );
+      expect(boxes, isNotEmpty);
+      final from = renderParagraph.localToGlobal(
+        Offset(boxes.first.left + 1, boxes.first.toRect().center.dy),
+      );
+      final to = renderParagraph.localToGlobal(
+        Offset(boxes.last.right - 1, boxes.last.toRect().center.dy),
+      );
+      final gesture = await tester.startGesture(
+        from,
+        kind: PointerDeviceKind.mouse,
+      );
+      await gesture.moveTo(to);
+      await tester.pump();
+      // 拖拽未松手时不提前弹出工具栏遮挡框选过程。
+      expect(find.byType(ReadingSelectionToolbar), findsNothing);
+      await gesture.up();
+      await tester.pumpAndSettle();
+    }
+
+    // 1. 点击空白处立即关闭工具栏并清空底层选区，再点段落也不会复弹工具栏。
+    await dragSelectPhrase();
+    expect(find.byType(ReadingSelectionToolbar), findsOneWidget);
+    expect(paragraphRender().selections, isNotEmpty);
+
+    await tester.tapAt(const Offset(12, 120));
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadingSelectionToolbar), findsNothing);
+    expect(paragraphRender().selections, isEmpty);
+
+    // 2. 点击工具栏关闭按钮同样清空选区。
+    await dragSelectPhrase();
+    expect(find.byType(ReadingSelectionToolbar), findsOneWidget);
+    expect(paragraphRender().selections, isNotEmpty);
+    await tester.tap(
+      find.descendant(
+        of: find.byType(ReadingSelectionToolbar),
+        matching: find.byTooltip('关闭'),
+      ),
+    );
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadingSelectionToolbar), findsNothing);
+    expect(paragraphRender().selections, isEmpty);
+
+    // 3. 按 Esc 同样清空选区。
+    await dragSelectPhrase();
+    expect(find.byType(ReadingSelectionToolbar), findsOneWidget);
+    expect(paragraphRender().selections, isNotEmpty);
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    expect(find.byType(ReadingSelectionToolbar), findsNothing);
+    expect(paragraphRender().selections, isEmpty);
   });
 
   testWidgets('积累本作为一级 Tab 使用完整工作区', (tester) async {

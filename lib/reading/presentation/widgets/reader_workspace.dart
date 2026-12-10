@@ -293,13 +293,26 @@ class ReaderWorkspace extends StatelessWidget {
                       padding: const EdgeInsets.symmetric(horizontal: 28),
                       child: isParagraph
                           ? child
-                          : Center(
-                              child: ConstrainedBox(
-                                constraints: BoxConstraints(
-                                  maxWidth: settings.contentWidth,
-                                ),
-                                child: child,
-                              ),
+                          : LayoutBuilder(
+                              builder: (context, itemConstraints) {
+                                final layout = ReaderColumnLayout.resolve(
+                                  availableWidth: itemConstraints.maxWidth,
+                                  preferredContentWidth: settings.contentWidth,
+                                  focusMode: settings.focusMode,
+                                );
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    left: layout.contentLeft,
+                                  ),
+                                  child: Align(
+                                    alignment: Alignment.topLeft,
+                                    child: SizedBox(
+                                      width: layout.contentWidth,
+                                      child: child,
+                                    ),
+                                  ),
+                                );
+                              },
                             ),
                     );
                   },

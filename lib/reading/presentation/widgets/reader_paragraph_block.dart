@@ -85,6 +85,63 @@ class ReaderParagraphLocator extends StatelessWidget {
   }
 }
 
+class ReaderColumnLayout {
+  const ReaderColumnLayout({
+    required this.contentLeft,
+    required this.contentWidth,
+    required this.actionsLeft,
+  });
+
+  static const double actionsWidth = 128.0;
+  static const double actionsGap = 8.0;
+  static const double actionsTrack = actionsWidth + actionsGap;
+  static const double minContentWidth = 240.0;
+
+  final double contentLeft;
+  final double contentWidth;
+  final double? actionsLeft;
+
+  static ReaderColumnLayout resolve({
+    required double availableWidth,
+    required double preferredContentWidth,
+    required bool focusMode,
+  }) {
+    if (availableWidth <= 0) {
+      return const ReaderColumnLayout(
+        contentLeft: 0,
+        contentWidth: 0,
+        actionsLeft: null,
+      );
+    }
+    if (focusMode) {
+      final contentWidth = math.min(preferredContentWidth, availableWidth);
+      return ReaderColumnLayout(
+        contentLeft: (availableWidth - contentWidth) / 2,
+        contentWidth: contentWidth,
+        actionsLeft: null,
+      );
+    }
+    final maxContentWidth = math.max(0.0, availableWidth - actionsTrack);
+    if (maxContentWidth >= minContentWidth) {
+      final contentWidth = math.min(preferredContentWidth, maxContentWidth);
+      final centeredLeft = (availableWidth - contentWidth) / 2;
+      final maxLeft = availableWidth - contentWidth - actionsTrack;
+      final contentLeft = centeredLeft.clamp(0.0, maxLeft).toDouble();
+      return ReaderColumnLayout(
+        contentLeft: contentLeft,
+        contentWidth: contentWidth,
+        actionsLeft: contentLeft + contentWidth + actionsGap,
+      );
+    }
+    final contentWidth = math.min(preferredContentWidth, availableWidth);
+    return ReaderColumnLayout(
+      contentLeft: (availableWidth - contentWidth) / 2,
+      contentWidth: contentWidth,
+      actionsLeft: null,
+    );
+  }
+}
+
 class ReaderParagraphBlock extends StatefulWidget {
   const ReaderParagraphBlock({
     super.key,
@@ -143,7 +200,7 @@ class ReaderParagraphBlock extends StatefulWidget {
   final List<ReadingAnnotation> annotations;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
-  final GlobalKey? selectionKey;
+  final GlobalKey<SelectionAreaState>? selectionKey;
   final ValueChanged<ReadingAnnotation>? onAnnotationTap;
   final void Function(int tokenIndex, String word, Offset position)?
   onWordHoverEnter;
@@ -161,7 +218,6 @@ class ReaderParagraphBlock extends StatefulWidget {
 }
 
 class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
-  static const _actionsWidth = 144.0;
   bool _hovered = false;
   bool _focused = false;
 
@@ -185,63 +241,47 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
         onExit: (_) => setState(() => _hovered = false),
         child: LayoutBuilder(
           builder: (context, constraints) {
-            final contentWidth = math.min(
-              widget.contentWidth,
-              constraints.maxWidth,
+            final layout = ReaderColumnLayout.resolve(
+              availableWidth: constraints.maxWidth,
+              preferredContentWidth: widget.contentWidth,
+              focusMode: widget.focusMode,
             );
-            final sideGutter = (constraints.maxWidth - contentWidth) / 2;
             final content = _buildContent();
+            final positionedContent = Padding(
+              padding: EdgeInsets.only(left: layout.contentLeft),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(width: layout.contentWidth, child: content),
+              ),
+            );
             if (widget.focusMode) {
-              return Center(
-                child: SizedBox(width: contentWidth, child: content),
-              );
+              return positionedContent;
             }
             final actions = _buildActions(bookmark: bookmark, note: note);
-            if (sideGutter >= _actionsWidth + 8) {
+            final actionsLeft = layout.actionsLeft;
+            if (actionsLeft != null) {
               return Stack(
                 children: [
-                  Center(
-                    child: SizedBox(width: contentWidth, child: content),
-                  ),
-                  Positioned(
-                    top: 0,
-                    left: sideGutter + contentWidth + 8,
-                    child: actions,
-                  ),
+                  positionedContent,
+                  Positioned(top: 0, left: actionsLeft, child: actions),
                 ],
               );
             }
-            return Stack(
-              children: [
-                Center(
-                  child: SizedBox(width: contentWidth, child: content),
-                ),
-                Positioned(
-                  top: 0,
-                  right: math.max(4.0, sideGutter - 8),
-                  child: IgnorePointer(
-                    ignoring: !_actionsVisible,
-                    child: Opacity(
-                      opacity: _actionsVisible ? 1 : 0,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          color: widget.colors.panel,
-                          borderRadius: BorderRadius.circular(20),
-                          border: Border.all(color: widget.colors.border),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x1F000000),
-                              blurRadius: 10,
-                              offset: Offset(0, 3),
-                            ),
-                          ],
-                        ),
-                        child: actions,
-                      ),
-                    ),
+            return Padding(
+              padding: EdgeInsets.only(left: layout.contentLeft),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: layout.contentWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(alignment: Alignment.centerRight, child: actions),
+                      content,
+                    ],
                   ),
                 ),
-              ],
+              ),
             );
           },
         ),
@@ -303,6 +343,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
       padding: EdgeInsets.zero,
       style: IconButton.styleFrom(
         hoverColor: widget.colors.hover,
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
       ),
       icon: Icon(icon, size: 15.5, color: color),
@@ -325,30 +366,27 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          KeyedSubtree(
-            key: widget.selectionKey,
-            child: Listener(
-              onPointerUp: (event) =>
-                  widget.onSelectionPointerUp(event.position),
-              child: SelectionArea(
-                onSelectionChanged: widget.onSelectionChanged,
-                child: ReadingMarkdownText(
-                  text: widget.text,
-                  style: style,
-                  lookupEnabled: widget.lookupEnabled,
-                  colors: widget.colors,
-                  activeTokenIndex: widget.activeTokenIndex,
-                  highlightQuery: widget.highlightQuery,
-                  highlightMatchIndex: widget.highlightMatchIndex,
-                  speechHighlightQuery: widget.speechHighlightQuery,
-                  annotations: widget.annotations,
-                  savedLemmas: widget.savedLemmas,
-                  highlightSavedWords: widget.highlightSavedWords,
-                  onAnnotationTap: widget.onAnnotationTap,
-                  onWordHoverEnter: widget.onWordHoverEnter,
-                  onWordHoverExit: widget.onWordHoverExit,
-                  onWordTap: widget.onWordTap,
-                ),
+          Listener(
+            onPointerUp: (event) => widget.onSelectionPointerUp(event.position),
+            child: SelectionArea(
+              key: widget.selectionKey,
+              onSelectionChanged: widget.onSelectionChanged,
+              child: ReadingMarkdownText(
+                text: widget.text,
+                style: style,
+                lookupEnabled: widget.lookupEnabled,
+                colors: widget.colors,
+                activeTokenIndex: widget.activeTokenIndex,
+                highlightQuery: widget.highlightQuery,
+                highlightMatchIndex: widget.highlightMatchIndex,
+                speechHighlightQuery: widget.speechHighlightQuery,
+                annotations: widget.annotations,
+                savedLemmas: widget.savedLemmas,
+                highlightSavedWords: widget.highlightSavedWords,
+                onAnnotationTap: widget.onAnnotationTap,
+                onWordHoverEnter: widget.onWordHoverEnter,
+                onWordHoverExit: widget.onWordHoverExit,
+                onWordTap: widget.onWordTap,
               ),
             ),
           ),

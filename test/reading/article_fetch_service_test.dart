@@ -64,6 +64,53 @@ void main() {
     expect(article.content, isNot(contains('Home News Sport')));
   });
 
+  test('过滤卫报等文章底部的主题标签列表与尾部孤立标题，并保留正文列表与锚点小标题', () async {
+    final service = ArticleFetchService();
+    final article = await service.parseArticleHtml(
+      '''<html><head><title>Conservation in Kenya</title></head><body>
+      <article>
+        <h1>Arrest of wildlife reserve head sparks debate over conservation in Kenya</h1>
+        <h2><a href="#background">Background</a></h2>
+        <p>In an online statement, the LCA said it remained committed to its conservation ideals, including those of Ol Pejeta, which it called its "valued member".</p>
+        <ul>
+          <li>According to <a href="https://example.org/report">the biodiversity report</a>, wildlife reserves rely on transparent local governance and sustained funding.</li>
+          <li>Community conservancies across Kenya continue to coordinate with national authorities.</li>
+        </ul>
+        <p>It said: "We stand in solidarity with Ol Pejeta Conservancy and ongoing investigations, in confidence that the relevant authorities will undertake the necessary process."</p>
+        <h3>Explore more on these topics</h3>
+        <ul>
+          <li><a href="/environment/conservation">Conservation</a></li>
+          <li><a href="/environment/series/the-age-of-extinction">The age of extinction</a></li>
+          <li><a href="/environment/biodiversity">Biodiversity</a></li>
+          <li><a href="/environment/endangeredspecies">Endangered species</a></li>
+          <li><a href="/world/kenya">Kenya</a></li>
+          <li><a href="/world/africa">Africa</a></li>
+          <li><a href="/world/animals">Animals</a></li>
+          <li><a href="/environment/wildlife">Wildlife</a></li>
+          <li><a href="/tone/news">news</a></li>
+        </ul>
+        <div data-gu-name="submeta">
+          <p><a href="/world/east-africa">East Africa</a></p>
+        </div>
+        <h3>More in Environment</h3>
+      </article></body></html>''',
+      sourceUrl: 'https://www.theguardian.com/environment/example',
+    );
+    expect(article.content, contains('## Background'));
+    expect(article.content, contains('committed to its conservation ideals'));
+    expect(article.content, contains('the biodiversity report'));
+    expect(article.content, contains('Community conservancies across Kenya'));
+    expect(article.content, contains('We stand in solidarity'));
+    expect(article.content, isNot(contains('Explore more on these topics')));
+    expect(article.content, isNot(contains('The age of extinction')));
+    expect(article.content, isNot(contains('Endangered species')));
+    expect(article.content, isNot(contains('East Africa')));
+    expect(article.content, isNot(contains('More in Environment')));
+    expect(article.content.split('\n\n'), isNot(contains('Conservation')));
+    expect(article.content.split('\n\n'), isNot(contains('Kenya')));
+    expect(article.content.split('\n\n'), isNot(contains('news')));
+  });
+
   test('Isolate HTML 解析与同步纯函数结果一致', () async {
     const source = '''<html><head><title>Isolate parsing</title></head>
       <body><article>

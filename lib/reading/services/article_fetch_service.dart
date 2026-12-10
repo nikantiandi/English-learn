@@ -307,6 +307,7 @@ class ArticleFetchService {
     for (final element in root.querySelectorAll(_noiseSelector)) {
       element.remove();
     }
+    _pruneNoiseContainers(root);
     final blocks = <String>[];
     for (final element in root.querySelectorAll(
       'h2, h3, h4, p, blockquote, li',
@@ -327,7 +328,11 @@ class ArticleFetchService {
         blocks.add(text);
       }
     }
-    var content = _dedupeBlocks(blocks).join('\n\n');
+    final deduped = _dedupeBlocks(blocks);
+    while (deduped.isNotEmpty && _isHeadingBlock(deduped.last)) {
+      deduped.removeLast();
+    }
+    var content = deduped.join('\n\n');
     if (countReadableCharacters(content) < 200) {
       final fallback = _cleanText(root.text)
           .split(RegExp(r'[\n\r]+'))
@@ -531,7 +536,80 @@ class ArticleFetchService {
 
 const _noiseSelector =
     'script, style, noscript, nav, footer, header, aside, form, iframe, svg, '
-    'button, input, select, textarea, [role="navigation"], [aria-hidden="true"]';
+    'button, input, select, textarea, '
+    '[role="navigation"], [role="complementary"], [role="contentinfo"], '
+    '[role="banner"], [role="search"], [aria-hidden="true"], '
+    '[data-gu-name="submeta"], [data-component="submeta"], '
+    '[data-component="tags"], [data-component="tag-list"], '
+    '[data-component="topic-list"], [data-component="related-topics"], '
+    '[data-testid="tags"], [data-testid="tag-list"], '
+    '[data-testid="topic-list"], [data-testid="related-topics"], '
+    '[data-testid="social-share"]';
+
+final _noiseContainerTokenPattern = RegExp(
+  r'(?:^|[\s_-])(?:submeta|tag-list|tags-list|topic-list|topics-list|'
+  r'article-tags?|post-tags?|entry-tags?|related-topics?|related-articles?|'
+  r'related-stories|related-posts?|related-content|share-buttons?|'
+  r'social-share|breadcrumbs?|newsletter-signup)(?:$|[\s_-])',
+  caseSensitive: false,
+);
+
+final _noiseAriaLabelPattern = RegExp(
+  r'^(?:explore more on these topics|related topics?|topics?|tags?|'
+  r'related articles?|related stories|share(?: this)?|breadcrumbs?)$',
+  caseSensitive: false,
+);
+
+final _nonMeaningfulChars = RegExp(r'[\s,.;:·•|/\-#—–()\[\]<>]+');
+
+void _pruneNoiseContainers(html_dom.Element root) {
+  for (final element in root.querySelectorAll('div, section, ul, ol')) {
+    if (element.parent == null) continue;
+    final className = element.attributes['class'] ?? '';
+    final id = element.attributes['id'] ?? '';
+    final ariaLabel = _cleanText(element.attributes['aria-label'] ?? '');
+    if ((className.isNotEmpty &&
+            _noiseContainerTokenPattern.hasMatch(className)) ||
+        (id.isNotEmpty && _noiseContainerTokenPattern.hasMatch(id)) ||
+        (ariaLabel.isNotEmpty && _noiseAriaLabelPattern.hasMatch(ariaLabel))) {
+      element.remove();
+    }
+  }
+  for (final list in root.querySelectorAll('ul, ol')) {
+    if (list.parent == null) continue;
+    final items = list
+        .querySelectorAll('li')
+        .where((item) => _cleanText(item.text).isNotEmpty)
+        .toList(growable: false);
+    if (items.length < 2) continue;
+    final linkOnlyCount = items.where((item) {
+      final itemText = _cleanText(item.text);
+      return _linkMeaningfulRatio(item, itemText) >= 0.75;
+    }).length;
+    if (linkOnlyCount / items.length >= 0.75) {
+      list.remove();
+    }
+  }
+}
+
+double _linkMeaningfulRatio(html_dom.Element element, String text) {
+  final meaningfulText = text.replaceAll(_nonMeaningfulChars, '');
+  if (meaningfulText.isEmpty) return 0;
+  final meaningfulLinkLength = element
+      .querySelectorAll('a')
+      .fold<int>(
+        0,
+        (sum, link) =>
+            sum +
+            _cleanText(link.text).replaceAll(_nonMeaningfulChars, '').length,
+      );
+  return meaningfulLinkLength / meaningfulText.length;
+}
+
+bool _isHeadingBlock(String block) =>
+    block.startsWith('## ') ||
+    block.startsWith('### ') ||
+    block.startsWith('#### ');
 
 Uri normalizeArticleUrl(String rawUrl) {
   var value = rawUrl.trim();
@@ -596,11 +674,29 @@ bool _isNoiseBlock(html_dom.Element element, String text) {
       .querySelectorAll('a')
       .fold<int>(0, (sum, link) => sum + _cleanText(link.text).length);
   if (text.length > 40 && linkLength / text.length > 0.68) return true;
+  final meaningfulRatio = _linkMeaningfulRatio(element, text);
+  final tag = element.localName;
+  if (tag == 'li' && meaningfulRatio >= 0.85) return true;
+  if (tag == 'p' &&
+      text.length <= 40 &&
+      meaningfulRatio >= 0.9 &&
+      !RegExp(r'[.!?。！？]$').hasMatch(text)) {
+    return true;
+  }
   final normalized = text.toLowerCase();
   if (text.length < 320 &&
       RegExp(
-        r'^(subscribe|sign up|read more|related articles|recommended|advertisement|share this|all rights reserved)',
+        r'^(?:subscribe|sign up|read more|explore more on these topics|'
+        r'more on this story|related (?:articles|topics|stories|content|posts)|'
+        r'recommended|most (?:viewed|popular|read)|advertisement|'
+        r'share this|follow us|all rights reserved)\b',
       ).hasMatch(normalized)) {
+    return true;
+  }
+  if (text.length <= 24 &&
+      RegExp(r'^(?:topics?|tags?|categories|share)\s*:?$').hasMatch(
+        normalized,
+      )) {
     return true;
   }
   return false;

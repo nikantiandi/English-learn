@@ -258,6 +258,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     return Wrap(
       spacing: 8,
       runSpacing: 6,
+      crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final category in PodcastCategory.values)
           _CategoryPill(
@@ -268,6 +269,32 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                 : category.label,
             selected: controller.selectedCategory == category,
             onTap: () => controller.setCategory(category),
+          ),
+        if (controller.subscriptions.isNotEmpty)
+          TextButton.icon(
+            key: const ValueKey('podcast-refresh-subscriptions'),
+            onPressed: controller.refreshingSubscriptions
+                ? null
+                : () => controller.refreshSubscriptions(),
+            icon: controller.refreshingSubscriptions
+                ? SizedBox(
+                    width: 12,
+                    height: 12,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.6,
+                      color: AppColors.greenDeep,
+                    ),
+                  )
+                : Icon(Icons.sync_rounded, size: 14, color: AppColors.greenDeep),
+            label: Text(
+              controller.refreshingSubscriptions ? '检查更新中…' : '检查订阅更新',
+            ),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.greenDeep,
+              minimumSize: const Size(0, 28),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              textStyle: const TextStyle(fontSize: 11.5),
+            ),
           ),
       ],
     );

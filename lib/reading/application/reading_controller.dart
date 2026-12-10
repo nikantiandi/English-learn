@@ -323,6 +323,15 @@ class ReadingController extends ChangeNotifier {
     final existing = id == null
         ? customFeeds.where((feed) => feed.feedUrl == normalizedUrl).firstOrNull
         : customFeeds.where((feed) => feed.id == id).firstOrNull;
+    final duplicateByUrl = customFeeds
+        .where(
+          (feed) =>
+              feed.feedUrl == normalizedUrl && feed.id != (existing?.id ?? id),
+        )
+        .firstOrNull;
+    if (duplicateByUrl != null) {
+      throw ArgumentError('该订阅地址已存在（${duplicateByUrl.title}），请勿重复添加');
+    }
     final feed = ReadingCustomFeed(
       id: existing?.id ?? id ?? _repository.newId(),
       title: title.trim().isEmpty
@@ -397,6 +406,14 @@ class ReadingController extends ChangeNotifier {
 
   Future<String?> getCachedSentenceAnalysis(String text) =>
       _aiCoordinator.getCachedSentenceAnalysis(text);
+
+  Future<Map<String, String>> getCachedTranslationsBatch(
+    Iterable<String> texts,
+  ) => _aiCoordinator.getCachedTranslationsBatch(texts);
+
+  Future<Map<String, String>> getCachedSentenceAnalysesBatch(
+    Iterable<String> texts,
+  ) => _aiCoordinator.getCachedSentenceAnalysesBatch(texts);
 
   Future<void> loadCachedArticleTranslations(ReadingArticle article) =>
       _aiCoordinator.loadCachedArticleTranslations(article);
@@ -1082,6 +1099,12 @@ class ReadingController extends ChangeNotifier {
 
   Future<void> deleteSavedWord(String id) async {
     await _repository.deleteSavedWord(id);
+    await _reloadActiveArticle();
+  }
+
+  /// 撤销删除生词时恢复原始记录。
+  Future<void> restoreSavedWord(SavedWordContext word) async {
+    await _repository.upsertSavedWord(word);
     await _reloadActiveArticle();
   }
 

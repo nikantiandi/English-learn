@@ -83,6 +83,12 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
         _tabController.index != widget.tabIndex) {
       _tabController.animateTo(widget.tabIndex.clamp(0, 2));
     }
+    if (oldWidget.article.id != widget.article.id) {
+      _selectedAnswers.clear();
+      _revealedAnswers.clear();
+      _translationErrors.clear();
+      _analysisErrors.clear();
+    }
     if (oldWidget.focusedParagraphIndex != widget.focusedParagraphIndex ||
         oldWidget.article.id != widget.article.id) {
       unawaited(_loadCachedSentenceData());
@@ -104,15 +110,25 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
   Future<void> _loadCachedSentenceData() async {
     final controller = context.read<ReadingController>();
     final paragraph = _paragraph;
-    for (final sentence in splitReadingSentences(paragraph)) {
-      final translation = await controller.getCachedTranslation(sentence);
-      final analysis = await controller.getCachedSentenceAnalysis(sentence);
-      if (!mounted || _paragraph != paragraph) return;
-      setState(() {
+    final sentences = splitReadingSentences(paragraph);
+    if (sentences.isEmpty) return;
+    final results = await Future.wait([
+      controller.getCachedTranslationsBatch(sentences),
+      controller.getCachedSentenceAnalysesBatch(sentences),
+    ]);
+    if (!mounted || _paragraph != paragraph) return;
+    final cachedTranslations = results[0];
+    final cachedAnalyses = results[1];
+    if (cachedTranslations.isEmpty && cachedAnalyses.isEmpty) return;
+    setState(() {
+      for (final sentence in sentences) {
+        final key = sentence.trim();
+        final translation = cachedTranslations[key];
+        final analysis = cachedAnalyses[key];
         if (translation != null) _translations[sentence] = translation;
         if (analysis != null) _analyses[sentence] = analysis;
-      });
-    }
+      }
+    });
   }
 
   String get _paragraph {

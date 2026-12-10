@@ -41,6 +41,9 @@ abstract class PodcastService {
 
   Future<PodcastFeedResult?> fetchCachedFeed(String url) async => null;
 
+  Future<Map<String, PodcastFeedResult>> fetchAllCachedFeeds() async =>
+      const <String, PodcastFeedResult>{};
+
   Future<ProbeEpisodesResult> listEpisodes(String url);
 }
 
@@ -229,17 +232,18 @@ class BiliSubPodcastService implements PodcastService {
     if (trimmed.isEmpty) {
       throw PodcastServiceException('订阅链接不能为空。');
     }
-    final diskCached = await _feedCacheStore.read(trimmed);
     if (!forceRefresh) {
       final cached = _feedCache[trimmed];
       if (cached != null &&
           DateTime.now().difference(cached.fetchedAt) < cacheTtl) {
         return cached.result;
       }
+      final diskCached = await _feedCacheStore.read(trimmed);
       final fetchedAt = diskCached?.fetchedAt;
       if (diskCached != null &&
           fetchedAt != null &&
           DateTime.now().difference(fetchedAt) < cacheTtl) {
+        _feedCache[trimmed] = _CachedFeed(diskCached, fetchedAt);
         return diskCached;
       }
     }
@@ -252,6 +256,7 @@ class BiliSubPodcastService implements PodcastService {
         includeApiKey: false,
       );
     } catch (_) {
+      final diskCached = await _feedCacheStore.read(trimmed);
       if (diskCached != null) return diskCached;
       rethrow;
     }
@@ -287,8 +292,7 @@ class BiliSubPodcastService implements PodcastService {
             title: (item['title'] ?? '第 ${i + 1} 集').toString().trim(),
             audioUrl: audioUrl,
             publishedAt: (item['published_at'] ?? '').toString().trim(),
-            durationSeconds:
-                (item['duration_seconds'] as num?)?.toDouble() ?? 0,
+            durationSeconds: _parseDurationSeconds(item['duration_seconds']),
             summary: (item['summary'] ?? '').toString().trim(),
             showTitle: show.title,
             feedUrl: feedUrl,
@@ -317,6 +321,11 @@ class BiliSubPodcastService implements PodcastService {
   }
 
   @override
+  Future<Map<String, PodcastFeedResult>> fetchAllCachedFeeds() {
+    return _feedCacheStore.loadAll();
+  }
+
+  @override
   Future<ProbeEpisodesResult> listEpisodes(String url) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) {
@@ -337,8 +346,7 @@ class BiliSubPodcastService implements PodcastService {
           ProbeEpisodeItem(
             index: (item['index'] as num?)?.toInt() ?? (i + 1),
             title: (item['title'] ?? '第 ${i + 1} 集').toString().trim(),
-            durationSeconds:
-                (item['duration_seconds'] as num?)?.toDouble() ?? 0,
+            durationSeconds: _parseDurationSeconds(item['duration_seconds']),
             url: (item['url'] ?? trimmed).toString().trim(),
             page: (item['page'] as num?)?.toInt(),
             audioUrl: (item['audio_url'] ?? '').toString().trim(),

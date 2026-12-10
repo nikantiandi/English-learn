@@ -15,11 +15,6 @@ class PodcastPreviewBar extends StatelessWidget {
     if (episode == null) return const SizedBox.shrink();
 
     final durationMs = controller.previewDuration.inMilliseconds;
-    final positionMs = controller.previewPosition.inMilliseconds;
-    final sliderMax = durationMs > 0 ? durationMs.toDouble() : 1.0;
-    final sliderValue = durationMs > 0
-        ? positionMs.clamp(0, durationMs).toDouble()
-        : 0.0;
     final hasError = controller.previewError != null;
 
     return Container(
@@ -121,26 +116,50 @@ class PodcastPreviewBar extends StatelessWidget {
                   child: const Text('重试'),
                 ),
               const SizedBox(width: 12),
-              Text(
-                formatClock(controller.previewPosition),
-                style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
-              ),
               Expanded(
-                flex: 4,
-                child: Slider(
-                  value: sliderValue,
-                  min: 0,
-                  max: sliderMax,
-                  onChanged: durationMs > 0
-                      ? (val) => controller.seekPreview(
-                          Duration(milliseconds: val.round()),
-                        )
-                      : null,
+                flex: 5,
+                child: ValueListenableBuilder<Duration>(
+                  valueListenable: controller.previewPositionNotifier,
+                  builder: (context, position, _) {
+                    final positionMs = position.inMilliseconds;
+                    final sliderMax = durationMs > 0
+                        ? durationMs.toDouble()
+                        : 1.0;
+                    final sliderValue = durationMs > 0
+                        ? positionMs.clamp(0, durationMs).toDouble()
+                        : 0.0;
+                    return Row(
+                      children: [
+                        Text(
+                          formatClock(position),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.inkSoft,
+                          ),
+                        ),
+                        Expanded(
+                          child: Slider(
+                            value: sliderValue,
+                            min: 0,
+                            max: sliderMax,
+                            onChanged: durationMs > 0
+                                ? (val) => controller.seekPreview(
+                                    Duration(milliseconds: val.round()),
+                                  )
+                                : null,
+                          ),
+                        ),
+                        Text(
+                          formatClock(controller.previewDuration),
+                          style: TextStyle(
+                            fontSize: 11,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    );
+                  },
                 ),
-              ),
-              Text(
-                formatClock(controller.previewDuration),
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
               ),
               const SizedBox(width: 6),
               IconButton(

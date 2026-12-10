@@ -49,6 +49,8 @@ class DocumentImportService {
   Future<ExtractedDocument> extractEpub(List<int> bytes) =>
       Isolate.run(() => parseEpub(bytes));
 
+  static const int _maxEpubExtractedBytes = 32 * 1024 * 1024;
+
   static ExtractedDocument parseEpub(List<int> bytes) {
     final Archive archive;
     try {
@@ -56,25 +58,55 @@ class DocumentImportService {
     } catch (_) {
       throw const DocumentImportException('无法解析 EPUB 文件，请确认文件完整且未加密。');
     }
-    final container = archive.findFile('META-INF/container.xml');
-    final containerBytes = container?.readBytes();
+    var extractedBytes = 0;
+    List<int>? readArchiveEntry(String path) {
+      final entry = archive.findFile(path);
+      if (entry == null) return null;
+      if (entry.size > _maxEpubExtractedBytes ||
+          extractedBytes + entry.size > _maxEpubExtractedBytes) {
+        throw const DocumentImportException('EPUB 解压内容过大（超过 32 MB 上限），已中止导入。');
+      }
+      final data = entry.readBytes();
+      if (data == null) return null;
+      extractedBytes += data.length;
+      if (extractedBytes > _maxEpubExtractedBytes) {
+        throw const DocumentImportException('EPUB 解压内容过大（超过 32 MB 上限），已中止导入。');
+      }
+      return data;
+    }
+
+    final containerBytes = readArchiveEntry('META-INF/container.xml');
     if (containerBytes == null) {
       throw const DocumentImportException('EPUB 缺少容器信息，无法定位章节。');
     }
-    final containerXml = XmlDocument.parse(utf8.decode(containerBytes));
+    final XmlDocument containerXml;
+    try {
+      containerXml = XmlDocument.parse(
+        utf8.decode(containerBytes, allowMalformed: true),
+      );
+    } catch (_) {
+      throw const DocumentImportException('EPUB 容器 XML 已损坏，无法解析。');
+    }
     final rootfile = containerXml
         .findAllElements('rootfile')
         .where((element) => element.getAttribute('full-path') != null)
         .firstOrNull;
-    final opfPath = rootfile?.getAttribute('full-path')?.trim();
-    if (opfPath == null || opfPath.isEmpty) {
+    final rawOpfPath = rootfile?.getAttribute('full-path')?.trim();
+    if (rawOpfPath == null || rawOpfPath.isEmpty) {
       throw const DocumentImportException('EPUB 容器信息无效。');
     }
-    final opfBytes = archive.findFile(opfPath)?.readBytes();
+    final opfPath = _decodeArchiveHref(rawOpfPath);
+    final opfBytes =
+        readArchiveEntry(opfPath) ?? readArchiveEntry(rawOpfPath);
     if (opfBytes == null) {
       throw const DocumentImportException('EPUB 缺少包定义文件。');
     }
-    final opf = XmlDocument.parse(utf8.decode(opfBytes));
+    final XmlDocument opf;
+    try {
+      opf = XmlDocument.parse(utf8.decode(opfBytes, allowMalformed: true));
+    } catch (_) {
+      throw const DocumentImportException('EPUB 目录定义 XML 已损坏，无法解析。');
+    }
     final title =
         _firstElementByLocalName(opf, 'title')?.innerText.trim() ?? '';
     final manifest = <String, ({String href, String? mediaType})>{};
@@ -93,10 +125,24 @@ class DocumentImportService {
     for (final id in spine) {
       final entry = manifest[id];
       if (entry == null) continue;
+      final cleanHref = _decodeArchiveHref(entry.href);
+      if (cleanHref.isEmpty) continue;
       final chapterPath = p.posix
-          .normalize(p.posix.join(p.posix.dirname(opfPath), entry.href))
+          .normalize(p.posix.join(p.posix.dirname(opfPath), cleanHref))
           .replaceAll('\\', '/');
-      final chapterBytes = archive.findFile(chapterPath)?.readBytes();
+      final rawChapterPath = p.posix
+          .normalize(
+            p.posix.join(
+              p.posix.dirname(opfPath),
+              entry.href.split('#').first.split('?').first,
+            ),
+          )
+          .replaceAll('\\', '/');
+      final chapterBytes =
+          readArchiveEntry(chapterPath) ??
+          (rawChapterPath != chapterPath
+              ? readArchiveEntry(rawChapterPath)
+              : null);
       if (chapterBytes == null) continue;
       final document = html.parse(
         utf8.decode(chapterBytes, allowMalformed: true),
@@ -145,6 +191,16 @@ class DocumentImportService {
       content: content,
       warnings: const ['EPUB 章节已按阅读顺序提取，图片与复杂排版不会保留。'],
     );
+  }
+
+  static String _decodeArchiveHref(String href) {
+    final cleaned = href.split('#').first.split('?').first.trim();
+    if (cleaned.isEmpty) return '';
+    try {
+      return Uri.decodeFull(cleaned);
+    } catch (_) {
+      return cleaned;
+    }
   }
 
   Future<ExtractedDocument> extractPdf(List<int> bytes) async {

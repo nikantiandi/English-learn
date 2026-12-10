@@ -103,17 +103,27 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
     final feed = _feed;
     final url = _loadedFeedUrl;
     if (feed == null || url == null) return;
-    await context.read<ReadingController>().saveCustomFeed(
-      title: feed.title,
-      feedUrl: url,
-    );
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('已保存为长期订阅源'),
-        behavior: SnackBarBehavior.floating,
-      ),
-    );
+    try {
+      await context.read<ReadingController>().saveCustomFeed(
+        title: feed.title,
+        feedUrl: url,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('已保存为长期订阅源'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('保存订阅失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _editCustomFeed(ReadingCustomFeed? feed) async {
@@ -172,12 +182,22 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
     titleController.dispose();
     urlController.dispose();
     if (saved != true || !mounted) return;
-    await context.read<ReadingController>().saveCustomFeed(
-      id: feed?.id,
-      title: title,
-      feedUrl: url,
-      category: category,
-    );
+    try {
+      await context.read<ReadingController>().saveCustomFeed(
+        id: feed?.id,
+        title: title,
+        feedUrl: url,
+        category: category,
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('保存订阅失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
   }
 
   Future<void> _deleteCustomFeed(ReadingCustomFeed feed) async {

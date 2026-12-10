@@ -191,7 +191,9 @@ if (\$en) { \$synth.SelectVoice(\$en.VoiceInfo.Name) }
   }
 
   @override
-  Future<void> stop() async {
+  Future<void> stop() => _stopInternal(allowWhenDisposed: false);
+
+  Future<void> _stopInternal({required bool allowWhenDisposed}) async {
     final completer = _pending;
     _generation++;
     _pollTimer?.cancel();
@@ -202,7 +204,7 @@ if (\$en) { \$synth.SelectVoice(\$en.VoiceInfo.Name) }
     if (completer != null && !completer.isCompleted) {
       completer.complete(ReadingTtsPlaybackResult.stopped);
     }
-    if (_disabled || _disposed) return;
+    if (_disabled || (_disposed && !allowWhenDisposed)) return;
     if (Platform.isWindows && useNativeChannel && !_nativeChannelUnavailable) {
       try {
         await _channel.invokeMethod<bool>('stop');
@@ -216,6 +218,6 @@ if (\$en) { \$synth.SelectVoice(\$en.VoiceInfo.Name) }
   void dispose() {
     if (_disposed) return;
     _disposed = true;
-    unawaited(stop());
+    unawaited(_stopInternal(allowWhenDisposed: true));
   }
 }

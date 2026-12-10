@@ -96,6 +96,7 @@ class PodcastController extends ChangeNotifier {
 
   List<PodcastShow> subscriptions = const [];
   bool initialized = false;
+  bool refreshingSubscriptions = false;
   final Map<String, Set<String>> _seenEpisodeGuids = {};
   final Map<String, List<PodcastEpisode>> _subscriptionFeeds = {};
 
@@ -108,7 +109,10 @@ class PodcastController extends ChangeNotifier {
   PodcastEpisode? previewEpisode;
   bool previewPlaying = false;
   bool previewBuffering = false;
-  Duration previewPosition = Duration.zero;
+  final ValueNotifier<Duration> previewPositionNotifier =
+      ValueNotifier<Duration>(Duration.zero);
+  Duration get previewPosition => previewPositionNotifier.value;
+  set previewPosition(Duration value) => previewPositionNotifier.value = value;
   Duration previewDuration = Duration.zero;
   String? previewError;
 
@@ -144,11 +148,14 @@ class PodcastController extends ChangeNotifier {
           else
             sub,
       ]);
+      final cachedFeeds = await service.fetchAllCachedFeeds();
       for (final subscription in subscriptions) {
-        final cached = await service.fetchCachedFeed(subscription.feedUrl);
+        final key = normalizeSourceUrl(subscription.feedUrl);
+        if (key.isEmpty) continue;
+        final cached =
+            cachedFeeds[key] ?? await service.fetchCachedFeed(subscription.feedUrl);
         if (cached != null) {
-          _subscriptionFeeds[normalizeSourceUrl(subscription.feedUrl)] =
-              cached.episodes;
+          _subscriptionFeeds[key] = cached.episodes;
         }
       }
     } catch (_) {
@@ -166,6 +173,60 @@ class PodcastController extends ChangeNotifier {
     final episodes = _subscriptionFeeds[key] ?? const <PodcastEpisode>[];
     final seen = _seenEpisodeGuids[key] ?? const <String>{};
     return episodes.where((episode) => !seen.contains(episode.guid)).length;
+  }
+
+  /// 检查所有已订阅播客的最新单集，更新未读新单集计数。
+  Future<int> refreshSubscriptions() async {
+    if (refreshingSubscriptions || subscriptions.isEmpty) return 0;
+    refreshingSubscriptions = true;
+    _notify();
+    final snapshot = List<PodcastShow>.from(subscriptions);
+    const maxConcurrency = 3;
+    var cursor = 0;
+    Future<void> worker() async {
+      while (!_disposed) {
+        final index = cursor++;
+        if (index >= snapshot.length) return;
+        final show = snapshot[index];
+        final key = normalizeSourceUrl(show.feedUrl);
+        if (key.isEmpty) continue;
+        try {
+          final result = await service.fetchFeed(
+            show.feedUrl,
+            forceRefresh: true,
+          );
+          if (_disposed) return;
+          _subscriptionFeeds[key] = result.episodes;
+          if (!_seenEpisodeGuids.containsKey(key)) {
+            // 首次拉取到单集列表时，若此前没有记录已见单集，默认不把历史全量标为未读。
+            _seenEpisodeGuids[key] = <String>{
+              for (final ep in result.episodes) ep.guid,
+            };
+          }
+        } catch (_) {
+          // 单个订阅源刷新失败不影响其它订阅继续检查。
+        }
+      }
+    }
+
+    try {
+      await Future.wait([
+        for (var i = 0; i < maxConcurrency; i++) worker(),
+      ]);
+      try {
+        await _subscriptionStore.saveSeenEpisodes(_seenEpisodeGuids);
+      } catch (_) {
+        // 忽略已见状态落盘失败。
+      }
+      var totalNew = 0;
+      for (final show in subscriptions) {
+        totalNew += newEpisodeCount(show.feedUrl);
+      }
+      return totalNew;
+    } finally {
+      refreshingSubscriptions = false;
+      _notify();
+    }
   }
 
   Future<void> markFeedSeen(String feedUrl) async {
@@ -383,7 +444,9 @@ class PodcastController extends ChangeNotifier {
       }
       activeEpisodes = result.episodes;
       feedFromCache = result.fromCache;
-      feedError = null;
+      feedError = (forceRefresh && result.fromCache)
+          ? '无法连接网络获取最新单集，当前展示离线缓存。'
+          : null;
       final feedKey = normalizeSourceUrl(updatedShow.feedUrl);
       _subscriptionFeeds[feedKey] = result.episodes;
       if (isSubscribed(updatedShow.feedUrl)) {
@@ -391,32 +454,36 @@ class PodcastController extends ChangeNotifier {
       }
     } catch (error) {
       if (seq != _feedRequestSeq || _disposed) return;
-      final cached = await service.fetchCachedFeed(show.feedUrl);
-      if (seq != _feedRequestSeq || _disposed) return;
-      if (cached != null) {
-        activeShow = show.copyWith(
-          title: show.title.isNotEmpty ? show.title : cached.show.title,
-          author: show.author.isNotEmpty ? show.author : cached.show.author,
-          artworkUrl: show.artworkUrl.isNotEmpty
-              ? show.artworkUrl
-              : cached.show.artworkUrl,
-          description: cached.show.description.isNotEmpty
-              ? cached.show.description
-              : show.description,
-          feedUrl: cached.show.feedUrl.isNotEmpty
-              ? cached.show.feedUrl
-              : show.feedUrl,
-        );
-        activeEpisodes = cached.episodes;
-        feedFromCache = true;
-        feedError = null;
-        final feedKey = normalizeSourceUrl(show.feedUrl);
-        _subscriptionFeeds[feedKey] = cached.episodes;
-        if (isSubscribed(show.feedUrl)) {
-          unawaited(markFeedSeen(show.feedUrl));
-        }
-      } else {
+      if (forceRefresh) {
         feedError = '$error';
+      } else {
+        final cached = await service.fetchCachedFeed(show.feedUrl);
+        if (seq != _feedRequestSeq || _disposed) return;
+        if (cached != null) {
+          activeShow = show.copyWith(
+            title: show.title.isNotEmpty ? show.title : cached.show.title,
+            author: show.author.isNotEmpty ? show.author : cached.show.author,
+            artworkUrl: show.artworkUrl.isNotEmpty
+                ? show.artworkUrl
+                : cached.show.artworkUrl,
+            description: cached.show.description.isNotEmpty
+                ? cached.show.description
+                : show.description,
+            feedUrl: cached.show.feedUrl.isNotEmpty
+                ? cached.show.feedUrl
+                : show.feedUrl,
+          );
+          activeEpisodes = cached.episodes;
+          feedFromCache = true;
+          feedError = null;
+          final feedKey = normalizeSourceUrl(show.feedUrl);
+          _subscriptionFeeds[feedKey] = cached.episodes;
+          if (isSubscribed(show.feedUrl)) {
+            unawaited(markFeedSeen(show.feedUrl));
+          }
+        } else {
+          feedError = '$error';
+        }
       }
     } finally {
       if (seq == _feedRequestSeq && !_disposed) {
@@ -487,9 +554,8 @@ class PodcastController extends ChangeNotifier {
         _notify();
       }),
       created.positionStream.listen((value) {
-        if (previewEpisode == null) return;
-        previewPosition = value;
-        _notify();
+        if (previewEpisode == null || _disposed) return;
+        previewPositionNotifier.value = value;
       }),
       created.durationStream.listen((value) {
         if (previewEpisode == null) return;
@@ -597,8 +663,7 @@ class PodcastController extends ChangeNotifier {
         ? position.inMilliseconds.clamp(0, maxMs)
         : (position.inMilliseconds < 0 ? 0 : position.inMilliseconds);
     final target = Duration(milliseconds: clampedMs);
-    previewPosition = target;
-    _notify();
+    previewPositionNotifier.value = target;
     await player.seek(target);
   }
 
@@ -640,6 +705,7 @@ class PodcastController extends ChangeNotifier {
     _playerSubs.clear();
     _player?.dispose().ignore();
     _player = null;
+    previewPositionNotifier.dispose();
     super.dispose();
   }
 }

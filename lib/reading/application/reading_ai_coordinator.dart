@@ -37,6 +37,8 @@ class ReadingAiCoordinator {
   ReadingArticleGuide? guide;
   bool guideLoading = false;
   String? guideError;
+  Future<ReadingArticleGuide>? _inFlightGuide;
+  String? _inFlightGuideKey;
 
   Future<String> translateText(String text) async {
     final trimmed = text.trim();
@@ -71,6 +73,20 @@ class ReadingAiCoordinator {
 
   Future<String?> getCachedSentenceAnalysis(String text) =>
       _repository.getCachedAi('analyze', text.trim());
+
+  Future<Map<String, String>> getCachedTranslationsBatch(
+    Iterable<String> texts,
+  ) => _repository.getCachedAiBatch(
+    'translate',
+    texts.map((item) => item.trim()).where((item) => item.isNotEmpty),
+  );
+
+  Future<Map<String, String>> getCachedSentenceAnalysesBatch(
+    Iterable<String> texts,
+  ) => _repository.getCachedAiBatch(
+    'analyze',
+    texts.map((item) => item.trim()).where((item) => item.isNotEmpty),
+  );
 
   Future<void> loadCachedArticleTranslations(ReadingArticle article) async {
     final paragraphs = splitReadingParagraphs(article.content);
@@ -249,6 +265,10 @@ class ReadingAiCoordinator {
   ) async {
     if (_activeArticleId() == article.id && guide != null) return guide!;
     final cacheKey = _guideCacheKey(article);
+    final existingInFlight = _inFlightGuide;
+    if (existingInFlight != null && _inFlightGuideKey == cacheKey) {
+      return existingInFlight;
+    }
     final cached = await loadCachedArticleGuide(article);
     if (cached != null) {
       if (_isCurrentArticle(article.id)) {
@@ -267,30 +287,63 @@ class ReadingAiCoordinator {
       guideError = null;
       _notifyListeners();
     }
-    try {
-      final generated = await service.generateArticleGuide(
-        title: article.title,
-        paragraphs: splitReadingParagraphs(article.content),
-      );
-      await _repository.cacheAi(
-        'guide',
-        cacheKey,
-        jsonEncode(generated.toJson()),
-      );
-      if (_isCurrentArticle(article.id)) {
-        guide = generated;
-        guideLoading = false;
-        _notifyListeners();
+    final future = () async {
+      try {
+        final paragraphs = _trimParagraphsForGuide(
+          splitReadingParagraphs(article.content),
+        );
+        final generated = await service.generateArticleGuide(
+          title: article.title,
+          paragraphs: paragraphs,
+        );
+        await _repository.cacheAi(
+          'guide',
+          cacheKey,
+          jsonEncode(generated.toJson()),
+        );
+        if (_isCurrentArticle(article.id)) {
+          guide = generated;
+          guideLoading = false;
+          _notifyListeners();
+        }
+        return generated;
+      } catch (error) {
+        if (_isCurrentArticle(article.id)) {
+          guideError = '$error';
+          guideLoading = false;
+          _notifyListeners();
+        }
+        rethrow;
+      } finally {
+        if (_inFlightGuideKey == cacheKey) {
+          _inFlightGuide = null;
+          _inFlightGuideKey = null;
+        }
       }
-      return generated;
-    } catch (error) {
-      if (_isCurrentArticle(article.id)) {
-        guideError = '$error';
-        guideLoading = false;
-        _notifyListeners();
+    }();
+    _inFlightGuideKey = cacheKey;
+    _inFlightGuide = future;
+    return future;
+  }
+
+  static List<String> _trimParagraphsForGuide(List<String> paragraphs) {
+    const maxParagraphs = 60;
+    const maxChars = 18000;
+    final selected = <String>[];
+    var totalChars = 0;
+    for (final paragraph in paragraphs) {
+      if (selected.length >= maxParagraphs) break;
+      if (totalChars + paragraph.length > maxChars && selected.isNotEmpty) {
+        final remaining = maxChars - totalChars;
+        if (remaining > 200) {
+          selected.add('${paragraph.substring(0, remaining)}…');
+        }
+        break;
       }
-      rethrow;
+      selected.add(paragraph);
+      totalChars += paragraph.length;
     }
+    return selected;
   }
 
   bool _isCurrentArticle(String articleId) =>

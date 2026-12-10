@@ -118,8 +118,9 @@ class ReadingTtsController extends ChangeNotifier {
   Future<void> _moveBy(int delta) async {
     if (!hasActiveSession || _disposed) return;
     final wasPlaying = _isPlaying;
-    _generation++;
+    final generation = ++_generation;
     await _service.stop();
+    if (_disposed || generation != _generation) return;
     if (!_moveTo(delta)) {
       _isPlaying = false;
       _isPaused = false;
@@ -127,7 +128,7 @@ class ReadingTtsController extends ChangeNotifier {
       return;
     }
     _notify();
-    if (wasPlaying) unawaited(_runQueue(_generation));
+    if (wasPlaying) unawaited(_runQueue(generation));
   }
 
   bool _moveTo(int delta) {
@@ -158,10 +159,11 @@ class ReadingTtsController extends ChangeNotifier {
     if (normalized == _rate || _disposed) return;
     final wasPlaying = _isPlaying;
     _rate = normalized;
-    _generation++;
+    final generation = ++_generation;
     if (wasPlaying) await _service.stop();
+    if (_disposed || generation != _generation) return;
     _notify();
-    if (wasPlaying) unawaited(_runQueue(_generation));
+    if (wasPlaying) unawaited(_runQueue(generation));
   }
 
   Future<void> _runQueue(int generation) async {

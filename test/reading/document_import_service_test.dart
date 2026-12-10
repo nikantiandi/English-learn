@@ -172,4 +172,42 @@ endobj
     expect(doc.content, contains('Modern English reading requires steady practice'));
     expect(doc.content, isNot(contains('xmpmeta')));
   });
+
+  test('EPUB 支持 URL 编码章节路径与锚点，损坏 XML 抛可读异常', () {
+    final archive = Archive();
+    void add(String name, String content) {
+      final bytes = utf8.encode(content);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+      'META-INF/container.xml',
+      '''<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>''',
+    );
+    add(
+      'OEBPS/content.opf',
+      '''<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Encoded EPUB</dc:title></metadata><manifest><item id="c1" href="Chapter%201.xhtml#top" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>''',
+    );
+    add(
+      'OEBPS/Chapter 1.xhtml',
+      '''<html><body><h1>Encoded Chapter</h1><p>This chapter lives at a percent-encoded path with spaces and a fragment identifier, yet extracts cleanly.</p></body></html>''',
+    );
+    final extracted = DocumentImportService.parseEpub(ZipEncoder().encode(archive));
+    expect(extracted.title, 'Encoded EPUB');
+    expect(extracted.content, contains('percent-encoded path with spaces'));
+
+    final broken = Archive()
+      ..addFile(ArchiveFile('META-INF/container.xml', 8, utf8.encode('<broken>')));
+    expect(
+      () => DocumentImportService.parseEpub(ZipEncoder().encode(broken)),
+      throwsA(
+        isA<DocumentImportException>().having(
+          (e) => e.message,
+          'message',
+          contains('XML 已损坏'),
+        ),
+      ),
+    );
+  });
 }

@@ -454,9 +454,12 @@ class _ReadingScreenState extends State<ReadingScreen>
       (ReadingController value) => value.savedLemmaSet,
     );
     final colors = ReaderColors.fromTheme(settings.pageTheme);
+    final wordCount = widget.article.wordCount > 0
+        ? widget.article.wordCount
+        : countEnglishWords(widget.article.content);
     final metadata = [
-      '${countEnglishWords(widget.article.content)} 词',
-      '约 ${estimateReadingMinutes(widget.article.content)} 分钟',
+      '$wordCount 词',
+      '约 ${estimateReadingMinutesForWords(wordCount)} 分钟',
       widget.article.difficulty.label,
       widget.article.difficulty.examLabel,
       if (widget.article.siteName?.isNotEmpty == true) widget.article.siteName!,

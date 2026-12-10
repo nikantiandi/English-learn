@@ -723,4 +723,62 @@ void main() {
     expect(controller.subscriptions, isEmpty);
     expect(controller.isSubscribed(showA.feedUrl), isFalse);
   });
+
+  test('试听进度流仅更新 previewPositionNotifier，不触发全局 notifyListeners', () async {
+    late _FakePreviewPlayer player;
+    final controller = PodcastController(
+      service: _FakePodcastService(),
+      subscriptionStore: _MemorySubscriptionStore(),
+      playerFactory: () => player = _FakePreviewPlayer(),
+    );
+    addTearDown(controller.dispose);
+
+    await controller.togglePreview(_ep('ep-1', 'Episode 1'));
+    var controllerNotifies = 0;
+    var positionNotifies = 0;
+    controller.addListener(() => controllerNotifies++);
+    controller.previewPositionNotifier.addListener(() => positionNotifies++);
+
+    player._position.add(const Duration(seconds: 12));
+    player._position.add(const Duration(seconds: 25));
+    await Future<void>.delayed(Duration.zero);
+
+    expect(controller.previewPosition, const Duration(seconds: 25));
+    expect(positionNotifies, 2);
+    expect(controllerNotifies, 0);
+  });
+
+  test('refreshSubscriptions 强制拉取订阅源并统计新单集数量', () async {
+    const show = PodcastShow(
+      id: 'sub-1',
+      title: 'Subscribed Show',
+      author: 'Host',
+      feedUrl: 'https://example.com/sub.rss',
+    );
+    final store = _MemorySubscriptionStore()
+      ..stored = const [show]
+      ..seen = {
+        'https://example.com/sub.rss': {'ep-old'},
+      };
+    final service = _FakePodcastService()
+      ..onFeed = (url, forceRefresh) async {
+        expect(forceRefresh, isTrue);
+        return PodcastFeedResult(
+          kind: 'podcast',
+          show: show,
+          episodes: [_ep('ep-old', 'Old'), _ep('ep-new', 'New')],
+        );
+      };
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: store,
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.init();
+    final newCount = await controller.refreshSubscriptions();
+    expect(newCount, 1);
+    expect(controller.newEpisodeCount(show.feedUrl), 1);
+  });
 }

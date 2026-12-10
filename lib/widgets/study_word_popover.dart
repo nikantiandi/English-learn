@@ -110,10 +110,12 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
   final Map<int, TapGestureRecognizer> _recognizers = {};
   int? _hoveredTokenIndex;
   Offset _lastTapGlobal = Offset.zero;
+  AppThemeStyle _appliedThemeStyle = AppColors.currentStyle;
 
   @override
   void initState() {
     super.initState();
+    _appliedThemeStyle = AppColors.currentStyle;
     _rebuildTokens();
   }
 
@@ -122,6 +124,8 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
     super.didUpdateWidget(oldWidget);
     // 手势回调在点击时动态读取 widget.onWordTap，闭包引用变化无需重建全部手势识别器与分词。
     if (oldWidget.text != widget.text ||
+        oldWidget.style != widget.style ||
+        _appliedThemeStyle != AppColors.currentStyle ||
         oldWidget.enabled != widget.enabled ||
         oldWidget.inlineMarkdown != widget.inlineMarkdown ||
         oldWidget.highlightQuery != widget.highlightQuery ||
@@ -136,6 +140,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         !setEquals(oldWidget.savedLemmas, widget.savedLemmas) ||
         oldWidget.highlightSavedWords != widget.highlightSavedWords) {
       _hoveredTokenIndex = null;
+      _appliedThemeStyle = AppColors.currentStyle;
       _rebuildTokens();
     }
   }
@@ -207,7 +212,9 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
             final savedStyle = TextStyle(
               decoration: TextDecoration.underline,
               decorationColor: isDarkTextContext
-                  ? AppColors.greenBorder
+                  ? (AppColors.isDark
+                        ? AppColors.greenDeep
+                        : AppColors.greenBorder)
                   : AppColors.green,
               decorationStyle: TextDecorationStyle.dotted,
             );
@@ -417,6 +424,10 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
 
   @override
   Widget build(BuildContext context) {
+    if (_appliedThemeStyle != AppColors.currentStyle) {
+      _appliedThemeStyle = AppColors.currentStyle;
+      _rebuildTokens();
+    }
     return Text.rich(
       TextSpan(
         style: widget.style,

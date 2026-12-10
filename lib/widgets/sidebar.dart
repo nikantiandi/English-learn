@@ -787,7 +787,7 @@ class _SidebarState extends State<Sidebar> {
     final app = context.read<AppState>();
     final renamed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.16),
+      barrierColor: AppColors.dialogBarrier,
       builder: (_) => RenameFolderDialog(
         title: '重命名系列文件夹',
         description: '会修改磁盘上的系列文件夹名称，里面的所有分集都会随目录一起更新。',
@@ -841,7 +841,7 @@ class _SidebarState extends State<Sidebar> {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onAccent,
+                foregroundColor: AppColors.onDanger,
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(
@@ -868,7 +868,7 @@ class _SidebarState extends State<Sidebar> {
     final app = context.read<AppState>();
     final renamed = await showDialog<bool>(
       context: context,
-      barrierColor: Colors.black.withValues(alpha: 0.16),
+      barrierColor: AppColors.dialogBarrier,
       builder: (_) => RenameFolderDialog(
         title: '重命名听力材料',
         description: '会同时修改磁盘上的文件夹名称，精听标题也会随之更新。',
@@ -932,7 +932,7 @@ class _SidebarState extends State<Sidebar> {
               onPressed: () => Navigator.of(dialogContext).pop(true),
               style: FilledButton.styleFrom(
                 backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onAccent,
+                foregroundColor: AppColors.onDanger,
                 minimumSize: const Size(0, 34),
                 padding: const EdgeInsets.symmetric(horizontal: 16),
                 shape: RoundedRectangleBorder(

@@ -376,8 +376,16 @@ abstract final class AppColors {
   static Color get skeleton => _current.skeleton;
   static Color get focusRing => _current.focusRing;
   static Color get danger => _current.danger;
+  static Color get onDanger =>
+      _current.isDark ? const Color(0xFF1A0909) : Colors.white;
   static Color get dangerSoft => _current.dangerSoft;
   static Color get dangerBorder => _current.dangerBorder;
+  static Color get onStarActive =>
+      _current.isDark ? const Color(0xFF1F1606) : Colors.white;
+  static Color get dialogBarrier =>
+      _current.isDark ? const Color(0x8F000000) : const Color(0x42000000);
+  static Color get savedWordUnderline =>
+      _current.isDark ? _current.greenDeep : _current.green;
   static Color get logBg => _current.logBg;
   static Color get sliderInactive => _current.sliderInactive;
 }

@@ -268,7 +268,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
-            hoverColor: const Color(0x06000000),
+            hoverColor: AppColors.hover.withValues(alpha: 0.45),
             onTap: widget.onTap,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
@@ -369,6 +369,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                               : Icons.star_border_rounded,
                           active: widget.starred,
                           activeColor: AppColors.starActive,
+                          activeForeground: AppColors.onStarActive,
                           tooltip: widget.starred ? '取消难句收藏 (S)' : '收藏为难句 (S)',
                           onTap: widget.onStar,
                         ),
@@ -437,6 +438,7 @@ class StudyLineAction extends StatefulWidget {
     this.text,
     required this.active,
     this.activeColor,
+    this.activeForeground,
     required this.tooltip,
     required this.onTap,
   });
@@ -445,6 +447,7 @@ class StudyLineAction extends StatefulWidget {
   final String? text;
   final bool active;
   final Color? activeColor;
+  final Color? activeForeground;
   final String tooltip;
   final VoidCallback onTap;
 
@@ -490,7 +493,9 @@ class _StudyLineActionState extends State<StudyLineAction> {
                     ? Icon(
                         widget.icon,
                         size: 15,
-                        color: widget.active ? AppColors.onAccent : AppColors.inkSoft,
+                        color: widget.active
+                            ? (widget.activeForeground ?? AppColors.onAccent)
+                            : AppColors.inkSoft,
                       )
                     : Text(
                         widget.text ?? '',

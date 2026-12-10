@@ -9,7 +9,7 @@ import '../theme.dart';
 Future<void> showTaskHistoryDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.18),
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => const _TaskHistoryDialog(),
   );
 }

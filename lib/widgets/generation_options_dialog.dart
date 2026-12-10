@@ -13,7 +13,7 @@ Future<GenerationOptions?> showGenerationOptionsDialog(
   final app = context.read<AppState>();
   return showDialog<GenerationOptions>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.18),
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => _GenerationOptionsDialog(
       request: request,
       initial:

@@ -25,7 +25,7 @@ Future<EpisodePickerSelection?> showEpisodePickerDialog(
 }) {
   return showDialog<EpisodePickerSelection>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.18),
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => _EpisodePickerDialog(result: result, app: app),
   );
 }

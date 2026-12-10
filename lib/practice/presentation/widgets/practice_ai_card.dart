@@ -198,7 +198,7 @@ class PracticeAiCard extends StatelessWidget {
                     FilledButton(
                       onPressed: () => onAdoptScore!(record!.suggestedScore!),
                       style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.greenDeep,
+                        backgroundColor: AppColors.green,
                         foregroundColor: AppColors.onAccent,
                         minimumSize: const Size(0, 28),
                         padding: const EdgeInsets.symmetric(horizontal: 12),

@@ -12,7 +12,7 @@ Future<void> showPracticeAnswerSheet({
 }) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.18),
+    barrierColor: AppColors.dialogBarrier,
     builder: (dialogContext) {
       return Dialog(
         backgroundColor: AppColors.panel,
@@ -153,7 +153,7 @@ class _QuestionCell extends StatelessWidget {
     final flagged = answer?.isFlagged ?? false;
     final isCorrect = answer?.isCorrect;
 
-    Color bg = Colors.white;
+    Color bg = AppColors.panel;
     Color fg = AppColors.inkSoft;
     Color border = AppColors.border;
 

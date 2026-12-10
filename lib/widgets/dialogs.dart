@@ -5,7 +5,7 @@ import '../theme.dart';
 Future<void> showHelpDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    barrierColor: Colors.black.withValues(alpha: 0.16),
+    barrierColor: AppColors.dialogBarrier,
     builder: (dialogContext) {
       return Dialog(
         backgroundColor: AppColors.panel,

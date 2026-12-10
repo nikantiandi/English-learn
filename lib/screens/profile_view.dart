@@ -555,7 +555,7 @@ class _ProfileViewState extends State<ProfileView> {
             child: Text(
               'E',
               style: TextStyle(
-                color: AppColors.panel,
+                color: AppColors.onAccent,
                 fontSize: 30,
                 fontWeight: FontWeight.w600,
                 fontFamily: 'Georgia',

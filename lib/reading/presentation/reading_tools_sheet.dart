@@ -495,7 +495,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 1.6,
-                            color: widget.colors.onAction,
+                            color: Theme.of(context).colorScheme.onPrimary,
                           ),
                         )
                       : const Icon(Icons.auto_awesome_outlined, size: 15),

@@ -281,7 +281,7 @@ class _PaperCard extends StatelessWidget {
                   onPressed: () =>
                       controller.resumeAttempt(progress!.draftAttemptId!),
                   style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.greenDeep,
+                    backgroundColor: AppColors.green,
                     foregroundColor: AppColors.onAccent,
                     minimumSize: const Size(0, 32),
                     padding: const EdgeInsets.symmetric(horizontal: 12),

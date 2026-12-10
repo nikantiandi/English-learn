@@ -35,6 +35,33 @@ class SkyPalette {
   final Color orb;
   final Color star;
   final double cloudOpacity;
+
+  @override
+  bool operator ==(Object other) {
+    return other is SkyPalette &&
+        other.top == top &&
+        other.mid == mid &&
+        other.low == low &&
+        other.title == title &&
+        other.accent == accent &&
+        other.cloud == cloud &&
+        other.orb == orb &&
+        other.star == star &&
+        other.cloudOpacity == cloudOpacity;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    top,
+    mid,
+    low,
+    title,
+    accent,
+    cloud,
+    orb,
+    star,
+    cloudOpacity,
+  );
 }
 
 DayPhase dayPhaseOf(DateTime time) {

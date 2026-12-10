@@ -204,7 +204,7 @@ class _HistoryItemCard extends StatelessWidget {
               }
             },
             style: FilledButton.styleFrom(
-              backgroundColor: isDraft ? AppColors.greenDeep : AppColors.accent,
+              backgroundColor: isDraft ? AppColors.green : AppColors.accent,
               foregroundColor: AppColors.onAccent,
               minimumSize: const Size(0, 32),
               padding: const EdgeInsets.symmetric(horizontal: 14),

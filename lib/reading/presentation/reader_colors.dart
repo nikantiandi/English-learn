@@ -130,13 +130,17 @@ class ReaderColors {
 
 ThemeData readingDialogTheme(ReaderColors colors) {
   final brightness = ThemeData.estimateBrightnessForColor(colors.background);
+  final onAccent =
+      ThemeData.estimateBrightnessForColor(colors.accent) == Brightness.light
+      ? const Color(0xFF171A16)
+      : Colors.white;
   final scheme =
       ColorScheme.fromSeed(
         seedColor: colors.accent,
         brightness: brightness,
       ).copyWith(
         primary: colors.accent,
-        onPrimary: colors.onAction,
+        onPrimary: onAccent,
         secondary: colors.secondary,
         onSecondary: colors.text,
         surface: colors.panel,
@@ -190,7 +194,7 @@ ThemeData readingDialogTheme(ReaderColors colors) {
     switchTheme: SwitchThemeData(
       thumbColor: WidgetStateProperty.resolveWith(
         (states) => states.contains(WidgetState.selected)
-            ? colors.onAction
+            ? onAccent
             : colors.muted,
       ),
       trackColor: WidgetStateProperty.resolveWith(

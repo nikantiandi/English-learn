@@ -1471,7 +1471,9 @@ class _GenerateButton extends StatelessWidget {
                     Icon(
                       Icons.arrow_upward,
                       size: 14,
-                      color: AppColors.onAccent,
+                      color: (enabled || loading)
+                          ? AppColors.onAccent
+                          : AppColors.inkSoft,
                     ),
                   const SizedBox(width: 5),
                   Text(

@@ -26,26 +26,49 @@ class JsonStateFile {
   final String path;
   final int maxCorruptFiles;
   final Future<List<int>> Function(File file)? readBytesOverride;
-  Future<void> _queue = Future<void>.value();
+
+  static final Map<String, Future<void>> _queuesByPath =
+      <String, Future<void>>{};
+
+  String get _queueKey => p.canonicalize(path);
 
   File get _file => File(path);
   File get _backup => File('$path.bak');
 
   Future<T> _enqueue<T>(Future<T> Function() action) {
+    final key = _queueKey;
+    final previous = _queuesByPath[key] ?? Future<void>.value();
     final completer = Completer<T>();
-    _queue = _queue.then((_) async {
+    late final Future<void> next;
+    next = previous.then((_) async {
       try {
         completer.complete(await action());
       } catch (error, stack) {
         completer.completeError(error, stack);
+      } finally {
+        if (identical(_queuesByPath[key], next)) {
+          _queuesByPath.remove(key);
+        }
       }
     });
+    _queuesByPath[key] = next;
     return completer.future;
   }
 
   Future<Object?> read() => _enqueue(_readUnlocked);
 
   Future<void> write(Object value) => _enqueue(() => _writeUnlocked(value));
+
+  Future<void> delete() => _enqueue(_deleteUnlocked);
+
+  Future<void> _deleteUnlocked() async {
+    if (await _file.exists()) {
+      await _file.delete();
+    }
+    if (await _backup.exists()) {
+      await _backup.delete();
+    }
+  }
 
   Future<T> update<T>(Future<T> Function(Object? current) action) {
     return _enqueue(() async {

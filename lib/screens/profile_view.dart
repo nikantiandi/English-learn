@@ -110,6 +110,7 @@ class _ProfileViewState extends State<ProfileView> {
 
     setState(() => _restoring = true);
     try {
+      await app.flushPendingUserDataSaves();
       final bytes = await File(picked.path).readAsBytes();
       await _backupService.restoreBackupBytes(
         bytes,
@@ -118,7 +119,7 @@ class _ProfileViewState extends State<ProfileView> {
       );
       await app.reloadUserData();
       if (podcast != null) {
-        await podcast.init();
+        await podcast.reloadUserData();
       }
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(

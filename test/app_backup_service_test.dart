@@ -3,6 +3,11 @@ import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:bilisub_studio/config.dart';
+import 'package:bilisub_studio/podcast/podcast_controller.dart';
+import 'package:bilisub_studio/podcast/podcast_models.dart';
+import 'package:bilisub_studio/podcast/podcast_service.dart';
+import 'package:bilisub_studio/podcast/podcast_subscription_store.dart';
 import 'package:bilisub_studio/practice/data/database.dart';
 import 'package:bilisub_studio/practice/data/practice_repository.dart';
 import 'package:bilisub_studio/practice/domain/models.dart';
@@ -12,6 +17,7 @@ import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/services/app_backup_service.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/services/listening_progress_service.dart';
+import 'package:bilisub_studio/state/app_state.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -199,4 +205,170 @@ void main() {
       throwsA(isA<AppBackupException>()),
     );
   });
+
+  test('损坏的 practice.json 在写入阅读库前即被拦截，不产生半恢复状态', () async {
+    final dir = await Directory.systemTemp.createTemp('backup-malformed-');
+    addTearDown(() => dir.delete(recursive: true));
+    final service = AppBackupService(baseDir: dir.path);
+
+    final archive = Archive();
+    void addJson(String name, Object payload) {
+      final bytes = utf8.encode(jsonEncode(payload));
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    addJson('manifest.json', {
+      'format': AppBackupService.format,
+      'version': AppBackupService.version,
+      'exportedAt': DateTime.utc(2026, 12, 10).toIso8601String(),
+      'files': ['reading.json', 'practice.json'],
+    });
+    addJson('reading.json', {
+      'format': 'english-learn-reading',
+      'version': 1,
+      'exportedAt': DateTime.utc(2026, 12, 10).toIso8601String(),
+      'articles': const [],
+      'progress': const [],
+      'annotations': const [],
+      'savedWords': const [],
+      'dailyStats': const [],
+      'aiCache': const [],
+      'settings': const [],
+      'customFeeds': const [],
+    });
+    addJson('practice.json', {
+      'format': 'english-learn-practice',
+      'version': 1,
+      'attempts': [
+        {'id': 'not-an-int', 'mode': 'single_unit'},
+      ],
+      'answers': const [],
+      'wrongBook': const [],
+      'aiExplanations': const [],
+      'settings': const [],
+    });
+
+    var readingImported = false;
+    var practiceImported = false;
+    final bytes = Uint8List.fromList(ZipEncoder().encode(archive));
+    await expectLater(
+      service.restoreBackupBytes(
+        bytes,
+        importReading: (_) async => readingImported = true,
+        importPractice: (_) async => practiceImported = true,
+      ),
+      throwsA(isA<AppBackupException>()),
+    );
+    expect(readingImported, isFalse);
+    expect(practiceImported, isFalse);
+  });
+
+  test('恢复不含可选状态文件的备份时会清理旧残留，并正确重载播客与打卡状态', () async {
+    final sourceDir = await Directory.systemTemp.createTemp('backup-reload-src-');
+    final targetDir = await Directory.systemTemp.createTemp('backup-reload-dst-');
+    addTearDown(() async {
+      await sourceDir.delete(recursive: true);
+      await targetDir.delete(recursive: true);
+    });
+
+    // 源目录仅包含 12-06 打卡与 1 个播客订阅
+    final srcCheckIn = CheckInStore(baseDir: sourceDir.path);
+    await srcCheckIn.saveRecords({
+      DateTime(2026, 12, 6): {CheckInSource.reading},
+    });
+    final srcSubStore = FilePodcastSubscriptionStore(baseDir: sourceDir.path);
+    const restoredShow = PodcastShow(
+      id: 'show-restored',
+      title: 'Restored Show',
+      author: 'BBC',
+      description: 'desc',
+      feedUrl: 'https://example.com/restored.xml',
+      artworkUrl: '',
+      category: PodcastCategory.news,
+    );
+    await srcSubStore.save([restoredShow]);
+    await srcSubStore.saveSeenEpisodes({
+      'https://example.com/restored.xml': {'ep-1'},
+    });
+
+    final zipBytes = await AppBackupService(baseDir: sourceDir.path)
+        .createBackupBytes();
+
+    // 目标目录恢复前有另一天的打卡、旧精听进度和另一个已加载的播客订阅
+    final dstCheckIn = CheckInStore(baseDir: targetDir.path);
+    await dstCheckIn.saveRecords({
+      DateTime(2026, 12, 9): {CheckInSource.practice},
+    });
+    final dstListening = ListeningProgressService(baseDir: targetDir.path);
+    await dstListening.save(
+      const ListeningProgressData(dailySeconds: {'2026-12-09': 300}),
+    );
+    final dstSubStore = FilePodcastSubscriptionStore(baseDir: targetDir.path);
+    await dstSubStore.save(const [
+      PodcastShow(
+        id: 'show-old',
+        title: 'Old Show',
+        author: 'Old',
+        description: '',
+        feedUrl: 'https://example.com/old.xml',
+        artworkUrl: '',
+        category: PodcastCategory.techCulture,
+      ),
+    ]);
+
+    final app = AppState(
+      AppConfig(
+        bilisubRoot: targetDir.path,
+        outputDir: targetDir.path,
+        whisperModel: 'large-v3',
+        chatModel: 'deepseek-chat',
+      ),
+      checkInStore: dstCheckIn,
+      listeningProgressService: dstListening,
+    );
+    addTearDown(app.dispose);
+    await app.init();
+    expect(app.checkedDays, {DateTime(2026, 12, 9)});
+
+    final podcast = PodcastController(
+      service: _StubPodcastService(),
+      subscriptionStore: dstSubStore,
+    );
+    addTearDown(podcast.dispose);
+    await podcast.init();
+    expect(podcast.subscriptions.map((s) => s.id), ['show-old']);
+
+    // 执行恢复并重载内存
+    await app.flushPendingUserDataSaves();
+    await AppBackupService(baseDir: targetDir.path).restoreBackupBytes(zipBytes);
+    await app.reloadUserData();
+    await podcast.reloadUserData();
+
+    // 打卡必须被完全替换为 12-06，不能残留 12-09
+    expect(app.checkedDays, {DateTime(2026, 12, 6)});
+    expect(
+      (await dstCheckIn.loadRecords()).keys.toSet(),
+      {DateTime(2026, 12, 6)},
+    );
+    // 备份中未包含 listening_progress.json，目标残留应被清理
+    expect(app.listeningProgress.dailySeconds, isEmpty);
+    // 播客控制器必须刷新为恢复后的订阅
+    expect(podcast.subscriptions.map((s) => s.id), ['show-restored']);
+  });
+}
+
+class _StubPodcastService extends PodcastService {
+  @override
+  Future<PodcastFeedResult> fetchFeed(
+    String url, {
+    bool forceRefresh = false,
+  }) => throw UnimplementedError();
+
+  @override
+  Future<ProbeEpisodesResult> listEpisodes(String url) =>
+      throw UnimplementedError();
+
+  @override
+  Future<List<PodcastShow>> searchPodcasts(String query) =>
+      throw UnimplementedError();
 }

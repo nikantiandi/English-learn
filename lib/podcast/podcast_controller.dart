@@ -125,12 +125,18 @@ class PodcastController extends ChangeNotifier {
 
   Future<void> init() async {
     if (initialized) return;
+    await reloadUserData();
+  }
+
+  /// 重新从磁盘加载播客订阅与已见单集状态（用于全量备份恢复）。
+  Future<void> reloadUserData() async {
     try {
       final loaded = await _subscriptionStore.load();
       final seen = await _subscriptionStore.loadSeenEpisodes();
       _seenEpisodeGuids
         ..clear()
         ..addAll(seen);
+      _subscriptionFeeds.clear();
       subscriptions = List<PodcastShow>.unmodifiable([
         for (final sub in loaded)
           if (sub.artworkUrl.trim().isEmpty)
@@ -146,6 +152,8 @@ class PodcastController extends ChangeNotifier {
         }
       }
     } catch (_) {
+      _seenEpisodeGuids.clear();
+      _subscriptionFeeds.clear();
       subscriptions = const [];
     } finally {
       initialized = true;

@@ -260,6 +260,7 @@ class ReadingController extends ChangeNotifier {
     todayReadingStats = await _repository.getDailyStats(_clock());
     await Future.wait([
       refresh(),
+      loadDeletedArticles(),
       refreshReadingTrend(),
       refreshAiCacheStats(),
     ]);

@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 
+import '../practice/data/practice_backup.dart';
 import '../reading/data/reading_backup.dart';
 import 'app_paths.dart';
 import 'json_state_file.dart';
@@ -140,20 +141,20 @@ class AppBackupService {
     String? readingRaw;
     if (filesByName['reading.json'] case final entry?) {
       readingRaw = _decodeUtf8(entry);
-      ReadingBackupDocument.fromRaw(readingRaw);
+      try {
+        ReadingBackupDocument.fromRaw(readingRaw);
+      } on ReadingBackupException catch (error) {
+        throw AppBackupException(error.message);
+      }
     }
 
     String? practiceRaw;
     if (filesByName['practice.json'] case final entry?) {
       practiceRaw = _decodeUtf8(entry);
-      final dynamic decoded;
       try {
-        decoded = jsonDecode(practiceRaw);
-      } catch (_) {
-        throw const AppBackupException('练习备份数据 JSON 无效。');
-      }
-      if (decoded is! Map || decoded['format'] != 'english-learn-practice') {
-        throw const AppBackupException('练习备份数据格式无效。');
+        PracticeBackupDocument.fromRaw(practiceRaw);
+      } on FormatException catch (error) {
+        throw AppBackupException(error.message);
       }
     }
 
@@ -180,9 +181,14 @@ class AppBackupService {
     if (practiceRaw != null && importPractice != null) {
       await importPractice(practiceRaw);
     }
-    for (final entry in statePayloads.entries) {
-      final target = p.join(dataDirectory, entry.key);
-      await JsonStateFile(target).write(entry.value);
+    for (final fileName in jsonStateFiles) {
+      final target = p.join(dataDirectory, fileName);
+      final payload = statePayloads[fileName];
+      if (payload != null) {
+        await JsonStateFile(target).write(payload);
+      } else {
+        await JsonStateFile(target).delete();
+      }
     }
   }
 

@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import '../domain/models.dart';
 import '../domain/scoring.dart';
 import 'database.dart';
+import 'practice_backup.dart';
 
 class PracticeRepository {
   PracticeRepository(this._db);
@@ -536,32 +537,7 @@ class PracticeRepository {
   }
 
   Future<void> importAllData(String raw) async {
-    final dynamic decoded;
-    try {
-      decoded = jsonDecode(raw);
-    } catch (_) {
-      throw const FormatException('练习备份文件不是有效的 JSON。');
-    }
-    if (decoded is! Map ||
-        decoded['format'] != 'english-learn-practice' ||
-        decoded['version'] != 1) {
-      throw const FormatException('不是受支持的考研练习备份文件。');
-    }
-    List<Map<String, dynamic>> readRows(String key) {
-      final list = decoded[key];
-      if (list is! List || list.any((item) => item is! Map)) {
-        throw FormatException('练习备份缺少有效的 $key 数据。');
-      }
-      return list
-          .map((item) => Map<String, dynamic>.from(item as Map))
-          .toList(growable: false);
-    }
-
-    final attempts = readRows('attempts');
-    final answers = readRows('answers');
-    final wrongBook = readRows('wrongBook');
-    final aiExplanations = readRows('aiExplanations');
-    final settings = readRows('settings');
+    final document = PracticeBackupDocument.fromRaw(raw);
 
     await _db.transaction(() async {
       await _db.delete(_db.attemptAnswers).go();
@@ -570,87 +546,20 @@ class PracticeRepository {
       await _db.delete(_db.aiExplanations).go();
       await _db.delete(_db.practiceSettingsRows).go();
 
-      for (final row in attempts) {
-        await _db.into(_db.practiceAttempts).insert(
-              PracticeAttemptsCompanion.insert(
-                id: Value(row['id'] as int),
-                mode: row['mode'] as String,
-                paperId: row['paperId'] as String,
-                unitId: Value(row['unitId'] as String?),
-                status: row['status'] as String,
-                timerMode: row['timerMode'] as String,
-                timeLimitSeconds: Value(row['timeLimitSeconds'] as int?),
-                elapsedSeconds: Value((row['elapsedSeconds'] as num?)?.toInt() ?? 0),
-                objectiveScore: Value((row['objectiveScore'] as num?)?.toDouble()),
-                objectiveMaxScore:
-                    Value((row['objectiveMaxScore'] as num?)?.toDouble() ?? 0.0),
-                subjectiveScore: Value((row['subjectiveScore'] as num?)?.toDouble()),
-                subjectiveMaxScore:
-                    Value((row['subjectiveMaxScore'] as num?)?.toDouble() ?? 0.0),
-                totalObjectiveCount:
-                    Value((row['totalObjectiveCount'] as num?)?.toInt() ?? 0),
-                correctObjectiveCount:
-                    Value((row['correctObjectiveCount'] as num?)?.toInt() ?? 0),
-                startedAt: row['startedAt'] as int,
-                updatedAt: row['updatedAt'] as int,
-                submittedAt: Value(row['submittedAt'] as int?),
-              ),
-            );
+      for (final row in document.attempts) {
+        await _db.into(_db.practiceAttempts).insert(row);
       }
-      for (final row in answers) {
-        await _db.into(_db.attemptAnswers).insert(
-              AttemptAnswersCompanion.insert(
-                attemptId: row['attemptId'] as int,
-                questionKey: row['questionKey'] as String,
-                unitId: row['unitId'] as String,
-                answerText: Value(row['answerText'] as String? ?? ''),
-                isFlagged: Value(row['isFlagged'] as bool? ?? false),
-                isCorrect: Value(row['isCorrect'] as bool?),
-                awardedScore: Value((row['awardedScore'] as num?)?.toDouble()),
-                scoreSource: Value(row['scoreSource'] as String?),
-                updatedAt: row['updatedAt'] as int,
-              ),
-            );
+      for (final row in document.answers) {
+        await _db.into(_db.attemptAnswers).insert(row);
       }
-      for (final row in wrongBook) {
-        await _db.into(_db.wrongBookEntries).insert(
-              WrongBookEntriesCompanion.insert(
-                questionKey: row['questionKey'] as String,
-                paperId: row['paperId'] as String,
-                unitId: row['unitId'] as String,
-                examType: row['examType'] as String,
-                year: row['year'] as int,
-                sectionKind: row['sectionKind'] as String,
-                questionNumber: row['questionNumber'] as int,
-                wrongCount: Value((row['wrongCount'] as num?)?.toInt() ?? 1),
-                lastWrongAnswer: Value(row['lastWrongAnswer'] as String? ?? ''),
-                lastWrongAt: row['lastWrongAt'] as int,
-                status: Value(row['status'] as String? ?? 'active'),
-                masteredAt: Value(row['masteredAt'] as int?),
-                userNote: Value(row['userNote'] as String? ?? ''),
-              ),
-            );
+      for (final row in document.wrongBook) {
+        await _db.into(_db.wrongBookEntries).insert(row);
       }
-      for (final row in aiExplanations) {
-        await _db.into(_db.aiExplanations).insert(
-              AiExplanationsCompanion.insert(
-                cacheKey: row['cacheKey'] as String,
-                kind: row['kind'] as String,
-                questionKey: row['questionKey'] as String,
-                modelName: row['modelName'] as String,
-                contentMarkdown: row['contentMarkdown'] as String,
-                suggestedScore: Value((row['suggestedScore'] as num?)?.toDouble()),
-                createdAt: row['createdAt'] as int,
-              ),
-            );
+      for (final row in document.aiExplanations) {
+        await _db.into(_db.aiExplanations).insert(row);
       }
-      for (final row in settings) {
-        await _db.into(_db.practiceSettingsRows).insert(
-              PracticeSettingsRowsCompanion.insert(
-                key: row['key'] as String,
-                value: row['value'] as String,
-              ),
-            );
+      for (final row in document.settings) {
+        await _db.into(_db.practiceSettingsRows).insert(row);
       }
     });
   }

@@ -292,7 +292,12 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadPreferences({bool notify = true}) async {
-    preferences = await _preferencesService.load();
+    try {
+      preferences = await _preferencesService.load();
+    } catch (error, stack) {
+      AppLogger.write('AppState.loadPreferences', error, stack);
+      preferences = const StudyPreferences();
+    }
     AppColors.apply(preferences.themeStyle);
     if (notify) notifyListeners();
   }
@@ -559,41 +564,50 @@ class AppState extends ChangeNotifier {
     await _persistListeningProgress();
   }
 
-  Future<void> _loadCheckIns({bool notify = true}) {
+  Future<void> _loadCheckIns({bool notify = true, bool replace = false}) {
     final existingLoad = _checkInsLoadFuture;
-    if (existingLoad != null) return existingLoad;
+    if (existingLoad != null) {
+      if (!replace) return existingLoad;
+      return existingLoad.then((_) => _loadCheckIns(notify: notify, replace: true));
+    }
 
     final loadFuture = () async {
       var needsPersistMerged = false;
       Map<DateTime, Set<CheckInSource>>? mergedSnapshot;
       try {
         final loaded = await _checkInStore.loadRecords();
-        final merged = <DateTime, Set<CheckInSource>>{};
-        for (final entry in loaded.entries) {
-          merged[normalizeCheckInDate(entry.key)] = Set<CheckInSource>.from(
-            entry.value,
-          );
-        }
-        // 保留加载前可能已写入内存的打卡，避免并发覆盖，并在有新增时写回磁盘。
-        for (final entry in _checkInRecords.entries) {
-          final day = normalizeCheckInDate(entry.key);
-          final target = merged[day];
-          if (target == null) {
-            merged[day] = Set<CheckInSource>.from(entry.value);
-            needsPersistMerged = true;
-          } else {
-            final beforeLen = target.length;
-            target.addAll(entry.value);
-            if (target.length != beforeLen) {
+        final frozenLoaded = _freezeCheckInRecords(loaded);
+        if (replace) {
+          _checkInRecords = frozenLoaded;
+          _persistedCheckInRecords = frozenLoaded;
+          checkInError = null;
+        } else {
+          final merged = <DateTime, Set<CheckInSource>>{};
+          for (final entry in loaded.entries) {
+            merged[normalizeCheckInDate(entry.key)] = Set<CheckInSource>.from(
+              entry.value,
+            );
+          }
+          // 保留加载前可能已写入内存的打卡，避免并发覆盖，并在有新增时写回磁盘。
+          for (final entry in _checkInRecords.entries) {
+            final day = normalizeCheckInDate(entry.key);
+            final target = merged[day];
+            if (target == null) {
+              merged[day] = Set<CheckInSource>.from(entry.value);
               needsPersistMerged = true;
+            } else {
+              final beforeLen = target.length;
+              target.addAll(entry.value);
+              if (target.length != beforeLen) {
+                needsPersistMerged = true;
+              }
             }
           }
+          mergedSnapshot = _freezeCheckInRecords(merged);
+          _checkInRecords = mergedSnapshot;
+          _persistedCheckInRecords = frozenLoaded;
+          checkInError = null;
         }
-        final frozenLoaded = _freezeCheckInRecords(loaded);
-        mergedSnapshot = _freezeCheckInRecords(merged);
-        _checkInRecords = mergedSnapshot;
-        _persistedCheckInRecords = frozenLoaded;
-        checkInError = null;
       } catch (error, stack) {
         AppLogger.write('AppState.loadCheckIns', error, stack);
         checkInError = '打卡记录读取失败';
@@ -603,7 +617,7 @@ class AppState extends ChangeNotifier {
         if (notify) notifyListeners();
       }
 
-      if (needsPersistMerged && mergedSnapshot != null) {
+      if (!replace && needsPersistMerged && mergedSnapshot != null) {
         final snapshot = mergedSnapshot;
         _pendingCheckInWrites += 1;
         final saveFuture = _checkInSaveChain.then((_) async {
@@ -1262,13 +1276,23 @@ class AppState extends ChangeNotifier {
     return clipFallback;
   }
 
+  /// 等待在途的 JSON 状态写入落盘，避免与全量备份/恢复产生写竞争。
+  Future<void> flushPendingUserDataSaves() async {
+    await Future.wait([
+      _progressSaveChain.catchError((_) {}),
+      _checkInSaveChain.catchError((_) {}),
+      _taskHistorySaveChain.catchError((_) {}),
+    ]);
+  }
+
   /// 恢复全量备份后重新加载所有保存在用户数据目录中的状态。
   Future<void> reloadUserData() async {
+    await flushPendingUserDataSaves();
     await Future.wait([
       _loadPreferences(notify: false),
       _loadLibraryView(notify: false),
       _loadListeningProgress(notify: false),
-      _loadCheckIns(notify: false),
+      _loadCheckIns(notify: false, replace: true),
       _loadTaskHistory(notify: false),
     ]);
     await _syncListeningAutoCheckIn();

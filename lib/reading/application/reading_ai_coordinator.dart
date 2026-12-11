@@ -18,17 +18,20 @@ class ReadingAiCoordinator {
     required String? Function() activeArticleId,
     ReadingArticle? Function()? activeArticle,
     required void Function() notifyListeners,
+    void Function()? onAiCacheChanged,
   }) : _repository = repository,
        _service = service,
        _activeArticleId = activeArticleId,
        _activeArticle = activeArticle,
-       _notifyListeners = notifyListeners;
+       _notifyListeners = notifyListeners,
+       _onAiCacheChanged = onAiCacheChanged;
 
   final ReadingRepository _repository;
   final ReadingAiService? _service;
   final String? Function() _activeArticleId;
   final ReadingArticle? Function()? _activeArticle;
   final void Function() _notifyListeners;
+  final void Function()? _onAiCacheChanged;
   final Queue<_ParagraphTranslationTask> _pending = Queue();
   int _active = 0;
   int _generation = 0;
@@ -90,6 +93,7 @@ class ReadingAiCoordinator {
       onPartial: onPartial,
     );
     await _repository.cacheAi('translate', trimmed, result);
+    _onAiCacheChanged?.call();
     return result;
   }
 
@@ -110,6 +114,7 @@ class ReadingAiCoordinator {
     }
     final result = await service.analyzeSentence(trimmed, onPartial: onPartial);
     await _repository.cacheAi('analyze', trimmed, result);
+    _onAiCacheChanged?.call();
     return result;
   }
 
@@ -306,6 +311,7 @@ class ReadingAiCoordinator {
       onPartial: onPartial,
     );
     await _repository.cacheAi('context', cacheKey, result);
+    _onAiCacheChanged?.call();
     return result;
   }
 
@@ -383,6 +389,7 @@ class ReadingAiCoordinator {
           cacheKey,
           jsonEncode(generated.toJson()),
         );
+        _onAiCacheChanged?.call();
         if (_isCurrentArticle(article.id)) {
           guide = generated;
           guideLoading = false;

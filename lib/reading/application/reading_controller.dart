@@ -55,6 +55,11 @@ class ReadingController extends ChangeNotifier {
       activeArticleId: () => activeArticle?.id,
       activeArticle: () => activeArticle,
       notifyListeners: notifyListeners,
+      onAiCacheChanged: () {
+        if (!_disposed) {
+          unawaited(refreshAiCacheStats().catchError((Object _) {}));
+        }
+      },
     );
   }
 
@@ -103,6 +108,10 @@ class ReadingController extends ChangeNotifier {
   );
   List<ReadingDailyStats> readingTrend = const [];
   bool _readingCheckInNotified = false;
+  bool _disposed = false;
+
+  bool _isReadingCheckInSatisfied(ReadingDailyStats stats) =>
+      stats.activeSeconds >= 600 || stats.articlesCompleted > 0;
 
   ArticleCategory get articleCategory => _feedCoordinator.category;
   set articleCategory(ArticleCategory value) =>
@@ -133,6 +142,7 @@ class ReadingController extends ChangeNotifier {
 
   @override
   void dispose() {
+    _disposed = true;
     _feedCoordinator.dispose();
     _aiCoordinator.dispose();
     unawaited(_db.close());
@@ -145,9 +155,12 @@ class ReadingController extends ChangeNotifier {
     notifyListeners();
     try {
       settings = await _repository.loadSettings();
-      todayReadingStats = await _repository.getDailyStats(DateTime.now());
+      todayReadingStats = await _repository.getDailyStats(_clock());
       readingTrend = await _loadReadingTrend();
-      _readingCheckInNotified = todayReadingStats.activeSeconds >= 600;
+      _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
+      final cacheStats = await _repository.getAiCacheStats();
+      aiCacheEntries = cacheStats.entries;
+      aiCacheBytes = cacheStats.bytes;
       await _repository.backfillArticleStats();
       final dbPath = _db.filePath;
       if (dbPath != null && dbPath.isNotEmpty) {
@@ -243,6 +256,7 @@ class ReadingController extends ChangeNotifier {
 
   Future<void> refreshAiCacheStats() async {
     final stats = await _repository.getAiCacheStats();
+    if (_disposed) return;
     aiCacheEntries = stats.entries;
     aiCacheBytes = stats.bytes;
     notifyListeners();
@@ -261,6 +275,7 @@ class ReadingController extends ChangeNotifier {
     _feedCoordinator.clearCache();
     settings = await _repository.loadSettings();
     todayReadingStats = await _repository.getDailyStats(_clock());
+    _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
     await Future.wait([
       refresh(),
       loadDeletedArticles(),
@@ -374,11 +389,11 @@ class ReadingController extends ChangeNotifier {
     required int articlesCompleted,
   }) async {
     if (activeSeconds <= 0 && wordsRead <= 0 && articlesCompleted <= 0) return;
-    final now = DateTime.now();
+    final now = _clock();
     final today = DateTime(now.year, now.month, now.day);
     if (todayReadingStats.date != today) {
       todayReadingStats = await _repository.getDailyStats(now);
-      _readingCheckInNotified = todayReadingStats.activeSeconds >= 600;
+      _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
     }
     todayReadingStats = await _repository.addReadingActivity(
       date: now,
@@ -388,7 +403,8 @@ class ReadingController extends ChangeNotifier {
     );
     readingTrend = await _loadReadingTrend();
     notifyListeners();
-    if (!_readingCheckInNotified && todayReadingStats.activeSeconds >= 600) {
+    if (!_readingCheckInNotified &&
+        _isReadingCheckInSatisfied(todayReadingStats)) {
       _readingCheckInNotified = true;
       try {
         await _onReadingCheckIn?.call(todayReadingStats.activeSeconds);

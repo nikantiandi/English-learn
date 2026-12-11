@@ -840,6 +840,18 @@ class _SavedAnnotationCard extends StatelessWidget {
                         ),
                       ),
                     ],
+                    if (isPhrase &&
+                        annotation.note?.trim().isNotEmpty == true) ...[
+                      const SizedBox(height: 5),
+                      Text(
+                        '批注：${annotation.note!.trim()}',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.5,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ],
                     if (!isPhrase &&
                         annotation.selectedText?.isNotEmpty == true) ...[
                       const SizedBox(height: 6),

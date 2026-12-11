@@ -49,9 +49,9 @@ class ReaderActivityTracker {
   Timer? _saveTimer;
   Timer? _activityTimer;
   Future<void> _saveChain = Future<void>.value();
+  Future<void> _activityChain = Future<void>.value();
   late DateTime _lastActivityTick;
   bool _appActive = true;
-  bool _recordingActivity = false;
   bool _disposed = false;
   int _maxParagraphIndex = 0;
   int _countedWords = 0;
@@ -121,13 +121,24 @@ class ReaderActivityTracker {
     }
   }
 
-  Future<void> _commitProgress({bool force = false}) {
-    final operation = _saveChain.then((_) => _commitProgressNow(force: force));
+  Future<void> _commitProgress({
+    bool force = false,
+    bool triggerCompletionCheck = true,
+  }) {
+    final operation = _saveChain.then(
+      (_) => _commitProgressNow(
+        force: force,
+        triggerCompletionCheck: triggerCompletionCheck,
+      ),
+    );
     _saveChain = operation.catchError((Object _) {});
     return operation;
   }
 
-  Future<void> _commitProgressNow({bool force = false}) async {
+  Future<void> _commitProgressNow({
+    bool force = false,
+    bool triggerCompletionCheck = true,
+  }) async {
     if (_paragraphs.isEmpty) return;
     final percent = _progressPercent;
     final paragraphIndex = _latestParagraphIndex.clamp(
@@ -146,55 +157,68 @@ class ReaderActivityTracker {
     );
     _lastSavedPercent = percent;
     _lastSavedParagraph = paragraphIndex;
+    if (triggerCompletionCheck &&
+        !_disposed &&
+        !_countedCompletion &&
+        percent >= 0.95) {
+      unawaited(_recordActivityTick().catchError((Object _) {}));
+    }
   }
 
   Future<void> _recordActivityTick({
     bool allowDisposed = false,
     bool forceActive = false,
+  }) {
+    final operation = _activityChain.then(
+      (_) => _recordActivityTickNow(
+        allowDisposed: allowDisposed,
+        forceActive: forceActive,
+      ),
+    );
+    _activityChain = operation.catchError((Object _) {});
+    return operation;
+  }
+
+  Future<void> _recordActivityTickNow({
+    bool allowDisposed = false,
+    bool forceActive = false,
   }) async {
-    if (_recordingActivity || (_disposed && !allowDisposed)) return;
-    _recordingActivity = true;
-    try {
-      final now = _clock();
-      final seconds = (_appActive || forceActive)
-          ? now.difference(_lastActivityTick).inSeconds
-          : 0;
-      _lastActivityTick = now;
-      final cumulativeWords = countEnglishWords(
-        _paragraphs.take(_maxParagraphIndex + 1).join('\n\n'),
-      );
-      final delta = calculateReadingActivityDelta(
-        activeSeconds: seconds,
-        cumulativeWords: cumulativeWords,
-        countedWords: _countedWords,
-        progress: _progressPercent,
-        previouslyCompleted:
-            _countedCompletion ||
-            _controller.activeProgress?.completedAt != null,
-      );
-      _countedWords += delta.wordsRead;
-      if (delta.articlesCompleted > 0) {
-        await _commitProgress(force: true);
-        _countedCompletion = true;
-      }
-      if (delta.activeSeconds <= 0 &&
-          delta.wordsRead <= 0 &&
-          delta.articlesCompleted <= 0) {
-        return;
-      }
-      await _controller.recordReadingActivity(
-        activeSeconds: delta.activeSeconds,
-        wordsRead: delta.wordsRead,
-        articlesCompleted: delta.articlesCompleted,
-      );
-    } finally {
-      _recordingActivity = false;
+    if (_disposed && !allowDisposed) return;
+    final now = _clock();
+    final seconds = (_appActive || forceActive)
+        ? now.difference(_lastActivityTick).inSeconds
+        : 0;
+    _lastActivityTick = now;
+    final cumulativeWords = countEnglishWords(
+      _paragraphs.take(_maxParagraphIndex + 1).join('\n\n'),
+    );
+    final delta = calculateReadingActivityDelta(
+      activeSeconds: seconds,
+      cumulativeWords: cumulativeWords,
+      countedWords: _countedWords,
+      progress: _progressPercent,
+      previouslyCompleted: _countedCompletion,
+    );
+    _countedWords += delta.wordsRead;
+    if (delta.articlesCompleted > 0) {
+      _countedCompletion = true;
+      await _commitProgress(force: true, triggerCompletionCheck: false);
     }
+    if (delta.activeSeconds <= 0 &&
+        delta.wordsRead <= 0 &&
+        delta.articlesCompleted <= 0) {
+      return;
+    }
+    await _controller.recordReadingActivity(
+      activeSeconds: delta.activeSeconds,
+      wordsRead: delta.wordsRead,
+      articlesCompleted: delta.articlesCompleted,
+    );
   }
 
   Future<void> flush() async {
     try {
-      await _commitProgress();
+      await _commitProgress(triggerCompletionCheck: false);
     } catch (_) {
       // 页面销毁时数据库可能正在关闭，保留最后一次已完成的写入。
     }

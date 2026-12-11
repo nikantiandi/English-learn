@@ -121,4 +121,41 @@ void main() {
     expect(controller.activityCalls, hasLength(2));
     expect(controller.activityCalls.last.activeSeconds, 10);
   });
+
+  test('completing an article records articlesCompleted even after saveProgress sets completedAt', () async {
+    final db = ReadingDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    var checkInCalls = 0;
+    final controller = ReadingController(
+      db: db,
+      onReadingCheckIn: (_) async => checkInCalls++,
+    );
+    addTearDown(controller.dispose);
+    await controller.init();
+    final article = await controller.importText(
+      title: 'Short Article',
+      content: 'First paragraph.\n\nSecond paragraph.',
+    );
+    await controller.openArticle(article.id);
+
+    final notifier = ValueNotifier<double>(0);
+    addTearDown(notifier.dispose);
+    var now = DateTime(2026, 12, 6, 9, 0, 0);
+    final tracker = ReaderActivityTracker(
+      controller: controller,
+      articleId: article.id,
+      paragraphs: const ['First paragraph.', 'Second paragraph.'],
+      progress: controller.activeProgress,
+      progressNotifier: notifier,
+      clock: () => now,
+    );
+    addTearDown(tracker.dispose);
+
+    now = now.add(const Duration(seconds: 20));
+    tracker.updatePosition(1, 0.98);
+    await tracker.flush();
+
+    expect(controller.todayReadingStats.articlesCompleted, 1);
+    expect(checkInCalls, 1);
+  });
 }

@@ -215,4 +215,49 @@ void main() {
     expect(find.text('resilient'), findsNothing);
     expect(controller.savedWords.any((e) => e.word.lemma == 'resilient'), isFalse);
   });
+
+  testWidgets('积累本短语与好句卡片展示划线高亮附带的批注笔记', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 760));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final article = await controller.importText(
+      title: 'Highlight Note Article',
+      content: 'A calm English reader enjoys daily study.',
+    );
+    await controller.openArticle(article.id);
+    await controller.savePhrase(
+      articleId: article.id,
+      paragraphIndex: 0,
+      text: 'calm English reader',
+      color: '#F5E5B8',
+    );
+    final phraseAnn = controller.activeAnnotations.firstWhere(
+      (a) => a.selectedText == 'calm English reader',
+    );
+    await controller.updateAnnotation(
+      id: phraseAnn.id,
+      note: '高频搭配：从容的英语阅读者',
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: controller,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: SavedWordsView(
+              markdownExporter: exporter,
+              onOpenContext: (_, _) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('短语与好句').last);
+    await tester.pumpAndSettle();
+
+    expect(find.text('calm English reader'), findsOneWidget);
+    expect(find.text('批注：高频搭配：从容的英语阅读者'), findsOneWidget);
+  });
 }

@@ -280,6 +280,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                       child: TextField(
                         key: const ValueKey('reading-feed-field'),
                         controller: _feedController,
+                        onChanged: (_) => setState(() {}),
                         onSubmitted: (_) => _loadFeed(),
                         style: TextStyle(
                           fontSize: 13.5,
@@ -565,6 +566,8 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
               key: ValueKey('reading-custom-feed-${feed.id}'),
               feed: feed,
               onOpen: () => controller.openCustomFeed(feed),
+              onRefresh: () =>
+                  controller.openCustomFeed(feed, forceRefresh: true),
               onEdit: () => _editCustomFeed(feed),
               onDelete: () => _deleteCustomFeed(feed),
             ),
@@ -936,12 +939,14 @@ class _CustomFeedCard extends StatelessWidget {
     super.key,
     required this.feed,
     required this.onOpen,
+    required this.onRefresh,
     required this.onEdit,
     required this.onDelete,
   });
 
   final ReadingCustomFeed feed;
   final VoidCallback onOpen;
+  final VoidCallback onRefresh;
   final VoidCallback onEdit;
   final VoidCallback onDelete;
 
@@ -979,7 +984,7 @@ class _CustomFeedCard extends StatelessWidget {
           children: [
             IconButton(
               tooltip: '刷新',
-              onPressed: onOpen,
+              onPressed: onRefresh,
               icon: Icon(Icons.refresh, size: 15, color: AppColors.muted),
             ),
             IconButton(

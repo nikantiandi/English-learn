@@ -269,8 +269,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (selectedParagraph != null &&
         !hasSelectionToolbar &&
         !hasSelectionResult) {
-      final renderObject = _paragraphKeys[selectedParagraph]
-          ?.currentContext
+      final renderObject = _paragraphKeys[selectedParagraph]?.currentContext
           ?.findRenderObject();
       if (renderObject is RenderBox && renderObject.attached) {
         final rect =
@@ -417,9 +416,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 child: const ColoredBox(color: Colors.transparent),
               ),
             ),
-            Positioned(
-              left: position.dx,
-              top: position.dy,
+            _DraggableOverlayCard(
+              initial: position,
               child: Material(
                 color: Colors.transparent,
                 child: StudyWordPopover(
@@ -1139,9 +1137,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 child: const ColoredBox(color: Colors.transparent),
               ),
             ),
-            Positioned(
-              left: position.dx,
-              top: position.dy,
+            _DraggableOverlayCard(
+              initial: position,
               child: ReaderSelectionResultCard(
                 title: _selectionResultTitle ?? '精读结果',
                 text: _selectionResultText,
@@ -1170,5 +1167,76 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     _removeSelectionResultOverlay();
     _removeSavedWordHoverOverlay();
     super.dispose();
+  }
+}
+
+/// 可通过顶部手柄拖动的浮层容器，位置在重建（流式更新）时保持不变。
+class _DraggableOverlayCard extends StatefulWidget {
+  const _DraggableOverlayCard({required this.initial, required this.child});
+
+  final Offset initial;
+  final Widget child;
+
+  @override
+  State<_DraggableOverlayCard> createState() => _DraggableOverlayCardState();
+}
+
+class _DraggableOverlayCardState extends State<_DraggableOverlayCard> {
+  late Offset _offset = widget.initial;
+
+  @override
+  Widget build(BuildContext context) {
+    final size = MediaQuery.sizeOf(context);
+    return Positioned.fill(
+      child: Stack(
+        children: [
+          Positioned(
+            left: _offset.dx,
+            top: _offset.dy,
+            child: Material(
+              color: Colors.transparent,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  MouseRegion(
+                    cursor: SystemMouseCursors.grab,
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onPanUpdate: (details) {
+                        setState(() {
+                          _offset = Offset(
+                            (_offset.dx + details.delta.dx)
+                                .clamp(0.0, math.max(0.0, size.width - 60))
+                                .toDouble(),
+                            (_offset.dy + details.delta.dy)
+                                .clamp(0.0, math.max(0.0, size.height - 40))
+                                .toDouble(),
+                          );
+                        });
+                      },
+                      child: SizedBox(
+                        height: 18,
+                        child: Center(
+                          child: Container(
+                            width: 44,
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: Colors.black26,
+                              borderRadius: BorderRadius.circular(3),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  widget.child,
+                ],
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
   }
 }

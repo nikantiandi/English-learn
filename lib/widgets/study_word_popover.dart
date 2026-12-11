@@ -258,6 +258,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
   List<_AnnotationRange> _resolveAnnotationRanges(String combined) {
     final ranges = <_AnnotationRange>[];
     for (final annotation in widget.annotations) {
+      if (annotation.kind != ReadingAnnotationKind.phrase) continue;
       final selected = annotation.selectedText?.trim() ?? '';
       if (selected.isEmpty) continue;
       int? start;

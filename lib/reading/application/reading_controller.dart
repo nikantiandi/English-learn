@@ -510,6 +510,20 @@ class ReadingController extends ChangeNotifier {
     return null;
   }
 
+  /// 在当前打开文章的生词记录中查找匹配词条（用于区分跨文章收藏与当前文章语境义）。
+  SavedWordContext? activeSavedWordFor(String word) {
+    if (activeSavedWords.isEmpty) return null;
+    final byLemma = <String, SavedWordContext>{};
+    for (final item in activeSavedWords) {
+      byLemma.putIfAbsent(normalizeReadingLemma(item.lemma), () => item);
+    }
+    for (final candidate in buildWordLookupCandidates(word)) {
+      final saved = byLemma[normalizeReadingLemma(candidate)];
+      if (saved != null) return saved;
+    }
+    return null;
+  }
+
   /// 供精听、阅读、考研练习三处查词服务复用的本地积累本离线查询。
   Future<LocalWordEntry?> lookupSavedWordByCandidates(
     List<String> normalizedCandidates,

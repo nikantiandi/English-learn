@@ -358,6 +358,9 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     final note = widget.annotations
         .where((item) => item.kind == ReadingAnnotationKind.note)
         .firstOrNull;
+    final phraseAnnotations = widget.annotations
+        .where((item) => item.kind == ReadingAnnotationKind.phrase)
+        .toList(growable: false);
     final style = TextStyle(
       fontSize: widget.fontSize,
       height: widget.lineHeight,
@@ -384,7 +387,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                 highlightQuery: widget.highlightQuery,
                 highlightMatchIndex: widget.highlightMatchIndex,
                 speechHighlightQuery: widget.speechHighlightQuery,
-                annotations: widget.annotations,
+                annotations: phraseAnnotations,
                 savedLemmas: widget.savedLemmas,
                 highlightSavedWords: widget.highlightSavedWords,
                 onAnnotationTap: widget.onAnnotationTap,

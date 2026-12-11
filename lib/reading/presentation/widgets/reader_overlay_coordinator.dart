@@ -335,40 +335,46 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     clearSelection();
     closeSavedWordHover();
     final paragraph = _paragraphs[paragraphIndex];
-    final saved = _controller.savedWordFor(word);
+    final activeSaved = _controller.activeSavedWordFor(word);
+    final cachedWord = activeSaved ?? _controller.savedWordFor(word);
     final seq = ++_lookupSeq;
     _lookupQuery = word;
     _lookupSentence = firstSentenceContaining(paragraph, word);
     _lookupParagraphIndex = paragraphIndex;
     _lookupTokenIndex = tokenIndex;
     _lookupAnchor = globalPosition;
-    _lookupLoading = saved == null;
-    _lookupResult = saved == null
+    _lookupLoading = cachedWord == null;
+    _lookupResult = cachedWord == null
         ? null
         : WordLookupResult(
             query: word,
-            lemma: saved.lemma,
-            definition: saved.definition,
-            pronunciation: saved.pronunciation,
+            lemma: cachedWord.lemma,
+            definition: cachedWord.definition,
+            pronunciation: cachedWord.pronunciation,
             source: WordLookupSource.localWordbook,
-            example: saved.sentence,
+            example: activeSaved?.sentence ?? _lookupSentence,
           );
     _lookupError = null;
-    _lookupSaved = saved != null;
+    _lookupSaved = activeSaved != null;
     _lookupSaving = false;
-    _lookupContextMeaning = saved?.contextMeaning;
+    _lookupContextMeaning = activeSaved?.contextMeaning;
     _lookupContextLoading = false;
     _lookupContextError = null;
-    _lookupContextSaved = saved?.contextMeaning?.isNotEmpty == true;
+    _lookupContextSaved = activeSaved?.contextMeaning?.isNotEmpty == true;
     _notify();
     _insertLookupOverlay();
-    if (saved != null) return;
+    if (cachedWord != null) return;
     try {
       final result = await _lookupService.lookup(word);
       if (_disposed || seq != _lookupSeq) return;
       _lookupLoading = false;
       _lookupResult = result;
-      _lookupSaved = result != null && _isSavedLemma(result.lemma);
+      final savedInArticle = result == null
+          ? null
+          : _controller.activeSavedWordFor(result.lemma);
+      _lookupSaved = savedInArticle != null;
+      _lookupContextMeaning = savedInArticle?.contextMeaning;
+      _lookupContextSaved = savedInArticle?.contextMeaning?.isNotEmpty == true;
       _lookupError = result == null ? '暂未查到 “$word” 的释义' : null;
       _markLookupNeedsBuild();
     } catch (error) {
@@ -378,9 +384,6 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _markLookupNeedsBuild();
     }
   }
-
-  bool _isSavedLemma(String lemma) =>
-      _controller.savedLemmaSet.contains(normalizeReadingLemma(lemma));
 
   void _insertLookupOverlay() {
     final context = _hostContext;
@@ -493,6 +496,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     final forceRefresh = _lookupContextMeaning != null;
     _lookupContextLoading = true;
     _lookupContextError = null;
+    _lookupContextSaved = false;
     if (forceRefresh) _lookupContextMeaning = null;
     _markLookupNeedsBuild();
     try {
@@ -509,6 +513,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       if (_disposed || _lookupResult != result) return;
       _lookupContextMeaning = meaning;
       _lookupContextLoading = false;
+      _lookupContextSaved = false;
       _markLookupNeedsBuild();
     } catch (error) {
       if (_disposed || _lookupResult != result) return;
@@ -552,7 +557,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     Offset position,
   ) {
     _hostContext = context;
-    final saved = _controller.savedWordFor(word);
+    final saved =
+        _controller.activeSavedWordFor(word) ?? _controller.savedWordFor(word);
     if (saved == null) return;
     _savedWordHoverTimer?.cancel();
     _savedWordHoverCloseTimer?.cancel();

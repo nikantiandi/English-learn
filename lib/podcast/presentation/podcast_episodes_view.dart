@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models.dart';
+import '../../services/app_http_client.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../utils.dart';
@@ -33,14 +34,21 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
     super.dispose();
   }
 
-  String? _previewHttpProxy(AppState app) {
+  String? _previewHttpProxy(
+    PodcastController controller,
+    AppState app,
+    String audioUrl,
+  ) {
+    if (controller.hasPreviewProxyResolver) return null;
     final dl = app.downloadSettings;
-    if (dl.proxyMode == ProxyMode.custom &&
-        !dl.hasProxyAuth &&
-        dl.proxyUrl.startsWith('http')) {
-      return dl.proxyUrl;
-    }
-    return null;
+    final uri = Uri.tryParse(audioUrl);
+    if (uri == null) return null;
+    return resolveMediaProxyUrl(
+      uri,
+      proxyMode: dl.proxyMode,
+      rawProxyUrl: dl.hasProxyAuth ? null : dl.proxyUrl,
+      bypassCnDirect: dl.bypassCnDirect,
+    );
   }
 
   void _updateFilters(PodcastFilterState next) {
@@ -374,7 +382,11 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             isPlayingPreview: isPlayingThis,
                             onPreview: () => controller.togglePreview(
                               ep,
-                              httpProxy: _previewHttpProxy(app),
+                              httpProxy: _previewHttpProxy(
+                                controller,
+                                app,
+                                ep.audioUrl,
+                              ),
                             ),
                             onGenerate: () => widget.onGenerateEpisode(ep),
                             onOpenGenerated: generated == null

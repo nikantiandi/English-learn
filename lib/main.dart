@@ -200,6 +200,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
               proxyModeLoader: () async =>
                   (await _downloadSettingsStore.load()).proxyMode,
             ),
+            previewProxyResolver: _httpClientFactory.resolveMediaProxyUrlFor,
           )..init(),
         ),
         ChangeNotifierProvider(

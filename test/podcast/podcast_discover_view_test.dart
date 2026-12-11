@@ -411,4 +411,51 @@ void main() {
     );
     expect(find.byType(PodcastArtworkTile), findsAtLeastNWidgets(2));
   });
+
+  testWidgets('点击检查订阅更新在完成与失败时弹出明确提示', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const show = PodcastShow(
+      id: 'sub-show',
+      title: 'Sub Show',
+      author: 'Host',
+      feedUrl: 'https://example.com/sub.rss',
+    );
+    final store = _MemSubStore()..items = const [show];
+    var shouldFail = false;
+    final service = _StubService()
+      ..onFeed = (url) async {
+        if (shouldFail) throw PodcastServiceException('offline');
+        return const PodcastFeedResult(
+          kind: 'podcast',
+          show: show,
+          episodes: [],
+        );
+      };
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: store,
+    );
+    addTearDown(controller.dispose);
+    await controller.init();
+
+    await tester.pumpWidget(
+      _wrap(
+        _makeApp(),
+        controller,
+        PodcastDiscoverView(onGenerateEpisode: (_) {}),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('podcast-refresh-subscriptions')));
+    await tester.pumpAndSettle();
+    expect(find.text('已检查 1 个订阅，暂无新单集。'), findsOneWidget);
+
+    shouldFail = true;
+    await tester.tap(find.byKey(const ValueKey('podcast-refresh-subscriptions')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('检查订阅更新失败'), findsOneWidget);
+  });
 }

@@ -92,5 +92,38 @@ void main() {
     );
     expect(isSocksProxyUrl('socks5://127.0.0.1:7891'), isTrue);
     expect(isSocksProxyUrl('http://127.0.0.1:7890'), isFalse);
+
+    expect(
+      resolveMediaProxyUrl(
+        Uri.parse('https://cdn.example.com/episode.mp3'),
+        proxyMode: ProxyMode.system,
+      ),
+      'http://127.0.0.1:7891',
+    );
+    expect(
+      resolveMediaProxyUrl(
+        Uri.parse('https://cdn.example.com/episode.mp3'),
+        proxyMode: ProxyMode.custom,
+        rawProxyUrl: 'http://user:pass@127.0.0.1:7890',
+      ),
+      'http://user:pass@127.0.0.1:7890',
+    );
+    expect(
+      resolveMediaProxyUrl(
+        Uri.parse('https://cdn.example.com/episode.mp3'),
+        proxyMode: ProxyMode.custom,
+        rawProxyUrl: 'socks5://127.0.0.1:1080',
+      ),
+      'socks5://127.0.0.1:1080',
+    );
+    expect(
+      resolveMediaProxyUrl(
+        Uri.parse('https://www.bilibili.com/video/BV1xx'),
+        proxyMode: ProxyMode.custom,
+        rawProxyUrl: 'http://127.0.0.1:7890',
+        bypassCnDirect: true,
+      ),
+      isNull,
+    );
   });
 }

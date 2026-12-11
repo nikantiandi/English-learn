@@ -1,3 +1,4 @@
+import 'package:bilisub_studio/podcast/podcast_catalog.dart';
 import 'package:bilisub_studio/podcast/podcast_filters.dart';
 import 'package:bilisub_studio/podcast/podcast_models.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -154,5 +155,41 @@ void main() {
       isGenerated: (_) => false,
     );
     expect(oldest.map((e) => e.guid), ['older', 'newer', 'undated']);
+  });
+
+  test('内置精选播客的初中级/中高级标签与口音能正确命中对应筛选', () {
+    final beginnerIds = filterAndSortShows(
+      curatedPodcastShows,
+      const PodcastFilterState(difficulty: PodcastDifficulty.beginner),
+    ).map((s) => s.id).toSet();
+    expect(
+      beginnerIds,
+      containsAll([
+        'bbc-6-minute-english',
+        'bbc-the-english-we-speak',
+        'voa-learning-english',
+        'culips-everyday-english',
+      ]),
+    );
+
+    final intermediateIds = filterAndSortShows(
+      curatedPodcastShows,
+      const PodcastFilterState(difficulty: PodcastDifficulty.intermediate),
+    ).map((s) => s.id).toSet();
+    expect(
+      intermediateIds,
+      containsAll([
+        'bbc-6-minute-english',
+        'bbc-learning-english-for-work',
+        'npr-up-first',
+        'ted-talks-daily',
+      ]),
+    );
+
+    final americanIds = filterAndSortShows(
+      curatedPodcastShows,
+      const PodcastFilterState(accent: PodcastAccent.american),
+    ).map((s) => s.id).toSet();
+    expect(americanIds, contains('all-ears-english'));
   });
 }

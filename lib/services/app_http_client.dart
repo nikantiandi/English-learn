@@ -330,6 +330,65 @@ int _proxyPort(Uri uri) =>
 String _proxyHost(Uri uri) =>
     uri.host.contains(':') ? '[${uri.host}]' : uri.host;
 
+/// 将 `PROXY host:port` 指令转换为媒体播放器（libmpv）可用的 `http://host:port` 地址。
+String? _proxyDirectiveToHttpUrl(String directive) {
+  for (final raw in directive.split(';')) {
+    final token = raw.trim();
+    if (token.isEmpty || token.toUpperCase() == 'DIRECT') continue;
+    final upper = token.toUpperCase();
+    if (upper.startsWith('PROXY ')) {
+      final hostPort = token.substring(6).trim();
+      if (hostPort.isNotEmpty) {
+        return hostPort.contains('://') ? hostPort : 'http://$hostPort';
+      }
+    }
+  }
+  return null;
+}
+
+Uri? _parseMediaProxyUri(String? rawProxyUrl) {
+  final value = rawProxyUrl?.trim() ?? '';
+  if (value.isEmpty) return null;
+  final uri = Uri.tryParse(value);
+  if (uri == null || uri.host.isEmpty) return null;
+  final scheme = uri.scheme.toLowerCase();
+  if (scheme != 'http' &&
+      scheme != 'https' &&
+      scheme != 'socks5' &&
+      scheme != 'socks5h') {
+    return null;
+  }
+  return uri;
+}
+
+/// 解析目标媒体流（如播客在线试听）在 libmpv `http-proxy` 中应使用的代理地址。
+///
+/// 支持 `ProxyMode.system`（环境变量与 Windows 系统代理）以及 `ProxyMode.custom`
+/// （含 HTTP/HTTPS/SOCKS5 及账号密码认证），并遵循国内直连与本地回环规则。
+String? resolveMediaProxyUrl(
+  Uri targetUri, {
+  required ProxyMode proxyMode,
+  String? rawProxyUrl,
+  bool bypassCnDirect = true,
+}) {
+  if (isLocalHostName(targetUri.host)) return null;
+  if (proxyMode == ProxyMode.none) return null;
+  if (bypassCnDirect && isCnDirectHostName(targetUri.host)) return null;
+
+  if (proxyMode == ProxyMode.custom) {
+    final parsed = _parseMediaProxyUri(rawProxyUrl);
+    return parsed?.toString();
+  }
+
+  final directive = resolveDartProxyDirective(
+    targetUri,
+    proxyMode: proxyMode,
+    rawProxyUrl: rawProxyUrl,
+    bypassCnDirect: bypassCnDirect,
+  );
+  return _proxyDirectiveToHttpUrl(directive);
+}
+
 /// 统一的 Dart [HttpClient] 代理配置工厂，供 AI、词典与更新服务复用。
 class AppHttpClientFactory {
   const AppHttpClientFactory({
@@ -362,6 +421,24 @@ class AppHttpClientFactory {
       );
     } catch (_) {
       // 读取代理配置失败时回退系统默认行为，避免阻断请求。
+    }
+  }
+
+  /// 为媒体播放器解析当前生效的代理 URL（支持系统代理、带认证代理及 SOCKS5）。
+  Future<String?> resolveMediaProxyUrlFor(Uri targetUri) async {
+    try {
+      final settings = await downloadSettingsLoader();
+      final rawProxy = settings.proxyMode == ProxyMode.custom
+          ? await rawProxyUrlLoader()
+          : '';
+      return resolveMediaProxyUrl(
+        targetUri,
+        proxyMode: settings.proxyMode,
+        rawProxyUrl: rawProxy,
+        bypassCnDirect: settings.bypassCnDirect,
+      );
+    } catch (_) {
+      return null;
     }
   }
 }

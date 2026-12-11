@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../models.dart';
+import '../../services/app_http_client.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../utils.dart';
@@ -40,14 +41,49 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     return text.startsWith('http://') || text.startsWith('https://');
   }
 
-  String? _previewHttpProxy(AppState app) {
+  String? _previewHttpProxy(
+    PodcastController controller,
+    AppState app,
+    String audioUrl,
+  ) {
+    if (controller.hasPreviewProxyResolver) return null;
     final dl = app.downloadSettings;
-    if (dl.proxyMode == ProxyMode.custom &&
-        !dl.hasProxyAuth &&
-        dl.proxyUrl.startsWith('http')) {
-      return dl.proxyUrl;
+    final uri = Uri.tryParse(audioUrl);
+    if (uri == null) return null;
+    return resolveMediaProxyUrl(
+      uri,
+      proxyMode: dl.proxyMode,
+      rawProxyUrl: dl.hasProxyAuth ? null : dl.proxyUrl,
+      bypassCnDirect: dl.bypassCnDirect,
+    );
+  }
+
+  Future<void> _refreshSubscriptions(PodcastController controller) async {
+    await controller.refreshSubscriptions();
+    if (!mounted) return;
+    final summary = controller.lastRefreshSummary;
+    if (summary == null || summary.total == 0) return;
+    final String message;
+    if (summary.failed >= summary.total) {
+      message = '检查订阅更新失败（${summary.failed}/${summary.total}），请检查网络或代理设置。';
+    } else if (summary.failed > 0) {
+      message = summary.newEpisodes > 0
+          ? '已更新 ${summary.succeeded}/${summary.total} 个订阅，发现 ${summary.newEpisodes} 个新单集（${summary.failed} 个失败）。'
+          : '已检查 ${summary.succeeded}/${summary.total} 个订阅，暂无新单集（${summary.failed} 个失败）。';
+    } else if (summary.newEpisodes > 0) {
+      message = '已检查 ${summary.total} 个订阅，发现 ${summary.newEpisodes} 个新单集。';
+    } else {
+      message = '已检查 ${summary.total} 个订阅，暂无新单集。';
     }
-    return null;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(message),
+          duration: const Duration(seconds: 3),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
   }
 
   void _updateFilters(PodcastFilterState next) {
@@ -275,7 +311,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             key: const ValueKey('podcast-refresh-subscriptions'),
             onPressed: controller.refreshingSubscriptions
                 ? null
-                : () => controller.refreshSubscriptions(),
+                : () => _refreshSubscriptions(controller),
             icon: controller.refreshingSubscriptions
                 ? SizedBox(
                     width: 12,
@@ -484,7 +520,11 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                       isPlayingPreview: isPlayingThis,
                       onPreview: () => controller.togglePreview(
                         ep,
-                        httpProxy: _previewHttpProxy(app),
+                        httpProxy: _previewHttpProxy(
+                          controller,
+                          app,
+                          ep.audioUrl,
+                        ),
                       ),
                       onGenerate: () => widget.onGenerateEpisode(ep),
                       onOpenGenerated: generated == null

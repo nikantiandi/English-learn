@@ -74,17 +74,35 @@ class MediaKitPreviewAudioPlayer implements PreviewAudioPlayer {
   Future<void> dispose() => _player.dispose();
 }
 
+class PodcastRefreshSummary {
+  const PodcastRefreshSummary({
+    required this.total,
+    required this.succeeded,
+    required this.failed,
+    required this.newEpisodes,
+  });
+
+  final int total;
+  final int succeeded;
+  final int failed;
+  final int newEpisodes;
+}
+
 class PodcastController extends ChangeNotifier {
   PodcastController({
     required this.service,
     PodcastSubscriptionStore? subscriptionStore,
     PreviewAudioPlayer Function()? playerFactory,
+    this.previewProxyResolver,
   }) : _subscriptionStore = subscriptionStore ?? FilePodcastSubscriptionStore(),
        _playerFactory = playerFactory ?? MediaKitPreviewAudioPlayer.new;
 
   final PodcastService service;
   final PodcastSubscriptionStore _subscriptionStore;
   final PreviewAudioPlayer Function() _playerFactory;
+  final Future<String?> Function(Uri targetUri)? previewProxyResolver;
+
+  bool get hasPreviewProxyResolver => previewProxyResolver != null;
 
   PodcastCategory selectedCategory = PodcastCategory.all;
   String searchQuery = '';
@@ -97,6 +115,7 @@ class PodcastController extends ChangeNotifier {
   List<PodcastShow> subscriptions = const [];
   bool initialized = false;
   bool refreshingSubscriptions = false;
+  PodcastRefreshSummary? lastRefreshSummary;
   final Map<String, Set<String>> _seenEpisodeGuids = {};
   final Map<String, List<PodcastEpisode>> _subscriptionFeeds = {};
 
@@ -183,6 +202,8 @@ class PodcastController extends ChangeNotifier {
     final snapshot = List<PodcastShow>.from(subscriptions);
     const maxConcurrency = 3;
     var cursor = 0;
+    var succeeded = 0;
+    var failed = 0;
     Future<void> worker() async {
       while (!_disposed) {
         final index = cursor++;
@@ -203,8 +224,14 @@ class PodcastController extends ChangeNotifier {
               for (final ep in result.episodes) ep.guid,
             };
           }
+          if (result.fromCache) {
+            failed++;
+          } else {
+            succeeded++;
+          }
         } catch (_) {
           // 单个订阅源刷新失败不影响其它订阅继续检查。
+          failed++;
         }
       }
     }
@@ -222,6 +249,12 @@ class PodcastController extends ChangeNotifier {
       for (final show in subscriptions) {
         totalNew += newEpisodeCount(show.feedUrl);
       }
+      lastRefreshSummary = PodcastRefreshSummary(
+        total: snapshot.length,
+        succeeded: succeeded,
+        failed: failed,
+        newEpisodes: totalNew,
+      );
       return totalNew;
     } finally {
       refreshingSubscriptions = false;
@@ -592,8 +625,20 @@ class PodcastController extends ChangeNotifier {
     final player = _ensurePlayer();
     final operation = _previewOpenChain.then((_) async {
       if (seq != _previewSeq || _disposed) return;
+      String? effectiveProxy = httpProxy;
+      if (effectiveProxy == null && previewProxyResolver != null) {
+        final uri = Uri.tryParse(episode.audioUrl);
+        if (uri != null) {
+          try {
+            effectiveProxy = await previewProxyResolver!(uri);
+          } catch (_) {
+            effectiveProxy = null;
+          }
+        }
+      }
+      if (seq != _previewSeq || _disposed) return;
       try {
-        await player.open(episode.audioUrl, httpProxy: httpProxy);
+        await player.open(episode.audioUrl, httpProxy: effectiveProxy);
         if (seq != _previewSeq || _disposed) {
           try {
             if (previewEpisode == null) {
@@ -633,7 +678,10 @@ class PodcastController extends ChangeNotifier {
       final player = _player;
       if (player == null || previewBuffering) return;
       if (previewError != null) {
-        await _openPreview(episode, _previewProxy);
+        await _openPreview(
+          episode,
+          httpProxy ?? (previewProxyResolver != null ? null : _previewProxy),
+        );
         return;
       }
       if (previewPlaying) {
@@ -652,7 +700,10 @@ class PodcastController extends ChangeNotifier {
   Future<void> retryPreview() async {
     final episode = previewEpisode;
     if (episode == null) return;
-    await _openPreview(episode, _previewProxy);
+    await _openPreview(
+      episode,
+      previewProxyResolver != null ? null : _previewProxy,
+    );
   }
 
   Future<void> seekPreview(Duration position) async {

@@ -131,13 +131,21 @@ bool _matchesDifficulty(String text, PodcastDifficulty difficulty) {
     PodcastDifficulty.beginner => const [
       '入门',
       '初级',
+      '初中级',
       '基础',
       'beginner',
       'a1',
       'a2',
       'basic',
     ],
-    PodcastDifficulty.intermediate => const ['中级', 'intermediate', 'b1', 'b2'],
+    PodcastDifficulty.intermediate => const [
+      '中级',
+      '初中级',
+      '中高级',
+      'intermediate',
+      'b1',
+      'b2',
+    ],
     PodcastDifficulty.advanced => const ['高级', '进阶', 'advanced', 'c1', 'c2'],
   };
   return patterns.any(text.contains);
@@ -153,6 +161,7 @@ bool _matchesAccent(String text, PodcastAccent accent) {
       'uk ',
       'u.k.',
       '英式',
+      '英音',
       '英国',
       'oxford',
       'cambridge',
@@ -165,6 +174,7 @@ bool _matchesAccent(String text, PodcastAccent accent) {
       'npr',
       'voa',
       '美式',
+      '美音',
       '美国',
     ],
   };

@@ -780,5 +780,26 @@ void main() {
     final newCount = await controller.refreshSubscriptions();
     expect(newCount, 1);
     expect(controller.newEpisodeCount(show.feedUrl), 1);
+    expect(controller.lastRefreshSummary?.succeeded, 1);
+    expect(controller.lastRefreshSummary?.failed, 0);
+  });
+
+  test('试听与重试实时解析最新代理配置（支持系统/认证/SOCKS5）', () async {
+    late _FakePreviewPlayer player;
+    var activeProxy = 'http://user:pass@127.0.0.1:7890';
+    final controller = PodcastController(
+      service: _FakePodcastService(),
+      subscriptionStore: _MemorySubscriptionStore(),
+      playerFactory: () => player = _FakePreviewPlayer(),
+      previewProxyResolver: (_) async => activeProxy,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.togglePreview(_ep('ep-1', 'Episode 1'));
+    expect(player.openedProxy, 'http://user:pass@127.0.0.1:7890');
+
+    activeProxy = 'socks5://127.0.0.1:1080';
+    await controller.retryPreview();
+    expect(player.openedProxy, 'socks5://127.0.0.1:1080');
   });
 }

@@ -503,15 +503,41 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
       ),
     ),
     scrollbarTheme: ScrollbarThemeData(
+      thumbVisibility: const WidgetStatePropertyAll(true),
+      trackVisibility: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.hovered) ||
+            states.contains(WidgetState.dragged),
+      ),
+      interactive: true,
       radius: const Radius.circular(6),
+      crossAxisMargin: 2.0,
+      mainAxisMargin: 4.0,
+      minThumbLength: 48.0,
       thickness: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.hovered) ? 7.0 : 5.0,
+        (states) =>
+            states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.dragged)
+            ? 8.0
+            : 6.0,
       ),
-      thumbColor: WidgetStateProperty.resolveWith(
-        (states) => states.contains(WidgetState.hovered)
-            ? palette.muted.withValues(alpha: 0.65)
-            : palette.borderStrong.withValues(alpha: 0.85),
+      thumbColor: WidgetStateProperty.resolveWith((states) {
+        if (states.contains(WidgetState.dragged)) {
+          return palette.muted.withValues(alpha: 0.85);
+        }
+        if (states.contains(WidgetState.hovered)) {
+          return palette.muted.withValues(alpha: 0.68);
+        }
+        return palette.muted.withValues(alpha: 0.38);
+      }),
+      trackColor: WidgetStateProperty.resolveWith(
+        (states) =>
+            states.contains(WidgetState.hovered) ||
+                states.contains(WidgetState.dragged)
+            ? palette.border.withValues(alpha: 0.35)
+            : Colors.transparent,
       ),
+      trackBorderColor: const WidgetStatePropertyAll(Colors.transparent),
     ),
     sliderTheme: SliderThemeData(
       trackHeight: 3.5,

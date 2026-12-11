@@ -604,11 +604,9 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         })
         .toList(growable: false);
 
-    return Scrollbar(
+    return SingleChildScrollView(
       controller: _rightScroll,
-      child: SingleChildScrollView(
-        controller: _rightScroll,
-        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -653,7 +651,6 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               ),
           ],
         ),
-      ),
     );
   }
 

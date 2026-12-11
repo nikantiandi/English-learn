@@ -222,11 +222,9 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       builder: (context, constraints) {
         return Stack(
           children: [
-            Scrollbar(
+            SingleChildScrollView(
               controller: _scrollController,
-              child: SingleChildScrollView(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+              padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -313,7 +311,6 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                       ],
                   ],
                 ),
-              ),
             ),
             if (_lookupQuery != null && _lookupAnchorGlobal != null)
               _buildPositionedPopover(constraints),

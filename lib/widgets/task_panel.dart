@@ -395,11 +395,9 @@ class _TaskPanelState extends State<TaskPanel> {
                 style: TextStyle(fontSize: 11.5, color: AppColors.muted),
               ),
             )
-          : Scrollbar(
+          : ListView.builder(
               controller: _scrollController,
-              child: ListView.builder(
-                controller: _scrollController,
-                padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
                 itemCount: app.logs.length,
                 itemBuilder: (context, index) {
                   final entry = app.logs[index];
@@ -418,7 +416,6 @@ class _TaskPanelState extends State<TaskPanel> {
                     ),
                   );
                 },
-              ),
             ),
     );
   }

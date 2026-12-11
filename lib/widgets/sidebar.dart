@@ -284,11 +284,9 @@ class _SidebarState extends State<Sidebar> {
                           ),
                         ),
                       )
-                    : Scrollbar(
-                        controller: _scrollController,
-                        child: canReorder
-                            ? ReorderableListView.builder(
-                                scrollController: _scrollController,
+                    : canReorder
+                        ? ReorderableListView.builder(
+                            scrollController: _scrollController,
                                 padding: EdgeInsets.zero,
                                 buildDefaultDragHandles: false,
                                 itemCount: recentEntries.length,
@@ -333,7 +331,6 @@ class _SidebarState extends State<Sidebar> {
                                       app: app,
                                     ),
                               ),
-                      ),
               ),
             ] else
               const Spacer(),

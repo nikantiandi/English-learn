@@ -334,11 +334,9 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                     ),
                   ),
                 )
-              : Scrollbar(
+              : ListView.builder(
                   controller: _scrollController,
-                  child: ListView.builder(
-                    controller: _scrollController,
-                    padding: EdgeInsets.zero,
+                  padding: EdgeInsets.zero,
                     itemCount: items.length,
                     itemBuilder: (context, index) {
                       final item = items[index];
@@ -359,7 +357,6 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                         ),
                       );
                     },
-                  ),
                 ),
         ),
       ],

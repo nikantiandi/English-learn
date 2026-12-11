@@ -465,11 +465,9 @@ class _SettingsViewState extends State<SettingsView> {
                       onClose: widget.onClose,
                     ),
                     Expanded(
-                      child: Scrollbar(
+                      child: SingleChildScrollView(
                         controller: _contentScrollController,
-                        child: SingleChildScrollView(
-                          controller: _contentScrollController,
-                          padding: EdgeInsets.fromLTRB(
+                        padding: EdgeInsets.fromLTRB(
                             horizontal,
                             4,
                             horizontal,
@@ -484,7 +482,6 @@ class _SettingsViewState extends State<SettingsView> {
                                   : _sectionContent(app, activeSection),
                             ),
                           ),
-                        ),
                       ),
                     ),
                   ],

@@ -503,11 +503,9 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
       }
     }
 
-    return Scrollbar(
+    return SingleChildScrollView(
       controller: _rightScroll,
-      child: SingleChildScrollView(
-        controller: _rightScroll,
-        padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
+      padding: const EdgeInsets.fromLTRB(20, 18, 20, 32),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -578,7 +576,6 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
             ),
           ],
         ),
-      ),
     );
   }
 

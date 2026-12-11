@@ -87,4 +87,28 @@ void main() {
     expect(found2.sourceUrl, isNull);
     expect(found2.sourceGuid, isNull);
   });
+
+  test('扫描时忽略临时音频残留文件并支持读取本地 source_path', () async {
+    final root = p.join(temp.path, 'output_local');
+    final ep = Directory(p.join(root, '本地导入', 'Lesson 1'))
+      ..createSync(recursive: true);
+    File(p.join(ep.path, 'sentences.json')).writeAsStringSync('[]');
+    File(p.join(ep.path, 'audio.converting.m4a')).writeAsBytesSync([0]);
+    File(p.join(ep.path, 'audio.m4a.part')).writeAsBytesSync([0]);
+    File(p.join(ep.path, 'audio.ytdl')).writeAsBytesSync([0]);
+    File(p.join(ep.path, 'audio.m4a')).writeAsBytesSync([1, 2, 3]);
+    File(p.join(ep.path, 'meta.json')).writeAsStringSync(
+      jsonEncode({
+        'source_type': 'local',
+        'source_path': r'D:\Media\lesson1.mp4',
+      }),
+    );
+
+    final service = LibraryService(outputRoot: root);
+    final episodes = await service.scan();
+
+    expect(episodes, hasLength(1));
+    expect(episodes.first.audioPath, endsWith('audio.m4a'));
+    expect(episodes.first.sourceUrl, r'D:\Media\lesson1.mp4');
+  });
 }

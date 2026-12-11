@@ -414,6 +414,56 @@ class TestFetchSourceAndNetwork(unittest.TestCase):
         self.assertIn("YouTube", fmt_err)
         self.assertIn("cookies.txt", fmt_err)
 
+    def test_out_dir_for_preserves_clip_suffix_on_long_titles(self) -> None:
+        long_title = "A" * 80
+        out = fetch.out_dir_for(
+            {
+                "source_type": "podcast",
+                "series": "Daily News",
+                "title": long_title,
+                "clip_start": 65,
+                "clip_end": 190,
+            },
+            Path("output"),
+        )
+        self.assertLessEqual(len(out.name), 60)
+        self.assertTrue(out.name.endswith("（片段 01_05-03_10）"), out.name)
+
+    def test_probe_source_resolves_youtu_be_playlist_relative_ids(self) -> None:
+        class FakeYDL:
+            def __init__(self, opts):
+                self.opts = opts
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, exc_type, exc, tb):
+                return False
+
+            def extract_info(self, url, download=False):
+                return {
+                    "title": "Sample List",
+                    "entries": [
+                        {"title": "One", "url": "abc123XYZ01", "duration": 60},
+                        {"title": "Two", "url": "/watch?v=def456UVW02", "duration": 90},
+                    ],
+                }
+
+        res = fetch.list_episodes(
+            "https://youtu.be/abc123XYZ01?list=PL12345",
+            download_cfg={"proxy_mode": "none"},
+            ydl_factory=FakeYDL,
+        )
+        self.assertEqual(res["kind"], "playlist")
+        self.assertEqual(
+            res["episodes"][0]["url"],
+            "https://www.youtube.com/watch?v=abc123XYZ01",
+        )
+        self.assertEqual(
+            res["episodes"][1]["url"],
+            "https://youtu.be/watch?v=def456UVW02",
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

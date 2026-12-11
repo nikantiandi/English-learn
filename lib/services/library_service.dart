@@ -58,23 +58,55 @@ class LibraryService {
     return File(p.join(dirPath, 'sentences.json')).exists();
   }
 
+  static const List<String> _tempAudioMarkers = [
+    '.part',
+    '.ytdl',
+    '.tmp',
+    '.converting',
+    '.trimming',
+  ];
+
+  static const Set<String> _readyAudioExts = {
+    '.m4a',
+    '.mp3',
+    '.wav',
+    '.flac',
+    '.aac',
+    '.ogg',
+    '.opus',
+    '.wma',
+    '.webm',
+    '.mp4',
+    '.mkv',
+    '.mov',
+  };
+
+  bool _isReadyAudioFileName(String lowerName) {
+    if (!lowerName.startsWith('audio.')) return false;
+    for (final marker in _tempAudioMarkers) {
+      if (lowerName.contains(marker)) return false;
+    }
+    return _readyAudioExts.contains(p.extension(lowerName));
+  }
+
   Future<Episode> _build(Directory dir, String series, String folder) async {
     final sentencesPath = p.join(dir.path, 'sentences.json');
     final translatedPath = p.join(dir.path, 'translated.json');
 
-    String? audioPath;
+    final audioCandidates = <String>[];
     var updated = DateTime.fromMillisecondsSinceEpoch(0);
 
     await for (final entity in dir.list(followLinks: false)) {
       if (entity is! File) continue;
       final name = p.basename(entity.path).toLowerCase();
-      if (name.startsWith('audio.')) {
-        audioPath ??= entity.path;
+      final isReadyAudio = _isReadyAudioFileName(name);
+      if (isReadyAudio) {
+        audioCandidates.add(entity.path);
       }
       if (name == 'sentences.json' ||
           name == 'translated.json' ||
           name == 'index.html' ||
-          name.startsWith('audio.')) {
+          isReadyAudio) {
         try {
           final stat = await entity.stat();
           if (stat.modified.isAfter(updated)) updated = stat.modified;
@@ -83,6 +115,8 @@ class LibraryService {
         }
       }
     }
+    audioCandidates.sort();
+    final audioPath = audioCandidates.isNotEmpty ? audioCandidates.first : null;
 
     String? sourceUrl;
     String? sourceGuid;
@@ -93,7 +127,7 @@ class LibraryService {
       try {
         final decoded = jsonDecode(await metaFile.readAsString(encoding: utf8));
         if (decoded is Map) {
-          final rawUrl = decoded['url'];
+          final rawUrl = decoded['url'] ?? decoded['source_path'];
           if (rawUrl is String && rawUrl.trim().isNotEmpty) {
             sourceUrl = rawUrl.trim();
           }

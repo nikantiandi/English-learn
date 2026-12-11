@@ -1299,6 +1299,15 @@ def _clip_suffix(meta: dict) -> str:
     return f"（片段 {_format_clip_seconds(start)}-{_format_clip_seconds(end)}）"
 
 
+def _leaf_with_clip(leaf: str, meta: dict, limit: int = 60) -> str:
+    suffix = _clip_suffix(meta)
+    if not suffix:
+        return safe_name(leaf, limit)
+    safe_suffix = safe_name(suffix, limit)
+    base_limit = max(1, limit - len(safe_suffix))
+    return f"{safe_name(leaf, base_limit)}{safe_suffix}"
+
+
 def out_dir_for(meta: dict, output_root: Path) -> Path:
     """按来源决定 output/<系列>/<单集> 目录。"""
     source_type = meta.get("source_type")
@@ -1308,7 +1317,7 @@ def out_dir_for(meta: dict, output_root: Path) -> Path:
         return (
             Path(output_root)
             / safe_name(series, 40)
-            / safe_name(f"{leaf}{_clip_suffix(meta)}", 60)
+            / _leaf_with_clip(leaf, meta, 60)
         )
 
     if source_type == "podcast":
@@ -1317,7 +1326,7 @@ def out_dir_for(meta: dict, output_root: Path) -> Path:
         return (
             Path(output_root)
             / safe_name(series, 40)
-            / safe_name(f"{leaf}{_clip_suffix(meta)}", 60)
+            / _leaf_with_clip(leaf, meta, 60)
         )
 
     if source_type == "web":
@@ -1339,7 +1348,7 @@ def out_dir_for(meta: dict, output_root: Path) -> Path:
         return (
             Path(output_root)
             / safe_name(series, 40)
-            / safe_name(f"{leaf}{_clip_suffix(meta)}", 60)
+            / _leaf_with_clip(leaf, meta, 60)
         )
 
     # B 站及未标记 source_type 的旧调用：未显式指定 series 时保持完全一致的旧目录结构
@@ -1349,7 +1358,7 @@ def out_dir_for(meta: dict, output_root: Path) -> Path:
     return (
         Path(output_root)
         / safe_name(group, 40)
-        / safe_name(f"{leaf}{_clip_suffix(meta)}", 60)
+        / _leaf_with_clip(leaf, meta, 60)
     )
 
 
@@ -1767,8 +1776,15 @@ def list_episodes(
                     continue
                 entry_url = str(item.get("webpage_url") or item.get("url") or "").strip()
                 if entry_url and not entry_url.startswith(("http://", "https://")):
-                    if "youtube" in (host or ""):
+                    lower_host = (host or "").lower()
+                    if (
+                        "youtube" in lower_host
+                        or lower_host == "youtu.be"
+                        or lower_host.endswith(".youtu.be")
+                    ) and "/" not in entry_url:
                         entry_url = f"https://www.youtube.com/watch?v={entry_url}"
+                    else:
+                        entry_url = urllib.parse.urljoin(url, entry_url)
                 if not entry_url:
                     continue
                 episodes.append(

@@ -310,6 +310,7 @@ class BiliSubPodcastService implements PodcastService {
     _feedCache[trimmed] = _CachedFeed(result, fetchedAt);
     if (feedUrl.isNotEmpty && feedUrl != trimmed) {
       _feedCache[feedUrl] = _CachedFeed(result, fetchedAt);
+      unawaited(_feedCacheStore.write(feedUrl, result));
     }
     unawaited(_feedCacheStore.write(trimmed, result));
     return result;

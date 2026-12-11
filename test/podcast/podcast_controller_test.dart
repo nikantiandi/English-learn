@@ -37,6 +37,7 @@ class _FakePodcastService extends PodcastService {
   onEnrichCatalog;
   Future<PodcastFeedResult> Function(String url, bool forceRefresh)? onFeed;
   Future<PodcastFeedResult?> Function(String url)? onCachedFeed;
+  Future<Map<String, PodcastFeedResult>> Function()? onAllCachedFeeds;
   Future<ProbeEpisodesResult> Function(String url)? onList;
 
   @override
@@ -64,6 +65,11 @@ class _FakePodcastService extends PodcastService {
   @override
   Future<PodcastFeedResult?> fetchCachedFeed(String url) {
     return onCachedFeed?.call(url) ?? Future.value(null);
+  }
+
+  @override
+  Future<Map<String, PodcastFeedResult>> fetchAllCachedFeeds() {
+    return onAllCachedFeeds?.call() ?? Future.value(const {});
   }
 
   @override
@@ -801,5 +807,75 @@ void main() {
     activeProxy = 'socks5://127.0.0.1:1080';
     await controller.retryPreview();
     expect(player.openedProxy, 'socks5://127.0.0.1:1080');
+  });
+
+  test('重定向后的 RSS Feed URL 保持规范订阅状态、清除未读并避免重复订阅', () async {
+    const subscribedUrl = 'https://feeds.feedburner.com/TEDTalks_audio';
+    const redirectedUrl = 'https://feeds.acast.com/public/shows/ted-talks-daily';
+    const show = PodcastShow(
+      id: subscribedUrl,
+      title: 'TED Talks Daily',
+      author: 'TED',
+      feedUrl: subscribedUrl,
+    );
+    final store = _MemorySubscriptionStore()
+      ..stored = const [show]
+      ..seen = {
+        subscribedUrl: {'ep-1'},
+      };
+    final service = _FakePodcastService()
+      ..onFeed = (url, forceRefresh) async {
+        return PodcastFeedResult(
+          kind: 'podcast',
+          show: show.copyWith(feedUrl: redirectedUrl),
+          episodes: [_ep('ep-1', 'Ep 1'), _ep('ep-2', 'Ep 2')],
+        );
+      };
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: store,
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.init();
+    await controller.refreshSubscriptions();
+    expect(controller.newEpisodeCount(subscribedUrl), 1);
+
+    // 打开已订阅节目：即使后端返回重定向后的 feedUrl，仍应保持已订阅并清除未读
+    await controller.openShow(show);
+    expect(controller.activeShow?.feedUrl, subscribedUrl);
+    expect(controller.isSubscribed(subscribedUrl), isTrue);
+    expect(controller.isSubscribed(redirectedUrl), isTrue);
+    expect(controller.newEpisodeCount(subscribedUrl), 0);
+
+    // 即使直接用重定向 URL 取消订阅/解析，也不产生重复订阅
+    await controller.resolveExternalUrl(redirectedUrl);
+    expect(controller.activeShow?.feedUrl, subscribedUrl);
+    expect(controller.isSubscribed(controller.activeShow!.feedUrl), isTrue);
+    expect(controller.subscriptions, hasLength(1));
+  });
+
+  test('reloadUserData 读取离线缓存抛异常时不会清空已加载订阅列表', () async {
+    const show = PodcastShow(
+      id: 'sub-keep',
+      title: 'Keep Me',
+      author: 'Host',
+      feedUrl: 'https://example.com/keep.rss',
+    );
+    final store = _MemorySubscriptionStore()..stored = const [show];
+    final service = _FakePodcastService()
+      ..onAllCachedFeeds = () async => throw Exception('corrupted cache dir');
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: store,
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.reloadUserData();
+    expect(controller.initialized, isTrue);
+    expect(controller.subscriptions, hasLength(1));
+    expect(controller.subscriptions.first.feedUrl, show.feedUrl);
   });
 }

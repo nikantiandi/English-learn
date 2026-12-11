@@ -142,7 +142,25 @@ class PodcastController extends ChangeNotifier {
   int _previewSeq = 0;
   Future<void> _previewOpenChain = Future<void>.value();
   String? _previewProxy;
+  final Map<String, String> _feedUrlAliases = {};
   bool _disposed = false;
+
+  String _canonicalFeedKey(String feedUrl) {
+    final normalized = normalizeSourceUrl(feedUrl);
+    if (normalized.isEmpty) return '';
+    return _feedUrlAliases[normalized] ?? normalized;
+  }
+
+  void _registerFeedAlias({
+    required String requestedUrl,
+    required String resolvedUrl,
+  }) {
+    final reqKey = normalizeSourceUrl(requestedUrl);
+    final resKey = normalizeSourceUrl(resolvedUrl);
+    if (reqKey.isEmpty || resKey.isEmpty || reqKey == resKey) return;
+    final canonical = _feedUrlAliases[reqKey] ?? reqKey;
+    _feedUrlAliases[resKey] = canonical;
+  }
 
   bool get isSearchActive => searchQuery.trim().isNotEmpty;
 
@@ -154,33 +172,50 @@ class PodcastController extends ChangeNotifier {
   /// 重新从磁盘加载播客订阅与已见单集状态（用于全量备份恢复）。
   Future<void> reloadUserData() async {
     try {
-      final loaded = await _subscriptionStore.load();
-      final seen = await _subscriptionStore.loadSeenEpisodes();
-      _seenEpisodeGuids
-        ..clear()
-        ..addAll(seen);
-      _subscriptionFeeds.clear();
-      subscriptions = List<PodcastShow>.unmodifiable([
-        for (final sub in loaded)
-          if (sub.artworkUrl.trim().isEmpty)
-            sub.copyWith(artworkUrl: curatedArtworkForFeed(sub.feedUrl) ?? '')
-          else
-            sub,
-      ]);
-      final cachedFeeds = await service.fetchAllCachedFeeds();
-      for (final subscription in subscriptions) {
-        final key = normalizeSourceUrl(subscription.feedUrl);
-        if (key.isEmpty) continue;
-        final cached =
-            cachedFeeds[key] ?? await service.fetchCachedFeed(subscription.feedUrl);
-        if (cached != null) {
-          _subscriptionFeeds[key] = cached.episodes;
-        }
+      try {
+        final loaded = await _subscriptionStore.load();
+        final seen = await _subscriptionStore.loadSeenEpisodes();
+        _seenEpisodeGuids
+          ..clear()
+          ..addAll(seen);
+        _subscriptionFeeds.clear();
+        subscriptions = List<PodcastShow>.unmodifiable([
+          for (final sub in loaded)
+            if (sub.artworkUrl.trim().isEmpty)
+              sub.copyWith(artworkUrl: curatedArtworkForFeed(sub.feedUrl) ?? '')
+            else
+              sub,
+        ]);
+      } catch (_) {
+        _seenEpisodeGuids.clear();
+        _subscriptionFeeds.clear();
+        subscriptions = const [];
+        return;
       }
-    } catch (_) {
-      _seenEpisodeGuids.clear();
-      _subscriptionFeeds.clear();
-      subscriptions = const [];
+
+      try {
+        final cachedFeeds = await service.fetchAllCachedFeeds();
+        for (final subscription in subscriptions) {
+          final key = _canonicalFeedKey(subscription.feedUrl);
+          if (key.isEmpty) continue;
+          try {
+            final cached =
+                cachedFeeds[key] ??
+                await service.fetchCachedFeed(subscription.feedUrl);
+            if (cached != null) {
+              _registerFeedAlias(
+                requestedUrl: subscription.feedUrl,
+                resolvedUrl: cached.show.feedUrl,
+              );
+              _subscriptionFeeds[key] = cached.episodes;
+            }
+          } catch (_) {
+            // 单条离线缓存读取失败不影响已订阅列表与其余节目。
+          }
+        }
+      } catch (_) {
+        // 缓存目录整体不可读时保留已加载的订阅列表与已见状态。
+      }
     } finally {
       initialized = true;
       _notify();
@@ -188,7 +223,7 @@ class PodcastController extends ChangeNotifier {
   }
 
   int newEpisodeCount(String feedUrl) {
-    final key = normalizeSourceUrl(feedUrl);
+    final key = _canonicalFeedKey(feedUrl);
     final episodes = _subscriptionFeeds[key] ?? const <PodcastEpisode>[];
     final seen = _seenEpisodeGuids[key] ?? const <String>{};
     return episodes.where((episode) => !seen.contains(episode.guid)).length;
@@ -209,7 +244,7 @@ class PodcastController extends ChangeNotifier {
         final index = cursor++;
         if (index >= snapshot.length) return;
         final show = snapshot[index];
-        final key = normalizeSourceUrl(show.feedUrl);
+        final key = _canonicalFeedKey(show.feedUrl);
         if (key.isEmpty) continue;
         try {
           final result = await service.fetchFeed(
@@ -217,6 +252,10 @@ class PodcastController extends ChangeNotifier {
             forceRefresh: true,
           );
           if (_disposed) return;
+          _registerFeedAlias(
+            requestedUrl: show.feedUrl,
+            resolvedUrl: result.show.feedUrl,
+          );
           _subscriptionFeeds[key] = result.episodes;
           if (!_seenEpisodeGuids.containsKey(key)) {
             // 首次拉取到单集列表时，若此前没有记录已见单集，默认不把历史全量标为未读。
@@ -263,7 +302,7 @@ class PodcastController extends ChangeNotifier {
   }
 
   Future<void> markFeedSeen(String feedUrl) async {
-    final key = normalizeSourceUrl(feedUrl);
+    final key = _canonicalFeedKey(feedUrl);
     if (key.isEmpty) return;
     final episodes = _subscriptionFeeds[key] ?? const <PodcastEpisode>[];
     if (episodes.isEmpty) return;
@@ -287,9 +326,9 @@ class PodcastController extends ChangeNotifier {
   }
 
   bool isSubscribed(String feedUrl) {
-    final key = normalizeSourceUrl(feedUrl);
+    final key = _canonicalFeedKey(feedUrl);
     if (key.isEmpty) return false;
-    return subscriptions.any((s) => normalizeSourceUrl(s.feedUrl) == key);
+    return subscriptions.any((s) => _canonicalFeedKey(s.feedUrl) == key);
   }
 
   List<PodcastShow> get visibleShows {
@@ -300,11 +339,11 @@ class PodcastController extends ChangeNotifier {
     final merged = <PodcastShow>[...curatedPodcastShows];
     final seenFeeds = {
       for (final s in curatedPodcastShows)
-        if (normalizeSourceUrl(s.feedUrl).isNotEmpty)
-          normalizeSourceUrl(s.feedUrl),
+        if (_canonicalFeedKey(s.feedUrl).isNotEmpty)
+          _canonicalFeedKey(s.feedUrl),
     };
     for (final sub in subscriptions) {
-      final key = normalizeSourceUrl(sub.feedUrl);
+      final key = _canonicalFeedKey(sub.feedUrl);
       if (key.isNotEmpty && !seenFeeds.contains(key)) {
         seenFeeds.add(key);
         merged.add(sub);
@@ -322,10 +361,10 @@ class PodcastController extends ChangeNotifier {
   Future<void> toggleSubscription(PodcastShow show) async {
     final url = show.feedUrl.trim();
     if (url.isEmpty) return;
-    final key = normalizeSourceUrl(url);
+    final key = _canonicalFeedKey(url);
     if (key.isEmpty) return;
     final next = List<PodcastShow>.from(subscriptions);
-    final idx = next.indexWhere((s) => normalizeSourceUrl(s.feedUrl) == key);
+    final idx = next.indexWhere((s) => _canonicalFeedKey(s.feedUrl) == key);
     if (idx >= 0) {
       next.removeAt(idx);
       _seenEpisodeGuids.remove(key);
@@ -445,6 +484,14 @@ class PodcastController extends ChangeNotifier {
       final mergedDesc = !show.isCurated && fetchedDesc.isNotEmpty
           ? fetchedDesc
           : (show.description.isNotEmpty ? show.description : fetchedDesc);
+      final requestedFeedUrl = show.feedUrl.trim();
+      _registerFeedAlias(
+        requestedUrl: requestedFeedUrl,
+        resolvedUrl: result.show.feedUrl,
+      );
+      final canonicalFeedUrl = requestedFeedUrl.isNotEmpty
+          ? requestedFeedUrl
+          : result.show.feedUrl;
       final updatedShow = show.copyWith(
         title: show.title.isNotEmpty ? show.title : result.show.title,
         author: show.author.isNotEmpty ? show.author : result.show.author,
@@ -452,17 +499,15 @@ class PodcastController extends ChangeNotifier {
             ? show.artworkUrl
             : result.show.artworkUrl,
         description: mergedDesc,
-        feedUrl: result.show.feedUrl.isNotEmpty
-            ? result.show.feedUrl
-            : show.feedUrl,
+        feedUrl: canonicalFeedUrl,
       );
       activeShow = updatedShow;
       if (fetchedDesc.isNotEmpty && searchResults.isNotEmpty) {
-        final targetFeed = normalizeSourceUrl(show.feedUrl);
+        final targetFeed = _canonicalFeedKey(updatedShow.feedUrl);
         var changed = false;
         final nextResults = [
           for (final item in searchResults)
-            if (normalizeSourceUrl(item.feedUrl) == targetFeed &&
+            if (_canonicalFeedKey(item.feedUrl) == targetFeed &&
                 item.description.trim().isEmpty)
               (() {
                 changed = true;
@@ -480,7 +525,7 @@ class PodcastController extends ChangeNotifier {
       feedError = (forceRefresh && result.fromCache)
           ? '无法连接网络获取最新单集，当前展示离线缓存。'
           : null;
-      final feedKey = normalizeSourceUrl(updatedShow.feedUrl);
+      final feedKey = _canonicalFeedKey(updatedShow.feedUrl);
       _subscriptionFeeds[feedKey] = result.episodes;
       if (isSubscribed(updatedShow.feedUrl)) {
         unawaited(markFeedSeen(updatedShow.feedUrl));
@@ -493,6 +538,14 @@ class PodcastController extends ChangeNotifier {
         final cached = await service.fetchCachedFeed(show.feedUrl);
         if (seq != _feedRequestSeq || _disposed) return;
         if (cached != null) {
+          final requestedFeedUrl = show.feedUrl.trim();
+          _registerFeedAlias(
+            requestedUrl: requestedFeedUrl,
+            resolvedUrl: cached.show.feedUrl,
+          );
+          final canonicalFeedUrl = requestedFeedUrl.isNotEmpty
+              ? requestedFeedUrl
+              : cached.show.feedUrl;
           activeShow = show.copyWith(
             title: show.title.isNotEmpty ? show.title : cached.show.title,
             author: show.author.isNotEmpty ? show.author : cached.show.author,
@@ -502,17 +555,15 @@ class PodcastController extends ChangeNotifier {
             description: cached.show.description.isNotEmpty
                 ? cached.show.description
                 : show.description,
-            feedUrl: cached.show.feedUrl.isNotEmpty
-                ? cached.show.feedUrl
-                : show.feedUrl,
+            feedUrl: canonicalFeedUrl,
           );
           activeEpisodes = cached.episodes;
           feedFromCache = true;
           feedError = null;
-          final feedKey = normalizeSourceUrl(show.feedUrl);
+          final feedKey = _canonicalFeedKey(canonicalFeedUrl);
           _subscriptionFeeds[feedKey] = cached.episodes;
-          if (isSubscribed(show.feedUrl)) {
-            unawaited(markFeedSeen(show.feedUrl));
+          if (isSubscribed(canonicalFeedUrl)) {
+            unawaited(markFeedSeen(canonicalFeedUrl));
           }
         } else {
           feedError = '$error';
@@ -542,15 +593,28 @@ class PodcastController extends ChangeNotifier {
       if (result.isSingleAudio && result.episodes.length == 1) {
         return result.episodes.first;
       }
-      activeShow = result.show;
+      if (isSubscribed(trimmed)) {
+        _registerFeedAlias(
+          requestedUrl: trimmed,
+          resolvedUrl: result.show.feedUrl,
+        );
+      }
+      final canonicalKey = _canonicalFeedKey(result.show.feedUrl);
+      final existingSub = subscriptions
+          .where((s) => _canonicalFeedKey(s.feedUrl) == canonicalKey)
+          .firstOrNull;
+      final resolvedShow = existingSub != null
+          ? result.show.copyWith(feedUrl: existingSub.feedUrl)
+          : result.show;
+      activeShow = resolvedShow;
       activeEpisodes = result.episodes;
       feedFromCache = result.fromCache;
       feedLoading = false;
       feedError = null;
-      final feedKey = normalizeSourceUrl(result.show.feedUrl);
+      final feedKey = _canonicalFeedKey(resolvedShow.feedUrl);
       _subscriptionFeeds[feedKey] = result.episodes;
-      if (isSubscribed(result.show.feedUrl)) {
-        unawaited(markFeedSeen(result.show.feedUrl));
+      if (isSubscribed(resolvedShow.feedUrl)) {
+        unawaited(markFeedSeen(resolvedShow.feedUrl));
       }
       return null;
     } catch (error) {

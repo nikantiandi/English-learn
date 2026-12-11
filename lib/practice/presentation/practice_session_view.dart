@@ -23,9 +23,36 @@ class PracticeSessionView extends StatefulWidget {
 class _PracticeSessionViewState extends State<PracticeSessionView> {
   final FocusNode _focusNode = FocusNode();
   final ScrollController _rightScroll = ScrollController();
+  final Map<String, GlobalKey> _questionKeys = {};
   final Map<String, TextEditingController> _textControllers = {};
+  String? _lastFocusedQuestionKey;
+  int? _lastSliceIndex;
   double? _fontSizeOverride;
   bool _showingTimeoutDialog = false;
+
+  GlobalKey _keyForQuestion(String questionKey) =>
+      _questionKeys.putIfAbsent(questionKey, GlobalKey.new);
+
+  void _scheduleScrollToQuestion(String? questionKey, {bool sliceChanged = false}) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (questionKey != null) {
+        final ctx = _questionKeys[questionKey]?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: 0.15,
+          );
+          return;
+        }
+      }
+      if (sliceChanged && _rightScroll.hasClients) {
+        _rightScroll.jumpTo(0);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -141,6 +168,17 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
 
     final fontSize = _fontSizeOverride ?? controller.settings.readingFontSize;
     final slice = session.currentSlice;
+    final sliceChanged =
+        _lastSliceIndex != null && _lastSliceIndex != session.currentSliceIndex;
+    final focusChanged = session.activeQuestionKey != _lastFocusedQuestionKey;
+    _lastSliceIndex = session.currentSliceIndex;
+    _lastFocusedQuestionKey = session.activeQuestionKey;
+    if (focusChanged || sliceChanged) {
+      _scheduleScrollToQuestion(
+        session.activeQuestionKey,
+        sliceChanged: sliceChanged,
+      );
+    }
 
     return Focus(
       focusNode: _focusNode,
@@ -479,45 +517,52 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
               const SizedBox(height: 16),
             ],
             for (final q in slice.visibleQuestions)
-              _ObjectiveQuestionCard(
-                questionKey: buildQuestionKey(pid, q.number),
-                question: q,
-                unit: unit,
-                answer: session.answers[buildQuestionKey(pid, q.number)],
-                isFocused:
-                    session.activeQuestionKey == buildQuestionKey(pid, q.number),
-                usedLetters: usedLetters,
-                onSelectOption: (opt) => controller.selectObjectiveOption(
-                  buildQuestionKey(pid, q.number),
-                  unit.unitId,
-                  opt,
-                ),
-                onToggleFlag: () => controller.toggleFlag(
-                  buildQuestionKey(pid, q.number),
-                  unit.unitId,
-                ),
-                onFocus: () => controller.focusQuestion(
-                  buildQuestionKey(pid, q.number),
+              KeyedSubtree(
+                key: _keyForQuestion(buildQuestionKey(pid, q.number)),
+                child: _ObjectiveQuestionCard(
+                  questionKey: buildQuestionKey(pid, q.number),
+                  question: q,
+                  unit: unit,
+                  answer: session.answers[buildQuestionKey(pid, q.number)],
+                  isFocused:
+                      session.activeQuestionKey ==
+                      buildQuestionKey(pid, q.number),
+                  usedLetters: usedLetters,
+                  onSelectOption: (opt) => controller.selectObjectiveOption(
+                    buildQuestionKey(pid, q.number),
+                    unit.unitId,
+                    opt,
+                  ),
+                  onToggleFlag: () => controller.toggleFlag(
+                    buildQuestionKey(pid, q.number),
+                    unit.unitId,
+                  ),
+                  onFocus: () => controller.focusQuestion(
+                    buildQuestionKey(pid, q.number),
+                  ),
                 ),
               ),
             for (final item in slice.visibleSubjectiveItems)
-              _SubjectiveEditorCard(
-                questionKey: buildQuestionKey(pid, item.number),
-                item: item,
-                unit: unit,
-                textController: _controllerFor(
-                  buildQuestionKey(pid, item.number),
-                  session.answers[buildQuestionKey(pid, item.number)]
-                          ?.answerText ??
-                      '',
-                ),
-                isFlagged: session
-                        .answers[buildQuestionKey(pid, item.number)]
-                        ?.isFlagged ??
-                    false,
-                onChanged: (val) => controller.updateSubjectiveAnswer(
-                  buildQuestionKey(pid, item.number),
-                  unit.unitId,
+              KeyedSubtree(
+                key: _keyForQuestion(buildQuestionKey(pid, item.number)),
+                child: _SubjectiveEditorCard(
+                  questionKey: buildQuestionKey(pid, item.number),
+                  item: item,
+                  unit: unit,
+                  textController: _controllerFor(
+                    buildQuestionKey(pid, item.number),
+                    session.answers[buildQuestionKey(pid, item.number)]
+                            ?.answerText ??
+                        '',
+                  ),
+                  isFlagged:
+                      session
+                          .answers[buildQuestionKey(pid, item.number)]
+                          ?.isFlagged ??
+                      false,
+                  onChanged: (val) => controller.updateSubjectiveAnswer(
+                    buildQuestionKey(pid, item.number),
+                    unit.unitId,
                   val,
                 ),
                 onToggleFlag: () => controller.toggleFlag(
@@ -525,6 +570,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                   unit.unitId,
                 ),
               ),
+            ),
           ],
         ),
       ),

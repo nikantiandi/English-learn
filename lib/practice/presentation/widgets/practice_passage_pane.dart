@@ -87,10 +87,14 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   @override
   void didUpdateWidget(covariant PracticePassagePane oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.slice.unit.unitId != widget.slice.unit.unitId ||
-        oldWidget.slice.paper.paperId != widget.slice.paper.paperId ||
-        !widget.lookupEnabled) {
+    final sliceChanged =
+        oldWidget.slice.unit.unitId != widget.slice.unit.unitId ||
+        oldWidget.slice.paper.paperId != widget.slice.paper.paperId;
+    if (sliceChanged || !widget.lookupEnabled) {
       _closeLookup();
+    }
+    if (sliceChanged && _scrollController.hasClients) {
+      _scrollController.jumpTo(0);
     }
   }
 

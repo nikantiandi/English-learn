@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -11,7 +13,122 @@ import '../domain/attempt_state.dart';
 import '../domain/models.dart';
 import '../services/practice_ai_service.dart';
 import 'widgets/practice_ai_card.dart';
+import 'widgets/practice_answer_sheet.dart';
 import 'widgets/practice_passage_pane.dart';
+
+final RegExp _readingExportBlankPattern = RegExp(r'\[\[(\d{1,2})\]\]');
+
+/// 将考研真题单元整理为适合「文本阅读」精读的完整正文。
+///
+/// - 段落排序题：从 `optionPool` 重建英文正文（避免仅导出 `paragraphs` 中的中文提示）。
+/// - 小标题匹配题：合并引语与各题干段落，并附上标准答案小标题。
+/// - 完形填空 / 七选五：用标准答案回填 `[[N]]` 占位符，得到连贯可读的英文原文。
+String buildPracticeReadingContent(PracticeUnit unit) {
+  final poolByLabel = <String, String>{
+    for (final opt in unit.optionPool)
+      opt.label.trim().toUpperCase(): opt.text.trim(),
+  };
+  final questionByNumber = <int, ObjectiveQuestion>{
+    for (final q in unit.questions) q.number: q,
+  };
+
+  if (unit.sectionKind == SectionKind.partB &&
+      unit.partBSubtype == PartBSubtype.paragraphOrdering &&
+      unit.optionPool.isNotEmpty) {
+    final ordered = <String>[];
+    final hasCompleteFixedSlots =
+        unit.sequenceSlots.length == unit.optionPool.length &&
+        unit.sequenceSlots.any((slot) => slot.isFixed);
+    if (hasCompleteFixedSlots) {
+      final usedLabels = <String>{};
+      for (final slot in unit.sequenceSlots) {
+        final label = slot.isFixed
+            ? (slot.fixedLabel ?? '').trim().toUpperCase()
+            : (questionByNumber[slot.questionNumber]?.correctOption ?? '')
+                  .trim()
+                  .toUpperCase();
+        final text = poolByLabel[label];
+        if (text != null && text.isNotEmpty && usedLabels.add(label)) {
+          ordered.add(text);
+        }
+      }
+    }
+    if (ordered.isNotEmpty) {
+      return ordered.join('\n\n').trim();
+    }
+    return unit.optionPool
+        .where((opt) => opt.text.trim().isNotEmpty)
+        .map((opt) => '[${opt.label.trim()}] ${opt.text.trim()}')
+        .join('\n\n')
+        .trim();
+  }
+
+  if (unit.sectionKind == SectionKind.partB &&
+      unit.partBSubtype == PartBSubtype.headingMatching &&
+      unit.questions.isNotEmpty) {
+    final blocks = <String>[];
+    for (final para in unit.paragraphs) {
+      final trimmed = para.trim();
+      if (trimmed.isNotEmpty) blocks.add(trimmed);
+    }
+    for (final q in unit.questions) {
+      final heading = poolByLabel[q.correctOption.trim().toUpperCase()];
+      final stem = q.stem.trim();
+      if (heading != null && heading.isNotEmpty) {
+        blocks.add('### ${q.number}. $heading');
+      }
+      if (stem.isNotEmpty) {
+        blocks.add(stem);
+      }
+    }
+    return blocks.join('\n\n').trim();
+  }
+
+  if (unit.sectionKind == SectionKind.cloze) {
+    final filled = unit.paragraphs.map((para) {
+      return para.replaceAllMapped(_readingExportBlankPattern, (match) {
+        final qNum = int.tryParse(match.group(1) ?? '');
+        final q = qNum == null ? null : questionByNumber[qNum];
+        if (q == null) return match.group(0) ?? '';
+        final correct = q.correctOption.trim().toUpperCase();
+        for (final opt in q.options) {
+          if (opt.label.trim().toUpperCase() == correct &&
+              opt.text.trim().isNotEmpty) {
+            return opt.text.trim();
+          }
+        }
+        return match.group(0) ?? '';
+      });
+    });
+    return filled.join('\n\n').trim();
+  }
+
+  if (unit.sectionKind == SectionKind.partB &&
+      unit.partBSubtype == PartBSubtype.gapFilling) {
+    final filled = unit.paragraphs.map((para) {
+      return para.replaceAllMapped(_readingExportBlankPattern, (match) {
+        final qNum = int.tryParse(match.group(1) ?? '');
+        final q = qNum == null ? null : questionByNumber[qNum];
+        if (q == null) return match.group(0) ?? '';
+        final text = poolByLabel[q.correctOption.trim().toUpperCase()];
+        return (text != null && text.isNotEmpty) ? text : (match.group(0) ?? '');
+      });
+    });
+    return filled.join('\n\n').trim();
+  }
+
+  final direct = unit.paragraphs
+      .map((para) => para.trim())
+      .where((para) => para.isNotEmpty)
+      .join('\n\n')
+      .trim();
+  if (direct.isNotEmpty) return direct;
+  return unit.subjectiveItems
+      .map((item) => item.promptText.trim())
+      .where((text) => text.isNotEmpty)
+      .join('\n\n')
+      .trim();
+}
 
 enum _ReviewFilter { all, wrongOnly, flaggedOnly }
 
@@ -25,14 +142,64 @@ class PracticeReviewView extends StatefulWidget {
 class _PracticeReviewViewState extends State<PracticeReviewView> {
   _ReviewFilter _filter = _ReviewFilter.all;
   double? _fontSizeOverride;
+  final ScrollController _rightScroll = ScrollController();
+  final Map<String, GlobalKey> _questionKeys = {};
   final Map<String, TextEditingController> _noteControllers = {};
+  String? _lastFocusedQuestionKey;
+  int? _lastSliceIndex;
 
   @override
   void dispose() {
+    _rightScroll.dispose();
     for (final c in _noteControllers.values) {
       c.dispose();
     }
     super.dispose();
+  }
+
+  GlobalKey _keyForQuestion(String questionKey) =>
+      _questionKeys.putIfAbsent(questionKey, GlobalKey.new);
+
+  void _scheduleScrollToQuestion(
+    String? questionKey, {
+    bool sliceChanged = false,
+  }) {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      if (questionKey != null) {
+        final ctx = _questionKeys[questionKey]?.currentContext;
+        if (ctx != null) {
+          Scrollable.ensureVisible(
+            ctx,
+            duration: const Duration(milliseconds: 220),
+            curve: Curves.easeOutCubic,
+            alignment: 0.15,
+          );
+          return;
+        }
+      }
+      if (sliceChanged && _rightScroll.hasClients) {
+        _rightScroll.jumpTo(0);
+      }
+    });
+  }
+
+  void _focusQuestionFromNavigation(
+    PracticeController controller,
+    ActivePracticeSession session,
+    String questionKey,
+  ) {
+    final ans = session.answers[questionKey];
+    final hiddenByFilter = switch (_filter) {
+      _ReviewFilter.all => false,
+      _ReviewFilter.wrongOnly => ans?.isCorrect == true,
+      _ReviewFilter.flaggedOnly => ans?.isFlagged != true,
+    };
+    if (hiddenByFilter) {
+      setState(() => _filter = _ReviewFilter.all);
+    }
+    controller.focusQuestion(questionKey);
+    _scheduleScrollToQuestion(questionKey);
   }
 
   TextEditingController _noteControllerFor(String key, String initial) {
@@ -51,6 +218,17 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
     final slice = session.currentSlice;
     final attempt = session.attempt;
     final fontSize = _fontSizeOverride ?? controller.settings.readingFontSize;
+    final sliceChanged =
+        _lastSliceIndex != null && _lastSliceIndex != session.currentSliceIndex;
+    final focusChanged = session.activeQuestionKey != _lastFocusedQuestionKey;
+    _lastSliceIndex = session.currentSliceIndex;
+    _lastFocusedQuestionKey = session.activeQuestionKey;
+    if (focusChanged || sliceChanged) {
+      _scheduleScrollToQuestion(
+        session.activeQuestionKey,
+        sliceChanged: sliceChanged,
+      );
+    }
 
     return Column(
       children: [
@@ -71,7 +249,9 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   fontSize: fontSize,
                   lookupEnabled: session.lookupEnabled,
                   isSubmitted: true,
-                  onTapBlank: (qNum) => controller.focusQuestion(
+                  onTapBlank: (qNum) => _focusQuestionFromNavigation(
+                    controller,
+                    session,
                     buildQuestionKey(slice.paper.paperId, qNum),
                   ),
                   onOpenSourcePdf: () => _launchPdf(
@@ -104,7 +284,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
       );
       return;
     }
-    final content = slice.unit.paragraphs.join('\n\n').trim();
+    final content = buildPracticeReadingContent(slice.unit);
     if (content.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -191,6 +371,18 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               color: AppColors.greenDeep,
             ),
           ),
+          _ReviewFontSizeButton(
+            fontSize: fontSize,
+            onChanged: (next) {
+              setState(() => _fontSizeOverride = next);
+              unawaited(
+                controller.updateSettings(
+                  controller.settings.copyWith(readingFontSize: next),
+                ),
+              );
+            },
+          ),
+          const SizedBox(width: 6),
           OutlinedButton(
             onPressed: controller.toggleSessionLookup,
             style: OutlinedButton.styleFrom(
@@ -205,6 +397,25 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               textStyle: const TextStyle(fontSize: 11.5),
             ),
             child: Text('查词: ${session.lookupEnabled ? '开' : '关'}'),
+          ),
+          const SizedBox(width: 6),
+          OutlinedButton.icon(
+            key: const ValueKey('practice-review-answer-sheet'),
+            onPressed: () => showPracticeAnswerSheet(
+              context: context,
+              session: session,
+              onSelectQuestion: (qKey) =>
+                  _focusQuestionFromNavigation(controller, session, qKey),
+            ),
+            icon: const Icon(Icons.grid_view, size: 14),
+            label: const Text('答题卡'),
+            style: OutlinedButton.styleFrom(
+              foregroundColor: AppColors.ink,
+              side: BorderSide(color: AppColors.border),
+              minimumSize: const Size(0, 30),
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              textStyle: const TextStyle(fontSize: 11.5),
+            ),
           ),
           const SizedBox(width: 6),
           OutlinedButton.icon(
@@ -393,39 +604,55 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         })
         .toList(growable: false);
 
-    return SingleChildScrollView(
-      padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: [
-          if (filteredObj.isEmpty && filteredSubj.isEmpty)
-            Padding(
-              padding: EdgeInsets.all(24),
-              child: Center(
-                child: Text(
-                  '当前筛选条件下没有题目。',
-                  style: TextStyle(fontSize: 13, color: AppColors.muted),
+    return Scrollbar(
+      controller: _rightScroll,
+      child: SingleChildScrollView(
+        controller: _rightScroll,
+        padding: const EdgeInsets.fromLTRB(20, 16, 20, 32),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            if (filteredObj.isEmpty && filteredSubj.isEmpty)
+              Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(
+                  child: Text(
+                    '当前筛选条件下没有题目。',
+                    style: TextStyle(fontSize: 13, color: AppColors.muted),
+                  ),
                 ),
               ),
-            ),
-          for (final q in filteredObj)
-            _buildObjectiveReviewCard(
-              context,
-              controller,
-              slice,
-              q,
-              session.answers[buildQuestionKey(pid, q.number)],
-              wrongMap[buildQuestionKey(pid, q.number)],
-            ),
-          for (final item in filteredSubj)
-            _buildSubjectiveReviewCard(
-              context,
-              controller,
-              slice,
-              item,
-              session.answers[buildQuestionKey(pid, item.number)],
-            ),
-        ],
+            for (final q in filteredObj)
+              KeyedSubtree(
+                key: _keyForQuestion(buildQuestionKey(pid, q.number)),
+                child: _buildObjectiveReviewCard(
+                  context,
+                  controller,
+                  slice,
+                  q,
+                  session.answers[buildQuestionKey(pid, q.number)],
+                  wrongMap[buildQuestionKey(pid, q.number)],
+                  isFocused:
+                      session.activeQuestionKey ==
+                      buildQuestionKey(pid, q.number),
+                ),
+              ),
+            for (final item in filteredSubj)
+              KeyedSubtree(
+                key: _keyForQuestion(buildQuestionKey(pid, item.number)),
+                child: _buildSubjectiveReviewCard(
+                  context,
+                  controller,
+                  slice,
+                  item,
+                  session.answers[buildQuestionKey(pid, item.number)],
+                  isFocused:
+                      session.activeQuestionKey ==
+                      buildQuestionKey(pid, item.number),
+                ),
+              ),
+          ],
+        ),
       ),
     );
   }
@@ -436,8 +663,9 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
     SessionUnitSlice slice,
     ObjectiveQuestion q,
     AttemptAnswer? ans,
-    WrongBookEntry? wrongEntry,
-  ) {
+    WrongBookEntry? wrongEntry, {
+    required bool isFocused,
+  }) {
     final qKey = buildQuestionKey(slice.paper.paperId, q.number);
     final selected = ans?.answerText ?? '';
     final isCorrect = ans?.isCorrect ?? false;
@@ -445,16 +673,22 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         ? slice.unit.optionPool
         : q.options;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(
-          color: isCorrect ? AppColors.greenBorder : AppColors.dangerBorder,
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => controller.focusQuestion(qKey),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isFocused ? AppColors.panelTint : AppColors.panel,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isFocused
+                ? AppColors.accent
+                : (isCorrect ? AppColors.greenBorder : AppColors.dangerBorder),
+            width: isFocused ? 1.8 : 1.0,
+          ),
         ),
-      ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -577,6 +811,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -613,20 +848,27 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
     PracticeController controller,
     SessionUnitSlice slice,
     SubjectiveItem item,
-    AttemptAnswer? ans,
-  ) {
+    AttemptAnswer? ans, {
+    required bool isFocused,
+  }) {
     final qKey = buildQuestionKey(slice.paper.paperId, item.number);
     final userText = ans?.answerText ?? '';
     final score = ans?.awardedScore ?? 0.0;
 
-    return Container(
-      margin: const EdgeInsets.only(bottom: 14),
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
+    return GestureDetector(
+      behavior: HitTestBehavior.translucent,
+      onTap: () => controller.focusQuestion(qKey),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 14),
+        padding: const EdgeInsets.all(14),
+        decoration: BoxDecoration(
+          color: isFocused ? AppColors.panelTint : AppColors.panel,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: isFocused ? AppColors.accent : AppColors.cardBorder,
+            width: isFocused ? 1.8 : 1.0,
+          ),
+        ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
@@ -721,6 +963,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
           ),
         ],
       ),
+      ),
     );
   }
 
@@ -758,5 +1001,47 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         ),
       );
     }
+  }
+}
+
+class _ReviewFontSizeButton extends StatelessWidget {
+  const _ReviewFontSizeButton({
+    required this.fontSize,
+    required this.onChanged,
+  });
+
+  final double fontSize;
+  final ValueChanged<double> onChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final next = fontSize < 15.0
+        ? 15.5
+        : fontSize < 16.5
+        ? 17.0
+        : 14.0;
+    final label = fontSize < 15.0
+        ? 'A-'
+        : fontSize < 16.5
+        ? 'A'
+        : 'A+';
+    return Tooltip(
+      message: '切换文章字号（当前 ${fontSize.toStringAsFixed(1)}）',
+      child: OutlinedButton(
+        key: const ValueKey('practice-review-font-size'),
+        onPressed: () => onChanged(next),
+        style: OutlinedButton.styleFrom(
+          foregroundColor: AppColors.inkSoft,
+          side: BorderSide(color: AppColors.border),
+          minimumSize: const Size(0, 30),
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          textStyle: const TextStyle(
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+        child: Text('字号 $label'),
+      ),
+    );
   }
 }

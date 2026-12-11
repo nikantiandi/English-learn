@@ -5,6 +5,7 @@ import 'package:bilisub_studio/practice/data/kaoyan_asset_repository.dart';
 import 'package:bilisub_studio/practice/data/practice_repository.dart';
 import 'package:bilisub_studio/practice/domain/clock.dart';
 import 'package:bilisub_studio/practice/domain/models.dart';
+import 'package:bilisub_studio/practice/presentation/practice_review_view.dart';
 import 'package:bilisub_studio/practice/presentation/practice_view.dart';
 import 'package:bilisub_studio/practice/presentation/widgets/practice_passage_pane.dart';
 import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
@@ -511,6 +512,114 @@ void main() {
       controller.activeSession!.answers['english1_partb:41']?.isFlagged,
       isTrue,
     );
+  });
+
+  test('buildPracticeReadingContent 正确导出排序、小标题、完形与七选五正文', () {
+    const ordering = PracticeUnit(
+      unitId: 'part_b',
+      sectionKind: SectionKind.partB,
+      partBSubtype: PartBSubtype.paragraphOrdering,
+      title: 'Part B',
+      directions: 'Order paragraphs.',
+      paragraphs: ['已固定基准段落：A、E'],
+      optionPool: [
+        OptionItem(label: 'A', text: 'First English paragraph.'),
+        OptionItem(label: 'B', text: 'Second English paragraph.'),
+      ],
+    );
+    final orderingText = buildPracticeReadingContent(ordering);
+    expect(orderingText, contains('[A] First English paragraph.'));
+    expect(orderingText, contains('[B] Second English paragraph.'));
+    expect(orderingText, isNot(contains('已固定基准段落')));
+
+    const headings = PracticeUnit(
+      unitId: 'part_b',
+      sectionKind: SectionKind.partB,
+      partBSubtype: PartBSubtype.headingMatching,
+      title: 'Part B',
+      directions: 'Match headings.',
+      paragraphs: ['Short intro paragraph.'],
+      optionPool: [OptionItem(label: 'A', text: 'Focus on sleep')],
+      questions: [
+        ObjectiveQuestion(
+          number: 41,
+          stem: 'Main body paragraph for section 41.',
+          options: [],
+          correctOption: 'A',
+          points: 2.0,
+        ),
+      ],
+    );
+    final headingText = buildPracticeReadingContent(headings);
+    expect(headingText, contains('Short intro paragraph.'));
+    expect(headingText, contains('### 41. Focus on sleep'));
+    expect(headingText, contains('Main body paragraph for section 41.'));
+
+    const cloze = PracticeUnit(
+      unitId: 'cloze',
+      sectionKind: SectionKind.cloze,
+      title: 'Use of English',
+      directions: 'Fill blanks.',
+      paragraphs: ['This is a [[1]] example.'],
+      questions: [
+        ObjectiveQuestion(
+          number: 1,
+          stem: '',
+          options: [
+            OptionItem(label: 'A', text: 'clear'),
+            OptionItem(label: 'B', text: 'dark'),
+          ],
+          correctOption: 'A',
+          points: 0.5,
+        ),
+      ],
+    );
+    expect(buildPracticeReadingContent(cloze), 'This is a clear example.');
+  });
+
+  testWidgets('复盘页支持打开已判分答题卡并调节文章字号', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final db = PracticeDatabase(NativeDatabase.memory());
+    final controller = PracticeController(
+      db: db,
+      repository: PracticeRepository(db),
+      assets: _TestAssets(),
+      aiService: _TestAi(),
+      pdfLauncher: _TestPdf(),
+      clock: FixedPracticeClock(DateTime.utc(2026, 12, 1, 10, 0)),
+    );
+    addTearDown(controller.dispose);
+    await controller.init();
+    await controller.startFullPaper('english1_2026', timerMode: TimerMode.none);
+    await controller.selectObjectiveOption('english1_2026:1', 'cloze', 'A');
+    await controller.submitActiveAttempt();
+
+    await tester.pumpWidget(wrap(controller));
+    await tester.pumpAndSettle();
+
+    // 复盘页顶栏应有字号调节与答题卡按钮
+    final fontBtn = find.byKey(const ValueKey('practice-review-font-size'));
+    expect(fontBtn, findsOneWidget);
+    expect(controller.settings.readingFontSize, 15.5);
+    await tester.tap(fontBtn);
+    await tester.pumpAndSettle();
+    expect(controller.settings.readingFontSize, 17.0);
+
+    final sheetBtn = find.byKey(const ValueKey('practice-review-answer-sheet'));
+    expect(sheetBtn, findsOneWidget);
+    await tester.tap(sheetBtn);
+    await tester.pumpAndSettle();
+    expect(find.textContaining('答题卡'), findsWidgets);
+    expect(find.text('21'), findsOneWidget);
+
+    await tester.tap(
+      find.ancestor(of: find.text('21'), matching: find.byType(InkWell)),
+    );
+    await tester.pumpAndSettle();
+    expect(controller.activeSession!.activeQuestionKey, 'english1_2026:21');
+    expect(controller.activeSession!.currentSlice.unit.unitId, 'reading_1');
   });
 }
 

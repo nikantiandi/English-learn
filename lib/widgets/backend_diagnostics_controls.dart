@@ -160,12 +160,12 @@ class _BackendDiagnosticsControlsState
             SoftActionButton(
               icon: Icons.refresh,
               label: '重新检查',
-              onTap: _loading ? () {} : _check,
+              onTap: _loading ? null : _check,
             ),
             SoftActionButton(
               icon: Icons.folder_open,
               label: '选择后端目录',
-              onTap: _loading ? () {} : _selectDirectory,
+              onTap: _loading ? null : _selectDirectory,
             ),
             SoftActionButton(
               icon: Icons.open_in_new,

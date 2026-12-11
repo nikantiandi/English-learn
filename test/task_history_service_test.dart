@@ -1,6 +1,8 @@
 import 'dart:io';
 
+import 'package:bilisub_studio/config.dart';
 import 'package:bilisub_studio/services/task_history_service.dart';
+import 'package:bilisub_studio/state/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
@@ -37,5 +39,41 @@ void main() {
     expect(loaded.first.clipEndSeconds, 20);
     expect(loaded.first.error, 'network');
     expect(File(p.join(dir.path, 'task_history.json')).existsSync(), isTrue);
+  });
+
+  test('AppState.init 将遗留的 running 任务历史修正为 stopped 并持久化', () async {
+    final dir = await Directory.systemTemp.createTemp('task_history_reconcile_');
+    addTearDown(() => dir.delete(recursive: true));
+    final service = TaskHistoryService(baseDir: dir.path);
+    await service.save([
+      TaskHistoryEntry(
+        id: 'stale-1',
+        title: 'Interrupted task',
+        source: 'https://example.com/interrupted',
+        status: TaskPhase.running.name,
+        startedAt: DateTime(2026, 12, 1, 12),
+      ),
+    ]);
+
+    final state = AppState(
+      AppConfig(
+        bilisubRoot: dir.path,
+        outputDir: p.join(dir.path, 'output'),
+        whisperModel: 'tiny',
+        chatModel: 'test',
+      ),
+      taskHistoryService: service,
+    );
+    addTearDown(state.dispose);
+
+    await state.init();
+    await state.flushPendingUserDataSaves();
+
+    expect(state.taskHistory, hasLength(1));
+    expect(state.taskHistory.first.status, TaskPhase.stopped.name);
+    expect(state.taskHistory.first.finishedAt, isNotNull);
+
+    final reloaded = await service.load();
+    expect(reloaded.first.status, TaskPhase.stopped.name);
   });
 }

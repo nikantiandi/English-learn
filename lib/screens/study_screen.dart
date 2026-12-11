@@ -1014,6 +1014,17 @@ class _StudyScreenState extends State<StudyScreen> {
       return;
     }
 
+    if (_onlyStarred && _starred.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('当前暂无收藏的难句，请先关闭「仅看难句」或收藏句子'),
+          duration: Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+
     final sentences = _sentences;
     _holdActiveIndex = null;
     _pendingJumpTarget = null;
@@ -1108,6 +1119,8 @@ class _StudyScreenState extends State<StudyScreen> {
   }
 
   void _seekTo(Duration target, {bool keepPauseState = true}) {
+    final player = _player;
+    if (_switchingEpisode || !_ready.value || player == null) return;
     if (_loopIndex != null) {
       setState(() => _loopIndex = null);
     }
@@ -1142,7 +1155,7 @@ class _StudyScreenState extends State<StudyScreen> {
     }
 
     _armPendingSeek(resolved, sentenceEnd: sentenceEnd);
-    _player?.seek(resolved);
+    player.seek(resolved);
     unawaited(_flushProgress());
   }
 
@@ -1271,12 +1284,29 @@ class _StudyScreenState extends State<StudyScreen> {
     if (_switchingEpisode) return;
     final sentences = _sentences;
     if (sentences == null || index < 0 || index >= sentences.length) return;
+    var removed = false;
     setState(() {
       if (!_starred.add(index)) {
         _starred.remove(index);
+        removed = true;
       }
       _invalidateIndexCaches();
+      if (removed && _onlyStarred && _loopIndex == index) {
+        _loopIndex = null;
+      }
     });
+    if (removed && _onlyStarred && _starred.isEmpty) {
+      _stopAfterIndex = null;
+      _stopAfterArmed = false;
+      _stopAfterStartedAt = null;
+      _pendingJumpTarget = null;
+      _pausedAtSentenceEnd = false;
+      _clearPendingSeek();
+      if (_playing.value) {
+        _holdActiveIndex = _active.value;
+        _player?.pause();
+      }
+    }
     _progressDirty = true;
     unawaited(_flushProgress(force: true));
   }

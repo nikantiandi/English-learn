@@ -32,6 +32,7 @@ class _ProfileViewState extends State<ProfileView> {
 
   Future<void> _exportBackup() async {
     if (_backingUp || _restoring) return;
+    final app = context.read<AppState>();
     final reading = context.read<ReadingController?>();
     final practice = context.read<PracticeController?>();
     final now = DateTime.now();
@@ -47,6 +48,7 @@ class _ProfileViewState extends State<ProfileView> {
 
     setState(() => _backingUp = true);
     try {
+      await app.flushPendingUserDataSaves();
       final bytes = await _backupService.createBackupBytes(
         exportReading: reading?.exportAllData,
         exportPractice: practice?.exportAllData,

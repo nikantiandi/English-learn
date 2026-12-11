@@ -77,9 +77,6 @@ class BackendService {
         BackendIssue('配置文件缺失', '未找到配置文件：${config.configFile}。'),
       );
     }
-    if (!outputExists) {
-      issues.add(const BackendIssue('输出目录不存在', '首次生成时会尝试创建，也可手动创建。'));
-    }
 
     String? pythonVersion;
     var pythonHealthy = !pythonExists;

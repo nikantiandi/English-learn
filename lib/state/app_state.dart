@@ -323,8 +323,29 @@ class AppState extends ChangeNotifier {
   }
 
   Future<void> _loadTaskHistory({bool notify = true}) async {
+    var reconciled = false;
     try {
-      taskHistory = await _taskHistoryService.load();
+      final loaded = await _taskHistoryService.load();
+      taskHistory = List<TaskHistoryEntry>.unmodifiable([
+        for (final entry in loaded)
+          if (entry.status == TaskPhase.running.name &&
+              entry.id != _activeTaskHistoryId)
+            () {
+              reconciled = true;
+              return entry.copyWith(
+                status: TaskPhase.stopped.name,
+                finishedAt: entry.finishedAt ?? entry.startedAt,
+                error: (entry.error == null || entry.error!.isEmpty)
+                    ? '应用退出时任务中断'
+                    : entry.error,
+              );
+            }()
+          else
+            entry,
+      ]);
+      if (reconciled) {
+        unawaited(_persistTaskHistory());
+      }
     } catch (_) {
       taskHistory = const [];
     } finally {

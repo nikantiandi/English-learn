@@ -81,6 +81,30 @@ void main() {
     expect(result.issues.map((issue) => issue.title), contains('Python 无法启动'));
   });
 
+  test('does not report missing outputDir as an error issue on fresh install', () async {
+    final root = p.join(directory.path, 'BiliSubFresh');
+    final python = File(p.join(root, '.venv', 'Scripts', 'python.exe'));
+    await python.parent.create(recursive: true);
+    await python.writeAsString('fake');
+    await File(p.join(root, 'main.py')).writeAsString('# fake');
+    await File(p.join(root, 'config.json')).writeAsString('{}');
+
+    final config = AppConfig(
+      bilisubRoot: root,
+      outputDir: p.join(root, 'output'),
+      whisperModel: 'tiny',
+      chatModel: 'test',
+    );
+    final service = BackendService(
+      processRunner: (_, _) async => ProcessResult(1, 0, 'Python 3.12.0', ''),
+    );
+
+    final result = await service.check(config);
+    expect(result.ready, isTrue);
+    expect(result.outputExists, isFalse);
+    expect(result.issues, isEmpty);
+  });
+
   test('saves the backend pointer atomically', () async {
     final root = p.join(directory.path, 'BiliSub');
     await Directory(root).create();

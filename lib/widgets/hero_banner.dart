@@ -220,12 +220,12 @@ Greeting greetingOf(DayPhase phase, DateTime date) {
 int checkInStreak(Set<DateTime> days, DateTime now) {
   var cursor = DateTime(now.year, now.month, now.day);
   if (!days.contains(cursor)) {
-    cursor = cursor.subtract(const Duration(days: 1));
+    cursor = DateTime(cursor.year, cursor.month, cursor.day - 1);
   }
   var streak = 0;
   while (days.contains(cursor)) {
     streak += 1;
-    cursor = cursor.subtract(const Duration(days: 1));
+    cursor = DateTime(cursor.year, cursor.month, cursor.day - 1);
   }
   return streak;
 }

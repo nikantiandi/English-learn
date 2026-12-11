@@ -1027,10 +1027,15 @@
       "title": "Part B",
       "directions": "The following paragraphs are given in a wrong order. For Questions 41-45, you are required to reorganize these paragraphs into a coherent article by choosing from the list A-G to filling them into the numbered box. Paragraphs B and D have been correctly placed. Mark your answers on ANSWER SHEET. (10 points)",
       "paragraphs": [
-        "已固定基准段落：B、D（请按顺序将其余段落填入 41–45 空位）"
+        "已固定基准段落：D、B（请按顺序将其余段落填入 41–45 空位）"
       ],
       "partBSubtype": "paragraphOrdering",
       "sequenceSlots": [
+        {
+          "isFixed": true,
+          "fixedLabel": "D",
+          "questionNumber": null
+        },
         {
           "isFixed": false,
           "fixedLabel": null,
@@ -1050,6 +1055,11 @@
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 44
+        },
+        {
+          "isFixed": true,
+          "fixedLabel": "B",
+          "questionNumber": null
         },
         {
           "isFixed": false,
@@ -1084,7 +1094,7 @@
         },
         {
           "label": "G",
-          "text": "After Pickwick, Dickens plunged into a bleaker world. In Oliver Twist, he traces an orphan’s progress from the workhouse to the criminal slums of London. Nicholas Nickleby, his next novel, combines the darkness of Oliver Twist with the sunlight of Pickwick. The popularity of these novels consolidated Dickens’ as a nationally and internationally celebrated man of letters. D →41. →42. →43. →44. →B →45."
+          "text": "After Pickwick, Dickens plunged into a bleaker world. In Oliver Twist, he traces an orphan’s progress from the workhouse to the criminal slums of London. Nicholas Nickleby, his next novel, combines the darkness of Oliver Twist with the sunlight of Pickwick. The popularity of these novels consolidated Dickens’ as a nationally and internationally celebrated man of letters."
         }
       ],
       "questions": [

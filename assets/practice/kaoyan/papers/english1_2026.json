@@ -1029,10 +1029,15 @@
       "title": "Part B",
       "directions": "The following paragraphs are given in a wrong order. For questions 41-45, you are required to reorganize these paragraphs into a coherent text by choosing from the list A-H and filling them into the numbered boxes. Paragraphs F, H, and C have been correctly placed. Mark your answers on the ANSWER SHEET. (10 points)",
       "paragraphs": [
-        "已固定基准段落：C、F（请按顺序将其余段落填入 41–45 空位）"
+        "已固定基准段落：F、H、C（请按顺序将其余段落填入 41–45 空位）"
       ],
       "partBSubtype": "paragraphOrdering",
       "sequenceSlots": [
+        {
+          "isFixed": true,
+          "fixedLabel": "F",
+          "questionNumber": null
+        },
         {
           "isFixed": false,
           "fixedLabel": null,
@@ -1044,9 +1049,19 @@
           "questionNumber": 42
         },
         {
+          "isFixed": true,
+          "fixedLabel": "H",
+          "questionNumber": null
+        },
+        {
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 43
+        },
+        {
+          "isFixed": true,
+          "fixedLabel": "C",
+          "questionNumber": null
         },
         {
           "isFixed": false,
@@ -1086,7 +1101,11 @@
         },
         {
           "label": "G",
-          "text": "Reading has also been found to make us more helpful, to reduce bias, and even to increase longevity — something we will enjoy all the more if we have a good book in our hands. (And yes, all these benefits are more closely associated with physical books than digital ones.) H. Read fiction. Any fiction. Free yourself from algorithms and choose — anything. You don’t need technology for an immersive experience — just surrender to narratives across time and place. Modern (Sebastian Barry or Olga Tokarczuk), classic (Virginia Woolf or James Baldwin) or genre (Stephen King, Margaret Atwood, Georges Simenon) — it doesn’t matter. Fiction invites you to loiter unseen in the lives of others. We are living through a golden age of translation too, so you can go anywhere in time or place. F →41. →42. →H →43. →C →44. →45."
+          "text": "Reading has also been found to make us more helpful, to reduce bias, and even to increase longevity — something we will enjoy all the more if we have a good book in our hands. (And yes, all these benefits are more closely associated with physical books than digital ones.)"
+        },
+        {
+          "label": "H",
+          "text": "Read fiction. Any fiction. Free yourself from algorithms and choose — anything. You don’t need technology for an immersive experience — just surrender to narratives across time and place. Modern (Sebastian Barry or Olga Tokarczuk), classic (Virginia Woolf or James Baldwin) or genre (Stephen King, Margaret Atwood, Georges Simenon) — it doesn’t matter. Fiction invites you to loiter unseen in the lives of others. We are living through a golden age of translation too, so you can go anywhere in time or place."
         }
       ],
       "questions": [

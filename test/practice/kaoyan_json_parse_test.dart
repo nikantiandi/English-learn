@@ -64,6 +64,75 @@ void main() {
             [41, 42, 43, 44, 45],
             reason: '${paper.paperId} gapFilling blanks must be unique 41..45 in order',
           );
+        } else if (unit.sectionKind == SectionKind.partB &&
+            unit.partBSubtype == PartBSubtype.paragraphOrdering) {
+          final fixedSlots = unit.sequenceSlots
+              .where((s) => s.isFixed)
+              .map((s) => (s.fixedLabel ?? '').trim().toUpperCase())
+              .toList();
+          final questionSlots = unit.sequenceSlots
+              .where((s) => !s.isFixed)
+              .map((s) => s.questionNumber)
+              .toList();
+          final poolLabels = unit.optionPool
+              .map((o) => o.label.trim().toUpperCase())
+              .toSet();
+          expect(
+            fixedSlots,
+            isNotEmpty,
+            reason: '${paper.paperId} ordering must include fixed anchor slots',
+          );
+          expect(
+            questionSlots,
+            [41, 42, 43, 44, 45],
+            reason: '${paper.paperId} ordering question slots must be 41..45',
+          );
+          for (final label in fixedSlots) {
+            expect(
+              poolLabels,
+              contains(label),
+              reason: '${paper.paperId} fixed label $label missing from optionPool',
+            );
+          }
+          if (unit.directions.contains('A-H')) {
+            expect(
+              poolLabels,
+              contains('H'),
+              reason: '${paper.paperId} A-H ordering must include option H',
+            );
+          }
+          for (final opt in unit.optionPool) {
+            expect(
+              opt.text,
+              isNot(contains('→')),
+              reason: '${paper.paperId} [${opt.label}] must not contain raw arrow sequence',
+            );
+            expect(
+              opt.text,
+              isNot(contains('--- A ---')),
+              reason: '${paper.paperId} [${opt.label}] must not contain raw dash sequence',
+            );
+            expect(
+              opt.text,
+              isNot(matches(RegExp(r'[.!?]["”’)]?\s+H\.\s+[A-Z][a-z]'))),
+              reason: '${paper.paperId} [${opt.label}] must not merge paragraph H',
+            );
+          }
+        } else if (unit.sectionKind == SectionKind.translation &&
+            paper.examType == ExamType.english1) {
+          final fullText = unit.paragraphs.join('\n');
+          for (final item in unit.subjectiveItems) {
+            expect(
+              fullText,
+              contains('(${item.number})'),
+              reason: '${paper.paperId} translation missing (${item.number}) marker',
+            );
+            expect(
+              item.promptText,
+              isNot(startsWith('请对照左侧原文')),
+              reason: '${paper.paperId} translation Q${item.number} missing English prompt',
+            );
+          }
         }
         for (final item in unit.subjectiveItems) {
           if (item.imageAssetPath != null) {

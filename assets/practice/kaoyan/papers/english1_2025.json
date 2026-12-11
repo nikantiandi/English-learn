@@ -1028,7 +1028,7 @@
       "title": "Part B",
       "directions": "The following paragraphs are given in a wrong order. For questions 41-45, you are required to reorganize these paragraphs into a coherent text by choosing from the list A-H and filling them into the numbered boxes. Paragraphs A, C, and H have been correctly placed. Mark your answers on the ANSWER SHEET. (10 points)",
       "paragraphs": [
-        "已固定基准段落：A、C（请按顺序将其余段落填入 41–45 空位）"
+        "已固定基准段落：C、H、A（请按顺序将其余段落填入 41–45 空位）"
       ],
       "partBSubtype": "paragraphOrdering",
       "sequenceSlots": [
@@ -1043,14 +1043,29 @@
           "questionNumber": 42
         },
         {
+          "isFixed": true,
+          "fixedLabel": "C",
+          "questionNumber": null
+        },
+        {
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 43
         },
         {
+          "isFixed": true,
+          "fixedLabel": "H",
+          "questionNumber": null
+        },
+        {
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 44
+        },
+        {
+          "isFixed": true,
+          "fixedLabel": "A",
+          "questionNumber": null
         },
         {
           "isFixed": false,
@@ -1085,7 +1100,11 @@
         },
         {
           "label": "G",
-          "text": "A children’s author and poet who had become a keen amateur photographer, Peters watched the butterflies and idly wondered if he could capture them in flight. It swiftly became an obsession as he recovered from a successful operation to remove the cancer. In recent summers, he has travelled the length and breadth of Britain to photograph all 58 native species of butterfly. Now the fruits of those summers have been published in a beautiful new book. H. A butterfly takes off so quickly it is still impossible to react quickly enough to capture that take-off but if he half-presses the shutter, the camera saves the 70 previous frames before the moment he actually takes the picture. “It’s time travel, so I don’t miss the moment of take-off,” he says. After he’s captured the butterfly taking off, he layers 10 to 15 frames together in Photoshop."
+          "text": "A children’s author and poet who had become a keen amateur photographer, Peters watched the butterflies and idly wondered if he could capture them in flight. It swiftly became an obsession as he recovered from a successful operation to remove the cancer. In recent summers, he has travelled the length and breadth of Britain to photograph all 58 native species of butterfly. Now the fruits of those summers have been published in a beautiful new book."
+        },
+        {
+          "label": "H",
+          "text": "A butterfly takes off so quickly it is still impossible to react quickly enough to capture that take-off but if he half-presses the shutter, the camera saves the 70 previous frames before the moment he actually takes the picture. “It’s time travel, so I don’t miss the moment of take-off,” he says. After he’s captured the butterfly taking off, he layers 10 to 15 frames together in Photoshop."
         }
       ],
       "questions": [

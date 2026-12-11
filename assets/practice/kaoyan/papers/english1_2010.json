@@ -1027,7 +1027,7 @@
       "title": "Part B",
       "directions": "For Questions 41-45, choose the most suitable paragraphs from the list A-G and fill them into the numbered boxes to form a coherent text. Paragraph E has been correctly placed. There is one paragraph which does not fit in with the text. Mark your answers on ANSWER SHEET1. (10 points)",
       "paragraphs": [
-        "已固定基准段落：C、E（请按顺序将其余段落填入 41–45 空位）"
+        "已固定基准段落：E（另有一段为多余干扰项，请将其余 5 段按顺序填入 41–45 空位）"
       ],
       "partBSubtype": "paragraphOrdering",
       "sequenceSlots": [
@@ -1050,6 +1050,11 @@
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 44
+        },
+        {
+          "isFixed": true,
+          "fixedLabel": "E",
+          "questionNumber": null
         },
         {
           "isFixed": false,
@@ -1084,7 +1089,7 @@
         },
         {
           "label": "G",
-          "text": "However, none of these requirements should deter large retailers (and even some large good producers and existing wholesalers) from trying their hand, for those that master the intricacies of wholesaling in Europe stand to reap considerable gains. 41→42→43→44→E→45"
+          "text": "However, none of these requirements should deter large retailers (and even some large good producers and existing wholesalers) from trying their hand, for those that master the intricacies of wholesaling in Europe stand to reap considerable gains."
         }
       ],
       "questions": [

@@ -473,6 +473,11 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   }
 
   Widget _buildOrderingPane(PracticeUnit unit, String paperId) {
+    final fixedLabels = {
+      for (final slot in unit.sequenceSlots)
+        if (slot.isFixed && (slot.fixedLabel ?? '').trim().isNotEmpty)
+          slot.fixedLabel!.trim().toUpperCase(),
+    };
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -507,13 +512,38 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
-                  '[${opt.label}]',
-                  style: TextStyle(
-                    fontSize: 13,
-                    fontWeight: FontWeight.w700,
-                    color: AppColors.greenDeep,
-                  ),
+                Row(
+                  children: [
+                    Text(
+                      '[${opt.label}]',
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w700,
+                        color: AppColors.greenDeep,
+                      ),
+                    ),
+                    if (fixedLabels.contains(opt.label.trim().toUpperCase())) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.navActive,
+                          borderRadius: BorderRadius.circular(4),
+                        ),
+                        child: Text(
+                          '已固定',
+                          style: TextStyle(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.inkSoft,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
                 const SizedBox(height: 6),
                 if (widget.lookupEnabled)
@@ -565,16 +595,35 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     }
     final qNum = slot.questionNumber ?? 0;
     final key = buildQuestionKey(paperId, qNum);
-    final selected = widget.answers[key]?.answerText ?? '';
+    final ans = widget.answers[key];
+    final selected = ans?.answerText ?? '';
+    final isActive = widget.activeQuestionKey == key;
+
+    Color bg = (isActive || selected.isNotEmpty)
+        ? AppColors.greenSoft
+        : AppColors.panel;
+    Color fg = (isActive || selected.isNotEmpty)
+        ? AppColors.greenDeep
+        : AppColors.muted;
+    Color border = (isActive || selected.isNotEmpty)
+        ? AppColors.green
+        : AppColors.border;
+    if (widget.isSubmitted && ans?.isCorrect != null) {
+      bg = ans!.isCorrect! ? AppColors.greenSoft : AppColors.dangerSoft;
+      fg = ans.isCorrect! ? AppColors.greenDeep : AppColors.danger;
+      border = ans.isCorrect! ? AppColors.green : AppColors.danger;
+    }
+
     return GestureDetector(
       onTap: () => widget.onTapBlank?.call(qNum),
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: selected.isNotEmpty ? AppColors.greenSoft : AppColors.panel,
+          color: bg,
           borderRadius: BorderRadius.circular(6),
           border: Border.all(
-            color: selected.isNotEmpty ? AppColors.green : AppColors.border,
+            color: border,
+            width: isActive ? 1.8 : 1.0,
           ),
         ),
         child: Text(
@@ -582,7 +631,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: selected.isNotEmpty ? AppColors.greenDeep : AppColors.muted,
+            color: fg,
           ),
         ),
       ),

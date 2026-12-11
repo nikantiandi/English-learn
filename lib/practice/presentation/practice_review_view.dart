@@ -36,10 +36,10 @@ String buildPracticeReadingContent(PracticeUnit unit) {
       unit.partBSubtype == PartBSubtype.paragraphOrdering &&
       unit.optionPool.isNotEmpty) {
     final ordered = <String>[];
-    final hasCompleteFixedSlots =
-        unit.sequenceSlots.length == unit.optionPool.length &&
+    final hasFixedSlots =
+        unit.sequenceSlots.isNotEmpty &&
         unit.sequenceSlots.any((slot) => slot.isFixed);
-    if (hasCompleteFixedSlots) {
+    if (hasFixedSlots) {
       final usedLabels = <String>{};
       for (final slot in unit.sequenceSlots) {
         final label = slot.isFixed
@@ -53,7 +53,7 @@ String buildPracticeReadingContent(PracticeUnit unit) {
         }
       }
     }
-    if (ordered.isNotEmpty) {
+    if (ordered.length == unit.sequenceSlots.length && ordered.isNotEmpty) {
       return ordered.join('\n\n').trim();
     }
     return unit.optionPool
@@ -821,11 +821,19 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
     String qKey,
     String userOption,
   ) {
-    final contextParas =
-        slice.unit.sectionKind == SectionKind.partB &&
-            slice.unit.partBSubtype == PartBSubtype.paragraphOrdering
-        ? slice.unit.optionPool.map((o) => '[${o.label}] ${o.text}').toList()
-        : slice.unit.paragraphs;
+    final List<String> contextParas;
+    if (slice.unit.sectionKind == SectionKind.partB &&
+        slice.unit.partBSubtype == PartBSubtype.paragraphOrdering) {
+      final slotLine = slice.unit.sequenceSlots.isEmpty
+          ? null
+          : '【排序槽位】${slice.unit.sequenceSlots.map((s) => s.isFixed ? '固定[${s.fixedLabel ?? ''}]' : '(${s.questionNumber ?? ''})').join(' → ')}';
+      contextParas = [
+        ?slotLine,
+        ...slice.unit.optionPool.map((o) => '[${o.label}] ${o.text}'),
+      ];
+    } else {
+      contextParas = slice.unit.paragraphs;
+    }
     final options = slice.unit.sectionKind == SectionKind.partB
         ? slice.unit.optionPool
         : q.options;

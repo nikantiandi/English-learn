@@ -1028,7 +1028,7 @@
       "title": "Part B",
       "directions": "The following paragraphs are given in a wrong order. For Questions 41-45, you are required to reorganize these paragraphs into a coherent text by choosing from the list A-H and filling them into the numbered boxes. Paragraphs A, E and H have been correctly placed. Mark your answers on the ANSWER SHEET. (10 points)",
       "paragraphs": [
-        "已固定基准段落：A、E（请按顺序将其余段落填入 41–45 空位）"
+        "已固定基准段落：A、E、H（请按顺序将其余段落填入 41–45 空位）"
       ],
       "partBSubtype": "paragraphOrdering",
       "sequenceSlots": [
@@ -1038,14 +1038,29 @@
           "questionNumber": 41
         },
         {
+          "isFixed": true,
+          "fixedLabel": "A",
+          "questionNumber": null
+        },
+        {
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 42
         },
         {
+          "isFixed": true,
+          "fixedLabel": "E",
+          "questionNumber": null
+        },
+        {
           "isFixed": false,
           "fixedLabel": null,
           "questionNumber": 43
+        },
+        {
+          "isFixed": true,
+          "fixedLabel": "H",
+          "questionNumber": null
         },
         {
           "isFixed": false,
@@ -1085,7 +1100,11 @@
         },
         {
           "label": "G",
-          "text": "The bill proved largely popular and sailed through Congress with large majorities in favor. In quick succession, the Senate and House passed legislation protecting Yellowstone in early 1872. That March, President Ulysses S. Grant signed an act into law that established Yellowstone as the world’s first national park. While some locals opposed to the designation, the decision was largely accepted — and Jackson’s photos played a key role in the fight to protect the area. “I don’t believe that the legal protection would have happened in the timeframe that it did without those images,” says Heather Hansen, journalist and author of Prophets and Moguls, Rangers and Rogues, Bison and Bears:100 Years of the National Park Service. H. Perhaps most importantly, the images provided documentary evidence of the park’s sights that later made its way to government officials. Weeks after completing the expedition, Hayden collected his team’s observations into an extensive report aimed at convincing senators and representatives, along with colleagues at government agencies like the Department of the Interior, that Yellowstone ought to be preserved. 41 → A → 42 → E → 43 → H → 44 →"
+          "text": "The bill proved largely popular and sailed through Congress with large majorities in favor. In quick succession, the Senate and House passed legislation protecting Yellowstone in early 1872. That March, President Ulysses S. Grant signed an act into law that established Yellowstone as the world’s first national park. While some locals opposed to the designation, the decision was largely accepted — and Jackson’s photos played a key role in the fight to protect the area. “I don’t believe that the legal protection would have happened in the timeframe that it did without those images,” says Heather Hansen, journalist and author of Prophets and Moguls, Rangers and Rogues, Bison and Bears:100 Years of the National Park Service."
+        },
+        {
+          "label": "H",
+          "text": "Perhaps most importantly, the images provided documentary evidence of the park’s sights that later made its way to government officials. Weeks after completing the expedition, Hayden collected his team’s observations into an extensive report aimed at convincing senators and representatives, along with colleagues at government agencies like the Department of the Interior, that Yellowstone ought to be preserved."
         }
       ],
       "questions": [

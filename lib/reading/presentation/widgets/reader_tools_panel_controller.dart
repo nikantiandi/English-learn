@@ -71,9 +71,9 @@ class ReaderToolsPanelController extends ChangeNotifier {
   Future<void> onResizeEnd(DragEndDetails details) async {
     final width = _dragWidth;
     _dragWidth = null;
-    notifyListeners();
     if (width == null) return;
     _width = width;
+    notifyListeners();
     await persistWidth(width);
   }
 }

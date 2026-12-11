@@ -169,4 +169,25 @@ void main() {
     );
     expect(service.calls.single.text, 'Heading First bold item with code.');
   });
+
+  test('首句点击上一句保持朗读会话并重播，首段无朗读文本时自动跳到下一可朗读段', () async {
+    await controller.playFrom(0, 0);
+    await controller.previousSentence();
+    expect(controller.hasActiveSession, isTrue);
+    expect(controller.isPlaying, isTrue);
+    expect(controller.currentParagraphIndex, 0);
+    expect(controller.currentSentenceIndex, 0);
+    expect(service.calls, hasLength(2));
+
+    final skippingController = ReadingTtsController(
+      paragraphs: const ['** **', 'Actual spoken sentence.'],
+      service: service,
+    );
+    addTearDown(skippingController.dispose);
+
+    await skippingController.playFrom(0, 0);
+    expect(skippingController.isPlaying, isTrue);
+    expect(skippingController.currentParagraphIndex, 1);
+    expect(skippingController.currentSentenceText, 'Actual spoken sentence.');
+  });
 }

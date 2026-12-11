@@ -4,6 +4,7 @@ import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
+import 'package:html/dom.dart' as html_dom;
 import 'package:html/parser.dart' as html;
 import 'package:path/path.dart' as p;
 import 'package:xml/xml.dart';
@@ -50,6 +51,40 @@ class DocumentImportService {
       Isolate.run(() => parseEpub(bytes));
 
   static const int _maxEpubExtractedBytes = 32 * 1024 * 1024;
+
+  static String decodeTextBytes(List<int> bytes) {
+    if (bytes.isEmpty) return '';
+    if (bytes.length >= 3 &&
+        bytes[0] == 0xEF &&
+        bytes[1] == 0xBB &&
+        bytes[2] == 0xBF) {
+      return utf8.decode(bytes.sublist(3), allowMalformed: true);
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xFF && bytes[1] == 0xFE) {
+      final units = <int>[
+        for (var i = 2; i + 1 < bytes.length; i += 2)
+          bytes[i] | (bytes[i + 1] << 8),
+      ];
+      return String.fromCharCodes(units);
+    }
+    if (bytes.length >= 2 && bytes[0] == 0xFE && bytes[1] == 0xFF) {
+      final units = <int>[
+        for (var i = 2; i + 1 < bytes.length; i += 2)
+          (bytes[i] << 8) | bytes[i + 1],
+      ];
+      return String.fromCharCodes(units);
+    }
+    try {
+      return utf8.decode(bytes);
+    } on FormatException {
+      final lenient = utf8.decode(bytes, allowMalformed: true);
+      final hasValidMultibyte = lenient.runes.any(
+        (rune) => rune >= 0x80 && rune != 0xFFFD,
+      );
+      if (hasValidMultibyte) return lenient;
+      return latin1.decode(bytes);
+    }
+  }
 
   static ExtractedDocument parseEpub(List<int> bytes) {
     final Archive archive;
@@ -158,9 +193,15 @@ class DocumentImportService {
       for (final element in body.querySelectorAll(
         'h1, h2, h3, h4, p, blockquote, li',
       )) {
-        final text = _cleanText(element.text);
-        if (text.length < 2) continue;
         final tag = element.localName ?? '';
+        final hasNestedBlocks =
+            (tag == 'blockquote' || tag == 'li') &&
+            element.querySelector('h1, h2, h3, h4, p, blockquote, li') != null;
+        final rawText = hasNestedBlocks
+            ? _directInlineText(element)
+            : element.text;
+        final text = _cleanText(rawText);
+        if (text.length < 2) continue;
         if (tag.startsWith('h')) {
           final level = tag == 'h1'
               ? '#'
@@ -170,7 +211,8 @@ class DocumentImportService {
               ? '###'
               : '####';
           chapterBlocks.add('$level $text');
-        } else if (tag == 'blockquote') {
+        } else if (tag == 'blockquote' ||
+            _hasAncestorTag(element, 'blockquote', stopAt: body)) {
           chapterBlocks.add('> $text');
         } else {
           chapterBlocks.add(text);
@@ -201,6 +243,48 @@ class DocumentImportService {
     } catch (_) {
       return cleaned;
     }
+  }
+
+  static const _nestedBlockTags = {
+    'h1',
+    'h2',
+    'h3',
+    'h4',
+    'p',
+    'blockquote',
+    'li',
+    'ul',
+    'ol',
+  };
+
+  static bool _hasAncestorTag(
+    html_dom.Element element,
+    String tagName, {
+    required html_dom.Element stopAt,
+  }) {
+    var current = element.parent;
+    while (current != null && current != stopAt) {
+      if (current.localName == tagName) return true;
+      current = current.parent;
+    }
+    return false;
+  }
+
+  static String _directInlineText(html_dom.Element element) {
+    final buffer = StringBuffer();
+    for (final node in element.nodes) {
+      if (node is html_dom.Element) {
+        final tag = node.localName;
+        if (tag != null && _nestedBlockTags.contains(tag)) continue;
+        if (node.querySelector('h1, h2, h3, h4, p, blockquote, li') != null) {
+          continue;
+        }
+        buffer.write(node.text);
+      } else {
+        buffer.write(node.text ?? '');
+      }
+    }
+    return buffer.toString();
   }
 
   Future<ExtractedDocument> extractPdf(List<int> bytes) async {

@@ -328,12 +328,17 @@ class ArticleFetchService {
     }
     _pruneNoiseContainers(root);
     final blocks = <String>[];
-    for (final element in root.querySelectorAll(
-      'h2, h3, h4, p, blockquote, li',
-    )) {
-      final text = _cleanText(element.text);
-      if (text.length < 2 || _isNoiseBlock(element, text)) continue;
+    const blockSelector = 'h2, h3, h4, p, blockquote, li';
+    for (final element in root.querySelectorAll(blockSelector)) {
       final tag = element.localName;
+      final hasNestedBlocks =
+          (tag == 'blockquote' || tag == 'li') &&
+          element.querySelector('h1, h2, h3, h4, p, blockquote, li') != null;
+      final rawText = hasNestedBlocks
+          ? _directInlineText(element)
+          : element.text;
+      final text = _cleanText(rawText);
+      if (text.length < 2 || _isNoiseBlock(element, text)) continue;
       if (tag == 'h2' || tag == 'h3' || tag == 'h4') {
         final level = tag == 'h2'
             ? '##'
@@ -341,7 +346,8 @@ class ArticleFetchService {
             ? '###'
             : '####';
         blocks.add('$level $text');
-      } else if (tag == 'blockquote') {
+      } else if (tag == 'blockquote' ||
+          _hasAncestorTag(element, 'blockquote', stopAt: root)) {
         blocks.add('> $text');
       } else {
         blocks.add(text);
@@ -423,16 +429,19 @@ class ArticleFetchService {
       }
       return;
     }
+    // 走 HTTP/HTTPS 代理（含系统代理）时由代理端解析目标域名；
+    // 本机 DNS 可能不可达或返回 Fake-IP（如 198.18.x.x / 127.0.0.1），跳过本机预解析。
+    final proxyDirective = proxyForUri(uri);
+    final usesProxy = proxyDirective != null && proxyDirective != 'DIRECT';
+    if (usesProxy) return;
+
     final List<InternetAddress> addresses;
     try {
       addresses = await _hostLookup(host);
     } catch (_) {
-      // 使用自定义代理时域名可能由代理远端解析，本机 DNS 不可达时放行给代理。
-      if (_validatedProxyUri() != null) return;
       throw const ArticleFetchException('无法解析该网站域名');
     }
     if (addresses.isEmpty) {
-      if (_validatedProxyUri() != null) return;
       throw const ArticleFetchException('无法解析该网站域名');
     }
     for (final addr in addresses) {
@@ -739,6 +748,48 @@ List<String> _dedupeBlocks(List<String> blocks) {
     for (final block in blocks)
       if (block.isNotEmpty && seen.add(block)) block,
   ];
+}
+
+const _nestedBlockTags = {
+  'h1',
+  'h2',
+  'h3',
+  'h4',
+  'p',
+  'blockquote',
+  'li',
+  'ul',
+  'ol',
+};
+
+bool _hasAncestorTag(
+  html_dom.Element element,
+  String tagName, {
+  required html_dom.Element stopAt,
+}) {
+  var current = element.parent;
+  while (current != null && current != stopAt) {
+    if (current.localName == tagName) return true;
+    current = current.parent;
+  }
+  return false;
+}
+
+String _directInlineText(html_dom.Element element) {
+  final buffer = StringBuffer();
+  for (final node in element.nodes) {
+    if (node is html_dom.Element) {
+      final tag = node.localName;
+      if (tag != null && _nestedBlockTags.contains(tag)) continue;
+      if (node.querySelector('h1, h2, h3, h4, p, blockquote, li') != null) {
+        continue;
+      }
+      buffer.write(node.text);
+    } else {
+      buffer.write(node.text ?? '');
+    }
+  }
+  return buffer.toString();
 }
 
 String _normalizePlainText(String value) {

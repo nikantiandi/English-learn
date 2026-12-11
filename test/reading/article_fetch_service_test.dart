@@ -274,6 +274,38 @@ void main() {
     await service.validateTargetUri(Uri.parse('https://example.com/ok'));
   });
 
+  test('blockquote 和 li 嵌套 p 不重复提取正文，代理模式跳过本机 DNS 预解析', () async {
+    final service = ArticleFetchService(
+      hostLookup: (_) async => [InternetAddress('198.18.0.10')],
+    );
+    final article = await service.parseArticleHtml(
+      '''<html><head><title>Nested Blocks</title></head><body><article>
+      <blockquote><p>Quoted wisdom with enough length to ensure extraction passes reliably.</p></blockquote>
+      <ul>
+        <li><p>First list point inside paragraph tag with sufficient readable words.</p></li>
+        <li><p>Second list point inside paragraph tag with additional readable words.</p></li>
+      </ul>
+      </article></body></html>''',
+      sourceUrl: 'https://example.com/nested',
+    );
+    expect(
+      RegExp('Quoted wisdom').allMatches(article.content).length,
+      1,
+    );
+    expect(article.content, contains('> Quoted wisdom'));
+    expect(
+      RegExp('First list point').allMatches(article.content).length,
+      1,
+    );
+
+    service.configureProxy(proxyUrl: 'http://127.0.0.1:7890');
+    await service.validateTargetUri(Uri.parse('https://www.nytimes.com/story'));
+    await expectLater(
+      service.validateTargetUri(Uri.parse('http://127.0.0.1/admin')),
+      throwsA(isA<ArticleFetchException>()),
+    );
+  });
+
   test('超过 3MB 的响应立即中止而不等待完整流传输', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

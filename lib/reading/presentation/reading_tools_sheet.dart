@@ -27,6 +27,7 @@ class ReadingToolsPanel extends StatefulWidget {
     required this.onEditAnnotation,
     required this.onEditWord,
     required this.onSpeak,
+    this.onPlayParagraph,
   });
 
   final ReadingArticle article;
@@ -41,12 +42,14 @@ class ReadingToolsPanel extends StatefulWidget {
     int paragraphIndex,
     int tokenIndex,
     String word,
-    Offset position,
-  )
+    Offset position, {
+    String? sentence,
+  })
   onWordTap;
   final ValueChanged<ReadingAnnotation> onEditAnnotation;
   final ValueChanged<SavedWordContext> onEditWord;
   final ValueChanged<String> onSpeak;
+  final ValueChanged<int>? onPlayParagraph;
 
   @override
   State<ReadingToolsPanel> createState() => _ReadingToolsPanelState();
@@ -247,6 +250,12 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
         widget.article,
         forceRefresh: forceRefresh,
       );
+      if (forceRefresh && mounted) {
+        setState(() {
+          _selectedAnswers.clear();
+          _revealedAnswers.clear();
+        });
+      }
     } catch (_) {
       // 错误状态由 ReadingController 保留并在面板中展示。
     }
@@ -360,7 +369,14 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             ),
             IconButton(
               tooltip: '朗读段落',
-              onPressed: () => widget.onSpeak(_paragraph),
+              onPressed: () {
+                final playParagraph = widget.onPlayParagraph;
+                if (playParagraph != null) {
+                  playParagraph(paragraphIndex);
+                } else {
+                  widget.onSpeak(_paragraph);
+                }
+              },
               icon: Icon(
                 Icons.volume_up_outlined,
                 size: 16,
@@ -453,11 +469,12 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             enabled: true,
             savedLemmas: controller.savedLemmaSet,
             highlightSavedWords: controller.settings.highlightSavedWords,
-            onWordTap: (tokenIndex, word, position) => widget.onWordTap(
+            onWordTap: (_, word, position) => widget.onWordTap(
               widget.focusedParagraphIndex,
-              tokenIndex,
+              -1,
               word,
               position,
+              sentence: sentence,
             ),
           ),
           const SizedBox(height: 6),

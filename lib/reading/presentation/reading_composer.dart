@@ -1,5 +1,3 @@
-import 'dart:convert';
-
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
@@ -119,7 +117,9 @@ class _ReadingComposerState extends State<ReadingComposer> {
           title = p.basenameWithoutExtension(local.name);
           warnings = extracted.warnings;
         } else {
-          content = await local.readAsString(encoding: utf8);
+          content = DocumentImportService.decodeTextBytes(
+            await local.readAsBytes(),
+          );
           title = p.basenameWithoutExtension(local.name);
           warnings = const [];
         }

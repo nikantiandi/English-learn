@@ -412,6 +412,7 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _openSettings() async {
+    final wasBilingual = _controller.settings.bilingualMode;
     final next = await showDialog<ReadingSettings>(
       context: context,
       builder: (_) => ReaderSettingsDialog(settings: _controller.settings),
@@ -419,6 +420,12 @@ class _ReadingScreenState extends State<ReadingScreen>
     if (next != null) {
       if (next.focusMode && mounted) _toolsPanelController.close();
       await _controller.updateSettings(next);
+      if (!mounted) return;
+      if (next.bilingualMode && !wasBilingual) {
+        _scheduleVisibleParagraphTranslation();
+      } else if (!next.bilingualMode && wasBilingual) {
+        _translationDebounce?.cancel();
+      }
     }
   }
 
@@ -479,18 +486,21 @@ class _ReadingScreenState extends State<ReadingScreen>
       onTabChanged: _toolsPanelController.setTab,
       onClose: _toolsPanelController.close,
       onJump: _scrollToParagraph,
-      onWordTap: (paragraphIndex, tokenIndex, word, position) => unawaited(
-        _overlayCoordinator.onWordTap(
-          context,
-          paragraphIndex,
-          tokenIndex,
-          word,
-          position,
-        ),
-      ),
+      onWordTap: (paragraphIndex, tokenIndex, word, position, {sentence}) =>
+          unawaited(
+            _overlayCoordinator.onWordTap(
+              context,
+              paragraphIndex,
+              tokenIndex,
+              word,
+              position,
+              sentenceOverride: sentence,
+            ),
+          ),
       onEditAnnotation: _editAnnotation,
       onEditWord: _editWord,
       onSpeak: (text) => unawaited(_speechCoordinator.speakShort(text)),
+      onPlayParagraph: (index) => unawaited(_speechCoordinator.playFrom(index, 0)),
     );
     final callbacks = ReaderWorkspaceCallbacks(
       onScrollNotification: _onScrollNotification,

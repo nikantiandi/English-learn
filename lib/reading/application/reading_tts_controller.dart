@@ -70,12 +70,23 @@ class ReadingTtsController extends ChangeNotifier {
     if (_disposed ||
         paragraphIndex < 0 ||
         paragraphIndex >= _sentences.length ||
-        sentenceIndex < 0 ||
-        sentenceIndex >= _sentences[paragraphIndex].length) {
+        sentenceIndex < 0) {
       return;
     }
-    _currentParagraphIndex = paragraphIndex;
-    _currentSentenceIndex = sentenceIndex;
+    var targetParagraph = paragraphIndex;
+    var targetSentence = sentenceIndex;
+    if (targetSentence >= _sentences[targetParagraph].length) {
+      if (sentenceIndex != 0) return;
+      targetParagraph++;
+      while (targetParagraph < _sentences.length &&
+          _sentences[targetParagraph].isEmpty) {
+        targetParagraph++;
+      }
+      if (targetParagraph >= _sentences.length) return;
+      targetSentence = 0;
+    }
+    _currentParagraphIndex = targetParagraph;
+    _currentSentenceIndex = targetSentence;
     _isPlaying = true;
     _isPaused = false;
     final generation = ++_generation;
@@ -122,6 +133,11 @@ class ReadingTtsController extends ChangeNotifier {
     await _service.stop();
     if (_disposed || generation != _generation) return;
     if (!_moveTo(delta)) {
+      if (delta < 0) {
+        _notify();
+        if (wasPlaying) unawaited(_runQueue(generation));
+        return;
+      }
       _isPlaying = false;
       _isPaused = false;
       _notify();

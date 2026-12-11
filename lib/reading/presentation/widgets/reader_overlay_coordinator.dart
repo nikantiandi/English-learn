@@ -144,7 +144,11 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (kind != ReaderOverlayKind.selectionResult) {
       _removeSelectionResultOverlay();
     }
-    if (kind != ReaderOverlayKind.savedWord) _removeSavedWordHoverOverlay();
+    if (kind != ReaderOverlayKind.savedWord) {
+      _savedWordHoverTimer?.cancel();
+      _savedWordHoverCloseTimer?.cancel();
+      _removeSavedWordHoverOverlay();
+    }
   }
 
   void _removeLookupOverlay() {
@@ -260,6 +264,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
   void onReaderPointerDown(Offset position) {
     _isPointerDown = true;
+    _savedWordHoverTimer?.cancel();
     final selectedParagraph = _selectedParagraphIndex;
     if (selectedParagraph != null &&
         !hasSelectionToolbar &&
@@ -328,8 +333,9 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     int paragraphIndex,
     int tokenIndex,
     String word,
-    Offset globalPosition,
-  ) async {
+    Offset globalPosition, {
+    String? sentenceOverride,
+  }) async {
     _hostContext = context;
     closeLookup();
     clearSelection();
@@ -339,9 +345,12 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     final cachedWord = activeSaved ?? _controller.savedWordFor(word);
     final seq = ++_lookupSeq;
     _lookupQuery = word;
-    _lookupSentence = firstSentenceContaining(paragraph, word);
+    final trimmedOverride = sentenceOverride?.trim();
+    _lookupSentence = (trimmedOverride != null && trimmedOverride.isNotEmpty)
+        ? trimmedOverride
+        : firstSentenceContaining(paragraph, word);
     _lookupParagraphIndex = paragraphIndex;
-    _lookupTokenIndex = tokenIndex;
+    _lookupTokenIndex = tokenIndex >= 0 ? tokenIndex : null;
     _lookupAnchor = globalPosition;
     _lookupLoading = cachedWord == null;
     _lookupResult = cachedWord == null
@@ -557,13 +566,24 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     Offset position,
   ) {
     _hostContext = context;
+    if (_isPointerDown ||
+        hasLookup ||
+        hasSelectionToolbar ||
+        hasSelectionResult) {
+      return;
+    }
     final saved =
         _controller.activeSavedWordFor(word) ?? _controller.savedWordFor(word);
     if (saved == null) return;
     _savedWordHoverTimer?.cancel();
     _savedWordHoverCloseTimer?.cancel();
     _savedWordHoverTimer = Timer(const Duration(milliseconds: 450), () {
-      if (!_disposed && context.mounted) {
+      if (!_disposed &&
+          context.mounted &&
+          !_isPointerDown &&
+          !hasLookup &&
+          !hasSelectionToolbar &&
+          !hasSelectionResult) {
         _showSavedWordHover(saved, position);
       }
     });

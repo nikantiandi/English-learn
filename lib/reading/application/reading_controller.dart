@@ -775,9 +775,12 @@ class ReadingController extends ChangeNotifier {
       createdAt: current.createdAt,
       updatedAt: now,
     );
+    final contentChanged = normalized != current.content;
     await _repository.updateArticle(updated);
     if (activeArticle?.id == id) {
-      _aiCoordinator.resetForArticle();
+      if (contentChanged) {
+        _aiCoordinator.resetForArticle();
+      }
       activeArticle = updated;
       activeAnnotations = await _repository.listAnnotations(id);
       activeSavedWords = await _repository.listSavedWords(id);
@@ -1064,13 +1067,26 @@ class ReadingController extends ChangeNotifier {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-    final exists = activeAnnotations.any(
-      (item) =>
-          item.paragraphIndex == paragraphIndex &&
-          item.kind == ReadingAnnotationKind.phrase &&
-          item.selectedText == trimmed,
-    );
-    if (exists) return;
+    final existing = activeAnnotations
+        .where(
+          (item) =>
+              item.paragraphIndex == paragraphIndex &&
+              item.kind == ReadingAnnotationKind.phrase &&
+              item.selectedText == trimmed,
+        )
+        .firstOrNull;
+    if (existing != null) {
+      final colorChanged = color != null && color != existing.color;
+      final meaningChanged = meaning != null && meaning != existing.meaning;
+      if (colorChanged || meaningChanged) {
+        await updateAnnotation(
+          id: existing.id,
+          color: color,
+          meaning: meaning,
+        );
+      }
+      return;
+    }
     final now = DateTime.now();
     await _repository.upsertAnnotation(
       ReadingAnnotation(

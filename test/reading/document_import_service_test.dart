@@ -210,4 +210,48 @@ endobj
       ),
     );
   });
+
+  test('EPUB 嵌套 blockquote/li 不重复文本且 decodeTextBytes 兼容多编码', () {
+    final archive = Archive();
+    void add(String name, String content) {
+      final bytes = utf8.encode(content);
+      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+    }
+
+    add('mimetype', 'application/epub+zip');
+    add(
+      'META-INF/container.xml',
+      '''<?xml version="1.0"?><container version="1.0" xmlns="urn:oasis:names:tc:opendocument:xmlns:container"><rootfiles><rootfile full-path="OEBPS/content.opf" media-type="application/oebps-package+xml"/></rootfiles></container>''',
+    );
+    add(
+      'OEBPS/content.opf',
+      '''<?xml version="1.0"?><package xmlns="http://www.idpf.org/2007/opf" version="3.0"><metadata xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Nested EPUB</dc:title></metadata><manifest><item id="c1" href="ch1.xhtml" media-type="application/xhtml+xml"/></manifest><spine><itemref idref="c1"/></spine></package>''',
+    );
+    add(
+      'OEBPS/ch1.xhtml',
+      '''<html><body><blockquote><p>Quoted chapter passage with plenty of readable words for verification.</p></blockquote><ul><li><p>Bullet point inside paragraph tag with enough text to pass threshold.</p></li></ul></body></html>''',
+    );
+    final extracted = DocumentImportService.parseEpub(
+      ZipEncoder().encode(archive),
+    );
+    expect(RegExp('Quoted chapter passage').allMatches(extracted.content).length, 1);
+    expect(extracted.content, contains('> Quoted chapter passage'));
+    expect(RegExp('Bullet point inside').allMatches(extracted.content).length, 1);
+
+    // UTF-8 BOM
+    expect(
+      DocumentImportService.decodeTextBytes([0xEF, 0xBB, 0xBF, ...utf8.encode('Hello 世界')]),
+      'Hello 世界',
+    );
+    // UTF-16 LE BOM
+    expect(
+      DocumentImportService.decodeTextBytes([0xFF, 0xFE, 0x48, 0x00, 0x69, 0x00]),
+      'Hi',
+    );
+    // Latin-1 without throwing
+    expect(
+      DocumentImportService.decodeTextBytes(latin1.encode('Café déjà vu')),
+      'Café déjà vu',
+    );
+  });
 }

@@ -28,6 +28,8 @@ import 'services/download_settings_store.dart';
 import 'services/pipeline_service.dart';
 import 'services/preferences_service.dart';
 import 'services/secret_store.dart';
+import 'services/update_controller.dart';
+import 'services/update_service.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 import 'widgets/startup_splash.dart';
@@ -181,6 +183,11 @@ class _BiliSubAppState extends State<BiliSubApp> {
     return MultiProvider(
       providers: [
         Provider<AppHttpClientFactory>.value(value: _httpClientFactory),
+        ChangeNotifierProvider(
+          create: (_) => UpdateController(
+            service: UpdateService(httpClientFactory: _httpClientFactory),
+          )..loadVersion(),
+        ),
         ChangeNotifierProvider(
           create: (_) => AppState(
             widget.config,

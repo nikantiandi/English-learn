@@ -1,9 +1,11 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:bilisub_studio/services/update_service.dart';
 import 'package:crypto/crypto.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:pub_semver/pub_semver.dart';
 
 void main() {
   late HttpServer server;
@@ -187,5 +189,35 @@ void main() {
     expect(await stale.exists(), isFalse);
     expect(await fresh.exists(), isFalse);
     expect(await unrelated.exists(), isTrue);
+  });
+
+  test('dispose 强制中止在途的临时 HttpClient 下载请求', () async {
+    final stalledServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => stalledServer.close(force: true));
+    final requestStarted = Completer<void>();
+    stalledServer.listen((request) async {
+      request.response.statusCode = HttpStatus.ok;
+      request.response.add(utf8.encode('partial-chunk'));
+      await request.response.flush();
+      if (!requestStarted.isCompleted) requestStarted.complete();
+      // 故意保持连接不关闭，等待客户端 dispose 强制断开
+    });
+
+    final disposableService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${stalledServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    final info = UpdateInfo(
+      version: Version.parse('2.0.0'),
+      notes: 'slow',
+      downloadUrl: Uri.parse('http://127.0.0.1:${stalledServer.port}/slow.exe'),
+      sha256: sha256.convert(utf8.encode('partial-chunk')).toString(),
+    );
+
+    final downloadFuture = disposableService.downloadInstaller(info);
+    await requestStarted.future;
+    disposableService.dispose();
+
+    await expectLater(downloadFuture, throwsA(anything));
   });
 }

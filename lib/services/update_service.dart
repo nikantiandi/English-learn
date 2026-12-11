@@ -69,6 +69,8 @@ class UpdateService {
   final bool allowInsecureLocalhost;
   final Set<String> _allowedDownloadHosts;
   final Duration chunkTimeout;
+  final Set<HttpClient> _activeClients = {};
+  bool _disposed = false;
   static const _maxRedirects = 5;
   static const _maxManifestBytes = 1024 * 1024;
   static const _maxInstallerBytes = 500 * 1024 * 1024;
@@ -106,7 +108,10 @@ class UpdateService {
         }
       }
     } finally {
-      if (opened.ownsClient) opened.client.close(force: true);
+      if (opened.ownsClient) {
+        _activeClients.remove(opened.client);
+        opened.client.close(force: true);
+      }
     }
 
     final dynamic decoded;
@@ -150,7 +155,10 @@ class UpdateService {
     return info.isNewerThan(current) ? info : null;
   }
 
-  Future<File> downloadInstaller(UpdateInfo info) async {
+  Future<File> downloadInstaller(
+    UpdateInfo info, {
+    void Function(int received, int? total)? onProgress,
+  }) async {
     if (!_isSecureUri(info.downloadUrl)) {
       throw const UpdateServiceException('安装包下载地址必须使用 HTTPS。');
     }
@@ -173,6 +181,9 @@ class UpdateService {
         validateDownloadHost: true,
       );
       final response = opened.response;
+      final totalBytes = response.contentLength > 0
+          ? response.contentLength
+          : null;
       final digestSink = _DigestSink();
       try {
         if (response.statusCode != HttpStatus.ok) {
@@ -185,12 +196,16 @@ class UpdateService {
         var length = 0;
         try {
           await for (final chunk in response.timeout(chunkTimeout)) {
+            if (_disposed) {
+              throw const UpdateServiceException('更新下载已取消。');
+            }
             length += chunk.length;
             if (length > _maxInstallerBytes) {
               throw const UpdateServiceException('安装包超过 500MB，已取消下载。');
             }
             sink.add(chunk);
             hashInput.add(chunk);
+            onProgress?.call(length, totalBytes);
           }
           await sink.flush();
         } finally {
@@ -198,7 +213,10 @@ class UpdateService {
           hashInput.close();
         }
       } finally {
-        if (opened.ownsClient) opened.client.close(force: true);
+        if (opened.ownsClient) {
+          _activeClients.remove(opened.client);
+          opened.client.close(force: true);
+        }
       }
 
       final digest = digestSink.value;
@@ -248,11 +266,21 @@ class UpdateService {
     required Duration requestTimeout,
     required bool validateDownloadHost,
   }) async {
+    if (_disposed) {
+      throw const UpdateServiceException('更新操作已取消。');
+    }
     final ownsClient = _customClient == null;
     final client = _customClient ??
         (httpClientFactory != null
             ? await httpClientFactory!.create(connectionTimeout: requestTimeout)
             : (HttpClient()..connectionTimeout = requestTimeout));
+    if (ownsClient) {
+      if (_disposed) {
+        client.close(force: true);
+        throw const UpdateServiceException('更新操作已取消。');
+      }
+      _activeClients.add(client);
+    }
     try {
       var current = initialUri;
       for (var hop = 0; hop <= _maxRedirects; hop++) {
@@ -285,7 +313,10 @@ class UpdateService {
       }
       throw const UpdateServiceException('更新服务重定向次数过多。');
     } catch (_) {
-      if (ownsClient) client.close(force: true);
+      if (ownsClient) {
+        _activeClients.remove(client);
+        client.close(force: true);
+      }
       rethrow;
     }
   }
@@ -336,5 +367,12 @@ class UpdateService {
     return allowInsecureLocalhost && uri.scheme == 'http' && _isLocalhost(uri);
   }
 
-  void dispose() => _customClient?.close(force: true);
+  void dispose() {
+    _disposed = true;
+    _customClient?.close(force: true);
+    for (final client in _activeClients.toList()) {
+      client.close(force: true);
+    }
+    _activeClients.clear();
+  }
 }

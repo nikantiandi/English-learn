@@ -152,7 +152,7 @@ class PracticeAiCard extends StatelessWidget {
                     spacing: 8,
                     children: [
                       TextButton(
-                        onPressed: onRequest,
+                        onPressed: hasRecord ? onRefresh : onRequest,
                         style: TextButton.styleFrom(
                           foregroundColor: AppColors.danger,
                           minimumSize: const Size(0, 28),
@@ -183,9 +183,9 @@ class PracticeAiCard extends StatelessWidget {
           ],
           if (activeStream != null) ...[
             const SizedBox(height: 8),
-            SelectableText(
-              activeStream,
-              style: TextStyle(
+            _PracticeMarkdownText(
+              markdown: activeStream,
+              baseStyle: TextStyle(
                 fontSize: 12.5,
                 height: 1.65,
                 color: AppColors.ink,
@@ -234,9 +234,9 @@ class PracticeAiCard extends StatelessWidget {
               ),
             ],
             const SizedBox(height: 8),
-            SelectableText(
-              record!.contentMarkdown,
-              style: TextStyle(
+            _PracticeMarkdownText(
+              markdown: record!.contentMarkdown,
+              baseStyle: TextStyle(
                 fontSize: 12.5,
                 height: 1.65,
                 color: AppColors.ink,
@@ -254,5 +254,106 @@ class PracticeAiCard extends StatelessWidget {
     } catch (_) {
       return null;
     }
+  }
+}
+
+class _PracticeMarkdownText extends StatelessWidget {
+  const _PracticeMarkdownText({
+    required this.markdown,
+    required this.baseStyle,
+  });
+
+  final String markdown;
+  final TextStyle baseStyle;
+
+  static final RegExp _headingPattern = RegExp(r'^\s{0,3}(#{1,4})\s+(.*)$');
+  static final RegExp _bulletPattern = RegExp(r'^\s*[-*•]\s+(.*)$');
+  static final RegExp _inlinePattern = RegExp(
+    r'\*\*([^*]+)\*\*|\*([^*]+)\*|`([^`]+)`',
+  );
+
+  @override
+  Widget build(BuildContext context) {
+    final lines = markdown.replaceAll('\r\n', '\n').split('\n');
+    final spans = <InlineSpan>[];
+    for (var i = 0; i < lines.length; i++) {
+      final line = lines[i];
+      if (i > 0) {
+        spans.add(const TextSpan(text: '\n'));
+      }
+      final headingMatch = _headingPattern.firstMatch(line);
+      if (headingMatch != null) {
+        final level = headingMatch.group(1)!.length;
+        final text = headingMatch.group(2)!.trim();
+        final headingStyle = baseStyle.copyWith(
+          fontSize: (baseStyle.fontSize ?? 12.5) + (level <= 2 ? 1.5 : 0.5),
+          fontWeight: FontWeight.w700,
+          color: AppColors.greenDeep,
+        );
+        spans.addAll(_parseInline(text, headingStyle));
+        continue;
+      }
+      final bulletMatch = _bulletPattern.firstMatch(line);
+      if (bulletMatch != null) {
+        spans.add(
+          TextSpan(
+            text: '• ',
+            style: baseStyle.copyWith(
+              fontWeight: FontWeight.w700,
+              color: AppColors.greenDeep,
+            ),
+          ),
+        );
+        spans.addAll(_parseInline(bulletMatch.group(1)!, baseStyle));
+        continue;
+      }
+      spans.addAll(_parseInline(line, baseStyle));
+    }
+    return SelectableText.rich(TextSpan(style: baseStyle, children: spans));
+  }
+
+  List<InlineSpan> _parseInline(String text, TextStyle style) {
+    if (text.isEmpty) return const [];
+    final result = <InlineSpan>[];
+    var cursor = 0;
+    for (final match in _inlinePattern.allMatches(text)) {
+      if (match.start > cursor) {
+        result.add(TextSpan(text: text.substring(cursor, match.start), style: style));
+      }
+      final bold = match.group(1);
+      final italic = match.group(2);
+      final code = match.group(3);
+      if (bold != null) {
+        result.add(
+          TextSpan(
+            text: bold,
+            style: style.copyWith(fontWeight: FontWeight.w700),
+          ),
+        );
+      } else if (italic != null) {
+        result.add(
+          TextSpan(
+            text: italic,
+            style: style.copyWith(fontStyle: FontStyle.italic),
+          ),
+        );
+      } else if (code != null) {
+        result.add(
+          TextSpan(
+            text: code,
+            style: style.copyWith(
+              fontFamily: 'Consolas',
+              fontSize: (style.fontSize ?? 12.5) * 0.92,
+              backgroundColor: AppColors.panel,
+            ),
+          ),
+        );
+      }
+      cursor = match.end;
+    }
+    if (cursor < text.length) {
+      result.add(TextSpan(text: text.substring(cursor), style: style));
+    }
+    return result;
   }
 }

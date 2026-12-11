@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../data/database.dart';
 import '../data/kaoyan_asset_repository.dart';
+import '../data/practice_backup.dart';
 import '../data/practice_repository.dart';
 import '../domain/attempt_state.dart';
 import '../domain/clock.dart';
@@ -432,30 +433,77 @@ class PracticeController extends ChangeNotifier {
       await init();
     }
     if (paperSummaryById(paperId) == null) return false;
-    final matchingDraft = attemptHistory
-        .where(
-          (a) =>
-              a.paperId == paperId &&
-              a.unitId == unitId &&
-              a.status == AttemptStatus.inProgress,
-        )
-        .firstOrNull;
+
+    void focusUnitSlice(String targetPaperId, String targetUnitId) {
+      final session = activeSession;
+      if (session == null) return;
+      final sliceIndex = session.slices.indexWhere(
+        (s) =>
+            s.paper.paperId == targetPaperId &&
+            s.unit.unitId == targetUnitId,
+      );
+      if (sliceIndex >= 0 && session.currentSliceIndex != sliceIndex) {
+        selectSlice(sliceIndex);
+      }
+    }
+
+    final currentSession = activeSession;
+    if (currentSession != null) {
+      final existingIndex = currentSession.slices.indexWhere(
+        (s) => s.paper.paperId == paperId && s.unit.unitId == unitId,
+      );
+      if (existingIndex >= 0) {
+        selectSlice(existingIndex);
+        return true;
+      }
+    }
+
+    final matchingDraft =
+        attemptHistory
+            .where(
+              (a) =>
+                  a.paperId == paperId &&
+                  a.unitId == unitId &&
+                  a.status == AttemptStatus.inProgress,
+            )
+            .firstOrNull ??
+        attemptHistory
+            .where(
+              (a) =>
+                  a.paperId == paperId &&
+                  a.mode == AttemptMode.fullPaper &&
+                  a.status == AttemptStatus.inProgress,
+            )
+            .firstOrNull;
     if (matchingDraft != null) {
       await resumeAttempt(matchingDraft.id);
+      focusUnitSlice(paperId, unitId);
       return true;
     }
-    final matchingReview = attemptHistory
-        .where(
-          (a) =>
-              a.paperId == paperId &&
-              a.unitId == unitId &&
-              a.status == AttemptStatus.submitted,
-        )
-        .firstOrNull;
+
+    final matchingReview =
+        attemptHistory
+            .where(
+              (a) =>
+                  a.paperId == paperId &&
+                  a.unitId == unitId &&
+                  a.status == AttemptStatus.submitted,
+            )
+            .firstOrNull ??
+        attemptHistory
+            .where(
+              (a) =>
+                  a.paperId == paperId &&
+                  a.mode == AttemptMode.fullPaper &&
+                  a.status == AttemptStatus.submitted,
+            )
+            .firstOrNull;
     if (matchingReview != null) {
       await openReview(matchingReview.id);
+      focusUnitSlice(paperId, unitId);
       return true;
     }
+
     await startSingleUnit(paperId, unitId);
     return activeSession != null;
   }
@@ -909,6 +957,7 @@ class PracticeController extends ChangeNotifier {
     while (_inFlightSubjectiveWrites.isNotEmpty) {
       await Future.wait(List<Future<void>>.from(_inFlightSubjectiveWrites));
     }
+    await _scoreSaveChain.catchError((_) {});
   }
 
   Future<void> submitActiveAttempt() async {
@@ -1071,28 +1120,23 @@ class PracticeController extends ChangeNotifier {
     );
   }
 
+  Future<void> _scoreSaveChain = Future<void>.value();
+
   Future<void> _saveSubjectiveScore({
     required String questionKey,
     required String unitId,
     required double score,
     required double maxScore,
     required ScoreSource source,
-  }) async {
+  }) {
     final session = activeSession;
-    if (session == null) return;
+    if (session == null) return Future<void>.value();
+    final attemptId = session.attempt.id;
     final clamped = clampSubjectiveScore(score, maxScore);
     final now = clock.nowUtc();
-    final updatedAttempt = await _repo.updateSubjectiveScore(
-      attemptId: session.attempt.id,
-      questionKey: questionKey,
-      unitId: unitId,
-      score: clamped,
-      source: source,
-      nowUtc: now,
-    );
     final prev = session.answers[questionKey];
     session.answers[questionKey] = AttemptAnswer(
-      attemptId: session.attempt.id,
+      attemptId: attemptId,
       questionKey: questionKey,
       unitId: unitId,
       answerText: prev?.answerText ?? '',
@@ -1102,11 +1146,25 @@ class PracticeController extends ChangeNotifier {
       scoreSource: source,
       updatedAtUtc: now,
     );
-    if (updatedAttempt != null) {
-      session.attempt = updatedAttempt;
-    }
-    await _reloadOverviewData();
     _safeNotify();
+
+    final writeFuture = _scoreSaveChain.catchError((_) {}).then((_) async {
+      final updatedAttempt = await _repo.updateSubjectiveScore(
+        attemptId: attemptId,
+        questionKey: questionKey,
+        unitId: unitId,
+        score: clamped,
+        source: source,
+        nowUtc: now,
+      );
+      if (updatedAttempt != null && activeSession?.attempt.id == attemptId) {
+        activeSession!.attempt = updatedAttempt;
+      }
+      await _reloadOverviewData();
+      _safeNotify();
+    });
+    _scoreSaveChain = writeFuture;
+    return writeFuture;
   }
 
   Future<void> toggleWrongBookStatus(String questionKey) async {
@@ -1306,6 +1364,10 @@ class PracticeController extends ChangeNotifier {
   Future<String> exportAllData() => _repo.exportAllData();
 
   Future<void> importAllData(String raw) async {
+    // 先校验备份格式，无效时保持当前会话和内存状态不受破坏。
+    PracticeBackupDocument.fromRaw(raw);
+    await flushPendingSaves();
+    await _repo.importAllData(raw);
     _sessionGeneration++;
     _stopTickTimer();
     _cancelSubjectiveTimers();
@@ -1313,7 +1375,6 @@ class PracticeController extends ChangeNotifier {
     aiStreamingByKey.clear();
     aiResultsByKey.clear();
     aiErrorsByKey.clear();
-    await _repo.importAllData(raw);
     settings = await _repo.loadSettings();
     await _reloadOverviewData();
     _safeNotify();

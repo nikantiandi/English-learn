@@ -988,6 +988,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
       directions: slice.unit.directions,
       promptText: item.promptText,
       visualContext: item.visualContext,
+      hasImagePrompt: item.imageAssetPath != null,
       wordTargetMin: item.wordTargetMin,
       wordTargetMax: item.wordTargetMax,
       maxScore: item.maxScore,

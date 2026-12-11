@@ -520,4 +520,74 @@ void main() {
       expect(translated, '兼容 JSON 回退译文');
     },
   );
+
+  test(
+    'parses string-encoded suggested_score and omits visual notice on text-only prompts',
+    () async {
+      String? capturedPrompt;
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      server.listen((req) async {
+        final rawBody = await utf8.decoder.bind(req).join();
+        final decoded = jsonDecode(rawBody) as Map<String, dynamic>;
+        final msgs = decoded['messages'] as List<dynamic>;
+        capturedPrompt = (msgs.last as Map<String, dynamic>)['content'] as String;
+        req.response.headers.contentType = ContentType.json;
+        req.response.write(
+          jsonEncode({
+            'choices': [
+              {
+                'message': {
+                  'content': jsonEncode({
+                    'suggested_score': '14.5 分',
+                    'summary': '整体准确流畅。',
+                    'strengths': ['长难句拆分清晰'],
+                    'issues': ['原句：A → 问题：B → 改写：C'],
+                    'polished_version': 'Polished translation.',
+                  }),
+                },
+              },
+            ],
+          }),
+        );
+        await req.response.close();
+      });
+
+      final cfgPath = await writeConfig({
+        'ai_models': {
+          'active_provider': 'p1',
+          'providers': [
+            {
+              'id': 'p1',
+              'name': 'LocalMock',
+              'base_url': 'http://127.0.0.1:${server.port}/v1',
+              'model': 'test-model',
+              'api_key': '',
+            },
+          ],
+        },
+      });
+      final service = OpenAiPracticeAiService(
+        configPath: cfgPath,
+        secretStore: MemorySecretStore(),
+      );
+      addTearDown(service.dispose);
+
+      final res = await service.gradeSubjective(
+        const SubjectiveGradeRequest(
+          questionKey: 'english1_2024:46',
+          examTitle: '2024 英语一',
+          sectionTitle: 'Translation',
+          directions: 'Translate into Chinese.',
+          promptText: 'Sample translation sentence.',
+          hasImagePrompt: false,
+          maxScore: 20.0,
+          userAnswer: '示例译文。',
+        ),
+      );
+      expect(res.suggestedScore, 14.5);
+      expect(capturedPrompt, isNot(contains('未附原图视觉信息')));
+    },
+  );
 }

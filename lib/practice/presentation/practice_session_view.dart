@@ -83,6 +83,11 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     if (event is! KeyDownEvent || _isEditingText()) {
       return KeyEventResult.ignored;
     }
+    if (HardwareKeyboard.instance.isControlPressed ||
+        HardwareKeyboard.instance.isMetaPressed ||
+        HardwareKeyboard.instance.isAltPressed) {
+      return KeyEventResult.ignored;
+    }
     final controller = context.read<PracticeController>();
     final session = controller.activeSession;
     if (session == null || session.isSubmitted) return KeyEventResult.ignored;

@@ -406,4 +406,56 @@ void main() {
       contains('Explain #21'),
     );
   });
+
+  test('openPracticeUnitFromSourceId reuses full-paper draft and importAllData validates before clearing session', () async {
+    await controller.startFullPaper('english1_2024');
+    final fullPaperAttemptId = controller.activeSession!.attempt.id;
+
+    // 校验非法导入不会破坏当前进行中的会话
+    await expectLater(
+      controller.importAllData('{not valid json'),
+      throwsA(anything),
+    );
+    expect(controller.activeSession?.attempt.id, fullPaperAttemptId);
+
+    // 退出后从积累本按 paperId:unitId 跳回，应复用整卷草稿并定位到目标单元，而非新建单单元草稿
+    await controller.exitActiveView();
+    final opened = await controller.openPracticeUnitFromSourceId(
+      'english1_2024:writing_b',
+    );
+    expect(opened, isTrue);
+    expect(controller.activeSession?.attempt.id, fullPaperAttemptId);
+    expect(controller.activeSession?.currentSlice.unit.unitId, 'writing_b');
+    expect(
+      controller.attemptHistory.where((a) => a.unitId == 'writing_b'),
+      isEmpty,
+    );
+
+    // 交卷后连续快速修改主观题自评分应按顺序串行落盘，最终值稳定保留最后一次点击
+    await controller.submitActiveAttempt();
+    final f1 = controller.setManualSubjectiveScore(
+      'english1_2024:52',
+      'writing_b',
+      10.0,
+      20.0,
+    );
+    final f2 = controller.setManualSubjectiveScore(
+      'english1_2024:52',
+      'writing_b',
+      12.5,
+      20.0,
+    );
+    final f3 = controller.setManualSubjectiveScore(
+      'english1_2024:52',
+      'writing_b',
+      15.0,
+      20.0,
+    );
+    await Future.wait([f1, f2, f3]);
+    expect(controller.activeSession?.attempt.subjectiveScore, 15.0);
+    expect(
+      controller.activeSession?.answers['english1_2024:52']?.awardedScore,
+      15.0,
+    );
+  });
 }

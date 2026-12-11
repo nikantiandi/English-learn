@@ -52,6 +52,7 @@ class SubjectiveGradeRequest {
     required this.directions,
     required this.promptText,
     this.visualContext,
+    this.hasImagePrompt = false,
     this.wordTargetMin,
     this.wordTargetMax,
     required this.maxScore,
@@ -64,6 +65,7 @@ class SubjectiveGradeRequest {
   final String directions;
   final String promptText;
   final String? visualContext;
+  final bool hasImagePrompt;
   final int? wordTargetMin;
   final int? wordTargetMax;
   final double maxScore;
@@ -240,7 +242,9 @@ $optionsText
         (request.visualContext != null &&
             request.visualContext!.trim().isNotEmpty)
         ? '\n【图表/图画文字信息】\n${request.visualContext}\n'
-        : '\n【说明】当前为纯文本批改，未附原图视觉信息。请勿编造图画细节，重点围绕审题指令、语言准确性、篇章结构与论证逻辑进行批改。\n';
+        : request.hasImagePrompt
+        ? '\n【说明】当前为纯文本批改，未附原图视觉信息。请勿编造图画细节，重点围绕审题指令、语言准确性、篇章结构与论证逻辑进行批改。\n'
+        : '';
     final isTranslation =
         request.sectionTitle.toLowerCase().contains('translation') ||
         request.sectionTitle.contains('翻译');
@@ -303,8 +307,9 @@ ${request.userAnswer}
         final decoded = jsonDecode(stripped);
         if (decoded is Map<String, dynamic>) {
           final rawScore = decoded['suggested_score'];
-          final suggested = rawScore is num
-              ? clampSubjectiveScore(rawScore.toDouble(), maxScore)
+          final parsedScore = _parseSuggestedScore(rawScore);
+          final suggested = parsedScore != null
+              ? clampSubjectiveScore(parsedScore, maxScore)
               : null;
           final summary = (decoded['summary'] as String? ?? '').trim();
           final strengths = (decoded['strengths'] as List<dynamic>? ?? const [])
@@ -362,6 +367,23 @@ ${request.userAnswer}
       contentMarkdown: rawContent.trim(),
       suggestedScore: null,
     );
+  }
+
+  double? _parseSuggestedScore(Object? rawScore) {
+    if (rawScore is num && rawScore.isFinite) {
+      return rawScore.toDouble();
+    }
+    if (rawScore is String) {
+      final trimmed = rawScore.trim();
+      final direct = double.tryParse(trimmed);
+      if (direct != null && direct.isFinite) return direct;
+      final match = RegExp(r'-?\d+(?:\.\d+)?').firstMatch(trimmed);
+      if (match != null) {
+        final extracted = double.tryParse(match.group(0)!);
+        if (extracted != null && extracted.isFinite) return extracted;
+      }
+    }
+    return null;
   }
 
   String? _extractJsonObject(String raw) {
@@ -437,7 +459,7 @@ ${request.userAnswer}
 
     if (baseUrl == null || baseUrl.isEmpty || model == null || model.isEmpty) {
       throw PracticeAiException(
-        '尚未配置可用的 AI 模型服务，请先前往「设置 → 基础设置」添加。',
+        '尚未配置可用的 AI 模型服务，请先前往「设置 → AI 模型」添加。',
         isConfigMissing: true,
       );
     }
@@ -458,7 +480,7 @@ ${request.userAnswer}
       }
       if (!local && resolvedKey.isEmpty) {
         throw PracticeAiException(
-          '当前 AI 服务尚未填写 API Key，请先在「设置 → 基础设置」中补充。',
+          '当前 AI 服务尚未填写 API Key，请先在「设置 → AI 模型」中补充。',
           isConfigMissing: true,
         );
       }

@@ -564,6 +564,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             questionKey: qKey,
             actionLabel: 'AI 讲题',
             isLoading: controller.aiLoadingKeys.contains(qKey),
+            streamingText: controller.aiStreamingByKey[qKey],
             record: controller.aiResultsByKey[qKey],
             error: controller.aiErrorsByKey[qKey],
             onRequest: () => controller.requestObjectiveAiExplanation(
@@ -597,6 +598,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
       questionKey: qKey,
       examTitle: '${slice.paper.year} ${slice.paper.examType.displayName}',
       sectionTitle: slice.unit.title,
+      sectionKind: slice.unit.sectionKind,
       contextParagraphs: contextParas,
       questionNumber: q.number,
       stem: q.stem,

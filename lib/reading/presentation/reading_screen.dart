@@ -503,6 +503,9 @@ class _ReadingScreenState extends State<ReadingScreen>
       onCloseTools: _toolsPanelController.close,
       onTranslateParagraph: (index, text) =>
           unawaited(_controller.translateParagraph(index, text)),
+      onRetranslateParagraph: (index, text) => unawaited(
+        _controller.translateParagraph(index, text, forceRefresh: true),
+      ),
       onToggleBookmark: (paragraphIndex, paragraphText) => unawaited(
         _controller.toggleBookmark(
           articleId: widget.article.id,

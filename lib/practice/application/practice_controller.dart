@@ -116,6 +116,7 @@ class PracticeController extends ChangeNotifier {
   ActivePracticeSession? activeSession;
 
   final Set<String> aiLoadingKeys = <String>{};
+  final Map<String, String> aiStreamingByKey = {};
   final Map<String, AiExplanationRecord> aiResultsByKey = {};
   final Map<String, ({String message, bool isConfigMissing})> aiErrorsByKey = {};
 
@@ -521,6 +522,7 @@ class PracticeController extends ChangeNotifier {
     _cancelSubjectiveTimers();
     _pausedByNavigation = false;
     aiLoadingKeys.clear();
+    aiStreamingByKey.clear();
     aiResultsByKey.clear();
     aiErrorsByKey.clear();
     activeSession = session;
@@ -599,6 +601,7 @@ class PracticeController extends ChangeNotifier {
     activeSession = null;
     sessionElapsedSeconds.value = 0;
     aiLoadingKeys.clear();
+    aiStreamingByKey.clear();
     aiResultsByKey.clear();
     aiErrorsByKey.clear();
     await _reloadOverviewData();
@@ -1025,6 +1028,7 @@ class PracticeController extends ChangeNotifier {
     await _reloadOverviewData();
     await _notifyAttemptSubmitted(now);
     _safeNotify();
+    unawaited(_preloadCachedAiForSession(session.slices, session.answers));
   }
 
   Future<void> _notifyAttemptSubmitted(DateTime nowUtc) async {
@@ -1136,6 +1140,7 @@ class PracticeController extends ChangeNotifier {
     if (aiLoadingKeys.contains(qKey)) return;
     final gen = _sessionGeneration;
     aiLoadingKeys.add(qKey);
+    aiStreamingByKey.remove(qKey);
     aiErrorsByKey.remove(qKey);
     _safeNotify();
 
@@ -1155,7 +1160,14 @@ class PracticeController extends ChangeNotifier {
           return;
         }
       }
-      final res = await _ai.explainObjective(request);
+      final res = await _ai.explainObjective(
+        request,
+        onPartial: (partial) {
+          if (_disposed || gen != _sessionGeneration) return;
+          aiStreamingByKey[qKey] = partial;
+          _safeNotify();
+        },
+      );
       final rec = AiExplanationRecord(
         cacheKey: _objectiveExplainCacheKey(
           qKey,
@@ -1186,6 +1198,7 @@ class PracticeController extends ChangeNotifier {
     } finally {
       if (gen == _sessionGeneration) {
         aiLoadingKeys.remove(qKey);
+        aiStreamingByKey.remove(qKey);
         _safeNotify();
       }
     }
@@ -1285,6 +1298,7 @@ class PracticeController extends ChangeNotifier {
 
   Future<void> clearAiCache() async {
     await _repo.clearAiCache();
+    aiStreamingByKey.clear();
     aiResultsByKey.clear();
     _safeNotify();
   }
@@ -1296,6 +1310,7 @@ class PracticeController extends ChangeNotifier {
     _stopTickTimer();
     _cancelSubjectiveTimers();
     activeSession = null;
+    aiStreamingByKey.clear();
     aiResultsByKey.clear();
     aiErrorsByKey.clear();
     await _repo.importAllData(raw);

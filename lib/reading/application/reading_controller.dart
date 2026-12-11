@@ -53,6 +53,7 @@ class ReadingController extends ChangeNotifier {
       repository: _repository,
       service: readingAiService,
       activeArticleId: () => activeArticle?.id,
+      activeArticle: () => activeArticle,
       notifyListeners: notifyListeners,
     );
   }
@@ -83,6 +84,8 @@ class ReadingController extends ChangeNotifier {
   List<ReadingAnnotation> activeAnnotations = const [];
   List<SavedWordContext> activeSavedWords = const [];
   Map<int, String> get activeTranslations => _aiCoordinator.translations;
+  Map<int, String> get streamingTranslations =>
+      _aiCoordinator.streamingTranslations;
   Set<int> get translationLoading => _aiCoordinator.translationLoading;
   Map<int, String> get translationErrors => _aiCoordinator.translationErrors;
   ReadingArticleGuide? get activeGuide => _aiCoordinator.guide;
@@ -395,11 +398,29 @@ class ReadingController extends ChangeNotifier {
     }
   }
 
-  Future<String> translateText(String text) =>
-      _aiCoordinator.translateText(text);
+  Future<String> translateText(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+  }) => _aiCoordinator.translateText(
+    text,
+    articleTitle: articleTitle,
+    previousContext: previousContext,
+    forceRefresh: forceRefresh,
+    onPartial: onPartial,
+  );
 
-  Future<String> analyzeSentence(String text) =>
-      _aiCoordinator.analyzeSentence(text);
+  Future<String> analyzeSentence(
+    String text, {
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+  }) => _aiCoordinator.analyzeSentence(
+    text,
+    forceRefresh: forceRefresh,
+    onPartial: onPartial,
+  );
 
   Future<String?> getCachedTranslation(String text) =>
       _aiCoordinator.getCachedTranslation(text);
@@ -422,18 +443,36 @@ class ReadingController extends ChangeNotifier {
     int index,
     String text, {
     bool auto = false,
-  }) => _aiCoordinator.translateParagraph(index, text, auto: auto);
+    bool forceRefresh = false,
+  }) => _aiCoordinator.translateParagraph(
+    index,
+    text,
+    auto: auto,
+    forceRefresh: forceRefresh,
+  );
 
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
-  }) => _aiCoordinator.explainWordInContext(word: word, sentence: sentence);
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+  }) => _aiCoordinator.explainWordInContext(
+    word: word,
+    sentence: sentence,
+    forceRefresh: forceRefresh,
+    onPartial: onPartial,
+  );
 
   Future<ReadingArticleGuide?> loadCachedArticleGuide(ReadingArticle article) =>
       _aiCoordinator.loadCachedArticleGuide(article);
 
-  Future<ReadingArticleGuide> generateArticleGuide(ReadingArticle article) =>
-      _aiCoordinator.generateArticleGuide(article);
+  Future<ReadingArticleGuide> generateArticleGuide(
+    ReadingArticle article, {
+    bool forceRefresh = false,
+  }) => _aiCoordinator.generateArticleGuide(
+    article,
+    forceRefresh: forceRefresh,
+  );
 
   void _rebuildSavedWordIndex() {
     final meanings = <String, SavedWordContext>{};

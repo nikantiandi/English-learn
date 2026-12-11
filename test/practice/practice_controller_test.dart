@@ -116,15 +116,24 @@ class _FakeAssets implements KaoyanAssetRepository {
 class _FakeAiService implements PracticeAiService {
   int explainCalls = 0;
   int gradeCalls = 0;
+  List<String> streamingChunks = const [];
 
   @override
   Future<String> activeModelName() async => 'fake-model';
 
   @override
   Future<PracticeAiResponse> explainObjective(
-    ObjectiveExplainRequest request,
-  ) async {
+    ObjectiveExplainRequest request, {
+    void Function(String partial)? onPartial,
+  }) async {
     explainCalls++;
+    if (onPartial != null && streamingChunks.isNotEmpty) {
+      final buffer = StringBuffer();
+      for (final chunk in streamingChunks) {
+        buffer.write(chunk);
+        onPartial(buffer.toString());
+      }
+    }
     return PracticeAiResponse(
       modelName: 'fake-model',
       contentMarkdown: 'Explain #${request.questionNumber} (call $explainCalls)',
@@ -348,5 +357,53 @@ void main() {
     expect(aiService.explainCalls, 2);
     await controller.requestObjectiveAiExplanation(reqRightA);
     expect(aiService.explainCalls, 2);
+  });
+
+  test('streams objective AI partials and preloads cached AI after submit', () async {
+    await controller.startSingleUnit('english1_2024', 'reading_1');
+    controller.selectObjectiveOption('english1_2024:21', 'reading_1', 'A');
+    await controller.submitActiveAttempt();
+
+    aiService.streamingChunks = ['定位句：', 'Nearly 2,000 years ago.'];
+    final observedStreams = <String>[];
+    void listener() {
+      final chunk = controller.aiStreamingByKey['english1_2024:21'];
+      if (chunk != null &&
+          (observedStreams.isEmpty || observedStreams.last != chunk)) {
+        observedStreams.add(chunk);
+      }
+    }
+
+    controller.addListener(listener);
+    await controller.requestObjectiveAiExplanation(
+      const ObjectiveExplainRequest(
+        questionKey: 'english1_2024:21',
+        examTitle: '2024 英语一',
+        sectionTitle: 'Reading Text 1',
+        sectionKind: SectionKind.reading,
+        contextParagraphs: ['Nearly 2,000 years ago.'],
+        questionNumber: 21,
+        stem: 'Q21',
+        options: [],
+        correctOption: 'B',
+        userOption: 'A',
+      ),
+    );
+    controller.removeListener(listener);
+
+    expect(observedStreams, ['定位句：', '定位句：Nearly 2,000 years ago.']);
+    expect(controller.aiStreamingByKey, isEmpty);
+    expect(controller.aiResultsByKey['english1_2024:21'], isNotNull);
+
+    // 再刷一次同一单元并交卷，应自动预加载刚才的缓存解析，无需重新调 AI
+    await controller.startSingleUnit('english1_2024', 'reading_1');
+    expect(controller.aiResultsByKey, isEmpty);
+    controller.selectObjectiveOption('english1_2024:21', 'reading_1', 'A');
+    await controller.submitActiveAttempt();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(
+      controller.aiResultsByKey['english1_2024:21']?.contentMarkdown,
+      contains('Explain #21'),
+    );
   });
 }

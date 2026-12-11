@@ -10,21 +10,24 @@ import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
 import '../services/reading_ai_service.dart';
 
-/// 负责 AI 缓存、段落翻译并发队列与全文导读状态。
+/// 负责 AI 缓存、段落翻译并发队列、流式增量与全文导读状态。
 class ReadingAiCoordinator {
   ReadingAiCoordinator({
     required ReadingRepository repository,
     required ReadingAiService? service,
     required String? Function() activeArticleId,
+    ReadingArticle? Function()? activeArticle,
     required void Function() notifyListeners,
   }) : _repository = repository,
        _service = service,
        _activeArticleId = activeArticleId,
+       _activeArticle = activeArticle,
        _notifyListeners = notifyListeners;
 
   final ReadingRepository _repository;
   final ReadingAiService? _service;
   final String? Function() _activeArticleId;
+  final ReadingArticle? Function()? _activeArticle;
   final void Function() _notifyListeners;
   final Queue<_ParagraphTranslationTask> _pending = Queue();
   int _active = 0;
@@ -32,6 +35,7 @@ class ReadingAiCoordinator {
   bool _disposed = false;
 
   Map<int, String> translations = const {};
+  Map<int, String> streamingTranslations = const {};
   Set<int> translationLoading = const {};
   Map<int, String> translationErrors = const {};
   ReadingArticleGuide? guide;
@@ -40,30 +44,71 @@ class ReadingAiCoordinator {
   Future<ReadingArticleGuide>? _inFlightGuide;
   String? _inFlightGuideKey;
 
-  Future<String> translateText(String text) async {
+  /// 提取前文末尾 1–2 句作为翻译参考语境，控制长度避免额外消耗过多 Token。
+  static String? extractTrailingContext(
+    String? previousText, {
+    int maxSentences = 2,
+    int maxChars = 240,
+  }) {
+    final raw = previousText?.trim() ?? '';
+    if (raw.isEmpty) return null;
+    final sentences = splitReadingSentences(raw);
+    final selected = sentences.length <= maxSentences
+        ? sentences.join(' ')
+        : sentences.sublist(sentences.length - maxSentences).join(' ');
+    final compact = selected.trim();
+    if (compact.isEmpty) return null;
+    if (compact.length <= maxChars) return compact;
+    return '…${compact.substring(compact.length - maxChars).trimLeft()}';
+  }
+
+  Future<String> translateText(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) throw ArgumentError('没有可翻译的内容');
-    final cached = await _repository.getCachedAi('translate', trimmed);
-    if (cached != null) return cached;
+    if (!forceRefresh) {
+      final cached = await _repository.getCachedAi('translate', trimmed);
+      if (cached != null) return cached;
+    }
     final service = _service;
     if (service == null) {
       throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
     }
-    final result = await service.translate(trimmed);
+    final resolvedTitle =
+        articleTitle?.trim().isNotEmpty == true
+            ? articleTitle!.trim()
+            : _activeArticle?.call()?.title;
+    final result = await service.translate(
+      trimmed,
+      articleTitle: resolvedTitle,
+      previousContext: previousContext,
+      onPartial: onPartial,
+    );
     await _repository.cacheAi('translate', trimmed, result);
     return result;
   }
 
-  Future<String> analyzeSentence(String text) async {
+  Future<String> analyzeSentence(
+    String text, {
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+  }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) throw ArgumentError('没有可分析的句子');
-    final cached = await _repository.getCachedAi('analyze', trimmed);
-    if (cached != null) return cached;
+    if (!forceRefresh) {
+      final cached = await _repository.getCachedAi('analyze', trimmed);
+      if (cached != null) return cached;
+    }
     final service = _service;
     if (service == null) {
       throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
     }
-    final result = await service.analyzeSentence(trimmed);
+    final result = await service.analyzeSentence(trimmed, onPartial: onPartial);
     await _repository.cacheAi('analyze', trimmed, result);
     return result;
   }
@@ -108,11 +153,12 @@ class ReadingAiCoordinator {
     int index,
     String text, {
     bool auto = false,
+    bool forceRefresh = false,
   }) async {
     final articleId = _activeArticleId();
     if (articleId == null || translationLoading.contains(index)) return;
-    if (translations.containsKey(index)) return;
-    if (auto) {
+    if (!forceRefresh && translations.containsKey(index)) return;
+    if (auto && !forceRefresh) {
       final alreadyQueued = _pending.any(
         (task) =>
             task.articleId == articleId &&
@@ -136,6 +182,7 @@ class ReadingAiCoordinator {
       index: index,
       text: text,
       generation: _generation,
+      forceRefresh: forceRefresh,
     );
   }
 
@@ -165,21 +212,43 @@ class ReadingAiCoordinator {
     }
   }
 
+  String? _previousParagraphContext(int index) {
+    if (index <= 0) return null;
+    final article = _activeArticle?.call();
+    if (article == null) return null;
+    final paragraphs = splitReadingParagraphs(article.content);
+    if (index - 1 >= paragraphs.length) return null;
+    return extractTrailingContext(paragraphs[index - 1]);
+  }
+
   Future<void> _execute({
     required String articleId,
     required int index,
     required String text,
     required int generation,
+    bool forceRefresh = false,
   }) async {
     bool isCurrent() =>
         !_disposed &&
         generation == _generation &&
         _activeArticleId() == articleId;
     translationLoading = {...translationLoading, index};
+    streamingTranslations = {...streamingTranslations}..remove(index);
     translationErrors = {...translationErrors}..remove(index);
     _notifyListeners();
     try {
-      final result = await translateText(text);
+      final article = _activeArticle?.call();
+      final result = await translateText(
+        text,
+        articleTitle: article?.title,
+        previousContext: _previousParagraphContext(index),
+        forceRefresh: forceRefresh,
+        onPartial: (partial) {
+          if (!isCurrent()) return;
+          streamingTranslations = {...streamingTranslations, index: partial};
+          _notifyListeners();
+        },
+      );
       if (!isCurrent()) return;
       translations = {...translations, index: result};
     } catch (error) {
@@ -188,6 +257,7 @@ class ReadingAiCoordinator {
     } finally {
       if (isCurrent()) {
         translationLoading = {...translationLoading}..remove(index);
+        streamingTranslations = {...streamingTranslations}..remove(index);
         _notifyListeners();
       }
     }
@@ -197,11 +267,13 @@ class ReadingAiCoordinator {
     _generation++;
     _pending.clear();
     translationLoading = const {};
+    streamingTranslations = const {};
   }
 
   void resetForArticle() {
     clearQueue();
     translations = const {};
+    streamingTranslations = const {};
     translationErrors = const {};
     guide = null;
     guideLoading = false;
@@ -211,6 +283,8 @@ class ReadingAiCoordinator {
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
   }) async {
     final normalizedWord = normalizeReadingLemma(word);
     final trimmedSentence = sentence.trim();
@@ -218,8 +292,10 @@ class ReadingAiCoordinator {
       throw ArgumentError('缺少单词或所在句子');
     }
     final cacheKey = '$normalizedWord|$trimmedSentence';
-    final cached = await _repository.getCachedAi('context', cacheKey);
-    if (cached != null) return cached;
+    if (!forceRefresh) {
+      final cached = await _repository.getCachedAi('context', cacheKey);
+      if (cached != null) return cached;
+    }
     final service = _service;
     if (service == null) {
       throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
@@ -227,6 +303,7 @@ class ReadingAiCoordinator {
     final result = await service.explainWordInContext(
       word: normalizedWord,
       sentence: trimmedSentence,
+      onPartial: onPartial,
     );
     await _repository.cacheAi('context', cacheKey, result);
     return result;
@@ -261,22 +338,27 @@ class ReadingAiCoordinator {
   }
 
   Future<ReadingArticleGuide> generateArticleGuide(
-    ReadingArticle article,
-  ) async {
-    if (_activeArticleId() == article.id && guide != null) return guide!;
+    ReadingArticle article, {
+    bool forceRefresh = false,
+  }) async {
+    if (!forceRefresh && _activeArticleId() == article.id && guide != null) {
+      return guide!;
+    }
     final cacheKey = _guideCacheKey(article);
     final existingInFlight = _inFlightGuide;
     if (existingInFlight != null && _inFlightGuideKey == cacheKey) {
       return existingInFlight;
     }
-    final cached = await loadCachedArticleGuide(article);
-    if (cached != null) {
-      if (_isCurrentArticle(article.id)) {
-        guide = cached;
-        guideError = null;
-        _notifyListeners();
+    if (!forceRefresh) {
+      final cached = await loadCachedArticleGuide(article);
+      if (cached != null) {
+        if (_isCurrentArticle(article.id)) {
+          guide = cached;
+          guideError = null;
+          _notifyListeners();
+        }
+        return cached;
       }
-      return cached;
     }
     final service = _service;
     if (service == null) {

@@ -153,8 +153,10 @@ class _TestAi implements PracticeAiService {
 
   @override
   Future<PracticeAiResponse> explainObjective(
-    ObjectiveExplainRequest request,
-  ) async {
+    ObjectiveExplainRequest request, {
+    void Function(String partial)? onPartial,
+  }) async {
+    onPartial?.call('测试解析：');
     return const PracticeAiResponse(
       modelName: 'test-model',
       contentMarkdown: '测试解析：A 为正确答案。',

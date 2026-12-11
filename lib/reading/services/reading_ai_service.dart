@@ -4,11 +4,20 @@ import '../../practice/services/practice_ai_service.dart';
 import '../domain/reading_guide.dart';
 
 abstract interface class ReadingAiService {
-  Future<String> translate(String text);
-  Future<String> analyzeSentence(String text);
+  Future<String> translate(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    void Function(String partial)? onPartial,
+  });
+  Future<String> analyzeSentence(
+    String text, {
+    void Function(String partial)? onPartial,
+  });
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
+    void Function(String partial)? onPartial,
   });
   Future<ReadingArticleGuide> generateArticleGuide({
     required String title,
@@ -23,20 +32,52 @@ class OpenAiReadingAiService implements ReadingAiService {
   final OpenAiPracticeAiService delegate;
 
   @override
-  Future<String> translate(String text) async {
+  Future<String> translate(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    void Function(String partial)? onPartial,
+  }) async {
+    final title = articleTitle?.trim() ?? '';
+    final prev = previousContext?.trim() ?? '';
+    final hasContext = title.isNotEmpty || prev.isNotEmpty;
+    final userPrompt = hasContext
+        ? [
+            '【参考语境（仅供理解指代与术语，不要翻译）】',
+            if (title.isNotEmpty) '文章标题：$title',
+            if (prev.isNotEmpty) '上文：$prev',
+            '',
+            '【待译文本】',
+            text,
+          ].join('\n')
+        : text;
     final content = await delegate.completeText(
-      systemPrompt: '你是专业的英语学习助手。请把用户给出的英文准确、自然地翻译成简体中文，保留必要术语，不要添加解释。',
-      userPrompt: text,
+      systemPrompt:
+          '你是专业的英语精读翻译助手。请将待译英文准确、自然、地道地翻译成简体中文。'
+          '要求：1) 结合参考语境消除代词与多义词歧义，保持术语一致；'
+          '2) 避免生硬翻译腔，人名、品牌及必要术语可保留原文；'
+          '3) 只输出待译文本的中文译文，不要翻译参考语境，也不要添加任何解释或前缀。',
+      userPrompt: userPrompt,
+      onPartial: onPartial,
     );
     return content.trim();
   }
 
   @override
-  Future<String> analyzeSentence(String text) async {
+  Future<String> analyzeSentence(
+    String text, {
+    void Function(String partial)? onPartial,
+  }) async {
     final content = await delegate.completeText(
       systemPrompt:
-          '你是考研英语长难句分析老师。请用简体中文分析句子，按“句子主干、从句与修饰、核心结构、中文直译、学习提示”输出，语言简洁。',
+          '你是考研英语长难句分析老师。请用简洁的简体中文拆解句子，不复述原句、不写客套话，'
+          '严格按以下 4 点输出（总字数尽量控制在 220 字内）：\n'
+          '1. 句子主干（主谓宾/主系表）\n'
+          '2. 从句与修饰成分\n'
+          '3. 地道中文译文\n'
+          '4. 核心考点提示（1 句）',
       userPrompt: text,
+      onPartial: onPartial,
     );
     return content.trim();
   }
@@ -45,12 +86,14 @@ class OpenAiReadingAiService implements ReadingAiService {
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
+    void Function(String partial)? onPartial,
   }) async {
     final content = await delegate.completeText(
       systemPrompt:
           '你是英语阅读精读老师。请结合给出的句子解释英文单词或短语在当前语境中的具体含义，'
-          '用 1–2 句简体中文回答，区分字面义与语境义，不要复述整句，也不要添加额外标题。',
+          '用 1–2 句简体中文回答，点明字面义与此处语境义的差异，不要复述整句，也不要添加额外标题。',
       userPrompt: '单词/短语：$word\n所在句子：$sentence',
+      onPartial: onPartial,
     );
     return content.trim();
   }

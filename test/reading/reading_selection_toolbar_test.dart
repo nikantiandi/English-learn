@@ -41,4 +41,56 @@ void main() {
     await tester.tap(save);
     expect(saveCalls, 1);
   });
+
+  testWidgets('选区结果卡片支持流式增量展示与完成后重新生成', (tester) async {
+    var refreshCalls = 0;
+    final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ReaderSelectionResultCard(
+              title: '选区翻译',
+              text: '流式译文片段…',
+              loading: true,
+              colors: colors,
+              onRefresh: () => refreshCalls++,
+              onClose: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('流式译文片段…'), findsOneWidget);
+    expect(find.byType(CircularProgressIndicator), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('reading-selection-result-refresh')),
+      findsNothing,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: ReaderSelectionResultCard(
+              title: '选区翻译',
+              text: '完整译文',
+              loading: false,
+              colors: colors,
+              onRefresh: () => refreshCalls++,
+              onClose: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('完整译文'), findsOneWidget);
+    final refreshBtn = find.byKey(
+      const ValueKey('reading-selection-result-refresh'),
+    );
+    expect(refreshBtn, findsOneWidget);
+    await tester.tap(refreshBtn);
+    expect(refreshCalls, 1);
+  });
 }

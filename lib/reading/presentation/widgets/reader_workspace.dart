@@ -24,6 +24,7 @@ class ReaderWorkspaceCallbacks {
     required this.onToolsTabChanged,
     required this.onCloseTools,
     required this.onTranslateParagraph,
+    this.onRetranslateParagraph,
     required this.onToggleBookmark,
     required this.onEditNote,
     required this.onEditAnnotation,
@@ -45,6 +46,7 @@ class ReaderWorkspaceCallbacks {
   final ValueChanged<int> onToolsTabChanged;
   final VoidCallback onCloseTools;
   final void Function(int paragraphIndex, String text) onTranslateParagraph;
+  final void Function(int paragraphIndex, String text)? onRetranslateParagraph;
   final void Function(int paragraphIndex, String text) onToggleBookmark;
   final void Function(int paragraphIndex, String text) onEditNote;
   final ValueChanged<ReadingAnnotation> onEditAnnotation;
@@ -174,11 +176,18 @@ class ReaderWorkspace extends StatelessWidget {
                       child =
                           Selector<
                             ReadingController,
-                            ({String? translation, bool loading, String? error})
+                            ({
+                              String? translation,
+                              String? streaming,
+                              bool loading,
+                              String? error,
+                            })
                           >(
                             selector: (context, value) => (
                               translation:
                                   value.activeTranslations[paragraphIndex],
+                              streaming:
+                                  value.streamingTranslations[paragraphIndex],
                               loading: value.translationLoading.contains(
                                 paragraphIndex,
                               ),
@@ -217,6 +226,7 @@ class ReaderWorkspace extends StatelessWidget {
                                       : null,
                                   bilingualMode: settings.bilingualMode,
                                   translation: state.translation,
+                                  streamingTranslation: state.streaming,
                                   translationLoading: state.loading,
                                   translationError: state.error,
                                   onTranslate: () =>
@@ -224,6 +234,13 @@ class ReaderWorkspace extends StatelessWidget {
                                         paragraphIndex,
                                         paragraphs[paragraphIndex],
                                       ),
+                                  onRetranslate:
+                                      callbacks.onRetranslateParagraph == null
+                                      ? null
+                                      : () => callbacks.onRetranslateParagraph!(
+                                          paragraphIndex,
+                                          paragraphs[paragraphIndex],
+                                        ),
                                   annotations: activeAnnotations
                                       .where(
                                         (item) =>

@@ -88,8 +88,10 @@ class _MemoryPracticeAi implements PracticeAiService {
   Future<String> activeModelName() async => 'mock';
 
   @override
-  Future<PracticeAiResponse> explainObjective(ObjectiveExplainRequest r) =>
-      Future.error(UnimplementedError());
+  Future<PracticeAiResponse> explainObjective(
+    ObjectiveExplainRequest r, {
+    void Function(String partial)? onPartial,
+  }) => Future.error(UnimplementedError());
 
   @override
   Future<PracticeAiResponse> gradeSubjective(SubjectiveGradeRequest r) =>

@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:bilisub_studio/practice/domain/models.dart';
 import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
+import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
 import 'package:bilisub_studio/services/secret_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -410,4 +411,113 @@ void main() {
     expect(res.opened, isFalse);
     expect(res.errorMessage, isNotNull);
   });
+
+  test(
+    'streams SSE delta chunks, includes section focus prompt, and supports JSON fallback',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      var callIndex = 0;
+      String? capturedPrompt;
+      bool? capturedStreamFlag;
+      server.listen((req) async {
+        callIndex++;
+        final body = await utf8.decoder.bind(req).join();
+        final decoded = jsonDecode(body) as Map<String, dynamic>;
+        capturedStreamFlag = decoded['stream'] as bool?;
+        final messages = decoded['messages'] as List<dynamic>;
+        capturedPrompt =
+            (messages.last as Map<String, dynamic>)['content'] as String;
+
+        if (callIndex == 1) {
+          req.response.headers.contentType = ContentType(
+            'text',
+            'event-stream',
+            charset: 'utf-8',
+          );
+          req.response.write(': keep-alive\n\n');
+          req.response.write(
+            'data: ${jsonEncode({'choices': [{'delta': {'content': '1. 原文定位：'}}]})}\n\n',
+          );
+          req.response.write(
+            'data: ${jsonEncode({'choices': [{'delta': {'content': 'The author argues...'}}]})}\n\n',
+          );
+          req.response.write('data: [DONE]\n\n');
+          await req.response.close();
+        } else {
+          // 模拟不支持 SSE 的兼容代理：虽请求 stream=true，仍直接返回 JSON
+          req.response.headers.contentType = ContentType.json;
+          req.response.write(
+            jsonEncode({
+              'choices': [
+                {
+                  'message': {'content': '兼容 JSON 回退译文'},
+                },
+              ],
+            }),
+          );
+          await req.response.close();
+        }
+      });
+
+      final cfgPath = await writeConfig({
+        'ai_models': {
+          'active_provider': 'p1',
+          'providers': [
+            {
+              'id': 'p1',
+              'name': 'StreamAI',
+              'base_url': 'http://127.0.0.1:${server.port}/v1',
+              'model': 'mock-stream',
+              'api_key': 'k',
+            },
+          ],
+        },
+      });
+
+      final service = OpenAiPracticeAiService(
+        configPath: cfgPath,
+        secretStore: MemorySecretStore(),
+      );
+      addTearDown(service.dispose);
+
+      final partials = <String>[];
+      final res = await service.explainObjective(
+        const ObjectiveExplainRequest(
+          questionKey: 'english1_2024:1',
+          examTitle: '2024 英语一',
+          sectionTitle: 'Section I Use of English',
+          sectionKind: SectionKind.cloze,
+          contextParagraphs: ['The author argues for simplicity.'],
+          questionNumber: 1,
+          stem: '',
+          options: [OptionItem(label: 'A', text: 'for')],
+          correctOption: 'A',
+          userOption: 'B',
+        ),
+        onPartial: partials.add,
+      );
+
+      expect(capturedStreamFlag, isTrue);
+      expect(capturedPrompt, contains('原文定位'));
+      expect(capturedPrompt, contains('固定搭配与近义词辨析'));
+      expect(partials, ['1. 原文定位：', '1. 原文定位：The author argues...']);
+      expect(res.contentMarkdown, '1. 原文定位：The author argues...');
+
+      final readingService = OpenAiReadingAiService(delegate: service);
+      final readingPartials = <String>[];
+      final translated = await readingService.translate(
+        'It changed everything.',
+        articleTitle: 'Quiet Revolutions',
+        previousContext: 'The printing press arrived in 1440.',
+        onPartial: readingPartials.add,
+      );
+      expect(capturedPrompt, contains('文章标题：Quiet Revolutions'));
+      expect(capturedPrompt, contains('上文：The printing press arrived in 1440.'));
+      expect(capturedPrompt, contains('It changed everything.'));
+      expect(readingPartials, ['兼容 JSON 回退译文']);
+      expect(translated, '兼容 JSON 回退译文');
+    },
+  );
 }

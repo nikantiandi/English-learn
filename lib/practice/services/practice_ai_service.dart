@@ -23,6 +23,7 @@ class ObjectiveExplainRequest {
     required this.questionKey,
     required this.examTitle,
     required this.sectionTitle,
+    this.sectionKind,
     required this.contextParagraphs,
     required this.questionNumber,
     required this.stem,
@@ -34,6 +35,7 @@ class ObjectiveExplainRequest {
   final String questionKey;
   final String examTitle;
   final String sectionTitle;
+  final SectionKind? sectionKind;
   final List<String> contextParagraphs;
   final int questionNumber;
   final String stem;
@@ -82,7 +84,10 @@ class PracticeAiResponse {
 
 abstract interface class PracticeAiService {
   Future<String> activeModelName();
-  Future<PracticeAiResponse> explainObjective(ObjectiveExplainRequest request);
+  Future<PracticeAiResponse> explainObjective(
+    ObjectiveExplainRequest request, {
+    void Function(String partial)? onPartial,
+  });
   Future<PracticeAiResponse> gradeSubjective(SubjectiveGradeRequest request);
   void dispose();
 }
@@ -130,19 +135,24 @@ class OpenAiPracticeAiService implements PracticeAiService {
   Future<String> completeText({
     required String systemPrompt,
     required String userPrompt,
+    double temperature = 0.3,
+    void Function(String partial)? onPartial,
   }) async {
     final provider = await _loadActiveProvider(requireApiKey: true);
     return _chatCompletion(
       provider: provider,
       systemPrompt: systemPrompt,
       userPrompt: userPrompt,
+      temperature: temperature,
+      onPartial: onPartial,
     );
   }
 
   @override
   Future<PracticeAiResponse> explainObjective(
-    ObjectiveExplainRequest request,
-  ) async {
+    ObjectiveExplainRequest request, {
+    void Function(String partial)? onPartial,
+  }) async {
     final provider = await _loadActiveProvider(requireApiKey: true);
     final optionsText = request.options
         .map((o) => '[${o.label}] ${o.text}')
@@ -151,6 +161,10 @@ class OpenAiPracticeAiService implements PracticeAiService {
     final userChoice = request.userOption.trim().isEmpty
         ? '未作答'
         : request.userOption;
+    final sectionFocus = _sectionFocusHint(
+      request.sectionKind,
+      request.sectionTitle,
+    );
 
     final userPrompt =
         '''
@@ -170,23 +184,47 @@ $optionsText
 【标准答案】${request.correctOption}
 【用户答案】$userChoice
 
-请用清晰的中文 Markdown 按以下结构讲解本题：
-1. 核心考点与原文定位句
-2. 正解依据（为什么选 ${request.correctOption}）
-3. 干扰项逐项排除（若用户选错，重点剖析误区）
-4. 本题高频词汇与长难句拆解
+请用简洁的中文 Markdown 按以下结构讲解本题（直给要点，不复述题干，总字数尽量控制在 350 字内）：
+1. **原文定位**：先逐字摘录 1–2 句最关键的原文依据句（严禁编造原文未出现的内容）
+2. **正解依据**：基于上述定位句说明为什么选 ${request.correctOption}（$sectionFocus）
+3. **干扰项排除**：逐项用 1 句话点破错误类型；若用户答错，优先剖析其所选项的误区
+4. **核心词句**：提炼 1–2 个本题最关键的高频词/短语或长难句结构
 ''';
 
     final content = await _chatCompletion(
       provider: provider,
-      systemPrompt: '你是一名严谨的考研英语名师，擅长用简洁准确的中文剖析真题定位句、干扰项陷阱和长难句。',
+      systemPrompt:
+          '你是一名严谨的考研英语名师，擅长基于原文依据用简洁准确的中文剖析真题定位句、干扰项陷阱与核心词句。严禁编造原文中不存在的内容。',
       userPrompt: userPrompt,
+      onPartial: onPartial,
     );
 
     return PracticeAiResponse(
       modelName: provider.model,
       contentMarkdown: content.trim(),
     );
+  }
+
+  String _sectionFocusHint(SectionKind? kind, String sectionTitle) {
+    final lower = sectionTitle.toLowerCase();
+    if (kind == SectionKind.cloze ||
+        lower.contains('cloze') ||
+        sectionTitle.contains('完形')) {
+      return '侧重上下文语义逻辑、固定搭配与近义词辨析';
+    }
+    if (kind == SectionKind.partB ||
+        lower.contains('part b') ||
+        sectionTitle.contains('新题型') ||
+        sectionTitle.contains('排序') ||
+        sectionTitle.contains('匹配')) {
+      return '侧重段落衔接词、指代词（this/they/such）与主题句呼应关系';
+    }
+    if (kind == SectionKind.reading ||
+        lower.contains('reading') ||
+        sectionTitle.contains('阅读')) {
+      return '侧重同义替换、逻辑转折关系与偷换概念/过度推断陷阱';
+    }
+    return '侧重原文依据与选项语义对应关系';
   }
 
   @override
@@ -203,6 +241,12 @@ $optionsText
             request.visualContext!.trim().isNotEmpty)
         ? '\n【图表/图画文字信息】\n${request.visualContext}\n'
         : '\n【说明】当前为纯文本批改，未附原图视觉信息。请勿编造图画细节，重点围绕审题指令、语言准确性、篇章结构与论证逻辑进行批改。\n';
+    final isTranslation =
+        request.sectionTitle.toLowerCase().contains('translation') ||
+        request.sectionTitle.contains('翻译');
+    final rubricHint = isTranslation
+        ? '重点检查忠实度、长难句拆分准确度、专业词译法及中文通顺度'
+        : '重点检查审题切题度、语法与搭配错误、句式多样性及段落逻辑衔接';
 
     final userPrompt =
         '''
@@ -210,6 +254,7 @@ $optionsText
 板块：${request.sectionTitle}
 满分：${request.maxScore} 分
 建议篇幅：$targetRange
+批改侧重：$rubricHint
 
 【题目要求】
 ${request.directions}
@@ -221,12 +266,17 @@ ${request.userAnswer}
 请严格返回如下 JSON 格式（不要添加多余说明文字）：
 {
   "suggested_score": 0.0,
-  "summary": "总体评价（2-3句）",
-  "strengths": ["亮点1", "亮点2"],
-  "issues": ["问题与具体修改建议1", "问题与具体修改建议2"],
+  "summary": "总体评价（2-3句，直指得分档位与核心短板）",
+  "strengths": ["具体亮点1（引用考生原句或词组）", "具体亮点2"],
+  "issues": [
+    "原句：... → 问题：... → 改写：...",
+    "原句：... → 问题：... → 改写：..."
+  ],
   "polished_version": "润色或高分参考版本"
 }
-注意：suggested_score 必须是 0 到 ${request.maxScore} 之间的数字（建议以 0.5 分为步进）。
+注意：
+1. suggested_score 必须是 0 到 ${request.maxScore} 之间的数字（建议以 0.5 分为步进）。
+2. issues 必须给出 2-4 条具体的「原句 → 问题 → 改写」逐句修改意见，切忌空泛套话。
 ''';
 
     final rawContent = await _chatCompletion(
@@ -425,11 +475,14 @@ ${request.userAnswer}
     required _ResolvedProvider provider,
     required String systemPrompt,
     required String userPrompt,
+    double temperature = 0.3,
+    void Function(String partial)? onPartial,
   }) async {
     final normalizedBase = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
     final endpoint = normalizedBase.endsWith('/chat/completions')
         ? Uri.parse(normalizedBase)
         : Uri.parse('$normalizedBase/chat/completions');
+    final useStream = onPartial != null;
 
     HttpClient? requestClient;
     try {
@@ -440,48 +493,56 @@ ${request.userAnswer}
           : _client;
       final req = await client.postUrl(endpoint).timeout(timeout);
       req.headers.contentType = ContentType.json;
+      if (useStream) {
+        req.headers.set(
+          HttpHeaders.acceptHeader,
+          'text/event-stream, application/json',
+        );
+      }
       if (provider.apiKey.isNotEmpty) {
         req.headers.set(
           HttpHeaders.authorizationHeader,
           'Bearer ${provider.apiKey}',
         );
       }
-      req.write(
-        jsonEncode({
-          'model': provider.model,
-          'temperature': 0.3,
-          'messages': [
-            {'role': 'system', 'content': systemPrompt},
-            {'role': 'user', 'content': userPrompt},
-          ],
-        }),
-      );
+      final payload = <String, dynamic>{
+        'model': provider.model,
+        'temperature': temperature,
+        'messages': [
+          {'role': 'system', 'content': systemPrompt},
+          {'role': 'user', 'content': userPrompt},
+        ],
+        if (useStream) 'stream': true,
+      };
+      req.write(jsonEncode(payload));
 
       final res = await req.close().timeout(timeout);
-      final body = await utf8.decoder.bind(res).join().timeout(timeout);
-      final safeBody = _redactKey(body, provider.apiKey);
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
+        final body = await utf8.decoder.bind(res).join().timeout(timeout);
+        final safeBody = _redactKey(body, provider.apiKey);
         throw PracticeAiException(
           'AI 服务返回错误（HTTP ${res.statusCode}）：${_shortSnippet(safeBody)}',
         );
       }
 
-      final decoded = jsonDecode(body);
-      if (decoded is! Map<String, dynamic>) {
-        throw PracticeAiException('AI 返回格式异常，无法解析响应。');
+      if (useStream) {
+        final mimeType = res.headers.contentType?.mimeType.toLowerCase();
+        if (mimeType == 'text/event-stream') {
+          return await _consumeSseStream(res, onPartial);
+        }
+        // 部分兼容代理开启 stream 后仍可能返回 SSE（未标 mime）或直接返回 JSON。
+        final body = await utf8.decoder.bind(res).join().timeout(timeout);
+        if (_looksLikeSseBody(body)) {
+          return _parseSseText(body, onPartial);
+        }
+        final content = _extractCompletionContent(body);
+        onPartial(content);
+        return content;
       }
-      final choices = decoded['choices'];
-      if (choices is! List || choices.isEmpty) {
-        throw PracticeAiException('AI 未返回有效内容。');
-      }
-      final first = choices.first;
-      final msg = first is Map<String, dynamic> ? first['message'] : null;
-      final content = msg is Map<String, dynamic> ? msg['content'] : null;
-      if (content is! String || content.trim().isEmpty) {
-        throw PracticeAiException('AI 返回内容为空。');
-      }
-      return content;
+
+      final body = await utf8.decoder.bind(res).join().timeout(timeout);
+      return _extractCompletionContent(body);
     } on PracticeAiException {
       rethrow;
     } on TimeoutException {
@@ -497,6 +558,114 @@ ${request.userAnswer}
     } finally {
       requestClient?.close(force: true);
     }
+  }
+
+  bool _looksLikeSseBody(String body) {
+    for (final rawLine in const LineSplitter().convert(body)) {
+      final line = rawLine.trim();
+      if (line.isEmpty || line.startsWith(':')) continue;
+      return line.startsWith('data:');
+    }
+    return false;
+  }
+
+  Future<String> _consumeSseStream(
+    HttpClientResponse response,
+    void Function(String partial) onPartial,
+  ) async {
+    final buffer = StringBuffer();
+    final lines = utf8.decoder
+        .bind(response)
+        .transform(const LineSplitter())
+        .timeout(timeout);
+    await for (final rawLine in lines) {
+      final done = _handleSseLine(rawLine, buffer, onPartial);
+      if (done) break;
+    }
+    final content = buffer.toString();
+    if (content.trim().isEmpty) {
+      throw PracticeAiException('AI 返回内容为空。');
+    }
+    return content;
+  }
+
+  String _parseSseText(String body, void Function(String partial) onPartial) {
+    final buffer = StringBuffer();
+    for (final rawLine in const LineSplitter().convert(body)) {
+      final done = _handleSseLine(rawLine, buffer, onPartial);
+      if (done) break;
+    }
+    final content = buffer.toString();
+    if (content.trim().isEmpty) {
+      throw PracticeAiException('AI 返回内容为空。');
+    }
+    return content;
+  }
+
+  /// 解析单行 SSE；遇到 `[DONE]` 时返回 `true`。
+  bool _handleSseLine(
+    String rawLine,
+    StringBuffer buffer,
+    void Function(String partial) onPartial,
+  ) {
+    final line = rawLine.trim();
+    if (line.isEmpty || line.startsWith(':') || !line.startsWith('data:')) {
+      return false;
+    }
+    final payload = line.substring(5).trim();
+    if (payload.isEmpty) return false;
+    if (payload == '[DONE]') return true;
+    final dynamic decoded;
+    try {
+      decoded = jsonDecode(payload);
+    } on FormatException {
+      return false;
+    }
+    if (decoded is! Map<String, dynamic>) return false;
+    final error = decoded['error'];
+    if (error is Map<String, dynamic>) {
+      final msg = (error['message'] as String?)?.trim();
+      throw PracticeAiException(
+        msg != null && msg.isNotEmpty ? 'AI 服务返回错误：$msg' : 'AI 流式响应返回错误。',
+      );
+    }
+    final choices = decoded['choices'];
+    if (choices is! List || choices.isEmpty) return false;
+    final first = choices.first;
+    if (first is! Map<String, dynamic>) return false;
+    final delta = first['delta'];
+    String? piece;
+    if (delta is Map<String, dynamic> && delta['content'] is String) {
+      piece = delta['content'] as String;
+    } else {
+      final msg = first['message'];
+      if (msg is Map<String, dynamic> && msg['content'] is String) {
+        piece = msg['content'] as String;
+      }
+    }
+    if (piece != null && piece.isNotEmpty) {
+      buffer.write(piece);
+      onPartial(buffer.toString());
+    }
+    return false;
+  }
+
+  String _extractCompletionContent(String body) {
+    final decoded = jsonDecode(body);
+    if (decoded is! Map<String, dynamic>) {
+      throw PracticeAiException('AI 返回格式异常，无法解析响应。');
+    }
+    final choices = decoded['choices'];
+    if (choices is! List || choices.isEmpty) {
+      throw PracticeAiException('AI 未返回有效内容。');
+    }
+    final first = choices.first;
+    final msg = first is Map<String, dynamic> ? first['message'] : null;
+    final content = msg is Map<String, dynamic> ? msg['content'] : null;
+    if (content is! String || content.trim().isEmpty) {
+      throw PracticeAiException('AI 返回内容为空。');
+    }
+    return content;
   }
 
   String _redactKey(String text, String key) {

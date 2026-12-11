@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../application/reading_ai_coordinator.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../domain/reading_guide.dart';
@@ -139,21 +140,49 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     )];
   }
 
-  Future<void> _translateParagraph() async {
+  Future<void> _translateParagraph({bool forceRefresh = false}) async {
     await context.read<ReadingController>().translateParagraph(
       widget.focusedParagraphIndex,
       _paragraph,
+      forceRefresh: forceRefresh,
     );
   }
 
-  Future<void> _translateSentence(String sentence) async {
+  String? _previousSentenceContext(List<String> sentences, int sentenceIndex) {
+    if (sentenceIndex > 0) {
+      return ReadingAiCoordinator.extractTrailingContext(
+        sentences.sublist(0, sentenceIndex).join(' '),
+      );
+    }
+    final paragraphIndex = widget.focusedParagraphIndex;
+    if (paragraphIndex > 0 && paragraphIndex - 1 < widget.paragraphs.length) {
+      return ReadingAiCoordinator.extractTrailingContext(
+        widget.paragraphs[paragraphIndex - 1],
+      );
+    }
+    return null;
+  }
+
+  Future<void> _translateSentence(
+    String sentence, {
+    String? previousContext,
+    bool forceRefresh = false,
+  }) async {
     setState(() {
       _translationLoading.add(sentence);
       _translationErrors.remove(sentence);
+      if (forceRefresh) _translations.remove(sentence);
     });
     try {
       final result = await context.read<ReadingController>().translateText(
         sentence,
+        articleTitle: widget.article.title,
+        previousContext: previousContext,
+        forceRefresh: forceRefresh,
+        onPartial: (partial) {
+          if (!mounted) return;
+          setState(() => _translations[sentence] = partial);
+        },
       );
       if (!mounted) return;
       setState(() => _translations[sentence] = result);
@@ -167,14 +196,23 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     }
   }
 
-  Future<void> _analyzeSentence(String sentence) async {
+  Future<void> _analyzeSentence(
+    String sentence, {
+    bool forceRefresh = false,
+  }) async {
     setState(() {
       _analysisLoading.add(sentence);
       _analysisErrors.remove(sentence);
+      if (forceRefresh) _analyses.remove(sentence);
     });
     try {
       final result = await context.read<ReadingController>().analyzeSentence(
         sentence,
+        forceRefresh: forceRefresh,
+        onPartial: (partial) {
+          if (!mounted) return;
+          setState(() => _analyses[sentence] = partial);
+        },
       );
       if (!mounted) return;
       setState(() => _analyses[sentence] = result);
@@ -203,10 +241,11 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     );
   }
 
-  Future<void> _generateGuide() async {
+  Future<void> _generateGuide({bool forceRefresh = false}) async {
     try {
       await context.read<ReadingController>().generateArticleGuide(
         widget.article,
+        forceRefresh: forceRefresh,
       );
     } catch (_) {
       // 错误状态由 ReadingController 保留并在面板中展示。
@@ -294,10 +333,15 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     final paragraphIndex = widget.focusedParagraphIndex;
     final sentences = splitReadingSentences(_paragraph);
     final paragraphTranslation = controller.activeTranslations[paragraphIndex];
+    final paragraphStreaming = controller.streamingTranslations[paragraphIndex];
     final paragraphLoading = controller.translationLoading.contains(
       paragraphIndex,
     );
     final paragraphError = controller.translationErrors[paragraphIndex];
+    final displayedParagraphTranslation =
+        paragraphLoading && paragraphStreaming?.trim().isNotEmpty == true
+        ? paragraphStreaming
+        : paragraphTranslation;
     return ListView(
       key: const ValueKey('reading-tools-analysis'),
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
@@ -324,10 +368,12 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               ),
             ),
             IconButton(
-              tooltip: '翻译段落',
-              onPressed: paragraphLoading || paragraphTranslation != null
+              tooltip: paragraphTranslation != null ? '重新翻译段落' : '翻译段落',
+              onPressed: paragraphLoading
                   ? null
-                  : _translateParagraph,
+                  : () => _translateParagraph(
+                      forceRefresh: paragraphTranslation != null,
+                    ),
               icon: paragraphLoading
                   ? SizedBox(
                       width: 14,
@@ -338,7 +384,9 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                       ),
                     )
                   : Icon(
-                      Icons.translate,
+                      paragraphTranslation != null
+                          ? Icons.refresh
+                          : Icons.translate,
                       size: 16,
                       color: widget.colors.secondary,
                     ),
@@ -350,19 +398,35 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           _ErrorText(message: paragraphError, colors: widget.colors),
           const SizedBox(height: 8),
         ],
-        if (paragraphTranslation != null) ...[
-          _TranslationCard(text: paragraphTranslation, colors: widget.colors),
+        if (displayedParagraphTranslation != null) ...[
+          _TranslationCard(
+            text: displayedParagraphTranslation,
+            colors: widget.colors,
+            onRefresh: paragraphLoading
+                ? null
+                : () => _translateParagraph(forceRefresh: true),
+          ),
           const SizedBox(height: 14),
         ],
-        for (final sentence in sentences)
-          _buildSentenceCard(controller, sentence),
+        for (var i = 0; i < sentences.length; i++)
+          _buildSentenceCard(
+            controller,
+            sentences[i],
+            previousContext: _previousSentenceContext(sentences, i),
+          ),
       ],
     );
   }
 
-  Widget _buildSentenceCard(ReadingController controller, String sentence) {
+  Widget _buildSentenceCard(
+    ReadingController controller,
+    String sentence, {
+    String? previousContext,
+  }) {
     final translation = _translations[sentence];
     final analysis = _analyses[sentence];
+    final translationLoading = _translationLoading.contains(sentence);
+    final analysisLoading = _analysisLoading.contains(sentence);
     final saved = controller.activeAnnotations.any(
       (item) =>
           item.kind == ReadingAnnotationKind.phrase &&
@@ -407,22 +471,21 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 label: const Text('朗读'),
               ),
               TextButton.icon(
-                onPressed: _translationLoading.contains(sentence)
+                onPressed: translationLoading
                     ? null
-                    : () => _translateSentence(sentence),
+                    : () => _translateSentence(
+                        sentence,
+                        previousContext: previousContext,
+                      ),
                 icon: const Icon(Icons.translate, size: 14),
-                label: Text(
-                  _translationLoading.contains(sentence) ? '翻译中…' : '翻译句子',
-                ),
+                label: Text(translationLoading ? '翻译中…' : '翻译句子'),
               ),
               TextButton.icon(
-                onPressed: _analysisLoading.contains(sentence)
+                onPressed: analysisLoading
                     ? null
                     : () => _analyzeSentence(sentence),
                 icon: const Icon(Icons.account_tree_outlined, size: 14),
-                label: Text(
-                  _analysisLoading.contains(sentence) ? '分析中…' : '难句分析',
-                ),
+                label: Text(analysisLoading ? '分析中…' : '难句分析'),
               ),
               TextButton.icon(
                 onPressed: saved ? null : () => _saveSentence(sentence),
@@ -443,7 +506,17 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           ],
           if (translation != null) ...[
             const SizedBox(height: 6),
-            _TranslationCard(text: translation, colors: widget.colors),
+            _TranslationCard(
+              text: translation,
+              colors: widget.colors,
+              onRefresh: translationLoading
+                  ? null
+                  : () => _translateSentence(
+                      sentence,
+                      previousContext: previousContext,
+                      forceRefresh: true,
+                    ),
+            ),
           ],
           if (_analysisErrors[sentence] != null) ...[
             const SizedBox(height: 6),
@@ -454,7 +527,13 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           ],
           if (analysis != null) ...[
             const SizedBox(height: 6),
-            _AnalysisCard(text: analysis, colors: widget.colors),
+            _AnalysisCard(
+              text: analysis,
+              colors: widget.colors,
+              onRefresh: analysisLoading
+                  ? null
+                  : () => _analyzeSentence(sentence, forceRefresh: true),
+            ),
           ],
         ],
       ),
@@ -528,7 +607,44 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             ),
           ),
         ] else ...[
-          _PanelSectionTitle('文章结构与段落主旨', colors: widget.colors),
+          Row(
+            children: [
+              Expanded(
+                child: _PanelSectionTitle('文章结构与段落主旨', colors: widget.colors),
+              ),
+              IconButton(
+                key: const ValueKey('reading-refresh-guide'),
+                tooltip: '重新生成导读',
+                onPressed: controller.guideLoading
+                    ? null
+                    : () => _generateGuide(forceRefresh: true),
+                constraints: const BoxConstraints.tightFor(
+                  width: 28,
+                  height: 28,
+                ),
+                padding: EdgeInsets.zero,
+                visualDensity: VisualDensity.compact,
+                icon: controller.guideLoading
+                    ? SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.5,
+                          color: widget.colors.accent,
+                        ),
+                      )
+                    : Icon(
+                        Icons.refresh,
+                        size: 15,
+                        color: widget.colors.muted,
+                      ),
+              ),
+            ],
+          ),
+          if (controller.guideError != null) ...[
+            _ErrorText(message: controller.guideError!, colors: widget.colors),
+            const SizedBox(height: 8),
+          ],
           for (final summary in guide.paragraphSummaries)
             Card(
               margin: const EdgeInsets.only(bottom: 8),
@@ -842,10 +958,15 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
 }
 
 class _TranslationCard extends StatelessWidget {
-  const _TranslationCard({required this.text, required this.colors});
+  const _TranslationCard({
+    required this.text,
+    required this.colors,
+    this.onRefresh,
+  });
 
   final String text;
   final ReaderColors colors;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -856,19 +977,40 @@ class _TranslationCard extends StatelessWidget {
         color: colors.accentSoft,
         borderRadius: BorderRadius.circular(9),
       ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 12.5, height: 1.65, color: colors.accent),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: Text(
+              text,
+              style: TextStyle(fontSize: 12.5, height: 1.65, color: colors.accent),
+            ),
+          ),
+          if (onRefresh != null)
+            IconButton(
+              tooltip: '重新生成',
+              onPressed: onRefresh,
+              constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.refresh, size: 13.5, color: colors.muted),
+            ),
+        ],
       ),
     );
   }
 }
 
 class _AnalysisCard extends StatelessWidget {
-  const _AnalysisCard({required this.text, required this.colors});
+  const _AnalysisCard({
+    required this.text,
+    required this.colors,
+    this.onRefresh,
+  });
 
   final String text;
   final ReaderColors colors;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
@@ -879,9 +1021,25 @@ class _AnalysisCard extends StatelessWidget {
         color: colors.highlight,
         borderRadius: BorderRadius.circular(9),
       ),
-      child: SelectableText(
-        text,
-        style: TextStyle(fontSize: 12.5, height: 1.65, color: colors.text),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Expanded(
+            child: SelectableText(
+              text,
+              style: TextStyle(fontSize: 12.5, height: 1.65, color: colors.text),
+            ),
+          ),
+          if (onRefresh != null)
+            IconButton(
+              tooltip: '重新生成',
+              onPressed: onRefresh,
+              constraints: const BoxConstraints.tightFor(width: 24, height: 24),
+              padding: EdgeInsets.zero,
+              visualDensity: VisualDensity.compact,
+              icon: Icon(Icons.refresh, size: 13.5, color: colors.muted),
+            ),
+        ],
       ),
     );
   }

@@ -71,18 +71,27 @@ class _FakeReadingAiService implements ReadingAiService {
   int guideCalls = 0;
 
   @override
-  Future<String> translate(String text) async {
+  Future<String> translate(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    void Function(String partial)? onPartial,
+  }) async {
     translateCalls++;
     return '译文：$text';
   }
 
   @override
-  Future<String> analyzeSentence(String text) async => '分析：$text';
+  Future<String> analyzeSentence(
+    String text, {
+    void Function(String partial)? onPartial,
+  }) async => '分析：$text';
 
   @override
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
+    void Function(String partial)? onPartial,
   }) async => '$word 的语境义';
 
   @override

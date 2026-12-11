@@ -15,6 +15,7 @@ class PracticeAiCard extends StatelessWidget {
     required this.error,
     required this.onRequest,
     required this.onRefresh,
+    this.streamingText,
     this.maxScore,
     this.unitId,
     this.onAdoptScore,
@@ -28,6 +29,7 @@ class PracticeAiCard extends StatelessWidget {
   final ({String message, bool isConfigMissing})? error;
   final VoidCallback onRequest;
   final VoidCallback onRefresh;
+  final String? streamingText;
   final double? maxScore;
   final String? unitId;
   final ValueChanged<double>? onAdoptScore;
@@ -36,6 +38,10 @@ class PracticeAiCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasRecord = record != null;
+    final activeStream =
+        isLoading && streamingText != null && streamingText!.trim().isNotEmpty
+        ? streamingText!
+        : null;
     return Container(
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
@@ -57,7 +63,11 @@ class PracticeAiCard extends StatelessWidget {
               const SizedBox(width: 6),
               Expanded(
                 child: Text(
-                  hasRecord ? 'AI 辅助解析（${record!.modelName}）' : 'AI 辅助',
+                  isLoading
+                      ? 'AI 正在生成…'
+                      : hasRecord
+                      ? 'AI 辅助解析（${record!.modelName}）'
+                      : 'AI 辅助',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
@@ -171,7 +181,17 @@ class PracticeAiCard extends StatelessWidget {
               ),
             ),
           ],
-          if (hasRecord) ...[
+          if (activeStream != null) ...[
+            const SizedBox(height: 8),
+            SelectableText(
+              activeStream,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.65,
+                color: AppColors.ink,
+              ),
+            ),
+          ] else if (hasRecord) ...[
             if (record!.suggestedScore != null && onAdoptScore != null) ...[
               const SizedBox(height: 8),
               Container(

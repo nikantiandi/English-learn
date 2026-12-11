@@ -19,16 +19,33 @@ class _FakeReadingAiService implements ReadingAiService {
   int analyzeCalls = 0;
   int contextCalls = 0;
   int guideCalls = 0;
+  final List<({String text, String? articleTitle, String? previousContext})>
+  translateRequests = [];
 
   @override
-  Future<String> translate(String text) async {
+  Future<String> translate(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    void Function(String partial)? onPartial,
+  }) async {
     translateCalls++;
+    translateRequests.add((
+      text: text,
+      articleTitle: articleTitle,
+      previousContext: previousContext,
+    ));
+    onPartial?.call('译文：');
     return '译文：$text';
   }
 
   @override
-  Future<String> analyzeSentence(String text) async {
+  Future<String> analyzeSentence(
+    String text, {
+    void Function(String partial)? onPartial,
+  }) async {
     analyzeCalls++;
+    onPartial?.call('分析：');
     return '分析：$text';
   }
 
@@ -36,8 +53,10 @@ class _FakeReadingAiService implements ReadingAiService {
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
+    void Function(String partial)? onPartial,
   }) async {
     contextCalls++;
+    onPartial?.call('$word ');
     return '$word 在句中的语境义';
   }
 
@@ -115,7 +134,14 @@ class _RecordingArticleFetchService extends ArticleFetchService {
 }
 
 class _ControlledReadingAiService implements ReadingAiService {
-  final List<({String text, Completer<String> completer})> _pending = [];
+  final List<
+    ({
+      String text,
+      Completer<String> completer,
+      void Function(String partial)? onPartial,
+    })
+  >
+  _pending = [];
   int active = 0;
   int maxActive = 0;
   int translateCalls = 0;
@@ -123,17 +149,26 @@ class _ControlledReadingAiService implements ReadingAiService {
   bool get hasPending => _pending.isNotEmpty;
 
   @override
-  Future<String> translate(String text) async {
+  Future<String> translate(
+    String text, {
+    String? articleTitle,
+    String? previousContext,
+    void Function(String partial)? onPartial,
+  }) async {
     translateCalls++;
     active++;
     if (active > maxActive) maxActive = active;
     final completer = Completer<String>();
-    _pending.add((text: text, completer: completer));
+    _pending.add((text: text, completer: completer, onPartial: onPartial));
     try {
       return await completer.future;
     } finally {
       active--;
     }
+  }
+
+  void emitPartialNext(String partial) {
+    _pending.first.onPartial?.call(partial);
   }
 
   void completeNext() {
@@ -142,12 +177,16 @@ class _ControlledReadingAiService implements ReadingAiService {
   }
 
   @override
-  Future<String> analyzeSentence(String text) async => '分析：$text';
+  Future<String> analyzeSentence(
+    String text, {
+    void Function(String partial)? onPartial,
+  }) async => '分析：$text';
 
   @override
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
+    void Function(String partial)? onPartial,
   }) async => '$word 的语境义';
 
   @override
@@ -828,5 +867,106 @@ void main() {
 
     await reading.updateAnnotation(id: noteId, note: '更新后的笔记');
     expect(reading.savedAnnotations.single.annotation.note, '更新后的笔记');
+  });
+
+  test('阅读翻译携带标题与上文语境、支持流式预览与 forceRefresh 重生成', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final ai = _FakeReadingAiService();
+    final reading = ReadingController(db: readingDb, readingAiService: ai);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    final article = await reading.importText(
+      title: 'Deep Focus',
+      content:
+          'First sentence sets the stage. Second sentence introduces the concept.\n\n'
+          'It transforms how learners retain vocabulary.',
+    );
+    await reading.openArticle(article.id);
+
+    // 翻译第 2 段应自动附带标题和第 1 段末尾语境
+    await reading.translateParagraph(
+      1,
+      'It transforms how learners retain vocabulary.',
+    );
+    expect(ai.translateCalls, 1);
+    expect(ai.translateRequests.single.articleTitle, 'Deep Focus');
+    expect(
+      ai.translateRequests.single.previousContext,
+      contains('Second sentence introduces the concept.'),
+    );
+
+    // 默认再次调用命中缓存；forceRefresh 跳过缓存重算
+    await reading.translateParagraph(
+      1,
+      'It transforms how learners retain vocabulary.',
+    );
+    expect(ai.translateCalls, 1);
+    await reading.translateParagraph(
+      1,
+      'It transforms how learners retain vocabulary.',
+      forceRefresh: true,
+    );
+    expect(ai.translateCalls, 2);
+
+    // 句子分析、语境释义与全文导读均支持 forceRefresh
+    await reading.analyzeSentence('It transforms how learners retain vocabulary.');
+    await reading.analyzeSentence('It transforms how learners retain vocabulary.');
+    expect(ai.analyzeCalls, 1);
+    await reading.analyzeSentence(
+      'It transforms how learners retain vocabulary.',
+      forceRefresh: true,
+    );
+    expect(ai.analyzeCalls, 2);
+
+    await reading.explainWordInContext(
+      word: 'retain',
+      sentence: 'It transforms how learners retain vocabulary.',
+    );
+    await reading.explainWordInContext(
+      word: 'retain',
+      sentence: 'It transforms how learners retain vocabulary.',
+      forceRefresh: true,
+    );
+    expect(ai.contextCalls, 2);
+
+    await reading.generateArticleGuide(article);
+    await reading.generateArticleGuide(article);
+    expect(ai.guideCalls, 1);
+    await reading.generateArticleGuide(article, forceRefresh: true);
+    expect(ai.guideCalls, 2);
+  });
+
+  test('段落翻译进行中可通过 streamingTranslations 实时暴露流式片段', () async {
+    final readingDb = ReadingDatabase(NativeDatabase.memory());
+    final ai = _ControlledReadingAiService();
+    final reading = ReadingController(db: readingDb, readingAiService: ai);
+    addTearDown(reading.dispose);
+    addTearDown(readingDb.close);
+    await reading.init();
+
+    final article = await reading.importText(
+      title: 'Streaming test',
+      content: 'Paragraph zero for streaming.',
+    );
+    await reading.openArticle(article.id);
+
+    final pending = reading.translateParagraph(
+      0,
+      'Paragraph zero for streaming.',
+    );
+    await Future<void>.delayed(Duration.zero);
+    expect(reading.translationLoading, contains(0));
+
+    ai.emitPartialNext('第零段');
+    expect(reading.streamingTranslations[0], '第零段');
+    ai.emitPartialNext('第零段流式译文');
+    expect(reading.streamingTranslations[0], '第零段流式译文');
+
+    ai.completeNext();
+    await pending;
+    expect(reading.streamingTranslations, isEmpty);
+    expect(reading.activeTranslations[0], '译文：Paragraph zero for streaming.');
   });
 }

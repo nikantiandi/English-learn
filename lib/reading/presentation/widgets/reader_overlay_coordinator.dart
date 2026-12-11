@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart'
     show RenderBox, RenderObject, RenderParagraph, SelectedContent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../application/reading_ai_coordinator.dart';
 import '../../application/reading_controller.dart';
 import '../../domain/models.dart';
 import '../../domain/text_utils.dart';
@@ -77,6 +78,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   String? _selectionResultTitle;
   String? _selectionResultText;
   bool _selectionResultLoading = false;
+  int _selectionActionSeq = 0;
+  Future<void> Function()? _selectionResultRefresh;
 
   bool get hasLookup => _lookupOverlay != null;
   bool get hasSelectionToolbar => _selectionToolbarOverlay != null;
@@ -215,10 +218,12 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     try {
       _removeSelectionToolbarOverlay();
       if (closeResult) {
+        _selectionActionSeq++;
         _removeSelectionResultOverlay();
         _selectionResultTitle = null;
         _selectionResultText = null;
         _selectionResultLoading = false;
+        _selectionResultRefresh = null;
       }
       _selectedText = null;
       _selectedParagraphIndex = null;
@@ -485,13 +490,21 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     final result = _lookupResult;
     final sentence = _lookupSentence;
     if (result == null || sentence == null || _lookupContextLoading) return;
+    final forceRefresh = _lookupContextMeaning != null;
     _lookupContextLoading = true;
     _lookupContextError = null;
+    if (forceRefresh) _lookupContextMeaning = null;
     _markLookupNeedsBuild();
     try {
       final meaning = await _controller.explainWordInContext(
         word: result.lemma,
         sentence: sentence,
+        forceRefresh: forceRefresh,
+        onPartial: (partial) {
+          if (_disposed || _lookupResult != result) return;
+          _lookupContextMeaning = partial;
+          _markLookupNeedsBuild();
+        },
       );
       if (_disposed || _lookupResult != result) return;
       _lookupContextMeaning = meaning;
@@ -901,28 +914,96 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     return firstSentenceContaining(_paragraphs[paragraphIndex], text);
   }
 
-  Future<void> _explainSelection() async {
+  String? _selectionTranslationContext(int? paragraphIndex, String selected) {
+    if (paragraphIndex == null ||
+        paragraphIndex < 0 ||
+        paragraphIndex >= _paragraphs.length) {
+      return null;
+    }
+    final paragraph = _paragraphs[paragraphIndex];
+    final start = _selectedStartOffset ?? paragraph.indexOf(selected);
+    if (start > 0) {
+      final prefix = paragraph.substring(0, start.clamp(0, paragraph.length));
+      final extracted = ReadingAiCoordinator.extractTrailingContext(prefix);
+      if (extracted != null) return extracted;
+    }
+    if (paragraphIndex > 0) {
+      return ReadingAiCoordinator.extractTrailingContext(
+        _paragraphs[paragraphIndex - 1],
+      );
+    }
+    return null;
+  }
+
+  Future<void> _explainSelection({bool forceRefresh = false}) async {
     final text = _selectedText;
     final sentence = _selectedSentence;
     if (text == null || sentence == null) return;
     await _runSelectionAction(
       'AI 语境义',
-      () => _controller.explainWordInContext(word: text, sentence: sentence),
+      (onPartial) => _controller.explainWordInContext(
+        word: text,
+        sentence: sentence,
+        forceRefresh: forceRefresh,
+        onPartial: onPartial,
+      ),
+      onRefresh: () => _runSelectionAction(
+        'AI 语境义',
+        (onPartial) => _controller.explainWordInContext(
+          word: text,
+          sentence: sentence,
+          forceRefresh: true,
+          onPartial: onPartial,
+        ),
+      ),
     );
   }
 
-  Future<void> _translateSelection() async {
+  Future<void> _translateSelection({bool forceRefresh = false}) async {
     final text = _selectedText;
     if (text == null) return;
-    await _runSelectionAction('选区翻译', () => _controller.translateText(text));
+    final previousContext = _selectionTranslationContext(
+      _selectedParagraphIndex,
+      text,
+    );
+    await _runSelectionAction(
+      '选区翻译',
+      (onPartial) => _controller.translateText(
+        text,
+        previousContext: previousContext,
+        forceRefresh: forceRefresh,
+        onPartial: onPartial,
+      ),
+      onRefresh: () => _runSelectionAction(
+        '选区翻译',
+        (onPartial) => _controller.translateText(
+          text,
+          previousContext: previousContext,
+          forceRefresh: true,
+          onPartial: onPartial,
+        ),
+      ),
+    );
   }
 
-  Future<void> _analyzeSelection() async {
+  Future<void> _analyzeSelection({bool forceRefresh = false}) async {
     final sentence = _selectedSentence;
     if (sentence == null) return;
     await _runSelectionAction(
       '长难句分析',
-      () => _controller.analyzeSentence(sentence),
+      (onPartial) => _controller.analyzeSentence(
+        sentence,
+        forceRefresh: forceRefresh,
+        onPartial: onPartial,
+      ),
+      onRefresh: () => _runSelectionAction(
+        '长难句分析',
+        (onPartial) => _controller.analyzeSentence(
+          sentence,
+          forceRefresh: true,
+          onPartial: onPartial,
+        ),
+      ),
     );
   }
 
@@ -968,24 +1049,37 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
   Future<void> _runSelectionAction(
     String title,
-    Future<String> Function() action,
-  ) async {
+    Future<String> Function(void Function(String partial) onPartial) action, {
+    Future<void> Function()? onRefresh,
+  }) async {
     final anchor = _selectionAnchor;
+    final seq = ++_selectionActionSeq;
     closeSelectionToolbar();
     if (_disposed) return;
     _selectionResultTitle = title;
     _selectionResultText = null;
     _selectionResultLoading = true;
+    if (onRefresh != null) {
+      _selectionResultRefresh = onRefresh;
+    }
     _notify();
-    _insertSelectionResult(anchor ?? const Offset(80, 120));
+    if (_selectionResultOverlay == null) {
+      _insertSelectionResult(anchor ?? const Offset(80, 120));
+    } else {
+      _selectionResultOverlay?.markNeedsBuild();
+    }
     try {
-      final result = await action();
-      if (_disposed) return;
+      final result = await action((partial) {
+        if (_disposed || seq != _selectionActionSeq) return;
+        _selectionResultText = partial;
+        _selectionResultOverlay?.markNeedsBuild();
+      });
+      if (_disposed || seq != _selectionActionSeq) return;
       _selectionResultText = result;
       _selectionResultLoading = false;
       _selectionResultOverlay?.markNeedsBuild();
     } catch (error) {
-      if (_disposed) return;
+      if (_disposed || seq != _selectionActionSeq) return;
       _selectionResultText = '$error';
       _selectionResultLoading = false;
       _selectionResultOverlay?.markNeedsBuild();
@@ -1027,6 +1121,9 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 text: _selectionResultText,
                 loading: _selectionResultLoading,
                 colors: _colors(),
+                onRefresh: _selectionResultRefresh == null
+                    ? null
+                    : () => unawaited(_selectionResultRefresh!()),
                 onClose: clearSelection,
               ),
             ),

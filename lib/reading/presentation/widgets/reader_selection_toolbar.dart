@@ -171,6 +171,7 @@ class ReaderSelectionResultCard extends StatelessWidget {
     required this.loading,
     required this.colors,
     required this.onClose,
+    this.onRefresh,
   });
 
   final String title;
@@ -178,9 +179,11 @@ class ReaderSelectionResultCard extends StatelessWidget {
   final bool loading;
   final ReaderColors colors;
   final VoidCallback onClose;
+  final VoidCallback? onRefresh;
 
   @override
   Widget build(BuildContext context) {
+    final hasText = text != null && text!.isNotEmpty;
     return Material(
       elevation: 8,
       borderRadius: BorderRadius.circular(10),
@@ -210,6 +213,31 @@ class ReaderSelectionResultCard extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (loading && hasText)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: SizedBox(
+                        width: 13,
+                        height: 13,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.6,
+                          color: colors.accent,
+                        ),
+                      ),
+                    )
+                  else if (!loading && onRefresh != null)
+                    IconButton(
+                      key: const ValueKey('reading-selection-result-refresh'),
+                      tooltip: '重新生成',
+                      onPressed: onRefresh,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 28,
+                        height: 28,
+                      ),
+                      padding: EdgeInsets.zero,
+                      visualDensity: VisualDensity.compact,
+                      icon: Icon(Icons.refresh, size: 15, color: colors.muted),
+                    ),
                   IconButton(
                     tooltip: '关闭',
                     onPressed: onClose,
@@ -222,7 +250,7 @@ class ReaderSelectionResultCard extends StatelessWidget {
             Flexible(
               child: SingleChildScrollView(
                 padding: const EdgeInsets.all(14),
-                child: loading
+                child: loading && !hasText
                     ? Row(
                         children: [
                           SizedBox(

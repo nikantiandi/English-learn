@@ -160,9 +160,11 @@ class ReaderParagraphBlock extends StatefulWidget {
     this.speechHighlightQuery,
     this.bilingualMode = false,
     this.translation,
+    this.streamingTranslation,
     this.translationLoading = false,
     this.translationError,
     this.onTranslate,
+    this.onRetranslate,
     required this.annotations,
     this.savedLemmas = const {},
     this.highlightSavedWords = true,
@@ -194,9 +196,11 @@ class ReaderParagraphBlock extends StatefulWidget {
   final String? speechHighlightQuery;
   final bool bilingualMode;
   final String? translation;
+  final String? streamingTranslation;
   final bool translationLoading;
   final String? translationError;
   final VoidCallback? onTranslate;
+  final VoidCallback? onRetranslate;
   final List<ReadingAnnotation> annotations;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
@@ -409,26 +413,61 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                   ),
                 ),
                 child: widget.translationLoading
-                    ? Row(
-                        children: [
-                          SizedBox(
-                            width: 13,
-                            height: 13,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.5,
-                              color: widget.colors.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 7),
-                          Text(
-                            '正在生成本段译文…',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: widget.colors.muted,
-                            ),
-                          ),
-                        ],
-                      )
+                    ? widget.streamingTranslation?.trim().isNotEmpty == true
+                          ? Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                Row(
+                                  children: [
+                                    SizedBox(
+                                      width: 11,
+                                      height: 11,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 1.5,
+                                        color: widget.colors.accent,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      '正在生成本段译文…',
+                                      style: TextStyle(
+                                        fontSize: 11,
+                                        color: widget.colors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 6),
+                                Text(
+                                  widget.streamingTranslation!,
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.65,
+                                    color: widget.colors.secondary,
+                                  ),
+                                ),
+                              ],
+                            )
+                          : Row(
+                              children: [
+                                SizedBox(
+                                  width: 13,
+                                  height: 13,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 1.5,
+                                    color: widget.colors.accent,
+                                  ),
+                                ),
+                                const SizedBox(width: 7),
+                                Text(
+                                  '正在生成本段译文…',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: widget.colors.muted,
+                                  ),
+                                ),
+                              ],
+                            )
                     : widget.translationError != null
                     ? Row(
                         children: [
@@ -448,13 +487,39 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                         ],
                       )
                     : widget.translation != null
-                    ? Text(
-                        widget.translation!,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.65,
-                          color: widget.colors.secondary,
-                        ),
+                    ? Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.translation!,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.65,
+                                color: widget.colors.secondary,
+                              ),
+                            ),
+                          ),
+                          if (widget.onRetranslate != null)
+                            IconButton(
+                              key: ValueKey(
+                                'reading-paragraph-retranslate-${widget.index}',
+                              ),
+                              tooltip: '重新翻译本段',
+                              onPressed: widget.onRetranslate,
+                              constraints: const BoxConstraints.tightFor(
+                                width: 26,
+                                height: 26,
+                              ),
+                              padding: EdgeInsets.zero,
+                              visualDensity: VisualDensity.compact,
+                              icon: Icon(
+                                Icons.refresh,
+                                size: 14,
+                                color: widget.colors.muted,
+                              ),
+                            ),
+                        ],
                       )
                     : Align(
                         alignment: Alignment.centerLeft,

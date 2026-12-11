@@ -276,6 +276,107 @@ class TestBiliSubHardening(unittest.TestCase):
             self.assertGreater(meta2["duration"], 1.7)
             self.assertLess(meta2["duration"], 2.1)
 
+    def test_whisper_model_change_invalidates_transcript_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "transcript.json"
+            audio = Path(tmp) / "audio.wav"
+            audio.write_bytes(b"fake")
+
+            atomic_write_json(
+                cache,
+                {
+                    "version": 4,
+                    "model": "tiny",
+                    "duration": 1.5,
+                    "language": "en",
+                    "segments": [{"start": 0.0, "end": 1.5, "text": "Old tiny text."}],
+                },
+            )
+
+            # 同模型命中缓存，不加载模型
+            with mock.patch(
+                "core.transcribe._load_model",
+                side_effect=AssertionError("same model should reuse cache"),
+            ):
+                reused = transcribe.transcribe(audio, {"model": "tiny"}, cache)
+            self.assertEqual(reused["segments"][0]["text"], "Old tiny text.")
+
+            # 切换到 large-v3 必须失效缓存并重新转写
+            fake_seg = SimpleNamespace(start=0.0, end=1.5, text="New large text.")
+            fake_info = SimpleNamespace(duration=1.5, language="en")
+            fake_model = mock.MagicMock()
+            fake_model.transcribe.return_value = ([fake_seg], fake_info)
+
+            with (
+                mock.patch("core.transcribe._load_model", return_value=fake_model) as load_m,
+                mock.patch(
+                    "core.transcribe.align_words_to_audio",
+                    side_effect=lambda _a, segs, _m, **_kw: segs,
+                ),
+            ):
+                updated = transcribe.transcribe(audio, {"model": "large-v3"}, cache)
+
+            self.assertEqual(load_m.call_count, 1)
+            self.assertEqual(updated["model"], "large-v3")
+            self.assertEqual(updated["segments"][0]["text"], "New large text.")
+
+    def test_translation_model_change_invalidates_translated_cache(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "translated.json"
+            sents1 = [{"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "Hello."}]
+            resp1 = mock.MagicMock(status_code=200)
+            resp1.json.return_value = {"choices": [{"message": {"content": "1. 你好（旧模型）。"}}]}
+
+            with mock.patch("core.translate.requests.post", return_value=resp1) as post1:
+                out1 = translate.translate(
+                    sents1,
+                    {
+                        "base_url": "https://api.deepseek.com",
+                        "model": "deepseek-chat",
+                        "api_key": "k",
+                        "batch_size": 10,
+                    },
+                    cache,
+                )
+            self.assertEqual(post1.call_count, 1)
+            self.assertEqual(out1[0]["zh"], "你好（旧模型）。")
+
+            # 同模型应直接复用缓存
+            sents2 = [{"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "Hello."}]
+            with mock.patch(
+                "core.translate.requests.post",
+                side_effect=AssertionError("same model should reuse cache"),
+            ):
+                out2 = translate.translate(
+                    sents2,
+                    {
+                        "base_url": "https://api.deepseek.com",
+                        "model": "deepseek-chat",
+                        "api_key": "k",
+                        "batch_size": 10,
+                    },
+                    cache,
+                )
+            self.assertEqual(out2[0]["zh"], "你好（旧模型）。")
+
+            # 切换翻译模型后必须重新调用接口
+            sents3 = [{"v": 4, "index": 1, "start": 0.0, "end": 1.0, "text": "Hello."}]
+            resp3 = mock.MagicMock(status_code=200)
+            resp3.json.return_value = {"choices": [{"message": {"content": "1. 你好（新模型）。"}}]}
+            with mock.patch("core.translate.requests.post", return_value=resp3) as post3:
+                out3 = translate.translate(
+                    sents3,
+                    {
+                        "base_url": "https://api.openai.com/v1",
+                        "model": "gpt-4o-mini",
+                        "api_key": "k",
+                        "batch_size": 10,
+                    },
+                    cache,
+                )
+            self.assertEqual(post3.call_count, 1)
+            self.assertEqual(out3[0]["zh"], "你好（新模型）。")
+
 
 if __name__ == "__main__":
     unittest.main()

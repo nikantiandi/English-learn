@@ -366,7 +366,7 @@ class PracticeRepository {
       defaultTimerMode:
           TimerMode.fromCode(map['default_timer_mode'] ?? 'countdown'),
       readingFontSize:
-          double.tryParse(map['reading_font_size'] ?? '') ?? 15.0,
+          double.tryParse(map['reading_font_size'] ?? '') ?? 15.5,
       lookupInUnitMode: map['lookup_in_unit_mode'] == 'true',
       lookupInReviewMode: map['lookup_in_review_mode'] != 'false',
     );

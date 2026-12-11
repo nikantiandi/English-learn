@@ -176,42 +176,106 @@ def _translate_batch(
     return out
 
 
+def _translation_signature(cfg: dict) -> dict[str, str]:
+    base_url = str(cfg.get("base_url") or "").strip()
+    return {
+        "model": str(cfg.get("model") or "").strip(),
+        "base_url": _endpoint_url(base_url) if base_url else "",
+    }
+
+
+def _meta_path_for(cache_path: Path) -> Path:
+    return cache_path.with_name(f"{cache_path.stem}.meta.json")
+
+
+def _read_translation_meta(cache_path: Path) -> dict[str, str] | None:
+    meta_path = _meta_path_for(cache_path)
+    if not meta_path.exists():
+        return None
+    try:
+        parsed = json.loads(meta_path.read_text(encoding="utf-8"))
+    except Exception:  # noqa: BLE001
+        return None
+    if not isinstance(parsed, dict):
+        return None
+    return {
+        "model": str(parsed.get("model") or "").strip(),
+        "base_url": str(parsed.get("base_url") or "").strip(),
+    }
+
+
+def _write_translation_cache(
+    cache_path: Path, sentences: list[dict], signature: dict[str, str]
+) -> None:
+    atomic_write_json(cache_path, sentences, indent=1)
+    atomic_write_json(_meta_path_for(cache_path), signature, indent=1)
+
+
 def translate(
     sentences: list[dict],
     cfg: dict,
     cache_path: Path,
     download_cfg: dict | None = None,
+    *,
+    resume: bool = False,
 ) -> list[dict]:
+    current_sig = _translation_signature(cfg)
     cached_by_text: dict[str, str] = {}
     if cache_path.exists():
         try:
             cached = json.loads(cache_path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
             cached = None
-        # 只在句子内容完全一致且全部已有非空译文时整体复用；否则仅复用已有非空译文并补译空句。
-        if (
+        cached_sig = _read_translation_meta(cache_path)
+        sig_mismatch = cached_sig is not None and (
+            cached_sig.get("model", "") != current_sig["model"]
+            or cached_sig.get("base_url", "") != current_sig["base_url"]
+        )
+        all_non_empty = (
             isinstance(cached, list)
-            and cached
-            and len(cached) == len(sentences)
+            and bool(cached)
             and all(
-                isinstance(b, dict)
-                and a.get("text") == b.get("text")
-                and str(b.get("zh") or "").strip()
-                for a, b in zip(sentences, cached)
+                isinstance(item, dict) and str(item.get("zh") or "").strip()
+                for item in cached
             )
-        ):
-            for s, c in zip(sentences, cached):
-                s["zh"] = str(c.get("zh") or "").strip()
-            atomic_write_json(cache_path, sentences, indent=1)
-            print("  [缓存] 复用已有译文")
-            return sentences
-        if isinstance(cached, list):
-            for c in cached:
-                if isinstance(c, dict):
-                    t = str(c.get("text", "")).strip()
-                    zh = str(c.get("zh", "")).strip()
-                    if t and zh:
-                        cached_by_text.setdefault(t, zh)
+        )
+        legacy_full_cache_stale = (
+            cached_sig is None
+            and not resume
+            and all_non_empty
+            and bool(current_sig["model"])
+        )
+        if sig_mismatch:
+            old_model = cached_sig.get("model") or "未知"
+            new_model = current_sig["model"] or "未知"
+            print(f"  [缓存] 翻译模型已变更（{old_model} -> {new_model}），重新翻译")
+        elif legacy_full_cache_stale:
+            print("  [缓存] 旧版译文缓存缺少模型信息，重新翻译")
+        else:
+            # 只在句子内容完全一致且全部已有非空译文时整体复用；否则仅复用已有非空译文并补译空句。
+            if (
+                isinstance(cached, list)
+                and cached
+                and len(cached) == len(sentences)
+                and all(
+                    isinstance(b, dict)
+                    and a.get("text") == b.get("text")
+                    and str(b.get("zh") or "").strip()
+                    for a, b in zip(sentences, cached)
+                )
+            ):
+                for s, c in zip(sentences, cached):
+                    s["zh"] = str(c.get("zh") or "").strip()
+                _write_translation_cache(cache_path, sentences, current_sig)
+                print("  [缓存] 复用已有译文")
+                return sentences
+            if isinstance(cached, list):
+                for c in cached:
+                    if isinstance(c, dict):
+                        t = str(c.get("text", "")).strip()
+                        zh = str(c.get("zh", "")).strip()
+                        if t and zh:
+                            cached_by_text.setdefault(t, zh)
 
     reused = 0
     pending: list[int] = []
@@ -225,7 +289,7 @@ def translate(
             pending.append(idx)
 
     if reused and not pending:
-        atomic_write_json(cache_path, sentences, indent=1)
+        _write_translation_cache(cache_path, sentences, current_sig)
         print(f"  [缓存] 按句复用全部 {reused} 条译文")
         return sentences
     if reused:
@@ -247,7 +311,7 @@ def translate(
             if cleaned:
                 translated_new += 1
         done += len(batch)
-        atomic_write_json(cache_path, sentences, indent=1)
+        _write_translation_cache(cache_path, sentences, current_sig)
         print(f"\r    翻译 {done}/{total}", end="", flush=True)
     if total:
         print()
@@ -255,7 +319,7 @@ def translate(
     if total > 0 and translated_new == 0:
         raise RuntimeError("翻译全部失败（未获得任何有效译文），请检查 API Key、网络或代理设置。")
 
-    atomic_write_json(cache_path, sentences, indent=1)
+    _write_translation_cache(cache_path, sentences, current_sig)
     missing = sum(1 for s in sentences if not str(s.get("zh") or "").strip())
     if missing:
         print(f"  [注意] 有 {missing} 句未获得译文，下次重试将自动补译")

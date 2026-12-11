@@ -530,9 +530,9 @@ class _SettingsViewState extends State<SettingsView> {
     final entries = <_SearchableSetting>[
       _SearchableSetting(
         section: SettingsSection.general,
-        title: '版本与更新',
+        title: '版本与关于',
         keywords: const ['常规', '版本', '更新', 'update', '关于', 'english-learn'],
-        builder: () => const UpdateControls(),
+        builder: () => _generalBody(app),
       ),
       _SearchableSetting(
         section: SettingsSection.appearance,
@@ -1019,6 +1019,7 @@ class _SettingsViewState extends State<SettingsView> {
         final practice = builderContext.read<PracticeController>();
         Future<void> update(PracticeSettings next) =>
             practice.updateSettings(next);
+        final hasDir = settings.sourcePdfDir.trim().isNotEmpty;
         final dirExists = _pdfDirExists(settings.sourcePdfDir);
 
         return Column(
@@ -1031,11 +1032,16 @@ class _SettingsViewState extends State<SettingsView> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  SettingsInfoRow('当前目录', settings.sourcePdfDir),
+                  SettingsInfoRow(
+                    '当前目录',
+                    hasDir ? settings.sourcePdfDir : '未设置',
+                  ),
                   SettingsInfoRow(
                     '目录状态',
-                    dirExists ? '已找到目录' : '目录不存在',
-                    danger: !dirExists,
+                    !hasDir
+                        ? '未设置（可选，如需查看本地真题 PDF 请选择目录）'
+                        : (dirExists ? '已找到目录' : '目录不存在'),
+                    danger: hasDir && !dirExists,
                   ),
                   const SizedBox(height: 4),
                   Wrap(
@@ -1044,7 +1050,7 @@ class _SettingsViewState extends State<SettingsView> {
                     children: [
                       SoftActionButton(
                         icon: Icons.drive_folder_upload_outlined,
-                        label: '重新选择目录',
+                        label: hasDir ? '重新选择目录' : '选择目录',
                         onTap: () async {
                           final picked = await getDirectoryPath(
                             initialDirectory: dirExists
@@ -1060,7 +1066,9 @@ class _SettingsViewState extends State<SettingsView> {
                       SoftActionButton(
                         icon: Icons.folder_open,
                         label: '打开真题目录',
-                        onTap: () => openInExplorer(settings.sourcePdfDir),
+                        onTap: dirExists
+                            ? () => openInExplorer(settings.sourcePdfDir)
+                            : null,
                       ),
                     ],
                   ),

@@ -473,8 +473,17 @@ def align_words_to_audio(
 
 
 def transcribe(
-    audio_path: Path, cfg: dict, cache_path: Path, rms=None, hop: float = 0.01, thr=None
+    audio_path: Path,
+    cfg: dict,
+    cache_path: Path,
+    rms=None,
+    hop: float = 0.01,
+    thr=None,
+    *,
+    resume: bool = False,
 ) -> dict:
+    requested_model = str(cfg.get("model") or "").strip()
+    requested_language = str(cfg.get("language", "en") or "en").strip()
     cached_v3 = None
     if cache_path.exists():
         data = None
@@ -488,16 +497,49 @@ def transcribe(
             print(f"  [缓存] 转写缓存已损坏（{e}），重新转写")
         if data is not None:
             if data.get("segments") and data.get("version") == 4:
-                print("  [缓存] 复用已有转写与词级对齐结果")
-                return data
-            if data.get("segments") and data.get("version") == 3:
-                cached_v3 = data
-                print("  [缓存] 复用已有转写文本，补充词级强制对齐 ...")
+                cached_model = str(data.get("model") or "").strip()
+                cached_lang = str(data.get("language") or "").strip()
+                if (
+                    requested_model
+                    and cached_model
+                    and cached_model != requested_model
+                ):
+                    print(
+                        f"  [缓存] Whisper 模型已变更（{cached_model} -> {requested_model}），重新转写"
+                    )
+                elif requested_model and not cached_model and not resume:
+                    print("  [缓存] 旧版转写缓存缺少模型信息，重新转写")
+                elif (
+                    requested_language
+                    and cached_lang
+                    and cached_lang != requested_language
+                ):
+                    print(
+                        f"  [缓存] 转写语言已变更（{cached_lang} -> {requested_language}），重新转写"
+                    )
+                else:
+                    print("  [缓存] 复用已有转写与词级对齐结果")
+                    return data
+            elif data.get("segments") and data.get("version") == 3:
+                cached_model = str(data.get("model") or "").strip()
+                if (
+                    requested_model
+                    and cached_model
+                    and cached_model != requested_model
+                ):
+                    print(
+                        f"  [缓存] Whisper 模型已变更（{cached_model} -> {requested_model}），重新转写"
+                    )
+                elif requested_model and not cached_model and not resume:
+                    print("  [缓存] 旧版转写缓存缺少模型信息，重新转写")
+                else:
+                    cached_v3 = data
+                    print("  [缓存] 复用已有转写文本，补充词级强制对齐 ...")
             else:
                 print("  [缓存] 旧格式，重新转写")
 
     model = _load_model(cfg)
-    language = str(cfg.get("language", "en"))
+    language = requested_language or "en"
 
     if cached_v3 is not None:
         segs = clean_overlap_dups(cached_v3["segments"])
@@ -506,6 +548,7 @@ def transcribe(
         )
         data = {
             "version": 4,
+            "model": requested_model,
             "duration": float(cached_v3.get("duration") or 0.0),
             "language": cached_v3.get("language", language),
             "segments": segs,
@@ -559,6 +602,7 @@ def transcribe(
 
     data = {
         "version": 4,
+        "model": requested_model,
         "duration": total,
         "language": getattr(info, "language", language),
         "segments": segs,

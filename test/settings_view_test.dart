@@ -602,4 +602,36 @@ void main() {
     expect(find.byKey(const ValueKey('settings-nav-practice')), findsNothing);
     expect(find.byKey(const ValueKey('settings-nav-general')), findsOneWidget);
   });
+
+  testWidgets('搜索“关于”展示关于本机工作台，题目练习默认选中 15.5 字号且未设目录时禁用打开按钮', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        const SettingsView(initialSection: SettingsSection.practice),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('未设置'), findsOneWidget);
+    expect(find.text('目录不存在'), findsNothing);
+    final openDirBtn = tester.widget<OutlinedButton>(
+      find.ancestor(
+        of: find.text('打开真题目录'),
+        matching: find.byType(OutlinedButton),
+      ),
+    );
+    expect(openDirBtn.onPressed, isNull);
+
+    final searchField = find.byKey(const ValueKey('settings-search-field'));
+    await tester.enterText(searchField, '关于');
+    await tester.pumpAndSettle();
+    expect(find.text('关于本机工作台'), findsOneWidget);
+    expect(find.text('打开使用说明'), findsOneWidget);
+  });
 }

@@ -218,7 +218,12 @@ def run_pipeline(
         else:
             log(f"  裁剪{_clip_label(clip_start, clip_end)} ...")
             audio, duration = fetch.trim_audio(audio, out_dir, clip_start, clip_end)
-            for stale in ("transcript.json", "sentences.json", "translated.json"):
+            for stale in (
+                "transcript.json",
+                "sentences.json",
+                "translated.json",
+                "translated.meta.json",
+            ):
                 stale_path = out_dir / stale
                 if stale_path.exists():
                     try:
@@ -245,14 +250,31 @@ def run_pipeline(
         thr = align.speech_threshold(rms)
     except Exception as e:  # noqa: BLE001
         log(f"  [跳过能量分析] {e}")
+    transcript_path = out_dir / "transcript.json"
+    transcript_mtime_before = (
+        transcript_path.stat().st_mtime_ns if transcript_path.exists() else None
+    )
     tr = transcribe.transcribe(
-        audio, cfg["whisper"], out_dir / "transcript.json", rms, hop, thr
+        audio,
+        cfg["whisper"],
+        transcript_path,
+        rms,
+        hop,
+        thr,
+        resume=resume,
+    )
+    transcript_mtime_after = (
+        transcript_path.stat().st_mtime_ns if transcript_path.exists() else None
+    )
+    transcript_reused = (
+        transcript_mtime_before is not None
+        and transcript_mtime_before == transcript_mtime_after
     )
 
     log("[4/5] 切句 ...")
     sents_path = out_dir / "sentences.json"
     sentences: list[dict] | None = None
-    if sents_path.exists():
+    if transcript_reused and sents_path.exists():
         try:
             cached = json.loads(sents_path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
@@ -289,6 +311,7 @@ def run_pipeline(
             cfg["deepseek"],
             out_dir / "translated.json",
             download_cfg=download_cfg,
+            resume=resume,
         )
 
     log("生成文件 ...")

@@ -578,7 +578,7 @@ class PracticeSettings {
     this.sourcePdfDir = defaultSourcePdfDir,
     this.defaultExamType = ExamType.english1,
     this.defaultTimerMode = TimerMode.countdown,
-    this.readingFontSize = 15.0,
+    this.readingFontSize = 15.5,
     this.lookupInUnitMode = false,
     this.lookupInReviewMode = true,
   });

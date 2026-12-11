@@ -878,4 +878,84 @@ void main() {
     expect(controller.subscriptions, hasLength(1));
     expect(controller.subscriptions.first.feedUrl, show.feedUrl);
   });
+
+  test('open 期间 errorStream 触发后不会被覆盖为 previewPlaying=true 且 seek 被拦截', () async {
+    final gate = Completer<void>();
+    final fakePlayer = _FakePreviewPlayer()..openGates.add(gate);
+    final controller = PodcastController(
+      service: _FakePodcastService(),
+      subscriptionStore: _MemorySubscriptionStore(),
+      playerFactory: () => fakePlayer,
+    );
+    addTearDown(controller.dispose);
+
+    final ep = _ep('err-stream', 'Error During Open');
+    final openFuture = controller.togglePreview(ep);
+    await Future<void>.delayed(Duration.zero);
+
+    fakePlayer._error.add('http 404');
+    await Future<void>.delayed(Duration.zero);
+    gate.complete();
+    await openFuture;
+
+    expect(controller.previewError, isNotNull);
+    expect(controller.previewPlaying, isFalse);
+
+    await controller.seekPreview(const Duration(seconds: 30));
+    expect(fakePlayer.lastSeek, Duration.zero);
+  });
+
+  test('resolveExternalUrl 与 search 并发时互相通过序列号取消过期状态', () async {
+    final searchGate = Completer<PodcastSearchResult>();
+    final feedGate = Completer<PodcastFeedResult>();
+    final service = _FakePodcastService()
+      ..onSearchCatalog = ((_) => searchGate.future)
+      ..onFeed = ((_, _) => feedGate.future);
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: _MemorySubscriptionStore(),
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+
+    final searchFuture = controller.search('economy');
+    await Future<void>.delayed(Duration.zero);
+    final resolveFuture = controller.resolveExternalUrl(
+      'https://example.com/feed.rss',
+    );
+    await Future<void>.delayed(Duration.zero);
+
+    searchGate.complete(
+      const PodcastSearchResult(
+        shows: [
+          PodcastShow(
+            id: 'stale',
+            title: 'Stale Search',
+            author: 'A',
+            feedUrl: 'https://example.com/stale.rss',
+          ),
+        ],
+      ),
+    );
+    await searchFuture;
+    // 过期的 search 完成不应把 resolveExternalUrl 的 searching 置为 false
+    expect(controller.searching, isTrue);
+    expect(controller.searchResults, isEmpty);
+
+    feedGate.complete(
+      PodcastFeedResult(
+        kind: 'rss',
+        show: const PodcastShow(
+          id: 'rss',
+          title: 'Resolved Feed',
+          author: 'Host',
+          feedUrl: 'https://example.com/feed.rss',
+        ),
+        episodes: [_ep('e1', 'Episode 1')],
+      ),
+    );
+    await resolveFuture;
+    expect(controller.searching, isFalse);
+    expect(controller.activeShow?.title, 'Resolved Feed');
+  });
 }

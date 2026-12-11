@@ -910,6 +910,35 @@ class TestEnglishFilteringAndCatalogSearch(unittest.TestCase):
         self.assertEqual(out_fallback["results"][0]["title_zh"], "")
         self.assertEqual(out_fallback["episodes"][0]["title_zh"], "")
 
+    def test_parse_feed_xml_supports_default_namespace_and_cdata_doctype(self) -> None:
+        xml_text = """<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns="http://backend.userland.com/rss2">
+  <channel>
+    <title>Web Dev Radio</title>
+    <description><![CDATA[We discuss <!DOCTYPE html> and <!ENTITY nbsp> in browsers.]]></description>
+    <image><url>https://cdn.example.com/cover.jpg</url></image>
+    <item>
+      <title>Episode 1: HTML5</title>
+      <guid>ep-html5</guid>
+      <description><![CDATA[Starts with <!DOCTYPE html> declaration.]]></description>
+      <enclosure url="https://cdn.example.com/ep1.mp3" type="audio/mpeg" />
+    </item>
+  </channel>
+</rss>"""
+        parsed = podcast.parse_feed_xml(xml_text, "https://example.com/feed.xml")
+        self.assertEqual(parsed["title"], "Web Dev Radio")
+        self.assertEqual(parsed["artwork_url"], "https://cdn.example.com/cover.jpg")
+        self.assertEqual(len(parsed["episodes"]), 1)
+        self.assertEqual(parsed["episodes"][0]["title"], "Episode 1: HTML5")
+        self.assertEqual(parsed["episodes"][0]["audio_url"], "https://cdn.example.com/ep1.mp3")
+
+        # Real DOCTYPE outside CDATA is still rejected
+        with self.assertRaises(ValueError):
+            podcast.parse_feed_xml(
+                '<?xml version="1.0"?><!DOCTYPE rss [<!ENTITY xxe "bad">]><rss><channel/></rss>',
+                "https://example.com/evil.xml",
+            )
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -788,8 +788,21 @@ def is_direct_audio_url(url: str) -> bool:
     return any(path_lower.endswith(ext) for ext in fetch.AUDIO_DIRECT_EXTS)
 
 
+def _find_child(elem: ET.Element, name: str) -> ET.Element | None:
+    target = name.lower()
+    for child in elem:
+        if _local_name(child.tag) == target:
+            return child
+    return None
+
+
+def _iter_children(elem: ET.Element, name: str) -> list[ET.Element]:
+    target = name.lower()
+    return [child for child in elem if _local_name(child.tag) == target]
+
+
 def _extract_rss_audio_url(item: ET.Element) -> str:
-    for enc in item.findall("enclosure"):
+    for enc in _iter_children(item, "enclosure"):
         u = (enc.attrib.get("url") or "").strip()
         ctype = (enc.attrib.get("type") or "").strip().lower()
         if u and _is_http_url(u) and (ctype.startswith("audio/") or is_direct_audio_url(u) or not ctype):
@@ -830,10 +843,11 @@ def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
     cleaned = (xml_text or "").lstrip("\ufeff \t\r\n")
     if not cleaned:
         raise ValueError("该链接未返回有效的 RSS / 播客订阅内容。")
-    low_head = cleaned[:300].lower()
+    without_cdata = _CDATA_RE.sub("", cleaned)
+    low_head = without_cdata[:300].lower()
     if "<html" in low_head or "<!doctype html" in low_head:
         raise ValueError("该链接返回的是普通网页而非 RSS 订阅源，请粘贴有效的 RSS 或 Apple Podcasts 链接。")
-    if _UNSAFE_XML_DECL_RE.search(cleaned):
+    if _UNSAFE_XML_DECL_RE.search(without_cdata):
         raise ValueError("订阅源包含不受支持的 XML DOCTYPE/ENTITY 声明，已拒绝解析。")
 
     try:
@@ -845,9 +859,10 @@ def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
 
     root_name = _local_name(root.tag)
     episodes: list[dict] = []
+    channel_node = _find_child(root, "channel")
 
-    if root_name == "rss" or root.find("channel") is not None:
-        channel = root.find("channel") if root_name == "rss" else root
+    if root_name == "rss" or channel_node is not None:
+        channel = channel_node if root_name == "rss" else (channel_node or root)
         if channel is None:
             raise ValueError("该链接不是有效的 RSS 播客源（缺少 channel 节点）。")
         title = _child_text(channel, "title") or "未命名播客"
@@ -865,11 +880,11 @@ def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
         if itunes_img is not None:
             artwork_url = (itunes_img.attrib.get("href") or "").strip()
         if not artwork_url:
-            img = channel.find("image")
+            img = _find_child(channel, "image")
             if img is not None:
                 artwork_url = _child_text(img, "url")
 
-        for item in channel.findall("item"):
+        for item in _iter_children(channel, "item"):
             audio_url = _extract_rss_audio_url(item)
             if not audio_url:
                 continue

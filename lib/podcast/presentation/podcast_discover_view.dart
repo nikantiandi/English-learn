@@ -25,10 +25,18 @@ class PodcastDiscoverView extends StatefulWidget {
 }
 
 class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
-  final TextEditingController _searchController = TextEditingController();
+  late final TextEditingController _searchController;
   PodcastFilterState _filters = const PodcastFilterState();
   int _visibleShowCount = 12;
   int _visibleEpisodeCount = 20;
+
+  @override
+  void initState() {
+    super.initState();
+    _searchController = TextEditingController(
+      text: context.read<PodcastController>().searchQuery,
+    );
+  }
 
   @override
   void dispose() {
@@ -94,10 +102,23 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     });
   }
 
+  PodcastFilterState _clearEpisodeOnlyFilters(PodcastFilterState state) {
+    final keepSort =
+        state.sort == PodcastSort.recommended ||
+        state.sort == PodcastSort.title;
+    return state.copyWith(
+      duration: PodcastDurationFilter.all,
+      date: PodcastDateFilter.all,
+      generation: PodcastGenerationFilter.all,
+      sort: keepSort ? state.sort : PodcastSort.recommended,
+    );
+  }
+
   void _clearSearch(PodcastController controller) {
     _searchController.clear();
     controller.clearSearch();
     setState(() {
+      _filters = _clearEpisodeOnlyFilters(_filters);
       _visibleShowCount = 12;
       _visibleEpisodeCount = 20;
     });
@@ -110,6 +131,9 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     final controller = context.read<PodcastController>();
     if (text.isEmpty) {
       controller.clearSearch();
+      setState(() {
+        _filters = _clearEpisodeOnlyFilters(_filters);
+      });
       return;
     }
     if (_looksLikeUrl) {

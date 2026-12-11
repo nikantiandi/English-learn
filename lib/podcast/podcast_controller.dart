@@ -582,14 +582,19 @@ class PodcastController extends ChangeNotifier {
   Future<PodcastEpisode?> resolveExternalUrl(String url) async {
     final trimmed = url.trim();
     if (trimmed.isEmpty) return null;
-    final seq = ++_feedRequestSeq;
+    final feedSeq = ++_feedRequestSeq;
+    final searchSeq = ++_searchRequestSeq;
     searching = true;
     searchError = null;
     _notify();
 
     try {
       final result = await service.fetchFeed(trimmed);
-      if (seq != _feedRequestSeq || _disposed) return null;
+      if (feedSeq != _feedRequestSeq ||
+          searchSeq != _searchRequestSeq ||
+          _disposed) {
+        return null;
+      }
       if (result.isSingleAudio && result.episodes.length == 1) {
         return result.episodes.first;
       }
@@ -618,11 +623,15 @@ class PodcastController extends ChangeNotifier {
       }
       return null;
     } catch (error) {
-      if (seq != _feedRequestSeq || _disposed) return null;
+      if (feedSeq != _feedRequestSeq ||
+          searchSeq != _searchRequestSeq ||
+          _disposed) {
+        return null;
+      }
       searchError = '$error';
       return null;
     } finally {
-      if (seq == _feedRequestSeq && !_disposed) {
+      if (searchSeq == _searchRequestSeq && !_disposed) {
         searching = false;
         _notify();
       }
@@ -639,6 +648,8 @@ class PodcastController extends ChangeNotifier {
     _notify();
   }
 
+  bool _previewOpening = false;
+
   PreviewAudioPlayer _ensurePlayer() {
     final existing = _player;
     if (existing != null) return existing;
@@ -646,7 +657,9 @@ class PodcastController extends ChangeNotifier {
     _player = created;
     _playerSubs.addAll([
       created.playingStream.listen((value) {
-        if (previewEpisode == null || previewBuffering) return;
+        if (previewEpisode == null || previewError != null || _previewOpening) {
+          return;
+        }
         previewPlaying = value;
         _notify();
       }),
@@ -660,7 +673,7 @@ class PodcastController extends ChangeNotifier {
         _notify();
       }),
       created.bufferingStream.listen((value) {
-        if (previewEpisode == null) return;
+        if (previewEpisode == null || previewError != null) return;
         previewBuffering = value;
         _notify();
       }),
@@ -684,6 +697,7 @@ class PodcastController extends ChangeNotifier {
     previewError = null;
     previewBuffering = true;
     previewPlaying = false;
+    _previewOpening = true;
     _notify();
 
     final player = _ensurePlayer();
@@ -715,13 +729,16 @@ class PodcastController extends ChangeNotifier {
           }
           return;
         }
-        previewPlaying = true;
+        if (previewError == null) {
+          previewPlaying = true;
+        }
       } catch (_) {
         if (seq != _previewSeq || _disposed) return;
         previewError = '在线试听连接失败，可点左侧按钮重试，或直接生成精听';
         previewPlaying = false;
       } finally {
         if (seq == _previewSeq && !_disposed) {
+          _previewOpening = false;
           previewBuffering = false;
           _notify();
         }
@@ -772,7 +789,7 @@ class PodcastController extends ChangeNotifier {
 
   Future<void> seekPreview(Duration position) async {
     final player = _player;
-    if (player == null) return;
+    if (player == null || previewError != null || previewBuffering) return;
     final maxMs = previewDuration.inMilliseconds;
     final clampedMs = maxMs > 0
         ? position.inMilliseconds.clamp(0, maxMs)
@@ -790,6 +807,7 @@ class PodcastController extends ChangeNotifier {
     final hadActive =
         previewEpisode != null || previewPlaying || previewBuffering;
     _previewSeq++;
+    _previewOpening = false;
     if (!hadActive) return;
     previewEpisode = null;
     previewPlaying = false;

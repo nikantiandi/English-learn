@@ -50,8 +50,11 @@ class PodcastPreviewBar extends StatelessWidget {
               const SizedBox(width: 6),
               IconButton(
                 tooltip: '快退 10 秒',
-                onPressed: () =>
-                    controller.skipPreviewBy(const Duration(seconds: -10)),
+                onPressed: (hasError || controller.previewBuffering)
+                    ? null
+                    : () => controller.skipPreviewBy(
+                          const Duration(seconds: -10),
+                        ),
                 icon: const Icon(Icons.replay_10, size: 17),
                 color: AppColors.inkSoft,
                 constraints: const BoxConstraints.tightFor(
@@ -62,8 +65,11 @@ class PodcastPreviewBar extends StatelessWidget {
               ),
               IconButton(
                 tooltip: '快进 10 秒',
-                onPressed: () =>
-                    controller.skipPreviewBy(const Duration(seconds: 10)),
+                onPressed: (hasError || controller.previewBuffering)
+                    ? null
+                    : () => controller.skipPreviewBy(
+                          const Duration(seconds: 10),
+                        ),
                 icon: const Icon(Icons.forward_10, size: 17),
                 color: AppColors.inkSoft,
                 constraints: const BoxConstraints.tightFor(
@@ -142,7 +148,10 @@ class PodcastPreviewBar extends StatelessWidget {
                             value: sliderValue,
                             min: 0,
                             max: sliderMax,
-                            onChanged: durationMs > 0
+                            onChanged:
+                                (!hasError &&
+                                    !controller.previewBuffering &&
+                                    durationMs > 0)
                                 ? (val) => controller.seekPreview(
                                     Duration(milliseconds: val.round()),
                                   )

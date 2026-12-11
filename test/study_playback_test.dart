@@ -283,4 +283,47 @@ void main() {
       const Duration(seconds: 1),
     );
   });
+
+  test('异步 seek 落稳前丢弃旧位置帧，到达目标窗口或超时后放行', () {
+    // 从句 0 (5s) 跳到句 5 (25s-29s)，旧位置 5.1s 应被丢弃
+    expect(
+      isStalePreSeekPosition(
+        position: const Duration(milliseconds: 5100),
+        target: const Duration(seconds: 25),
+        targetSentenceEnd: const Duration(seconds: 29),
+        elapsedSinceSeek: const Duration(milliseconds: 120),
+      ),
+      isTrue,
+    );
+    // 到达目标附近 25.05s 立即放行
+    expect(
+      isStalePreSeekPosition(
+        position: const Duration(milliseconds: 25050),
+        target: const Duration(seconds: 25),
+        targetSentenceEnd: const Duration(seconds: 29),
+        elapsedSinceSeek: const Duration(milliseconds: 120),
+      ),
+      isFalse,
+    );
+    // 句尾重播当前句 (5s-8s)，旧位置仍在 8.05s 应被丢弃防止立即重暂停
+    expect(
+      isStalePreSeekPosition(
+        position: const Duration(milliseconds: 8050),
+        target: const Duration(seconds: 5),
+        targetSentenceEnd: const Duration(seconds: 8),
+        elapsedSinceSeek: const Duration(milliseconds: 100),
+      ),
+      isTrue,
+    );
+    // 超过超时时间后强制放行
+    expect(
+      isStalePreSeekPosition(
+        position: const Duration(milliseconds: 8050),
+        target: const Duration(seconds: 5),
+        targetSentenceEnd: const Duration(seconds: 8),
+        elapsedSinceSeek: const Duration(milliseconds: 950),
+      ),
+      isFalse,
+    );
+  });
 }

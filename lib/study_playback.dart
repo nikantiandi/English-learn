@@ -328,3 +328,31 @@ bool shouldCountListeningTick({
   if (previousPosition == null) return true;
   return (position - previousPosition).inMilliseconds.abs() >= 150;
 }
+
+/// 判断异步 `seek(target)` 尚未落稳前，媒体播放器上报的旧位置帧是否应丢弃。
+///
+/// 防止逐句停顿、单句循环、仅听难句跨句跳转时被旧位置误判为句尾暂停或闪回非目标句。
+bool isStalePreSeekPosition({
+  required Duration position,
+  required Duration target,
+  Duration? targetSentenceEnd,
+  required Duration elapsedSinceSeek,
+  Duration timeout = const Duration(milliseconds: 900),
+  Duration preTolerance = const Duration(milliseconds: 300),
+  Duration postTolerance = const Duration(milliseconds: 1200),
+}) {
+  if (elapsedSinceSeek >= timeout) return false;
+  final lowerBound =
+      target > preTolerance ? target - preTolerance : Duration.zero;
+  if (position < lowerBound) return true;
+  if (targetSentenceEnd != null && targetSentenceEnd > target) {
+    final minUpper = target + const Duration(milliseconds: 250);
+    final upperBound = targetSentenceEnd > minUpper
+        ? targetSentenceEnd
+        : minUpper;
+    if (position >= upperBound) return true;
+  } else if (position > target + postTolerance) {
+    return true;
+  }
+  return false;
+}

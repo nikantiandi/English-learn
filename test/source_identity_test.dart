@@ -21,4 +21,19 @@ void main() {
       normalizeSourceUrl('https://example.com/ep'),
     );
   });
+
+  test('B 站 URL 传入 page 参数时正确区分分 P', () {
+    expect(
+      normalizeSourceUrl('https://www.bilibili.com/video/BV1xx411c7mD', page: 2),
+      normalizeSourceUrl('https://www.bilibili.com/video/BV1xx411c7mD?p=2'),
+    );
+    expect(
+      normalizeSourceUrl('https://www.bilibili.com/video/BV1xx411c7mD?p=3', page: 1),
+      normalizeSourceUrl('https://www.bilibili.com/video/BV1xx411c7mD'),
+    );
+    expect(
+      normalizeSourceUrl('https://www.bilibili.com/video/BV1xx411c7mD', page: 2),
+      isNot(normalizeSourceUrl('https://www.bilibili.com/video/BV1xx411c7mD')),
+    );
+  });
 }

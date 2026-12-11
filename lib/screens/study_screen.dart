@@ -95,6 +95,9 @@ class _StudyScreenState extends State<StudyScreen> {
   DateTime? _lastLoopSeek;
   DateTime? _lastJumpSeek;
   int? _pendingJumpTarget;
+  Duration? _pendingSeekTarget;
+  Duration? _pendingSeekTargetEnd;
+  DateTime? _pendingSeekSetAt;
   bool _pausedAtSentenceEnd = false;
   int? _playbackLastIndex;
 
@@ -197,6 +200,7 @@ class _StudyScreenState extends State<StudyScreen> {
     _lastLoopSeek = null;
     _lastJumpSeek = null;
     _pendingJumpTarget = null;
+    _clearPendingSeek();
     _pausedAtSentenceEnd = false;
     _playbackLastIndex = null;
 
@@ -728,9 +732,44 @@ class _StudyScreenState extends State<StudyScreen> {
     }
   }
 
+  void _armPendingSeek(Duration target, {Duration? sentenceEnd}) {
+    _pendingSeekTarget = target;
+    _pendingSeekTargetEnd = sentenceEnd;
+    _pendingSeekSetAt = DateTime.now();
+  }
+
+  void _clearPendingSeek() {
+    _pendingSeekTarget = null;
+    _pendingSeekTargetEnd = null;
+    _pendingSeekSetAt = null;
+  }
+
   void _onPlaybackCompleted() {
     final sentences = _sentences;
+    final loopIdx = _loopIndex;
+    if (loopIdx != null &&
+        sentences != null &&
+        loopIdx >= 0 &&
+        loopIdx < sentences.length) {
+      final sentence = sentences[loopIdx];
+      final start = sentence.startTime;
+      _lastLoopSeek = DateTime.now();
+      _armPendingSeek(start, sentenceEnd: sentence.endTime);
+      _holdActiveIndex = null;
+      _pausedAtSentenceEnd = false;
+      _playbackLastIndex = loopIdx;
+      _active.value = loopIdx;
+      _setPosition(start, force: true);
+      final player = _player;
+      if (player != null && _ready.value) {
+        player.seek(start);
+        player.play();
+      }
+      return;
+    }
+
     _stopListenTimer();
+    _clearPendingSeek();
     _holdActiveIndex = sentences != null && sentences.isNotEmpty
         ? sentences.length - 1
         : 0;
@@ -773,6 +812,20 @@ class _StudyScreenState extends State<StudyScreen> {
 
   void _onPosition(Duration position) {
     if (_disposed || !_ready.value) return;
+
+    final pendingTarget = _pendingSeekTarget;
+    final pendingSetAt = _pendingSeekSetAt;
+    if (pendingTarget != null && pendingSetAt != null) {
+      if (isStalePreSeekPosition(
+        position: position,
+        target: pendingTarget,
+        targetSentenceEnd: _pendingSeekTargetEnd,
+        elapsedSinceSeek: DateTime.now().difference(pendingSetAt),
+      )) {
+        return;
+      }
+      _clearPendingSeek();
+    }
 
     final sentences = _sentences;
     // 暂停并锁定当前句时，忽略尾帧微小的越界回调，防止高亮和时钟抖动。
@@ -837,6 +890,12 @@ class _StudyScreenState extends State<StudyScreen> {
       if (_lastLoopSeek == null ||
           now.difference(_lastLoopSeek!) > const Duration(milliseconds: 400)) {
         _lastLoopSeek = now;
+        final loopIdx = _loopIndex;
+        final loopEnd =
+            (loopIdx != null && loopIdx >= 0 && loopIdx < sentences.length)
+            ? sentences[loopIdx].endTime
+            : null;
+        _armPendingSeek(loopTarget, sentenceEnd: loopEnd);
         _player?.seek(loopTarget);
         _setPosition(loopTarget, force: true);
       }
@@ -850,7 +909,9 @@ class _StudyScreenState extends State<StudyScreen> {
           now.difference(_lastJumpSeek!) > const Duration(milliseconds: 450)) {
         _pendingJumpTarget = jumpTarget;
         _lastJumpSeek = now;
-        final targetStart = sentences[jumpTarget].startTime;
+        final targetSentence = sentences[jumpTarget];
+        final targetStart = targetSentence.startTime;
+        _armPendingSeek(targetStart, sentenceEnd: targetSentence.endTime);
         _playbackLastIndex = jumpTarget;
         _active.value = jumpTarget;
         _setPosition(targetStart, force: true);
@@ -947,6 +1008,7 @@ class _StudyScreenState extends State<StudyScreen> {
     }
     if (_playing.value) {
       _pausedAtSentenceEnd = false;
+      _clearPendingSeek();
       _holdActiveIndex = _active.value;
       player.pause();
       return;
@@ -1032,7 +1094,9 @@ class _StudyScreenState extends State<StudyScreen> {
     _pendingJumpTarget = null;
     _playbackLastIndex = index;
     _active.value = index;
-    final start = sentences[index].startTime;
+    final targetSentence = sentences[index];
+    final start = targetSentence.startTime;
+    _armPendingSeek(start, sentenceEnd: targetSentence.endTime);
     _setPosition(start, force: true);
     _progressDirty = true;
     _recordReached(index);
@@ -1065,8 +1129,10 @@ class _StudyScreenState extends State<StudyScreen> {
     _progressDirty = true;
 
     final sentences = _sentences;
+    Duration? sentenceEnd;
     if (sentences != null && sentences.isNotEmpty) {
       final idx = sentenceIndexFor(resolved, sentences);
+      sentenceEnd = sentences[idx].endTime;
       _active.value = idx;
       _playbackLastIndex = idx;
       if (!keepPauseState || _playing.value) {
@@ -1075,6 +1141,7 @@ class _StudyScreenState extends State<StudyScreen> {
       if (_autoFollow) _scrollToRaw(idx);
     }
 
+    _armPendingSeek(resolved, sentenceEnd: sentenceEnd);
     _player?.seek(resolved);
     unawaited(_flushProgress());
   }

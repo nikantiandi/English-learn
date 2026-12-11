@@ -1276,13 +1276,18 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
-  Episode? findGeneratedEpisode({String? sourceUrl, String? sourceGuid}) {
+  Episode? findGeneratedEpisode({
+    String? sourceUrl,
+    String? sourceGuid,
+    int? page,
+    bool preferClip = false,
+  }) {
     final normalizedGuid = normalizeSourceGuid(sourceGuid ?? '');
-    final normalizedUrl = normalizeSourceUrl(sourceUrl ?? '');
+    final normalizedUrl = normalizeSourceUrl(sourceUrl ?? '', page: page);
     if (normalizedGuid.isEmpty && normalizedUrl.isEmpty) {
       return null;
     }
-    Episode? clipFallback;
+    Episode? fallback;
     for (final episode in episodes) {
       final episodeGuid = normalizeSourceGuid(episode.sourceGuid ?? '');
       final episodeUrl = normalizeSourceUrl(episode.sourceUrl ?? '');
@@ -1294,10 +1299,10 @@ class AppState extends ChangeNotifier {
               episodeUrl.isNotEmpty &&
               episodeUrl == normalizedUrl);
       if (!matched) continue;
-      if (!episode.isClip) return episode;
-      clipFallback ??= episode;
+      if (preferClip ? episode.isClip : !episode.isClip) return episode;
+      fallback ??= episode;
     }
-    return clipFallback;
+    return fallback;
   }
 
   /// 等待在途的 JSON 状态写入落盘，避免与全量备份/恢复产生写竞争。
@@ -1417,20 +1422,26 @@ class AppState extends ChangeNotifier {
           final fresh = episodes
               .where((episode) => !before.contains(episode.dirPath))
               .toList();
-          lastGenerated =
-              findGeneratedEpisode(sourceUrl: taskUrl, sourceGuid: taskGuid) ??
-              (fresh.isNotEmpty
-                  ? fresh.first
-                  : episodes
-                            .where(
-                              (episode) =>
-                                  (taskTitle == null ||
-                                      episode.folder == taskTitle) &&
-                                  (taskSeries == null ||
-                                      episode.series == taskSeries),
-                            )
-                            .firstOrNull ??
-                        (episodes.isNotEmpty ? episodes.first : null));
+          final isClipTask =
+              taskClipStartSeconds != null || taskClipEndSeconds != null;
+          lastGenerated = fresh.isNotEmpty
+              ? fresh.first
+              : findGeneratedEpisode(
+                      sourceUrl: taskUrl,
+                      sourceGuid: taskGuid,
+                      page: taskPage,
+                      preferClip: isClipTask,
+                    ) ??
+                    episodes
+                        .where(
+                          (episode) =>
+                              (taskTitle == null ||
+                                  episode.folder == taskTitle) &&
+                              (taskSeries == null ||
+                                  episode.series == taskSeries),
+                        )
+                        .firstOrNull ??
+                    (episodes.isNotEmpty ? episodes.first : null);
           stepIndex = steps.length - 1;
           phase = TaskPhase.success;
           _recordTaskFinished(TaskPhase.success);

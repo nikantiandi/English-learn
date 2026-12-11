@@ -623,9 +623,13 @@ class _EpisodeRowCard extends StatelessWidget {
               const SizedBox(width: 8),
               if (generatedEpisode != null)
                 FilledButton.icon(
-                  onPressed: onOpenGenerated,
+                  onPressed: generatedEpisode!.isClip
+                      ? onGenerate
+                      : onOpenGenerated,
                   icon: const Icon(Icons.headphones_outlined, size: 14),
-                  label: const Text('已生成 · 去精听'),
+                  label: Text(
+                    generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
+                  ),
                   style: FilledButton.styleFrom(
                     backgroundColor: AppColors.greenSoft,
                     foregroundColor: AppColors.greenDeep,

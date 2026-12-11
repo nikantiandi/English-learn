@@ -18,6 +18,7 @@ Future<void> launchGeneration(
   final existing = app.findGeneratedEpisode(
     sourceUrl: request.url,
     sourceGuid: request.guid,
+    page: (request.isLocal || request.directAudio) ? null : request.page,
   );
   if (existing != null && !forceRegenerate) {
     if (!existing.isClip) {

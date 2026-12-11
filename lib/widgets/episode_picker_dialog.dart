@@ -64,6 +64,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
     return widget.app.findGeneratedEpisode(
       sourceUrl: item.isDirectAudio ? item.audioUrl : item.url,
       sourceGuid: item.guid,
+      page: item.isDirectAudio ? null : item.page,
     );
   }
 
@@ -234,7 +235,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                         itemBuilder: (context, index) {
                           final item = filtered[index];
                           final isSelected = item.index == _selected.index;
-                          final alreadyDone = _existingFor(item) != null;
+                          final existing = _existingFor(item);
                           return Material(
                             color: isSelected
                                 ? AppColors.greenSoft
@@ -297,7 +298,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                         ),
                                       ),
                                     ),
-                                    if (alreadyDone) ...[
+                                    if (existing != null) ...[
                                       const SizedBox(width: 8),
                                       Container(
                                         padding: const EdgeInsets.symmetric(
@@ -311,7 +312,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                                           ),
                                         ),
                                         child: Text(
-                                          '已生成',
+                                          existing.isClip ? '已有片段' : '已生成',
                                           style: TextStyle(
                                             fontSize: 10.5,
                                             color: AppColors.greenDeep,
@@ -353,12 +354,22 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     const SizedBox(width: 8),
                     TextButton(
                       key: const ValueKey('episode-picker-regenerate'),
-                      onPressed: () => _confirmRegenerate(selectedExisting),
+                      onPressed: selectedExisting.isClip
+                          ? () => Navigator.of(context).pop(
+                              EpisodePickerSelection(
+                                item: _selected,
+                                regenerate: true,
+                                existingEpisode: selectedExisting,
+                              ),
+                            )
+                          : () => _confirmRegenerate(selectedExisting),
                       style: TextButton.styleFrom(
                         foregroundColor: AppColors.inkSoft,
                         textStyle: const TextStyle(fontSize: 12),
                       ),
-                      child: const Text('重新生成'),
+                      child: Text(
+                        selectedExisting.isClip ? '生成完整版 / 新片段' : '重新生成',
+                      ),
                     ),
                   ],
                   const SizedBox(width: 8),
@@ -383,7 +394,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     ),
                     child: Text(
                       selectedExisting != null
-                          ? '打开精听'
+                          ? (selectedExisting.isClip ? '打开已有片段' : '打开精听')
                           : '开始生成第 ${_selected.index} 集',
                     ),
                   ),

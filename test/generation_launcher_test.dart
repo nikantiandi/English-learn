@@ -122,4 +122,48 @@ void main() {
     // 应进入生成设置对话框，而不是被锁死在片段中。
     expect(find.text('生成设置'), findsOneWidget);
   });
+
+  testWidgets('B 站手动指定第 2 集时不会误命中已生成的第 1 集', (tester) async {
+    final p1 = Episode(
+      dirPath: r'D:\BiliSub\output\Bili\BV1xx P1',
+      series: 'Bili',
+      folder: 'BV1xx P1',
+      sentencesPath: r'D:\BiliSub\output\Bili\BV1xx P1\sentences.json',
+      translatedPath: r'D:\BiliSub\output\Bili\BV1xx P1\translated.json',
+      audioPath: r'D:\BiliSub\output\Bili\BV1xx P1\audio.m4a',
+      updatedAt: DateTime(2026, 12, 6),
+      sourceUrl: 'https://www.bilibili.com/video/BV1xx411c7mD',
+    );
+    final state = _makeState([p1]);
+    addTearDown(state.dispose);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<AppState>.value(
+        value: state,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Builder(
+            builder: (context) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () => launchGeneration(
+                  context,
+                  request: const GenerationRequest(
+                    url: 'https://www.bilibili.com/video/BV1xx411c7mD',
+                    page: 2,
+                  ),
+                ),
+                child: const Text('GoP2'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('GoP2'));
+    await tester.pumpAndSettle();
+
+    expect(state.view, isNot(AppView.study));
+    expect(find.text('生成设置'), findsOneWidget);
+  });
 }

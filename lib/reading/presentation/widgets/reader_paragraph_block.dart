@@ -169,7 +169,6 @@ class ReaderParagraphBlock extends StatefulWidget {
     this.savedLemmas = const {},
     this.highlightSavedWords = true,
     this.selectionKey,
-    this.onAnnotationTap,
     this.onWordHoverEnter,
     this.onWordHoverExit,
     required this.onWordTap,
@@ -205,7 +204,6 @@ class ReaderParagraphBlock extends StatefulWidget {
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
   final GlobalKey<SelectionAreaState>? selectionKey;
-  final ValueChanged<ReadingAnnotation>? onAnnotationTap;
   final void Function(int tokenIndex, String word, Offset position)?
   onWordHoverEnter;
   final void Function(int tokenIndex)? onWordHoverExit;
@@ -358,9 +356,6 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     final note = widget.annotations
         .where((item) => item.kind == ReadingAnnotationKind.note)
         .firstOrNull;
-    final phraseAnnotations = widget.annotations
-        .where((item) => item.kind == ReadingAnnotationKind.phrase)
-        .toList(growable: false);
     final style = TextStyle(
       fontSize: widget.fontSize,
       height: widget.lineHeight,
@@ -387,10 +382,8 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                 highlightQuery: widget.highlightQuery,
                 highlightMatchIndex: widget.highlightMatchIndex,
                 speechHighlightQuery: widget.speechHighlightQuery,
-                annotations: phraseAnnotations,
                 savedLemmas: widget.savedLemmas,
                 highlightSavedWords: widget.highlightSavedWords,
-                onAnnotationTap: widget.onAnnotationTap,
                 onWordHoverEnter: widget.onWordHoverEnter,
                 onWordHoverExit: widget.onWordHoverExit,
                 onWordTap: widget.onWordTap,

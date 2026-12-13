@@ -920,7 +920,6 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 onTranslate: _translateSelection,
                 onAnalyze: _analyzeSelection,
                 onSpeak: _speakSelection,
-                onHighlight: _highlightSelection,
                 onSave: _saveSelection,
                 onClose: clearSelection,
               ),
@@ -1036,23 +1035,6 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (text == null) return;
     clearSelection();
     await _speechCoordinator.speakShort(text);
-  }
-
-  Future<void> _highlightSelection(String color) async {
-    final text = _selectedText;
-    final paragraphIndex = _selectedParagraphIndex;
-    if (text == null || paragraphIndex == null) return;
-    await _controller.savePhrase(
-      articleId: articleId,
-      paragraphIndex: paragraphIndex,
-      text: text,
-      color: color,
-      startOffset: _selectedStartOffset,
-      endOffset: _selectedEndOffset,
-    );
-    if (_disposed) return;
-    clearSelection();
-    _showMessage('已添加划线高亮');
   }
 
   Future<void> _saveSelection() async {

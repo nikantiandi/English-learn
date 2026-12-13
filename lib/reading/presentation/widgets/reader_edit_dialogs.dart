@@ -3,24 +3,19 @@ import 'package:material_ui/material_ui.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
 
-Future<({String note, String color, bool delete})?> showReaderAnnotationDialog(
+Future<({String note, bool delete})?> showReaderAnnotationDialog(
   BuildContext context,
   ReadingAnnotation annotation,
   ReaderColors colors,
 ) {
   final noteController = TextEditingController(text: annotation.note ?? '');
-  var selectedColor = annotation.color ?? readingHighlightPalette.first.value;
-  return showDialog<({String note, String color, bool delete})>(
+  return showDialog<({String note, bool delete})>(
     context: context,
     builder: (dialogContext) => Theme(
       data: readingDialogTheme(colors),
-      child: StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(
-            annotation.kind == ReadingAnnotationKind.phrase
-                ? '编辑划线与批注'
-                : '编辑批注',
-          ),
+      child: Builder(
+        builder: (context) => AlertDialog(
+          title: const Text('编辑批注'),
           content: SizedBox(
             width: 420,
             child: Column(
@@ -49,35 +44,14 @@ Future<({String note, String color, bool delete})?> showReaderAnnotationDialog(
                     border: OutlineInputBorder(),
                   ),
                 ),
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  children: [
-                    for (final item in readingHighlightPalette)
-                      ChoiceChip(
-                        label: Text(
-                          item.label,
-                          style: TextStyle(
-                            color: selectedColor == item.value
-                                ? colors.accent
-                                : colors.text,
-                          ),
-                        ),
-                        selected: selectedColor == item.value,
-                        onSelected: (_) =>
-                            setDialogState(() => selectedColor = item.value),
-                      ),
-                  ],
-                ),
               ],
             ),
           ),
           actions: [
             TextButton(
               onPressed: () =>
-                  Navigator.of(dialogContext)
-                      .pop((note: '', color: selectedColor, delete: true)),
-              child: const Text('删除高亮'),
+                  Navigator.of(dialogContext).pop((note: '', delete: true)),
+              child: const Text('删除'),
             ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
@@ -86,7 +60,6 @@ Future<({String note, String color, bool delete})?> showReaderAnnotationDialog(
             FilledButton(
               onPressed: () => Navigator.of(dialogContext).pop((
                 note: noteController.text,
-                color: selectedColor,
                 delete: false,
               )),
               child: const Text('保存'),

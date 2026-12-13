@@ -2,7 +2,6 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../services/word_lookup_service.dart';
 import '../../widgets/study_word_popover.dart';
-import '../domain/models.dart';
 import 'reader_colors.dart';
 
 /// 将段落级 Markdown 块与行内样式渲染为仍可逐词点击的文本。
@@ -17,10 +16,8 @@ class ReadingMarkdownText extends StatelessWidget {
     this.highlightQuery,
     this.highlightMatchIndex,
     this.speechHighlightQuery,
-    this.annotations = const [],
     this.savedLemmas = const {},
     this.highlightSavedWords = true,
-    this.onAnnotationTap,
     this.onWordHoverEnter,
     this.onWordHoverExit,
     this.onWordTap,
@@ -34,10 +31,8 @@ class ReadingMarkdownText extends StatelessWidget {
   final String? highlightQuery;
   final int? highlightMatchIndex;
   final String? speechHighlightQuery;
-  final List<ReadingAnnotation> annotations;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
-  final ValueChanged<ReadingAnnotation>? onAnnotationTap;
   final void Function(int tokenIndex, String word, Offset position)?
   onWordHoverEnter;
   final void Function(int tokenIndex)? onWordHoverExit;
@@ -149,10 +144,8 @@ class ReadingMarkdownText extends StatelessWidget {
       highlightTextColor: colors.onSearchHighlight,
       speechHighlightQuery: speechHighlightQuery,
       speechHighlightColor: colors.accentSoft,
-      annotations: annotations,
       savedLemmas: savedLemmas,
       highlightSavedWords: highlightSavedWords,
-      onAnnotationTap: onAnnotationTap,
       onWordHoverEnter: onWordHoverEnter,
       onWordHoverExit: onWordHoverExit,
       codeBackground: colors.panelTint,

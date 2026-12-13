@@ -5,9 +5,8 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('划词工具栏提供翻译、高亮颜色与收藏操作', (tester) async {
+  testWidgets('划词工具栏提供翻译与收藏操作', (tester) async {
     var translateCalls = 0;
-    String? highlight;
     var saveCalls = 0;
     final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
     await tester.pumpWidget(
@@ -20,7 +19,6 @@ void main() {
               onTranslate: () => translateCalls++,
               onAnalyze: () {},
               onSpeak: () {},
-              onHighlight: (value) => highlight = value,
               onSave: () => saveCalls++,
               onClose: () {},
             ),
@@ -31,11 +29,6 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('reading-selection-translate')));
     expect(translateCalls, 1);
-    await tester.tap(find.byKey(const ValueKey('reading-selection-highlight')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('浅蓝'));
-    await tester.pumpAndSettle();
-    expect(highlight, '#D6E4F2');
     final save = find.byKey(const ValueKey('reading-selection-save'));
     await tester.ensureVisible(save);
     await tester.tap(save);

@@ -831,7 +831,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
       padding: const EdgeInsets.fromLTRB(14, 14, 14, 24),
       children: [
         if (annotations.isNotEmpty) ...[
-          _PanelSectionTitle('高亮、笔记与书签', colors: widget.colors),
+          _PanelSectionTitle('笔记、短语与书签', colors: widget.colors),
           for (final annotation in annotations)
             Card(
               margin: const EdgeInsets.only(bottom: 8),
@@ -842,7 +842,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   switch (annotation.kind) {
                     ReadingAnnotationKind.bookmark => Icons.bookmark_outline,
                     ReadingAnnotationKind.note => Icons.note_outlined,
-                    ReadingAnnotationKind.phrase => Icons.highlight_outlined,
+                    ReadingAnnotationKind.phrase => Icons.format_quote_outlined,
                   },
                   size: 18,
                   color: widget.colors.accent,

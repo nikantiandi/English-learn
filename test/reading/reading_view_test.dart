@@ -852,9 +852,9 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byType(ReadingSelectionToolbar), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('reading-selection-highlight')));
-    await tester.pumpAndSettle();
-    await tester.tap(find.text('柔黄'), warnIfMissed: false);
+    final save = find.byKey(const ValueKey('reading-selection-save'));
+    await tester.ensureVisible(save);
+    await tester.tap(save);
     await tester.pumpAndSettle();
 
     final annotation = reading.activeAnnotations.single;

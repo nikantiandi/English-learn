@@ -51,7 +51,6 @@ void main() {
         selectedText: 'Second paragraph.',
         note: 'Remember this.',
         meaning: '第二段',
-        color: '#FFE082',
         startOffset: 6,
         endOffset: 22,
         createdAt: now,
@@ -90,7 +89,6 @@ void main() {
     expect(items.single.savedWordCount, 1);
     final annotation = (await repository.listAnnotations(article.id)).single;
     expect(annotation.meaning, '第二段');
-    expect(annotation.color, '#FFE082');
     expect(annotation.startOffset, 6);
     expect(annotation.endOffset, 22);
     final word = (await repository.listSavedWords(article.id)).single;

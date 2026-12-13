@@ -178,7 +178,6 @@ class ReadingAnnotation {
     this.selectedText,
     this.note,
     this.meaning,
-    this.color,
     this.startOffset,
     this.endOffset,
   });
@@ -190,7 +189,6 @@ class ReadingAnnotation {
   final String? selectedText;
   final String? note;
   final String? meaning;
-  final String? color;
   final int? startOffset;
   final int? endOffset;
   final DateTime createdAt;

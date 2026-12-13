@@ -27,7 +27,6 @@ class ReaderWorkspaceCallbacks {
     this.onRetranslateParagraph,
     required this.onToggleBookmark,
     required this.onEditNote,
-    required this.onEditAnnotation,
     required this.onEditWord,
     required this.onPlayFrom,
     required this.onSpeakShort,
@@ -49,7 +48,6 @@ class ReaderWorkspaceCallbacks {
   final void Function(int paragraphIndex, String text)? onRetranslateParagraph;
   final void Function(int paragraphIndex, String text) onToggleBookmark;
   final void Function(int paragraphIndex, String text) onEditNote;
-  final ValueChanged<ReadingAnnotation> onEditAnnotation;
   final ValueChanged<SavedWordContext> onEditWord;
   final ValueChanged<int> onPlayFrom;
   final ValueChanged<String> onSpeakShort;
@@ -253,7 +251,6 @@ class ReaderWorkspace extends StatelessWidget {
                                       settings.highlightSavedWords,
                                   selectionKey: overlayCoordinator
                                       .selectionKeyFor(paragraphIndex),
-                                  onAnnotationTap: callbacks.onEditAnnotation,
                                   onWordHoverEnter:
                                       (tokenIndex, word, position) =>
                                           overlayCoordinator.onWordHoverEnter(

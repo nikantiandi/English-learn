@@ -11,7 +11,6 @@ class ReadingSelectionToolbar extends StatelessWidget {
     required this.onTranslate,
     required this.onAnalyze,
     required this.onSpeak,
-    required this.onHighlight,
     required this.onSave,
     required this.onClose,
   });
@@ -21,7 +20,6 @@ class ReadingSelectionToolbar extends StatelessWidget {
   final VoidCallback onTranslate;
   final VoidCallback onAnalyze;
   final VoidCallback onSpeak;
-  final ValueChanged<String> onHighlight;
   final VoidCallback onSave;
   final VoidCallback onClose;
 
@@ -70,41 +68,6 @@ class ReadingSelectionToolbar extends StatelessWidget {
                 label: '朗读',
                 colors: colors,
                 onTap: onSpeak,
-              ),
-              PopupMenuButton<String>(
-                key: const ValueKey('reading-selection-highlight'),
-                tooltip: '划线高亮',
-                color: colors.panel,
-                icon: Icon(
-                  Icons.highlight_outlined,
-                  size: 18,
-                  color: colors.secondary,
-                ),
-                itemBuilder: (context) => [
-                  for (final item in readingHighlightPalette)
-                    PopupMenuItem(
-                      value: item.value,
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 16,
-                            height: 16,
-                            decoration: BoxDecoration(
-                              color: item.color,
-                              borderRadius: BorderRadius.circular(4),
-                              border: Border.all(color: colors.border),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            item.label,
-                            style: TextStyle(color: colors.text),
-                          ),
-                        ],
-                      ),
-                    ),
-                ],
-                onSelected: onHighlight,
               ),
               _ToolbarAction(
                 key: const ValueKey('reading-selection-save'),

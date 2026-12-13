@@ -3,12 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 import '../domain/models.dart';
 
-const readingHighlightPalette = <({String value, String label, Color color})>[
-  (value: '#F7E6A6', label: '柔黄', color: Color(0xFFF7E6A6)),
-  (value: '#D8E8CF', label: '浅绿', color: Color(0xFFD8E8CF)),
-  (value: '#D6E4F2', label: '浅蓝', color: Color(0xFFD6E4F2)),
-];
-
 /// 阅读器独立配色，避免局部深色主题被全局浅色组件颜色覆盖。
 @immutable
 class ReaderColors {

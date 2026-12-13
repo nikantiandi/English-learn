@@ -386,7 +386,6 @@ class _ReadingScreenState extends State<ReadingScreen>
       await _controller.updateAnnotation(
         id: annotation.id,
         note: result.note,
-        color: result.color,
         clearNote: result.note.trim().isEmpty,
       );
     }
@@ -524,7 +523,6 @@ class _ReadingScreenState extends State<ReadingScreen>
         ),
       ),
       onEditNote: _editNote,
-      onEditAnnotation: _editAnnotation,
       onEditWord: _editWord,
       onPlayFrom: (index) => unawaited(_speechCoordinator.playFrom(index, 0)),
       onSpeakShort: (text) => unawaited(_speechCoordinator.speakShort(text)),

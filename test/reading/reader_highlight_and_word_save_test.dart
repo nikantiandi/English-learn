@@ -1,7 +1,6 @@
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart'
     hide ReadingAnnotation, ReadingArticle;
-import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/presentation/reading_screen.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
@@ -55,65 +54,6 @@ class _SequentialContextAiService implements ReadingAiService {
 }
 
 void main() {
-  testWidgets('书签和段落笔记不会高亮整段或拦截段内点击查词', (tester) async {
-    const paragraph = 'Signal travels rapidly across networks.';
-    final now = DateTime(2026, 4, 1);
-    final tappedWords = <String>[];
-    final tappedAnnotations = <ReadingAnnotation>[];
-
-    await tester.pumpWidget(
-      MaterialApp(
-        theme: buildAppTheme(),
-        home: Scaffold(
-          body: InteractiveSentenceText(
-            text: paragraph,
-            style: const TextStyle(fontSize: 16, color: Colors.black),
-            enabled: true,
-            annotations: [
-              ReadingAnnotation(
-                id: 'bm-1',
-                articleId: 'a1',
-                paragraphIndex: 0,
-                kind: ReadingAnnotationKind.bookmark,
-                selectedText: paragraph,
-                createdAt: now,
-                updatedAt: now,
-              ),
-              ReadingAnnotation(
-                id: 'note-1',
-                articleId: 'a1',
-                paragraphIndex: 0,
-                kind: ReadingAnnotationKind.note,
-                selectedText: paragraph,
-                note: '段落笔记',
-                createdAt: now,
-                updatedAt: now,
-              ),
-            ],
-            onWordTap: (_, word, _) => tappedWords.add(word),
-            onAnnotationTap: tappedAnnotations.add,
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    final richText = tester.widget<RichText>(find.byType(RichText));
-    final rootSpan = richText.text as TextSpan;
-    for (final child in rootSpan.children ?? const <InlineSpan>[]) {
-      if (child is TextSpan) {
-        expect(child.style?.backgroundColor, isNull);
-      }
-    }
-
-    final box = tester.getRect(find.byType(InteractiveSentenceText));
-    await tester.tapAt(Offset(box.left + 12, box.top + 8));
-    await tester.pumpAndSettle();
-
-    expect(tappedAnnotations, isEmpty);
-    expect(tappedWords, ['Signal']);
-  });
-
   testWidgets('跨文章同名生词可独立收藏且不串用他文语境义，重新生成语境义后可再次保存', (tester) async {
     tester.view.physicalSize = const Size(1280, 900);
     tester.view.devicePixelRatio = 1.0;

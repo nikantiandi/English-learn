@@ -22,7 +22,6 @@ class _StyledToken {
     this.isWord, {
     this.style,
     this.tokenIndex,
-    this.annotation,
     this.isSaved = false,
   });
 
@@ -30,16 +29,7 @@ class _StyledToken {
   final bool isWord;
   final TextStyle? style;
   final int? tokenIndex;
-  final ReadingAnnotation? annotation;
   final bool isSaved;
-}
-
-class _AnnotationRange {
-  const _AnnotationRange(this.annotation, this.start, this.end);
-
-  final ReadingAnnotation annotation;
-  final int start;
-  final int end;
 }
 
 /// 支持英文单词悬停高亮与点击查词的句子文本。
@@ -65,10 +55,8 @@ class InteractiveSentenceText extends StatefulWidget {
     this.speechHighlightColor,
     this.codeBackground,
     this.codeColor,
-    this.annotations = const [],
     this.savedLemmas = const {},
     this.highlightSavedWords = true,
-    this.onAnnotationTap,
     this.onWordHoverEnter,
     this.onWordHoverExit,
     this.onWordTap,
@@ -90,10 +78,8 @@ class InteractiveSentenceText extends StatefulWidget {
   final Color? speechHighlightColor;
   final Color? codeBackground;
   final Color? codeColor;
-  final List<ReadingAnnotation> annotations;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
-  final ValueChanged<ReadingAnnotation>? onAnnotationTap;
   final void Function(int tokenIndex, String word, Offset globalPosition)?
   onWordHoverEnter;
   final void Function(int tokenIndex)? onWordHoverExit;
@@ -136,7 +122,6 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         oldWidget.speechHighlightColor != widget.speechHighlightColor ||
         oldWidget.codeBackground != widget.codeBackground ||
         oldWidget.codeColor != widget.codeColor ||
-        !listEquals(oldWidget.annotations, widget.annotations) ||
         !setEquals(oldWidget.savedLemmas, widget.savedLemmas) ||
         oldWidget.highlightSavedWords != widget.highlightSavedWords) {
       _hoveredTokenIndex = null;
@@ -173,7 +158,6 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
       segOffset = end;
     }
     final combined = combinedBuffer.toString();
-    final ranges = _resolveAnnotationRanges(combined);
     final tokens = <_StyledToken>[];
     var tokenIndex = 0;
     var offset = 0;
@@ -187,10 +171,6 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         if (seg.start > start && seg.start < end) cuts.add(seg.start);
         if (seg.end > start && seg.end < end) cuts.add(seg.end);
       }
-      for (final range in ranges) {
-        if (range.start > start && range.start < end) cuts.add(range.start);
-        if (range.end > start && range.end < end) cuts.add(range.end);
-      }
       final orderedCuts = cuts.toList()..sort();
       final isSaved =
           widget.highlightSavedWords &&
@@ -199,7 +179,6 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
             (candidate) =>
                 widget.savedLemmas.contains(normalizeReadingLemma(candidate)),
           );
-      ReadingAnnotation? tokenAnnotation;
       for (var i = 0; i < orderedCuts.length - 1; i++) {
         final pieceStart = orderedCuts[i];
         final pieceEnd = orderedCuts[i + 1];
@@ -209,19 +188,6 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
             style = seg.style;
             break;
           }
-        }
-        final annotation = ranges
-            .where(
-              (range) => pieceStart >= range.start && pieceEnd <= range.end,
-            )
-            .map((range) => range.annotation)
-            .firstOrNull;
-        tokenAnnotation ??= annotation;
-        if (annotation != null) {
-          final highlight = TextStyle(
-            backgroundColor: _annotationColor(annotation.color),
-          );
-          style = style?.merge(highlight) ?? highlight;
         }
         if (isSaved) {
           final isDarkTextContext =
@@ -246,95 +212,26 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
             token.isWord,
             style: style,
             tokenIndex: index,
-            annotation: annotation,
             isSaved: isSaved,
           ),
         );
       }
       if (!token.isWord) continue;
       final word = token.text;
-      final annotation = tokenAnnotation;
-      if (!widget.enabled && annotation == null) continue;
+      if (!widget.enabled) continue;
       _recognizers[index] = TapGestureRecognizer()
         ..onTapDown = (details) {
           _lastTapGlobal = details.globalPosition;
         }
         ..onTap = () {
-          if (annotation != null && widget.onAnnotationTap != null) {
-            widget.onAnnotationTap!(annotation);
-          } else {
-            widget.onWordTap?.call(
-              index + widget.tokenIndexOffset,
-              word,
-              _lastTapGlobal,
-            );
-          }
+          widget.onWordTap?.call(
+            index + widget.tokenIndexOffset,
+            word,
+            _lastTapGlobal,
+          );
         };
     }
     _tokens = List<_StyledToken>.unmodifiable(tokens);
-  }
-
-  List<_AnnotationRange> _resolveAnnotationRanges(String combined) {
-    final ranges = <_AnnotationRange>[];
-    for (final annotation in widget.annotations) {
-      if (annotation.kind != ReadingAnnotationKind.phrase) continue;
-      final selected = annotation.selectedText?.trim() ?? '';
-      if (selected.isEmpty) continue;
-      int? start;
-      int? end;
-      if (annotation.startOffset != null && annotation.endOffset != null) {
-        final rawStart = annotation.startOffset!;
-        final rawEnd = annotation.endOffset!;
-        if (rawStart >= 0 &&
-            rawEnd > rawStart &&
-            rawEnd <= widget.text.length &&
-            widget.text.substring(rawStart, rawEnd).trim() == selected &&
-            combined == widget.text) {
-          start = rawStart;
-          end = rawEnd;
-        }
-      }
-      if (start == null) {
-        final index = combined.indexOf(selected);
-        if (index >= 0) {
-          start = index;
-          end = index + selected.length;
-        } else if (RegExp(r'\s').hasMatch(selected)) {
-          final parts = selected
-              .split(RegExp(r'\s+'))
-              .where((part) => part.isNotEmpty)
-              .map(RegExp.escape)
-              .join(r'\s+');
-          if (parts.isNotEmpty) {
-            final match = RegExp(parts).firstMatch(combined);
-            if (match != null) {
-              start = match.start;
-              end = match.end;
-            }
-          }
-        }
-      }
-      final resolvedEnd = end;
-      if (start == null || resolvedEnd == null) continue;
-      ranges.add(_AnnotationRange(annotation, start, resolvedEnd));
-    }
-    return ranges;
-  }
-
-  Color _annotationColor(String? value) {
-    final isDarkTheme =
-        ThemeData.estimateBrightnessForColor(
-          widget.style.color ?? AppColors.ink,
-        ) ==
-        Brightness.light;
-    final alpha = isDarkTheme ? 0.28 : 0.55;
-    if (value != null && RegExp(r'^#[0-9a-fA-F]{6}$').hasMatch(value)) {
-      return Color(
-        int.parse(value.substring(1), radix: 16),
-      ).withValues(alpha: alpha);
-    }
-    return (isDarkTheme ? const Color(0xFFF7E6A6) : AppColors.highlight)
-        .withValues(alpha: isDarkTheme ? 0.28 : 0.75);
   }
 
   List<_InlineSegment> _buildInlineSegments() {
@@ -511,9 +408,6 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
             decorationColor: AppColors.muted,
             decorationStyle: TextDecorationStyle.dotted,
           );
-      if (token.annotation != null) {
-        hoveredStyle = hoveredStyle.copyWith(backgroundColor: null);
-      }
       tokenStyle = tokenStyle?.merge(hoveredStyle) ?? hoveredStyle;
     }
 

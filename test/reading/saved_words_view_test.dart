@@ -228,7 +228,6 @@ void main() {
       articleId: article.id,
       paragraphIndex: 0,
       text: 'calm English reader',
-      color: '#F5E5B8',
     );
     final phraseAnn = controller.activeAnnotations.firstWhere(
       (a) => a.selectedText == 'calm English reader',

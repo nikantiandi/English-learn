@@ -1004,7 +1004,6 @@ class ReadingController extends ChangeNotifier {
           selectedText: paragraphText,
           note: trimmed,
           meaning: current?.meaning,
-          color: current?.color,
           startOffset: current?.startOffset,
           endOffset: current?.endOffset,
           createdAt: current?.createdAt ?? now,
@@ -1024,10 +1023,8 @@ class ReadingController extends ChangeNotifier {
     required String id,
     String? note,
     String? meaning,
-    String? color,
     bool clearNote = false,
     bool clearMeaning = false,
-    bool clearColor = false,
   }) async {
     final current =
         activeAnnotations.where((item) => item.id == id).firstOrNull ??
@@ -1046,7 +1043,6 @@ class ReadingController extends ChangeNotifier {
         selectedText: current.selectedText,
         note: clearNote ? null : (note ?? current.note),
         meaning: clearMeaning ? null : (meaning ?? current.meaning),
-        color: clearColor ? null : (color ?? current.color),
         startOffset: current.startOffset,
         endOffset: current.endOffset,
         createdAt: current.createdAt,
@@ -1061,7 +1057,6 @@ class ReadingController extends ChangeNotifier {
     required int paragraphIndex,
     required String text,
     String? meaning,
-    String? color,
     int? startOffset,
     int? endOffset,
   }) async {
@@ -1076,14 +1071,8 @@ class ReadingController extends ChangeNotifier {
         )
         .firstOrNull;
     if (existing != null) {
-      final colorChanged = color != null && color != existing.color;
-      final meaningChanged = meaning != null && meaning != existing.meaning;
-      if (colorChanged || meaningChanged) {
-        await updateAnnotation(
-          id: existing.id,
-          color: color,
-          meaning: meaning,
-        );
+      if (meaning != null && meaning != existing.meaning) {
+        await updateAnnotation(id: existing.id, meaning: meaning);
       }
       return;
     }
@@ -1096,7 +1085,6 @@ class ReadingController extends ChangeNotifier {
         kind: ReadingAnnotationKind.phrase,
         selectedText: trimmed,
         meaning: meaning,
-        color: color,
         startOffset: startOffset,
         endOffset: endOffset,
         createdAt: now,

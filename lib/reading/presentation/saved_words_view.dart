@@ -103,6 +103,8 @@ class _SavedWordsViewState extends State<SavedWordsView> {
       SnackBar(
         content: Text('已移除生词「${word.lemma}」'),
         behavior: SnackBarBehavior.floating,
+        persist: false,
+        duration: const Duration(seconds: 4),
         action: SnackBarAction(
           label: '撤销',
           onPressed: () {

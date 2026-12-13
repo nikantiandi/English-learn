@@ -411,20 +411,25 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _openSettings() async {
-    final wasBilingual = _controller.settings.bilingualMode;
-    final next = await showDialog<ReadingSettings>(
+    await showDialog<void>(
       context: context,
-      builder: (_) => ReaderSettingsDialog(settings: _controller.settings),
+      barrierColor: Colors.black12,
+      builder: (_) => ReaderSettingsDialog(
+        settings: _controller.settings,
+        onChanged: _applySettings,
+      ),
     );
-    if (next != null) {
-      if (next.focusMode && mounted) _toolsPanelController.close();
-      await _controller.updateSettings(next);
-      if (!mounted) return;
-      if (next.bilingualMode && !wasBilingual) {
-        _scheduleVisibleParagraphTranslation();
-      } else if (!next.bilingualMode && wasBilingual) {
-        _translationDebounce?.cancel();
-      }
+  }
+
+  Future<void> _applySettings(ReadingSettings next) async {
+    final wasBilingual = _controller.settings.bilingualMode;
+    if (next.focusMode && mounted) _toolsPanelController.close();
+    await _controller.updateSettings(next);
+    if (!mounted) return;
+    if (next.bilingualMode && !wasBilingual) {
+      _scheduleVisibleParagraphTranslation();
+    } else if (!next.bilingualMode && wasBilingual) {
+      _translationDebounce?.cancel();
     }
   }
 
@@ -558,11 +563,6 @@ class _ReadingScreenState extends State<ReadingScreen>
                   showTools: _toolsPanelController.showTools,
                   onBack: _back,
                   onReadAll: () => unawaited(_speechCoordinator.playFrom(0, 0)),
-                  onFontChanged: (delta) =>
-                      changeReaderFontSize(_controller, delta),
-                  onWidthChanged: (width) => _controller.updateSettings(
-                    settings.copyWith(contentWidth: width),
-                  ),
                   onToggleLookup: () => _controller.updateSettings(
                     settings.copyWith(lookupEnabled: !settings.lookupEnabled),
                   ),

@@ -13,8 +13,6 @@ class ReaderToolbar extends StatelessWidget {
     required this.showTools,
     required this.onBack,
     required this.onReadAll,
-    required this.onFontChanged,
-    required this.onWidthChanged,
     required this.onToggleLookup,
     required this.onToggleNotes,
     required this.onToggleBilingual,
@@ -31,8 +29,6 @@ class ReaderToolbar extends StatelessWidget {
   final bool showTools;
   final VoidCallback onBack;
   final VoidCallback onReadAll;
-  final ValueChanged<double> onFontChanged;
-  final ValueChanged<double> onWidthChanged;
   final VoidCallback onToggleLookup;
   final VoidCallback onToggleNotes;
   final VoidCallback onToggleBilingual;
@@ -123,100 +119,9 @@ class ReaderToolbar extends StatelessWidget {
                   color: colors.secondary,
                 ),
                 _divider(),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 2,
-                    vertical: 2,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.panelTint,
-                    borderRadius: BorderRadius.circular(8),
-                    border: Border.all(color: colors.cardBorder),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      _iconButton(
-                        tooltip: '缩小字号',
-                        onPressed: settings.fontSize <= 13
-                            ? null
-                            : () => onFontChanged(-1),
-                        icon: Icons.text_decrease,
-                        size: 16,
-                        buttonSize: 28,
-                        color: settings.fontSize <= 13
-                            ? colors.muted.withValues(alpha: 0.45)
-                            : colors.secondary,
-                      ),
-                      Padding(
-                        padding: const EdgeInsets.symmetric(horizontal: 3),
-                        child: Text(
-                          '${settings.fontSize.round()}',
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w500,
-                            color: colors.muted,
-                            fontFeatures: const [FontFeature.tabularFigures()],
-                          ),
-                        ),
-                      ),
-                      _iconButton(
-                        tooltip: '放大字号',
-                        onPressed: settings.fontSize >= 24
-                            ? null
-                            : () => onFontChanged(1),
-                        icon: Icons.text_increase,
-                        size: 16,
-                        buttonSize: 28,
-                        color: settings.fontSize >= 24
-                            ? colors.muted.withValues(alpha: 0.45)
-                            : colors.secondary,
-                      ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 2),
-                PopupMenuButton<double>(
-                  tooltip: '阅读宽度',
-                  color: colors.panel,
-                  constraints: const BoxConstraints(minWidth: 96),
-                  onSelected: onWidthChanged,
-                  itemBuilder: (context) => [
-                    for (final entry in const [
-                      (width: 640.0, label: '窄'),
-                      (width: 760.0, label: '中'),
-                      (width: 920.0, label: '宽'),
-                    ])
-                      PopupMenuItem(
-                        value: entry.width,
-                        child: Row(
-                          children: [
-                            if ((settings.contentWidth - entry.width).abs() < 1)
-                              Icon(Icons.check, size: 14, color: colors.accent)
-                            else
-                              const SizedBox(width: 14),
-                            const SizedBox(width: 6),
-                            Text(
-                              entry.label,
-                              style: TextStyle(color: colors.text),
-                            ),
-                          ],
-                        ),
-                      ),
-                  ],
-                  child: SizedBox(
-                    width: 32,
-                    height: 32,
-                    child: Icon(
-                      Icons.view_agenda_outlined,
-                      size: 17,
-                      color: colors.secondary,
-                    ),
-                  ),
-                ),
                 _iconButton(
                   key: const ValueKey('reading-settings-button'),
-                  tooltip: '阅读设置',
+                  tooltip: '页面阅读设置',
                   onPressed: onOpenSettings,
                   icon: Icons.tune,
                   color: colors.secondary,

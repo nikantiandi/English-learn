@@ -4,7 +4,10 @@ import 'dart:async';
 import 'dart:collection';
 import 'dart:convert';
 
+import 'package:crypto/crypto.dart';
+
 import '../data/reading_repository.dart';
+import '../domain/article_organization.dart';
 import '../domain/models.dart';
 import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
@@ -36,6 +39,36 @@ class ReadingAiCoordinator {
   int _active = 0;
   int _generation = 0;
   bool _disposed = false;
+
+  final _draftsInFlight = <String, Future<String>>{};
+
+  Future<String> organizeArticle(String text) {
+    final key = sha256.convert(utf8.encode(text)).toString();
+    return _draftsInFlight.putIfAbsent(
+      key,
+      () => _loadOrOrganize(key, text).whenComplete(() {
+        _draftsInFlight.remove(key);
+      }),
+    );
+  }
+
+  Future<String> _loadOrOrganize(String key, String text) async {
+    const kind = 'organize-v1';
+    final cached = await _repository.getCachedAi(kind, key);
+    if (cached != null) return cached == 'UNCHANGED' ? text : cached;
+    final service = _service;
+    if (_disposed || service == null) throw StateError('AI 服务不可用');
+    final draft = normalizeReadingText(await service.organizeArticle(text));
+    final unchanged = draft == 'UNCHANGED' || draft == text;
+    if (!unchanged && !preservesArticle(text, draft)) {
+      throw const FormatException('整理稿与原稿差异过大');
+    }
+    if (!_disposed) {
+      await _repository.cacheAi(kind, key, unchanged ? 'UNCHANGED' : draft);
+      _onAiCacheChanged?.call();
+    }
+    return unchanged ? text : draft;
+  }
 
   Map<int, String> translations = const {};
   Map<int, String> streamingTranslations = const {};

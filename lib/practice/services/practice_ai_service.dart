@@ -138,6 +138,7 @@ class OpenAiPracticeAiService implements PracticeAiService {
     required String systemPrompt,
     required String userPrompt,
     double temperature = 0.3,
+    int? maxTokens,
     void Function(String partial)? onPartial,
   }) async {
     final provider = await _loadActiveProvider(requireApiKey: true);
@@ -146,6 +147,7 @@ class OpenAiPracticeAiService implements PracticeAiService {
       systemPrompt: systemPrompt,
       userPrompt: userPrompt,
       temperature: temperature,
+      maxTokens: maxTokens,
       onPartial: onPartial,
     );
   }
@@ -498,6 +500,7 @@ ${request.userAnswer}
     required String systemPrompt,
     required String userPrompt,
     double temperature = 0.3,
+    int? maxTokens,
     void Function(String partial)? onPartial,
   }) async {
     final normalizedBase = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
@@ -530,6 +533,7 @@ ${request.userAnswer}
       final payload = <String, dynamic>{
         'model': provider.model,
         'temperature': temperature,
+        'max_tokens': ?maxTokens,
         'messages': [
           {'role': 'system', 'content': systemPrompt},
           {'role': 'user', 'content': userPrompt},
@@ -564,7 +568,10 @@ ${request.userAnswer}
       }
 
       final body = await utf8.decoder.bind(res).join().timeout(timeout);
-      return _extractCompletionContent(body);
+      return _extractCompletionContent(
+        body,
+        rejectTruncated: maxTokens != null,
+      );
     } on PracticeAiException {
       rethrow;
     } on TimeoutException {
@@ -672,7 +679,10 @@ ${request.userAnswer}
     return false;
   }
 
-  String _extractCompletionContent(String body) {
+  String _extractCompletionContent(
+    String body, {
+    bool rejectTruncated = false,
+  }) {
     final decoded = jsonDecode(body);
     if (decoded is! Map<String, dynamic>) {
       throw PracticeAiException('AI 返回格式异常，无法解析响应。');
@@ -682,6 +692,9 @@ ${request.userAnswer}
       throw PracticeAiException('AI 未返回有效内容。');
     }
     final first = choices.first;
+    if (rejectTruncated && first is Map && first['finish_reason'] == 'length') {
+      throw PracticeAiException('AI 输出达到上限，未返回完整正文。');
+    }
     final msg = first is Map<String, dynamic> ? first['message'] : null;
     final content = msg is Map<String, dynamic> ? msg['content'] : null;
     if (content is! String || content.trim().isEmpty) {

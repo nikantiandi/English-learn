@@ -87,7 +87,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
     }
   }
 
-  Future<void> _submit() async {
+  Future<void> _submit({bool organizePaste = false}) async {
     if (!_canSubmit) return;
     final reading = context.read<ReadingController>();
     setState(() {
@@ -96,6 +96,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
     });
     try {
       final local = _localFile;
+      final ArticleImportPreview preview;
       if (local != null) {
         validateLocalReadingFileSize(await local.length());
         final sourceType = sourceTypeForFileName(local.name);
@@ -123,49 +124,46 @@ class _ReadingComposerState extends State<ReadingComposer> {
           title = p.basenameWithoutExtension(local.name);
           warnings = const [];
         }
-        final preview = await reading.previewContent(
+        preview = await reading.previewContent(
           content: content,
           title: title,
           sourceType: sourceType,
           sourceName: local.name,
           warnings: warnings,
         );
-        if (!mounted) return;
-        final result = await showArticleImportPreviewDialog(context, preview);
-        if (!mounted || result.action == ArticleImportAction.cancel) return;
-        if (result.action == ArticleImportAction.openExisting) {
-          final duplicate = preview.duplicate;
-          if (duplicate != null) await reading.openArticle(duplicate.id);
-        } else {
-          final article = await reading.importPreview(
-            preview,
-            title: result.title,
-            content: result.content,
-          );
-          await reading.openArticle(article.id);
-        }
       } else {
         final raw = _controller.text.trim();
         if (_looksLikeUrl) {
-          final preview = await reading.previewWebArticle(raw);
-          if (!mounted) return;
-          final result = await showArticleImportPreviewDialog(context, preview);
-          if (!mounted || result.action == ArticleImportAction.cancel) return;
-          if (result.action == ArticleImportAction.openExisting) {
-            final duplicate = preview.duplicate;
-            if (duplicate != null) await reading.openArticle(duplicate.id);
-          } else {
-            final article = await reading.importPreview(
-              preview,
-              title: result.title,
-              content: result.content,
-            );
-            await reading.openArticle(article.id);
-          }
+          preview = await reading.previewWebArticle(raw);
+        } else if (organizePaste) {
+          preview = await reading.previewContent(
+            content: raw,
+            title: inferArticleTitle(content: raw),
+          );
         } else {
           final article = await reading.importText(content: raw);
           await reading.openArticle(article.id);
+          return;
         }
+      }
+      if (!mounted) return;
+      final result = await showArticleImportPreviewDialog(
+        context,
+        preview,
+        reading: reading,
+        manual: organizePaste,
+      );
+      if (!mounted || result.action == ArticleImportAction.cancel) return;
+      if (result.action == ArticleImportAction.openExisting) {
+        final duplicate = preview.duplicate;
+        if (duplicate != null) await reading.openArticle(duplicate.id);
+      } else {
+        final article = await reading.importPreview(
+          preview,
+          title: result.title,
+          content: result.content,
+        );
+        await reading.openArticle(article.id);
       }
     } catch (error) {
       if (!mounted) return;
@@ -285,12 +283,26 @@ class _ReadingComposerState extends State<ReadingComposer> {
                 ),
               ),
               const Spacer(),
-              Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
-              const SizedBox(width: 5),
-              Text(
-                '保存到本机',
-                style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-              ),
+              if (local == null &&
+                  !_looksLikeUrl &&
+                  _controller.text.trim().isNotEmpty)
+                Tooltip(
+                  message: '将粘贴的正文发送给 AI 整理，可能消耗额度',
+                  child: TextButton(
+                    onPressed: _canSubmit
+                        ? () => _submit(organizePaste: true)
+                        : null,
+                    child: const Text('AI 整理预览'),
+                  ),
+                )
+              else ...[
+                Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
+                const SizedBox(width: 5),
+                Text(
+                  '保存到本机',
+                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                ),
+              ],
               const SizedBox(width: 12),
               FilledButton.icon(
                 key: const ValueKey('reading-composer-submit'),

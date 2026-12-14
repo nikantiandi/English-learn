@@ -13,6 +13,9 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 class _SequentialContextAiService implements ReadingAiService {
+  @override
+  Future<String> organizeArticle(String text) => throw UnimplementedError();
+
   int explainCount = 0;
 
   @override

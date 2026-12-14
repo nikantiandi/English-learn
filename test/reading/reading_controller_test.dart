@@ -15,6 +15,15 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeReadingAiService implements ReadingAiService {
+  int organizeCalls = 0;
+  String? organized;
+
+  @override
+  Future<String> organizeArticle(String text) async {
+    organizeCalls++;
+    return organized ?? text.replaceAll('\n\n', ' ');
+  }
+
   int translateCalls = 0;
   int analyzeCalls = 0;
   int contextCalls = 0;
@@ -134,6 +143,9 @@ class _RecordingArticleFetchService extends ArticleFetchService {
 }
 
 class _ControlledReadingAiService implements ReadingAiService {
+  @override
+  Future<String> organizeArticle(String text) => throw UnimplementedError();
+
   final List<
     ({
       String text,
@@ -204,6 +216,105 @@ class _ControlledReadingAiService implements ReadingAiService {
 }
 
 void main() {
+  group('导入前 AI 整理', () {
+    late ReadingController reading;
+    late _FakeReadingAiService ai;
+    const live =
+        '10:32 GMT The town opened a new library.\n\n10:45 GMT The mayor spoke.';
+    Future<ArticleImportPreview> preview(
+      String text, {
+      ReadingSourceType type = ReadingSourceType.web,
+      String? url,
+    }) => reading.previewContent(
+      content: text,
+      title: 'Report',
+      sourceType: type,
+      sourceName: url,
+    );
+
+    setUp(() async {
+      ai = _FakeReadingAiService();
+      reading = ReadingController(
+        db: ReadingDatabase(NativeDatabase.memory()),
+        readingAiService: ai,
+      );
+      addTearDown(reading.dispose);
+      await reading.init();
+    });
+
+    test('完整文章、本地文档、重复文章和长文不会自动调用模型，关闭选项会保存', () async {
+      const url = 'https://example.com/live';
+      await reading.importText(content: live, sourceName: url);
+      for (final item in [
+        await preview(
+          'The city opened the library today.\n\nIt is open every day.',
+        ),
+        await preview(live, type: ReadingSourceType.pdf),
+        await preview(live, type: ReadingSourceType.paste),
+        await preview(live, url: url),
+        await preview('$live ${'word ' * 1500}'),
+        await preview('$live ${'x' * 10000}'),
+      ]) {
+        expect(await reading.organizeImport(item), item.content);
+      }
+      await reading.updateSettings(
+        reading.settings.copyWith(autoOrganizeWeb: false),
+      );
+      await reading.init();
+      expect(await reading.organizeImport(await preview(live)), live);
+      expect(ai.organizeCalls, 0);
+      expect(
+        await reading.organizeImport(await preview(live), manual: true),
+        contains('. 10:45'),
+      );
+      expect(ai.organizeCalls, 1);
+    });
+
+    test('碎片稿合并并发请求、复用缓存，原稿变化时重新整理', () async {
+      final item = await preview(live);
+      final drafts = await Future.wait([
+        reading.organizeImport(item),
+        reading.organizeImport(item),
+      ]);
+      expect(drafts, everyElement(contains('. 10:45')));
+      expect(await reading.organizeImport(item), drafts.first);
+      expect(ai.organizeCalls, 1);
+      await reading.organizeImport(
+        await preview(live.replaceFirst('town', 'city')),
+      );
+      expect(ai.organizeCalls, 2);
+    });
+
+    test('识别采访、无标点转录和快讯列表，模型判定无需整理也缓存', () async {
+      ai.organized = 'UNCHANGED';
+      for (final text in [
+        'Host: Can you tell us what happened?\n\nJane: They built a new park.',
+        'The plans for a library\nare now ready for\nreview by the city council',
+        '• The park opened today.\n• A new library opened.\n• Schools will close tomorrow.',
+      ]) {
+        final item = await preview(text);
+        expect(await reading.organizeImport(item), text);
+        expect(await reading.organizeImport(item), text);
+      }
+      expect(ai.organizeCalls, 3);
+    });
+
+    test('拒绝摘要、数字改写和超预算手动请求，异常结果不缓存', () async {
+      final item = await preview(live);
+      for (final response in [
+        '',
+        'The mayor spoke.',
+        live.replaceFirst('10:32', '12:12'),
+      ]) {
+        ai.organized = response;
+        await expectLater(reading.organizeImport(item), throwsFormatException);
+      }
+      final huge = await preview('word ' * 3001);
+      expect(await reading.organizeImport(huge, manual: true), huge.content);
+      expect(ai.organizeCalls, 3);
+    });
+  });
+
   test('阅读控制器支持导入、进度、书签、笔记与语境生词', () async {
     final readingDb = ReadingDatabase(NativeDatabase.memory());
     final reading = ReadingController(db: readingDb);
@@ -642,6 +753,42 @@ void main() {
     expect(reading.activeGuide?.questions.single.answer, '阅读的意义');
     expect(ai.translateCalls, 2);
     expect(ai.guideCalls, 1);
+  });
+
+  test('RSS 列表稿即使网页提取后没有项目符号也能整理，重新导入不覆盖用户选择', () async {
+    final ai = _FakeReadingAiService();
+    final reading = ReadingController(
+      db: ReadingDatabase(NativeDatabase.memory()),
+      readingAiService: ai,
+      articleFetchService: ArticleFetchService(
+        httpGet: (_) async => const ArticleHttpResponse(
+          statusCode: 200,
+          contentType: 'text/html',
+          body:
+              '<html><body><article><ul>'
+              '<li>The city council voted on Monday to expand the public library in the city center.</li>'
+              '<li><p>New evening classes will be offered to local students and their families next year.</p></li>'
+              '<li>The mayor welcomed the news and promised to publish more information on Friday.</li>'
+              '</ul></article></body></html>',
+        ),
+      ),
+    );
+    addTearDown(reading.dispose);
+    await reading.init();
+    const item = FetchedFeedItem(
+      title: 'Updates',
+      link: 'https://example.com/live',
+    );
+    final article = await reading.importFeedItem(item);
+    expect(ai.organizeCalls, 1);
+    expect(article.content, contains('center. New evening'));
+    final preview = await reading.previewFeedItem(item);
+    final original = await reading.importPreview(
+      preview,
+      content: preview.content,
+    );
+    expect(original.content, contains('center.\n\nNew evening'));
+    expect(ai.organizeCalls, 1);
   });
 
   test('网页导入预览保留元数据并按标准化 URL 识别重复', () async {

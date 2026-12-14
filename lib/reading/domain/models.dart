@@ -337,6 +337,7 @@ class ArticleImportPreview {
     required this.wordCount,
     required this.difficulty,
     required this.warnings,
+    this.listBased = false,
     this.author,
     this.publishedAt,
     this.summary,
@@ -354,6 +355,7 @@ class ArticleImportPreview {
   final int wordCount;
   final ArticleDifficulty difficulty;
   final List<String> warnings;
+  final bool listBased;
   final String? author;
   final DateTime? publishedAt;
   final String? summary;
@@ -389,6 +391,7 @@ class ReadingSettings {
     this.pageTheme = ReadingPageTheme.paper,
     this.focusMode = false,
     this.highlightSavedWords = true,
+    this.autoOrganizeWeb = true,
     this.bilingualMode = false,
     this.toolsPanelWidth = 380,
   });
@@ -401,6 +404,7 @@ class ReadingSettings {
   final ReadingPageTheme pageTheme;
   final bool focusMode;
   final bool highlightSavedWords;
+  final bool autoOrganizeWeb;
   final bool bilingualMode;
   final double toolsPanelWidth;
 
@@ -413,6 +417,7 @@ class ReadingSettings {
     ReadingPageTheme? pageTheme,
     bool? focusMode,
     bool? highlightSavedWords,
+    bool? autoOrganizeWeb,
     bool? bilingualMode,
     double? toolsPanelWidth,
   }) {
@@ -425,6 +430,7 @@ class ReadingSettings {
       pageTheme: pageTheme ?? this.pageTheme,
       focusMode: focusMode ?? this.focusMode,
       highlightSavedWords: highlightSavedWords ?? this.highlightSavedWords,
+      autoOrganizeWeb: autoOrganizeWeb ?? this.autoOrganizeWeb,
       bilingualMode: bilingualMode ?? this.bilingualMode,
       toolsPanelWidth: toolsPanelWidth ?? this.toolsPanelWidth,
     );
@@ -439,6 +445,7 @@ class ReadingSettings {
     'page_theme': pageTheme.name,
     'focus_mode': focusMode.toString(),
     'highlight_saved_words': highlightSavedWords.toString(),
+    'auto_organize_web': autoOrganizeWeb.toString(),
     'bilingual_mode': bilingualMode.toString(),
     'tools_panel_width': toolsPanelWidth.toString(),
   };
@@ -455,6 +462,7 @@ class ReadingSettings {
       pageTheme: ReadingPageThemeLabel.fromName(values['page_theme']),
       focusMode: values['focus_mode'] == 'true',
       highlightSavedWords: values['highlight_saved_words'] != 'false',
+      autoOrganizeWeb: values['auto_organize_web'] != 'false',
       bilingualMode: values['bilingual_mode'] == 'true',
       toolsPanelWidth: readDouble(
         'tools_panel_width',

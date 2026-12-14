@@ -8,6 +8,7 @@ import 'package:path/path.dart' as p;
 
 import '../data/database.dart' as db;
 import '../data/reading_repository.dart';
+import '../domain/article_organization.dart';
 import '../domain/article_source.dart';
 import '../domain/article_difficulty.dart';
 import '../domain/models.dart';
@@ -710,6 +711,7 @@ class ReadingController extends ChangeNotifier {
       wordCount: metrics.wordCount,
       difficulty: metrics.difficulty,
       warnings: fetched.warnings,
+      listBased: fetched.listBased,
       author: fetched.author ?? fallbackAuthor,
       publishedAt: fetched.publishedAt ?? fallbackPublishedAt,
       summary: fetched.summary ?? fallbackSummary,
@@ -720,21 +722,44 @@ class ReadingController extends ChangeNotifier {
     );
   }
 
+  Future<String> organizeImport(
+    ArticleImportPreview preview, {
+    bool manual = false,
+  }) async {
+    final plan = planImport(preview, settings);
+    if (plan == ImportPlan.overLimit ||
+        (!manual && plan != ImportPlan.automatic)) {
+      return preview.content;
+    }
+    return _aiCoordinator.organizeArticle(preview.content);
+  }
+
   Future<ReadingArticle> importPreview(
     ArticleImportPreview preview, {
     String? title,
     String? content,
-  }) {
+  }) async {
+    // 对话框传入的是最终选择，不得再次整理。无预览的直接导入也遵守同一预算。
+    if (content == null) {
+      try {
+        content = await organizeImport(preview);
+      } catch (_) {
+        content = preview.content;
+      }
+    }
     return importText(
       title: title ?? preview.title,
-      content: content ?? preview.content,
+      content: content,
       sourceType: preview.sourceType,
-      sourceName: preview.sourceName ?? preview.sourceUrl,
+      sourceName:
+          preview.sourceName ??
+          (preview.sourceType == ReadingSourceType.web
+              ? preview.sourceUrl
+              : null),
       author: preview.author,
       publishedAt: preview.publishedAt,
       summary: preview.summary,
       siteName: preview.siteName,
-      difficulty: preview.difficulty,
       folder: preview.folder,
       tags: preview.tags,
     );

@@ -5,6 +5,7 @@ import 'package:bilisub_studio/reading/data/database.dart' hide ReadingArticle;
 import 'package:bilisub_studio/reading/domain/article_source.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
+import 'package:bilisub_studio/reading/presentation/article_import_preview_dialog.dart';
 import 'package:bilisub_studio/reading/presentation/reader_colors.dart';
 import 'package:bilisub_studio/reading/presentation/reading_screen.dart';
 import 'package:bilisub_studio/reading/presentation/reading_tools_sheet.dart';
@@ -67,6 +68,18 @@ WordLookupService _lookupServiceFor(String word) {
 }
 
 class _FakeReadingAiService implements ReadingAiService {
+  int organizeCalls = 0;
+  String? organizeInput;
+
+  @override
+  Future<String> organizeArticle(String text) async {
+    organizeCalls++;
+    organizeInput = text;
+    return text
+        .replaceAll('\n\n', ' ')
+        .replaceFirst('10:32 GMT', 'At 10:32 GMT,');
+  }
+
   int translateCalls = 0;
   int guideCalls = 0;
 
@@ -565,6 +578,131 @@ void main() {
       find.textContaining('The sun rose over the quiet town.'),
       findsOneWidget,
     );
+  });
+
+  testWidgets('碎片新闻自动整理一次，可切换、编辑并导入所选稿件', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1180, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ai = _FakeReadingAiService();
+    final reading = await _createReading(
+      readingAiService: ai,
+      fetchService: ArticleFetchService(
+        httpGet: (_) async => const ArticleHttpResponse(
+          statusCode: 200,
+          contentType: 'text/html',
+          body:
+              '<html><head><title>Today in town</title></head><body><article>'
+              '<p>10:32 GMT The town opened its first public library today with a celebration in the main square attended by the mayor and local school children.</p>'
+              '<p>10:45 GMT The library offers free books and workshops to all residents and plans to start a series of evening classes later this month.</p>'
+              '</article></body></html>',
+        ),
+      ),
+    );
+    await tester.pumpWidget(_wrap(reading));
+    await tester.tap(find.byKey(const ValueKey('reading-tab-import')));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('reading-composer-field')),
+      'https://example.com/news',
+    );
+    await tester.pump();
+    await tester.tap(find.byKey(const ValueKey('reading-composer-submit')));
+    await _pumpUntilFound(tester, find.text('AI 整理稿'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.textContaining('At 10:32 GMT,'), findsOneWidget);
+    await tester.tap(find.text('原始文稿'));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(find.textContaining('At 10:32 GMT,'), findsNothing);
+    expect(find.textContaining('10:45 GMT The library'), findsOneWidget);
+    await tester.tap(find.text('AI 整理稿'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('编辑正文'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.enterText(
+      find.byKey(const ValueKey('reading-import-body')),
+      'The library opened today.',
+    );
+    await tester.tap(find.text('导入并阅读'));
+    await tester.pumpAndSettle();
+    expect(reading.activeArticle?.content, 'The library opened today.');
+    expect(reading.activeArticle?.wordCount, 4);
+    expect(ai.organizeCalls, 1);
+  });
+
+  testWidgets('粘贴正文仅在主动选择 AI 整理时发送，可改用原文', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1180, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ai = _FakeReadingAiService();
+    final reading = await _createReading(readingAiService: ai);
+    await tester.pumpWidget(_wrap(reading));
+    await tester.tap(find.byKey(const ValueKey('reading-tab-import')));
+    await tester.pumpAndSettle();
+    const raw =
+        '10:32 GMT The city opened the park.\n\n10:45 GMT The mayor spoke.';
+    await tester.enterText(
+      find.byKey(const ValueKey('reading-composer-field')),
+      raw,
+    );
+    await tester.pump();
+    expect(ai.organizeCalls, 0);
+    await tester.tap(find.text('AI 整理预览'));
+    await _pumpUntilFound(tester, find.text('AI 整理稿'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('原始文稿'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('导入并阅读'));
+    await tester.pumpAndSettle();
+    expect(reading.activeArticle?.content, raw);
+    expect(reading.activeArticle?.sourceName, isNull);
+    expect(ai.organizeCalls, 1);
+  });
+
+  testWidgets('本地导入仅在手动整理时发送勾选的正文', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1100, 870));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final ai = _FakeReadingAiService();
+    final reading = await _createReading(readingAiService: ai);
+    await tester.pumpWidget(_wrap(reading));
+    const raw = '10:32 GMT The park opened.\n\nPrivate note.\n\nThe council spoke.';
+    final preview = await reading.previewContent(
+      content: raw,
+      title: 'Notes',
+      sourceType: ReadingSourceType.txt,
+    );
+    final dialog = showArticleImportPreviewDialog(
+      tester.element(find.byType(ReadingView)), preview, reading: reading,
+    );
+    await tester.pumpAndSettle();
+    expect(ai.organizeCalls, 0);
+    await tester.tap(find.byKey(const ValueKey('reading-import-paragraph-1')));
+    await tester.pump();
+    await tester.tap(find.text('用 AI 整理原稿'));
+    await tester.pumpAndSettle();
+    expect(ai.organizeInput, '10:32 GMT The park opened.\n\nThe council spoke.');
+    await tester.tap(find.text('导入并阅读'));
+    await tester.pumpAndSettle();
+    expect((await dialog).content, 'At 10:32 GMT, The park opened. The council spoke.');
+  });
+
+  testWidgets('未配置 AI 时提示失败并允许导入原稿', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1024, 768));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final reading = await _createReading();
+    await tester.pumpWidget(_wrap(reading));
+    await tester.tap(find.byKey(const ValueKey('reading-tab-import')));
+    await tester.pumpAndSettle();
+    const raw = 'Host: Are you ready?\n\nGuest: Yes, I am.';
+    await tester.enterText(
+      find.byKey(const ValueKey('reading-composer-field')),
+      raw,
+    );
+    await tester.pump();
+    await tester.tap(find.text('AI 整理预览'));
+    await _pumpUntilFound(tester, find.textContaining('AI 整理失败'));
+    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('导入并阅读'));
+    await tester.pumpAndSettle();
+    expect(reading.activeArticle?.content, raw);
   });
 
   testWidgets('发现文章可读取 RSS 并抓取正文导入', (tester) async {

@@ -402,6 +402,60 @@ void main() {
     },
   );
 
+  test('整理只发送一次原稿，限制输出预算，并拒绝截断的结果', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final requests = <Map<String, dynamic>>[];
+    server.listen((req) async {
+      requests.add(
+        jsonDecode(await utf8.decoder.bind(req).join()) as Map<String, dynamic>,
+      );
+      req.response.headers.contentType = ContentType.json;
+      req.response.write(
+        jsonEncode({
+          'choices': [
+            {
+              'finish_reason': requests.length == 1 ? 'stop' : 'length',
+              'message': {'content': 'UNCHANGED'},
+            },
+          ],
+        }),
+      );
+      await req.response.close();
+    });
+    final config = await writeConfig({
+      'ai_models': {
+        'active_provider': 'p1',
+        'providers': [
+          {
+            'id': 'p1',
+            'name': 'Test',
+            'model': 'mock',
+            'api_key': 'k',
+            'base_url': 'http://127.0.0.1:${server.port}/v1',
+          },
+        ],
+      },
+    });
+    final ai = OpenAiReadingAiService(
+      delegate: OpenAiPracticeAiService(
+        configPath: config,
+        secretStore: MemorySecretStore(),
+      ),
+    );
+    addTearDown(ai.dispose);
+    const text = 'The city opened the park.';
+    expect(await ai.organizeArticle(text), 'UNCHANGED');
+    expect(requests.single['max_tokens'], inInclusiveRange(100, 512));
+    expect((requests.single['messages'] as List).last['content'], text);
+    await expectLater(
+      ai.organizeArticle('word ' * 3000),
+      throwsA(isA<PracticeAiException>()),
+    );
+    expect(requests.last['max_tokens'], 5000);
+    expect(requests, hasLength(2));
+  });
+
   test('WindowsPdfLauncherService reports missing PDF cleanly', () async {
     final launcher = WindowsPdfLauncherService();
     final res = await launcher.openPdf(

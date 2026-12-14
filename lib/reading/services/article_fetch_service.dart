@@ -42,6 +42,7 @@ class FetchedArticle {
     this.publishedAt,
     this.summary,
     this.warnings = const [],
+    this.listBased = false,
   });
 
   final String title;
@@ -52,6 +53,7 @@ class FetchedArticle {
   final DateTime? publishedAt;
   final String? summary;
   final List<String> warnings;
+  final bool listBased;
 }
 
 class FetchedFeedItem {
@@ -328,6 +330,7 @@ class ArticleFetchService {
     }
     _pruneNoiseContainers(root);
     final blocks = <String>[];
+    var listBlocks = 0;
     const blockSelector = 'h2, h3, h4, p, blockquote, li';
     for (final element in root.querySelectorAll(blockSelector)) {
       final tag = element.localName;
@@ -339,6 +342,9 @@ class ArticleFetchService {
           : element.text;
       final text = _cleanText(rawText);
       if (text.length < 2 || _isNoiseBlock(element, text)) continue;
+      if (tag == 'li' || _hasAncestorTag(element, 'li', stopAt: root)) {
+        listBlocks++;
+      }
       if (tag == 'h2' || tag == 'h3' || tag == 'h4') {
         final level = tag == 'h2'
             ? '##'
@@ -404,6 +410,7 @@ class ArticleFetchService {
           ? null
           : summary.trim(),
       warnings: List<String>.unmodifiable(warnings),
+      listBased: listBlocks >= 3 && listBlocks * 2 > blocks.length,
     );
   }
 

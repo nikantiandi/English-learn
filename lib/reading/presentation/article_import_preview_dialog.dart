@@ -1,16 +1,27 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
+import '../application/reading_controller.dart';
+import '../domain/article_organization.dart';
+import '../domain/article_difficulty.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../../theme.dart';
 
 Future<ArticleImportResult> showArticleImportPreviewDialog(
   BuildContext context,
-  ArticleImportPreview preview,
-) async {
+  ArticleImportPreview preview, {
+  ReadingController? reading,
+  bool manual = false,
+}) async {
   final result = await showDialog<ArticleImportResult>(
     context: context,
-    builder: (_) => _ArticleImportPreviewDialog(preview: preview),
+    builder: (_) => _ArticleImportPreviewDialog(
+      preview: preview,
+      reading: reading,
+      manual: manual,
+    ),
   );
   return result ??
       ArticleImportResult(
@@ -21,7 +32,14 @@ Future<ArticleImportResult> showArticleImportPreviewDialog(
 }
 
 class _ArticleImportPreviewDialog extends StatefulWidget {
-  const _ArticleImportPreviewDialog({required this.preview});
+  const _ArticleImportPreviewDialog({
+    required this.preview,
+    this.reading,
+    required this.manual,
+  });
+
+  final ReadingController? reading;
+  final bool manual;
 
   final ArticleImportPreview preview;
 
@@ -30,39 +48,160 @@ class _ArticleImportPreviewDialog extends StatefulWidget {
       _ArticleImportPreviewDialogState();
 }
 
+class _Draft {
+  _Draft(String text) : paragraphs = splitReadingParagraphs(text);
+
+  final List<String> paragraphs;
+  final removed = <int>{};
+  String get content => [
+    for (var i = 0; i < paragraphs.length; i++)
+      if (!removed.contains(i)) paragraphs[i],
+  ].join('\n\n');
+}
+
 class _ArticleImportPreviewDialogState
     extends State<_ArticleImportPreviewDialog> {
   late final TextEditingController _titleController;
-  late final List<String> _paragraphs;
-  late final Set<int> _removedParagraphs;
+  final _body = TextEditingController();
+  late _Draft _original;
+  _Draft? _organized;
+  late int _inputWords;
+  bool _useAi = false;
+  bool _editing = false;
+  bool _busy = false;
+  String? _notice;
+  late final ImportPlan _plan;
+
+  _Draft get _current => _useAi ? _organized! : _original;
+  String get _content => _editing ? _body.text : _current.content;
 
   @override
   void initState() {
     super.initState();
     _titleController = TextEditingController(text: widget.preview.title);
-    _paragraphs = splitReadingParagraphs(widget.preview.content);
-    _removedParagraphs = {};
+    _original = _Draft(widget.preview.content);
+    _inputWords = widget.preview.wordCount;
+    final reading = widget.reading;
+    if (reading == null) return;
+    _plan = planImport(widget.preview, reading.settings);
+    if (_plan != ImportPlan.overLimit &&
+        (widget.manual || _plan == ImportPlan.automatic)) {
+      unawaited(_organize(manual: widget.manual));
+    }
   }
 
   @override
   void dispose() {
+    _body.dispose();
     _titleController.dispose();
     super.dispose();
   }
 
-  String get _content => [
-    for (var i = 0; i < _paragraphs.length; i++)
-      if (!_removedParagraphs.contains(i)) _paragraphs[i],
-  ].join('\n\n');
-
-  void _toggleParagraph(int index, bool? checked) {
-    setState(() {
-      if (checked == false) {
-        _removedParagraphs.add(index);
-      } else {
-        _removedParagraphs.remove(index);
+  Future<void> _organize({required bool manual}) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final reading = widget.reading!;
+      var input = widget.preview;
+      // 手动请求仅包含当前勾选且编辑后的正文，不重新发送被删掉的段落。
+      if (manual && _content != input.content) {
+        input = await reading.previewContent(
+          content: _content,
+          title: input.title,
+          sourceType: input.sourceType,
+        );
+        if (!mounted) return;
+        if (planImport(input, reading.settings) == ImportPlan.overLimit) {
+          _notice = '编辑后的正文超过整理上限，未发送给 AI。';
+          return;
+        }
       }
-    });
+      _inputWords = input.wordCount;
+      final result = await reading.organizeImport(input, manual: manual);
+      if (!mounted) return;
+      if (result == input.content) {
+        _notice = '无需整理，已保留原文。';
+      } else {
+        _organized = _Draft(result);
+        _useAi = true;
+      }
+    } on FormatException {
+      _notice = '整理稿与原文差异过大，已保留原文。';
+    } catch (_) {
+      _notice = 'AI 整理失败，已保留原文。请检查模型设置或网络。';
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  void _toggleEditor() {
+    if (!_editing) {
+      _body.text = _current.content;
+    } else if (_useAi) {
+      _organized = _Draft(_body.text);
+    } else {
+      _original = _Draft(_body.text);
+    }
+    _editing = !_editing;
+  }
+
+  Widget _organizationControls() {
+    if (_busy) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('AI 正在整理原稿…', style: TextStyle(fontSize: 12)),
+          SizedBox(height: 6),
+          LinearProgressIndicator(),
+        ],
+      );
+    }
+    if (_organized != null) {
+      return Wrap(
+        spacing: 8,
+        crossAxisAlignment: WrapCrossAlignment.center,
+        children: [
+          for (final ai in [false, true])
+            ChoiceChip(
+              label: Text(ai ? 'AI 整理稿' : '原始文稿'),
+              selected: _useAi == ai,
+              onSelected: (_) => setState(() {
+                if (_editing) _toggleEditor();
+                _useAi = ai;
+              }),
+            ),
+          Text(
+            '原稿 $_inputWords 词 → 整理后 ${countEnglishWords(_useAi ? _content : _organized!.content)} 词',
+            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          ),
+        ],
+      );
+    }
+    final message =
+        _notice ??
+        switch (_plan) {
+          ImportPlan.long => '长文未自动发送，手动整理会消耗较多额度。',
+          ImportPlan.overLimit => '超过 3,000 词或 20,000 字符，请拆分后再整理。',
+          ImportPlan.intact => '本地判断结构完整，未调用 AI。',
+          ImportPlan.manual => '仅手动整理时将勾选的正文发送给 AI。',
+          ImportPlan.disabled => '网页自动整理已关闭。',
+          ImportPlan.duplicate => '已跳过重复文章的自动整理。',
+          ImportPlan.automatic => '',
+        };
+    return Wrap(
+      spacing: 10,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        Text(message, style: TextStyle(fontSize: 12, color: AppColors.inkSoft)),
+        if (_notice == null && _plan != ImportPlan.overLimit)
+          TextButton(
+            onPressed: _editing || _content.trim().isEmpty
+                ? null
+                : () => _organize(manual: true),
+            child: const Text('用 AI 整理原稿'),
+          ),
+      ],
+    );
   }
 
   void _pop(ArticleImportAction action) {
@@ -81,6 +220,10 @@ class _ArticleImportPreviewDialogState
     final duplicate = preview.duplicate;
     final content = _content;
     final wordCount = countEnglishWords(content);
+    final difficulty = content == preview.content || content.length > 20000
+        ? preview.difficulty
+        : assessArticleDifficulty(content).difficulty;
+    final draft = _current;
     return AlertDialog(
       backgroundColor: AppColors.panel,
       shape: RoundedRectangleBorder(
@@ -109,8 +252,8 @@ class _ArticleImportPreviewDialogState
                 runSpacing: 6,
                 children: [
                   _MetaPill(text: '$wordCount 词'),
-                  _MetaPill(text: preview.difficulty.label),
-                  _MetaPill(text: preview.difficulty.examLabel),
+                  _MetaPill(text: difficulty.label),
+                  _MetaPill(text: difficulty.examLabel),
                   if (preview.siteName != null)
                     _MetaPill(text: preview.siteName!),
                   if (preview.author != null) _MetaPill(text: preview.author!),
@@ -186,7 +329,11 @@ class _ArticleImportPreviewDialogState
                   ),
                 ),
               ],
-              const SizedBox(height: 14),
+              if (widget.reading != null) ...[
+                const SizedBox(height: 10),
+                _organizationControls(),
+              ],
+              const SizedBox(height: 8),
               Row(
                 children: [
                   Text(
@@ -198,63 +345,91 @@ class _ArticleImportPreviewDialogState
                     ),
                   ),
                   const Spacer(),
-                  Text(
-                    '取消勾选可删除抓错的首尾噪音段落',
-                    style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                  if (!_editing)
+                    Flexible(
+                      child: Text(
+                        '取消勾选可去除无关段落',
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  TextButton(
+                    onPressed: _busy ? null : () => setState(_toggleEditor),
+                    child: Text(_editing ? '完成编辑' : '编辑正文'),
                   ),
                 ],
               ),
               const SizedBox(height: 6),
-              Container(
-                constraints: const BoxConstraints(maxHeight: 300),
-                decoration: BoxDecoration(
-                  color: AppColors.panelTint,
-                  borderRadius: BorderRadius.circular(10),
-                  border: Border.all(color: AppColors.cardBorder),
-                ),
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: ListView.builder(
-                    shrinkWrap: true,
-                    itemCount: _paragraphs.length,
-                    itemBuilder: (context, index) {
-                      final removed = _removedParagraphs.contains(index);
-                      final paragraph = _paragraphs[index];
-                      return CheckboxListTile(
-                        key: ValueKey('reading-import-paragraph-$index'),
-                        value: !removed,
-                        onChanged: (value) => _toggleParagraph(index, value),
-                        controlAffinity: ListTileControlAffinity.leading,
-                        dense: true,
-                        title: Text(
-                          '第 ${index + 1} 段',
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.muted,
+              if (_editing)
+                TextField(
+                  key: const ValueKey('reading-import-body'),
+                  controller: _body,
+                  minLines: 4,
+                  maxLines: 10,
+                  decoration: const InputDecoration(
+                    border: OutlineInputBorder(),
+                  ),
+                  onChanged: (_) => setState(() {}),
+                )
+              else
+                Container(
+                  constraints: const BoxConstraints(maxHeight: 300),
+                  decoration: BoxDecoration(
+                    color: AppColors.panelTint,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: AppColors.cardBorder),
+                  ),
+                  child: Material(
+                    type: MaterialType.transparency,
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: draft.paragraphs.length,
+                      itemBuilder: (context, index) {
+                        final removed = draft.removed.contains(index);
+                        final paragraph = draft.paragraphs[index];
+                        return CheckboxListTile(
+                          key: ValueKey('reading-import-paragraph-$index'),
+                          value: !removed,
+                          onChanged: _busy
+                              ? null
+                              : (value) => setState(() {
+                                  if (removed) {
+                                    draft.removed.remove(index);
+                                  } else {
+                                    draft.removed.add(index);
+                                  }
+                                }),
+                          controlAffinity: ListTileControlAffinity.leading,
+                          dense: true,
+                          title: Text(
+                            '第 ${index + 1} 段',
+                            style: TextStyle(
+                              fontSize: 10.5,
+                              color: AppColors.muted,
+                            ),
                           ),
-                        ),
-                        subtitle: Text(
-                          paragraph.length > 220
-                              ? '${paragraph.substring(0, 217)}…'
-                              : paragraph,
-                          maxLines: 4,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.5,
-                            color: removed
-                                ? AppColors.muted
-                                : AppColors.inkSoft,
-                            decoration: removed
-                                ? TextDecoration.lineThrough
-                                : null,
+                          subtitle: Text(
+                            paragraph.length > 20000
+                                ? '${paragraph.substring(0, 500)}…（编辑正文可查看全文）'
+                                : paragraph,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              color: removed
+                                  ? AppColors.muted
+                                  : AppColors.inkSoft,
+                              decoration: removed
+                                  ? TextDecoration.lineThrough
+                                  : null,
+                            ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
                 ),
-              ),
               if (content.trim().isEmpty) ...[
                 const SizedBox(height: 8),
                 Text(
@@ -273,7 +448,7 @@ class _ArticleImportPreviewDialogState
         ),
         if (duplicate != null) ...[
           OutlinedButton(
-            onPressed: content.trim().isEmpty
+            onPressed: _busy || content.trim().isEmpty
                 ? null
                 : () => _pop(ArticleImportAction.import),
             child: const Text('仍然导入'),
@@ -284,7 +459,7 @@ class _ArticleImportPreviewDialogState
           ),
         ] else
           FilledButton(
-            onPressed: content.trim().isEmpty
+            onPressed: _busy || content.trim().isEmpty
                 ? null
                 : () => _pop(ArticleImportAction.import),
             child: const Text('导入并阅读'),

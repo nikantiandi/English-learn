@@ -64,7 +64,11 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
       final reading = context.read<ReadingController>();
       final preview = await reading.previewFeedItem(item);
       if (!mounted) return;
-      final result = await showArticleImportPreviewDialog(context, preview);
+      final result = await showArticleImportPreviewDialog(
+        context,
+        preview,
+        reading: reading,
+      );
       if (!mounted || result.action == ArticleImportAction.cancel) return;
       if (result.action == ArticleImportAction.openExisting) {
         final duplicate = preview.duplicate;

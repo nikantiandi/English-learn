@@ -209,7 +209,10 @@ class _ReadingHeader extends StatelessWidget {
                 ],
               ),
             ),
-            const Spacer(),
+            if (tab == 1 || tab == 2)
+              const Expanded(child: _WebOrganizationToggle())
+            else
+              const Spacer(),
             Flexible(
               child: Semantics(
                 header: true,
@@ -277,6 +280,36 @@ class _ReadingHeader extends StatelessWidget {
               onTap: onRefresh,
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+class _WebOrganizationToggle extends StatelessWidget {
+  const _WebOrganizationToggle();
+
+  @override
+  Widget build(BuildContext context) {
+    final reading = context.watch<ReadingController>();
+    final enabled = reading.settings.autoOrganizeWeb;
+    return Center(
+      child: Tooltip(
+        message: '仅将疑似碎片化的网页正文发给 AI，可能消耗额度。超过 1,500 词或 10,000 字符不自动发送。',
+        child: TextButton.icon(
+          onPressed: () => reading.updateSettings(
+            reading.settings.copyWith(autoOrganizeWeb: !enabled),
+          ),
+          icon: Icon(
+            enabled ? Icons.check_box : Icons.check_box_outline_blank,
+            size: 16,
+          ),
+          label: const Text(
+            'AI 自动整理网页',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(fontSize: 12),
+          ),
         ),
       ),
     );
@@ -391,7 +424,7 @@ class _ImportTabBody extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '支持粘贴文章链接、直接粘贴英文正文，或导入本地 TXT / Markdown / EPUB / PDF。网页正文会在本机提取并保存。',
+                    '支持粘贴文章链接、直接粘贴英文正文，或导入本地 TXT / Markdown / EPUB / PDF。网页在本机解析，启用自动整理时仅将疑似碎片稿发送给 AI。',
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.7,

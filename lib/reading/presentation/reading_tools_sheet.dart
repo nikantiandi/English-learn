@@ -381,6 +381,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     int paragraphIndex,
   ) {
     final sentences = splitReadingSentences(widget.paragraphs[paragraphIndex]);
+    final singleSentence = sentences.length == 1;
     final paragraphTranslation = controller.activeTranslations[paragraphIndex];
     final paragraphStreaming = controller.streamingTranslations[paragraphIndex];
     final paragraphLoading = controller.translationLoading.contains(
@@ -458,7 +459,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
         _ErrorText(message: paragraphError, colors: widget.colors),
         const SizedBox(height: 8),
       ],
-      if (displayedParagraphTranslation != null) ...[
+      if (!singleSentence && displayedParagraphTranslation != null) ...[
         _TranslationCard(
           text: displayedParagraphTranslation,
           colors: widget.colors,
@@ -473,6 +474,9 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           controller,
           paragraphIndex,
           sentences[i],
+          singleSentence: singleSentence,
+          paragraphTranslation: displayedParagraphTranslation,
+          paragraphLoading: paragraphLoading,
           previousContext: _previousSentenceContext(
             paragraphIndex,
             sentences,
@@ -486,11 +490,26 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     ReadingController controller,
     int paragraphIndex,
     String sentence, {
+    required bool singleSentence,
+    required String? paragraphTranslation,
+    required bool paragraphLoading,
     String? previousContext,
   }) {
-    final translation = _translations[sentence];
+    final translation = singleSentence
+        ? paragraphTranslation ?? _translations[sentence]
+        : _translations[sentence];
     final analysis = _analyses[sentence];
-    final translationLoading = _translationLoading.contains(sentence);
+    final translationLoading = singleSentence
+        ? paragraphLoading
+        : _translationLoading.contains(sentence);
+    Future<void> translate({bool forceRefresh = false}) => singleSentence
+        ? _translateParagraph(paragraphIndex, forceRefresh: forceRefresh)
+        : _translateSentence(
+            sentence,
+            previousContext: previousContext,
+            forceRefresh: forceRefresh,
+          );
+
     final analysisLoading = _analysisLoading.contains(sentence);
     final saved = controller.savedPhraseFor(
       widget.article.id,
@@ -537,12 +556,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 label: const Text('朗读'),
               ),
               TextButton.icon(
-                onPressed: translationLoading
-                    ? null
-                    : () => _translateSentence(
-                        sentence,
-                        previousContext: previousContext,
-                      ),
+                onPressed: translationLoading ? null : translate,
                 icon: const Icon(Icons.translate, size: 14),
                 label: Text(translationLoading ? '翻译中…' : '翻译句子'),
               ),
@@ -580,11 +594,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               colors: widget.colors,
               onRefresh: translationLoading
                   ? null
-                  : () => _translateSentence(
-                      sentence,
-                      previousContext: previousContext,
-                      forceRefresh: true,
-                    ),
+                  : () => translate(forceRefresh: true),
             ),
           ],
           if (_analysisErrors[sentence] != null) ...[

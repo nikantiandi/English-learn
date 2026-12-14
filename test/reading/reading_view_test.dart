@@ -1176,6 +1176,29 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('单句段落在精读工作台只显示一次缓存译文', (tester) async {
+    final ai = _FakeReadingAiService();
+    final reading = await _createReading(readingAiService: ai);
+    const sentence = 'A reader opened the window.';
+    final article = await reading.importText(title: 'Single', content: sentence);
+    await reading.openArticle(article.id);
+    await reading.translateParagraph(0, sentence);
+    await _pumpReader(tester, reading, article);
+    await tester.tap(find.byTooltip('段落翻译与逐句工具').first);
+    await tester.pumpAndSettle();
+
+    final translation = find.descendant(
+      of: find.byType(ReadingToolsPanel),
+      matching: find.text('译文：$sentence'),
+    );
+    expect(translation, findsOneWidget);
+    expect(ai.translateCalls, 1);
+    await tester.tap(find.byTooltip('重新生成').first);
+    await tester.pumpAndSettle();
+    expect(translation, findsOneWidget);
+    expect(ai.translateCalls, 2);
+  });
+
   testWidgets('精读分析保留手动添加的多个段落并按段收藏', (tester) async {
     final reading = await _createReading();
     final article = await reading.importText(

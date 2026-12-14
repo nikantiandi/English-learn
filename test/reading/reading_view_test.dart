@@ -761,6 +761,9 @@ void main() {
     await tester.pumpAndSettle();
     final dialog = find.byType(AlertDialog);
     expect(dialog, findsOneWidget);
+    expect(find.text('段落双语对照'), findsNothing);
+    expect(find.text('跨文章生词标记'), findsOneWidget);
+    expect(find.text('专注模式'), findsOneWidget);
     final theme = Theme.of(tester.element(dialog));
     final colors = ReaderColors.fromTheme(ReadingPageTheme.dark);
     expect(theme.colorScheme.surface, colors.panel);

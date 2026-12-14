@@ -422,15 +422,8 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _applySettings(ReadingSettings next) async {
-    final wasBilingual = _controller.settings.bilingualMode;
     if (next.focusMode && mounted) _toolsPanelController.close();
     await _controller.updateSettings(next);
-    if (!mounted) return;
-    if (next.bilingualMode && !wasBilingual) {
-      _scheduleVisibleParagraphTranslation();
-    } else if (!next.bilingualMode && wasBilingual) {
-      _translationDebounce?.cancel();
-    }
   }
 
   Future<void> _toggleBilingual() async {

@@ -166,17 +166,6 @@ class _ReaderSettingsDialogState extends State<ReaderSettingsDialog> {
                 ),
                 SwitchListTile(
                   contentPadding: EdgeInsets.zero,
-                  title: Text('段落双语对照', style: TextStyle(color: colors.text)),
-                  subtitle: Text(
-                    '在英文段落下显示中文译文，并按可见区域按需翻译',
-                    style: TextStyle(color: colors.muted),
-                  ),
-                  value: _settings.bilingualMode,
-                  onChanged: (value) =>
-                      _update(_settings.copyWith(bilingualMode: value)),
-                ),
-                SwitchListTile(
-                  contentPadding: EdgeInsets.zero,
                   title: Text('专注模式', style: TextStyle(color: colors.text)),
                   subtitle: Text(
                     '隐藏工具栏与段落操作，保持舒适阅读宽度',

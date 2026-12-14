@@ -240,6 +240,7 @@ class _MemoryAiModelStore implements AiModelStore {
   _MemoryAiModelStore(this.settings);
 
   AiModelSettings settings;
+  final Map<String, String> keys = {};
   var _sequence = 0;
 
   @override
@@ -273,6 +274,9 @@ class _MemoryAiModelStore implements AiModelStore {
         : providers.indexWhere((provider) => provider.id == draft.id);
     if (existing >= 0) {
       final old = providers[existing];
+      if (draft.apiKey?.isNotEmpty ?? false) {
+        keys[old.id] = draft.apiKey!;
+      }
       providers[existing] = AiProvider(
         id: old.id,
         name: draft.name,
@@ -282,6 +286,9 @@ class _MemoryAiModelStore implements AiModelStore {
       );
     } else {
       final id = 'provider-${++_sequence}';
+      if (draft.apiKey?.isNotEmpty ?? false) {
+        keys[id] = draft.apiKey!;
+      }
       providers.add(
         AiProvider(
           id: id,
@@ -319,6 +326,46 @@ class _MemoryAiModelStore implements AiModelStore {
       activeProviderId: settings.activeProviderId,
     );
     return settings;
+  }
+
+  @override
+  Future<AiModelSettings> saveProviderApiKey(String id, String apiKey) async {
+    keys[id] = apiKey;
+    settings = _withKeyState(settings, id, true);
+    return settings;
+  }
+
+  @override
+  Future<AiModelSettings> clearProviderApiKey(String id) async {
+    keys.remove(id);
+    settings = _withKeyState(settings, id, false);
+    return settings;
+  }
+
+  @override
+  Future<String?> loadProviderApiKey(String id) async => keys[id];
+
+  AiModelSettings _withKeyState(
+    AiModelSettings source,
+    String id,
+    bool hasKey,
+  ) {
+    return AiModelSettings(
+      whisperModel: source.whisperModel,
+      providers: [
+        for (final provider in source.providers)
+          provider.id == id
+              ? AiProvider(
+                  id: provider.id,
+                  name: provider.name,
+                  baseUrl: provider.baseUrl,
+                  model: provider.model,
+                  hasKey: hasKey,
+                )
+              : provider,
+      ],
+      activeProviderId: source.activeProviderId,
+    );
   }
 }
 
@@ -1059,6 +1106,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('添加翻译服务'), findsOneWidget);
 
+    final keyField = find.byKey(const ValueKey('provider-key-field'));
+    expect(tester.widget<TextField>(keyField).obscureText, isTrue);
+
+    await tester.tap(find.text('智谱 GLM'));
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<TextField>(find.byKey(const ValueKey('provider-base-field')))
+          .controller
+          ?.text,
+      'https://open.bigmodel.cn/api/paas/v4',
+    );
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('provider-key-visibility')),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('provider-key-visibility')));
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(keyField).obscureText, isFalse);
+
     await tester.enterText(
       find.byKey(const ValueKey('provider-name-field')),
       'OpenAI',
@@ -1086,6 +1154,52 @@ void main() {
     await tester.pumpAndSettle();
     expect(fake.settings.activeProvider?.name, 'OpenAI');
     expect(find.text('当前'), findsWidgets);
+  });
+
+  testWidgets('AI 模型设置里可以直接保存和清除 API Key', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final fake = _MemoryAiModelStore(_initialAiModels);
+    final state = _stateWithDemoData(aiModelStore: fake);
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('sidebar-settings-button')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('settings-nav-models')));
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('ai-key-panel')), findsOneWidget);
+    expect(find.text('已配置'), findsOneWidget);
+    expect(find.text('测试连接'), findsOneWidget);
+    expect(find.text('获取模型'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ai-key-replace')));
+    await tester.pumpAndSettle();
+    final input = find.byKey(const ValueKey('ai-key-input'));
+    expect(input, findsOneWidget);
+
+    await tester.enterText(input, 'sk-test-inline');
+    await tester.ensureVisible(find.byKey(const ValueKey('ai-key-save')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('ai-key-save')));
+    await tester.pumpAndSettle();
+
+    expect(fake.keys['deepseek'], 'sk-test-inline');
+    expect(find.text('sk-test-inline'), findsNothing);
+    expect(input, findsNothing);
+    expect(find.textContaining('密钥已保存'), findsOneWidget);
+
+    await tester.tap(find.byKey(const ValueKey('ai-key-clear')));
+    await tester.pumpAndSettle();
+    expect(find.text('清除 API Key？'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilledButton, '清除'));
+    await tester.pumpAndSettle();
+
+    expect(fake.keys.containsKey('deepseek'), isFalse);
+    expect(state.aiModels?.activeProvider?.hasKey, isFalse);
+    expect(find.text('未配置'), findsOneWidget);
   });
 
   testWidgets('最近精听支持右键菜单并能取消删除', (tester) async {

@@ -14,6 +14,7 @@ import '../services/preferences_service.dart' show StudyPreferences;
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/ai_provider_key_panel.dart';
 import '../widgets/backend_diagnostics_controls.dart';
 import '../widgets/brand_mark.dart';
 import '../widgets/dialogs.dart';
@@ -52,7 +53,7 @@ extension _SettingsSectionMeta on SettingsSection {
     SettingsSection.general => '应用版本更新、当前外观预览与本地数据说明。',
     SettingsSection.appearance => '在保留原色的基础上，一键切换亮色与暗色工作台，选择后立即生效并自动保存。',
     SettingsSection.models =>
-      '选择本机转写模型和翻译服务；API Key 保存在 Windows 安全存储，不写入 config.json。',
+      '选择本机转写模型，直接粘贴 API Key 接入翻译服务；密钥保存在 Windows 安全存储，不写入 config.json。',
     SettingsSection.network =>
       '配置代理与浏览器 Cookie，用于 YouTube、抖音及海外新闻站点下载；代理凭据保存在 Windows 安全存储。',
     SettingsSection.environment => '检查 BiliSub 后端、Python 环境与输出目录；更换路径后重启应用生效。',
@@ -825,7 +826,8 @@ class _SettingsViewState extends State<SettingsView> {
     return SettingsCard(
       icon: Icons.memory,
       title: 'AI 模型',
-      description: '选择本机转写模型和翻译服务；API Key 保存在 Windows 安全存储，不写入 config.json。',
+      description:
+          '转写模型在本机运行；翻译和 AI 讲解使用下方接入的模型服务。API Key 可直接粘贴，保存在 Windows 安全存储，不写入 config.json。',
       child: _AiModelControls(app: app),
     );
   }
@@ -1499,8 +1501,8 @@ class _AiModelControls extends StatelessWidget {
               border: Border.all(color: AppColors.border),
             ),
             child: Text(
-              '还没有翻译服务。点击「管理服务」添加一个 OpenAI 兼容接口，'
-              '或者在生成时开启「跳过翻译」只出英文。',
+              '还没有翻译服务。点击「管理服务」添加一个兼容 OpenAI 的接口，'
+              '然后在这里粘贴 API Key；也可以先开启「跳过翻译」只出英文。',
               style: settingsCaptionStyle,
             ),
           )
@@ -1528,18 +1530,10 @@ class _AiModelControls extends StatelessWidget {
               overflow: TextOverflow.ellipsis,
               style: settingsCaptionStyle,
             ),
-            const SizedBox(height: 3),
-            Text(
-              active.hasKey
-                  ? '密钥已配置（保存在 Windows 安全存储，不会显示）。'
-                  : active.isLocal
-                  ? '本地服务可留空密钥。'
-                  : '未配置密钥，翻译调用会失败。',
-              style: settingsCaptionStyle.copyWith(
-                color: active.hasKey || active.isLocal
-                    ? AppColors.muted
-                    : AppColors.danger,
-              ),
+            const SizedBox(height: 12),
+            AiProviderKeyPanel(
+              key: ValueKey('ai-key-panel-${active.id}'),
+              provider: active,
             ),
           ],
         ],

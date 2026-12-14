@@ -13,6 +13,15 @@ abstract class AiModelStore {
   Future<AiModelSettings> saveProvider(AiProviderDraft draft);
 
   Future<AiModelSettings> deleteProvider(String id);
+
+  /// 只更新某个服务的 API Key，不改动名称、地址与模型。
+  Future<AiModelSettings> saveProviderApiKey(String id, String apiKey);
+
+  /// 清除某个服务已保存的 API Key。
+  Future<AiModelSettings> clearProviderApiKey(String id);
+
+  /// 读取已保存的 API Key，仅用于连接测试与模型列表拉取，不回显到界面。
+  Future<String?> loadProviderApiKey(String id);
 }
 
 class AiModelStoreException implements Exception {
@@ -181,6 +190,88 @@ class BiliSubAiModelStore implements AiModelStore {
     });
     await _secrets.delete(aiProviderSecretKey(id));
     return _view(state);
+  }
+
+  @override
+  Future<AiModelSettings> saveProviderApiKey(String id, String apiKey) async {
+    final key = apiKey.trim();
+    if (key.isEmpty) throw AiModelStoreException('API Key 不能为空。');
+
+    var secretTouched = false;
+    String? previousSecret;
+    try {
+      final state = await _repository.update((raw) async {
+        await _ensureLegacySecretsMigrated(raw);
+        final next = _readState(raw);
+        final index = next.providers.indexWhere(
+          (provider) => provider.id == id,
+        );
+        if (index < 0) throw AiModelStoreException('找不到这个翻译服务。');
+        final secretKey = aiProviderSecretKey(id);
+        previousSecret = await _secrets.read(secretKey);
+        await _secrets.write(secretKey, key);
+        secretTouched = true;
+        next.providers[index].hasKey = true;
+        await _hydrateHasKeys(next);
+        _persist(raw, next);
+        return next;
+      });
+      return _view(state);
+    } catch (_) {
+      if (secretTouched) {
+        try {
+          if (previousSecret != null) {
+            await _secrets.write(aiProviderSecretKey(id), previousSecret!);
+          } else {
+            await _secrets.delete(aiProviderSecretKey(id));
+          }
+        } catch (_) {
+          // 回滚失败时不掩盖原始配置写入错误。
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<AiModelSettings> clearProviderApiKey(String id) async {
+    var secretTouched = false;
+    String? previousSecret;
+    try {
+      final state = await _repository.update((raw) async {
+        await _ensureLegacySecretsMigrated(raw);
+        final next = _readState(raw);
+        final index = next.providers.indexWhere(
+          (provider) => provider.id == id,
+        );
+        if (index < 0) throw AiModelStoreException('找不到这个翻译服务。');
+        final secretKey = aiProviderSecretKey(id);
+        previousSecret = await _secrets.read(secretKey);
+        if (previousSecret != null) {
+          await _secrets.delete(secretKey);
+          secretTouched = true;
+        }
+        next.providers[index].hasKey = false;
+        await _hydrateHasKeys(next);
+        _persist(raw, next);
+        return next;
+      });
+      return _view(state);
+    } catch (_) {
+      if (secretTouched && previousSecret != null) {
+        try {
+          await _secrets.write(aiProviderSecretKey(id), previousSecret!);
+        } catch (_) {
+          // 回滚失败时不掩盖原始配置写入错误。
+        }
+      }
+      rethrow;
+    }
+  }
+
+  @override
+  Future<String?> loadProviderApiKey(String id) {
+    return _secrets.read(aiProviderSecretKey(id));
   }
 
   Future<void> _ensureLegacySecretsMigrated(Map<String, dynamic> raw) async {

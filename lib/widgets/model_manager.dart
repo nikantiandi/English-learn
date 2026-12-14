@@ -1,19 +1,23 @@
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models.dart';
+import '../services/ai_provider_probe.dart';
+import '../services/app_http_client.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ai_provider_key_panel.dart';
 import 'settings_card.dart';
 
-Future<void> showAiProviderManager(BuildContext context) {
+Future<void> showAiProviderManager(BuildContext context, {AiProviderProbe? probe}) {
   return showDialog<void>(
     context: context,
     barrierColor: AppColors.dialogBarrier,
-    builder: (_) => const _ProviderManagerDialog(),
+    builder: (_) => _ProviderManagerDialog(probe: probe),
   );
 }
 
@@ -21,16 +25,19 @@ Future<void> showAiProviderManager(BuildContext context) {
 Future<void> showAiProviderEditor(
   BuildContext context, {
   AiProvider? provider,
+  AiProviderProbe? probe,
 }) {
   return showDialog<void>(
     context: context,
     barrierColor: AppColors.dialogBarrier,
-    builder: (_) => _ProviderEditorDialog(provider: provider),
+    builder: (_) => _ProviderEditorDialog(provider: provider, probe: probe),
   );
 }
 
 class _ProviderManagerDialog extends StatefulWidget {
-  const _ProviderManagerDialog();
+  const _ProviderManagerDialog({this.probe});
+
+  final AiProviderProbe? probe;
 
   @override
   State<_ProviderManagerDialog> createState() => _ProviderManagerDialogState();
@@ -514,7 +521,11 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
   }
 
   Future<void> _openEditor(BuildContext context, [AiProvider? provider]) {
-    return showAiProviderEditor(context, provider: provider);
+    return showAiProviderEditor(
+      context,
+      provider: provider,
+      probe: widget.probe,
+    );
   }
 
   void _showSnack(BuildContext context, String message) {
@@ -526,9 +537,10 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
 }
 
 class _ProviderEditorDialog extends StatefulWidget {
-  const _ProviderEditorDialog({this.provider});
+  const _ProviderEditorDialog({this.provider, this.probe});
 
   final AiProvider? provider;
+  final AiProviderProbe? probe;
 
   @override
   State<_ProviderEditorDialog> createState() => _ProviderEditorDialogState();
@@ -541,9 +553,16 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
   final TextEditingController _apiKey = TextEditingController();
 
   bool _saving = false;
+  bool _revealKey = false;
+  bool _testing = false;
+  bool _loadingModels = false;
   String? _error;
+  String? _probeMessage;
+  bool _probeOk = true;
 
   bool get _isNew => widget.provider == null;
+
+  bool get _busy => _saving || _testing || _loadingModels;
 
   @override
   void initState() {
@@ -607,7 +626,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          '任何兼容 OpenAI /chat/completions 的服务都可以接入。',
+                          '任何兼容 OpenAI /chat/completions 的服务都可以接入；粘贴 API Key 后可直接测试。',
                           style: TextStyle(
                             fontSize: 11,
                             height: 1.5,
@@ -684,26 +703,41 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       style: TextStyle(fontSize: 10.5, color: AppColors.muted),
                     ),
                     const SizedBox(height: 13),
-                    const _FieldLabel('模型名'),
+                    Row(
+                      children: [
+                        const _FieldLabel('模型名'),
+                        const Spacer(),
+                        TextButton.icon(
+                          key: const ValueKey('provider-models-button'),
+                          onPressed: _busy ? null : _fetchModels,
+                          icon: const Icon(
+                            Icons.format_list_bulleted,
+                            size: 13,
+                          ),
+                          label: Text(_loadingModels ? '读取中…' : '获取模型'),
+                          style: TextButton.styleFrom(
+                            foregroundColor: AppColors.greenDeep,
+                            minimumSize: Size.zero,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 6,
+                              vertical: 4,
+                            ),
+                            textStyle: const TextStyle(fontSize: 11),
+                          ),
+                        ),
+                      ],
+                    ),
                     const SizedBox(height: 6),
                     _field(
                       fieldKey: const ValueKey('provider-model-field'),
                       controller: _model,
-                      hint: '例如 deepseek-chat',
+                      hint: '例如 deepseek-chat，或点击「获取模型」',
                       onChanged: _clearError,
                     ),
                     const SizedBox(height: 13),
                     const _FieldLabel('API Key'),
                     const SizedBox(height: 6),
-                    _field(
-                      fieldKey: const ValueKey('provider-key-field'),
-                      controller: _apiKey,
-                      hint: widget.provider?.hasKey == true
-                          ? '已配置，留空保持不变'
-                          : '本地服务可以留空',
-                      obscure: true,
-                      onChanged: _clearError,
-                    ),
+                    _apiKeyField(),
                     const SizedBox(height: 4),
                     Text(
                       widget.provider?.hasKey == true
@@ -741,34 +775,91 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
             ),
             Divider(height: 1, color: AppColors.cardBorder),
             Padding(
-              padding: const EdgeInsets.fromLTRB(20, 12, 20, 14),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              padding: const EdgeInsets.fromLTRB(20, 10, 20, 12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  TextButton(
-                    onPressed: _saving
-                        ? null
-                        : () => Navigator.of(context).pop(),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    child: const Text('取消'),
-                  ),
-                  const SizedBox(width: 8),
-                  FilledButton(
-                    onPressed: _saving ? null : _save,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: AppColors.onAccent,
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
+                  if (_probeMessage != null)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Icon(
+                            _probeOk
+                                ? Icons.check_circle_outline
+                                : Icons.error_outline,
+                            size: 13,
+                            color: _probeOk
+                                ? AppColors.greenDeep
+                                : AppColors.danger,
+                          ),
+                          const SizedBox(width: 6),
+                          Expanded(
+                            child: Text(
+                              _probeMessage!,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 10.8,
+                                height: 1.5,
+                                color: _probeOk
+                                    ? AppColors.muted
+                                    : AppColors.danger,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
-                      textStyle: const TextStyle(fontSize: 12),
                     ),
-                    child: Text(_saving ? '保存中…' : '保存'),
+                  Row(
+                    children: [
+                      TextButton.icon(
+                        key: const ValueKey('provider-probe-button'),
+                        onPressed: _busy ? null : _testConnection,
+                        icon: Icon(
+                          Icons.wifi_tethering,
+                          size: 14,
+                          color: AppColors.greenDeep,
+                        ),
+                        label: Text(_testing ? '测试中…' : '测试连接'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.greenDeep,
+                          minimumSize: Size.zero,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          textStyle: const TextStyle(fontSize: 11.5),
+                        ),
+                      ),
+                      const Spacer(),
+                      TextButton(
+                        onPressed: _saving
+                            ? null
+                            : () => Navigator.of(context).pop(),
+                        style: TextButton.styleFrom(
+                          foregroundColor: AppColors.inkSoft,
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        child: const Text('取消'),
+                      ),
+                      const SizedBox(width: 8),
+                      FilledButton(
+                        onPressed: _saving ? null : _save,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: AppColors.accent,
+                          foregroundColor: AppColors.onAccent,
+                          minimumSize: const Size(0, 34),
+                          padding: const EdgeInsets.symmetric(horizontal: 18),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(8),
+                          ),
+                          textStyle: const TextStyle(fontSize: 12),
+                        ),
+                        child: Text(_saving ? '保存中…' : '保存'),
+                      ),
+                    ],
                   ),
                 ],
               ),
@@ -820,18 +911,246 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
     );
   }
 
+  Widget _apiKeyField() {
+    return TextField(
+      key: const ValueKey('provider-key-field'),
+      controller: _apiKey,
+      obscureText: !_revealKey,
+      enableSuggestions: false,
+      autocorrect: false,
+      onChanged: (_) => _clearError(),
+      style: TextStyle(fontSize: 12.5, color: AppColors.ink),
+      decoration: InputDecoration(
+        isDense: true,
+        filled: true,
+        fillColor: AppColors.panel,
+        hintText: widget.provider?.hasKey == true
+            ? '已配置，留空保持不变'
+            : '粘贴 API Key，本地服务可留空',
+        hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
+        contentPadding: const EdgeInsets.fromLTRB(11, 11, 4, 11),
+        suffixIconConstraints: const BoxConstraints(
+          minWidth: 0,
+          minHeight: 0,
+        ),
+        suffixIcon: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            IconButton(
+              key: const ValueKey('provider-key-visibility'),
+              tooltip: _revealKey ? '隐藏密钥' : '显示密钥',
+              onPressed: () => setState(() => _revealKey = !_revealKey),
+              icon: Icon(
+                _revealKey
+                    ? Icons.visibility_off_outlined
+                    : Icons.visibility_outlined,
+                size: 15,
+              ),
+              color: AppColors.muted,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+              padding: EdgeInsets.zero,
+            ),
+            IconButton(
+              key: const ValueKey('provider-key-paste'),
+              tooltip: '从剪贴板粘贴',
+              onPressed: _pasteKey,
+              icon: const Icon(Icons.content_paste, size: 15),
+              color: AppColors.muted,
+              visualDensity: VisualDensity.compact,
+              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
+              padding: EdgeInsets.zero,
+            ),
+          ],
+        ),
+        border: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: AppColors.border),
+        ),
+        enabledBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: AppColors.border),
+        ),
+        focusedBorder: OutlineInputBorder(
+          borderRadius: BorderRadius.circular(8),
+          borderSide: BorderSide(color: AppColors.green),
+        ),
+      ),
+    );
+  }
+
   void _applyPreset(_ProviderPreset preset) {
     setState(() {
       _name.text = preset.name;
       _baseUrl.text = preset.baseUrl;
       _model.text = preset.model;
       _error = null;
+      _probeMessage = null;
+      _probeOk = true;
     });
   }
 
   void _clearError() {
-    if (_error == null) return;
-    setState(() => _error = null);
+    if (_error == null && _probeMessage == null) return;
+    setState(() {
+      _error = null;
+      _probeMessage = null;
+      _probeOk = true;
+    });
+  }
+
+  void _setProbe(String message, {required bool ok}) {
+    if (!mounted) return;
+    setState(() {
+      _probeMessage = message;
+      _probeOk = ok;
+    });
+  }
+
+  Future<String?> _resolveKey() async {
+    final typed = _apiKey.text.trim();
+    if (typed.isNotEmpty) return typed;
+    final provider = widget.provider;
+    if (provider == null || !provider.hasKey) return null;
+    return context.read<AppState>().readAiProviderKey(provider.id);
+  }
+
+  bool _isLocalBase(String baseUrl) {
+    final host = Uri.tryParse(baseUrl)?.host ?? '';
+    return isLocalHostName(host);
+  }
+
+  Future<void> _pasteKey() async {
+    final data = await Clipboard.getData(Clipboard.kTextPlain);
+    final text = data?.text?.trim() ?? '';
+    if (!mounted) return;
+    if (text.isEmpty) {
+      _setProbe('剪贴板里没有可粘贴的文本。', ok: false);
+      return;
+    }
+    _apiKey.text = text;
+    setState(() {
+      _revealKey = false;
+      _error = null;
+      _probeMessage = null;
+    });
+  }
+
+  Future<void> _testConnection() async {
+    if (_testing) return;
+    final baseUrl = _baseUrl.text.trim();
+    final model = _model.text.trim();
+    if (baseUrl.isEmpty) {
+      _setProbe('请先填写接口地址。', ok: false);
+      return;
+    }
+    if (model.isEmpty) {
+      _setProbe('请先填写模型名，或点击「获取模型」选择。', ok: false);
+      return;
+    }
+    final key = await _resolveKey();
+    if (!mounted) return;
+    if (!_isLocalBase(baseUrl) && (key == null || key.isEmpty)) {
+      _setProbe('非本机服务需要先填写 API Key。', ok: false);
+      return;
+    }
+    setState(() {
+      _testing = true;
+      _probeMessage = '正在发送一条测试消息…';
+      _probeOk = true;
+    });
+    try {
+      final probe = widget.probe ?? buildAiProviderProbe(context);
+      final result = await probe.testChat(
+        baseUrl: baseUrl,
+        model: model,
+        apiKey: key,
+      );
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _probeMessage = '连接正常 · ${result.latencyLabel} · $model';
+        _probeOk = true;
+      });
+    } on AiProbeException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _probeMessage = '连接失败：${error.message}';
+        _probeOk = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _testing = false;
+        _probeMessage = '连接失败：$error';
+        _probeOk = false;
+      });
+    }
+  }
+
+  Future<void> _fetchModels() async {
+    if (_loadingModels) return;
+    final baseUrl = _baseUrl.text.trim();
+    if (baseUrl.isEmpty) {
+      _setProbe('请先填写接口地址。', ok: false);
+      return;
+    }
+    final key = await _resolveKey();
+    if (!mounted) return;
+    if (!_isLocalBase(baseUrl) && (key == null || key.isEmpty)) {
+      _setProbe('非本机服务需要先填写 API Key。', ok: false);
+      return;
+    }
+    setState(() {
+      _loadingModels = true;
+      _probeMessage = '正在向服务端读取模型列表…';
+      _probeOk = true;
+    });
+    List<String> models;
+    try {
+      final probe = widget.probe ?? buildAiProviderProbe(context);
+      models = await probe.fetchModels(baseUrl: baseUrl, apiKey: key);
+    } on AiProbeException catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingModels = false;
+        _probeMessage = error.modelsUnsupported
+            ? '这个服务不提供模型列表，请直接手动填写模型名。'
+            : '读取模型失败：${error.message}';
+        _probeOk = false;
+      });
+      return;
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _loadingModels = false;
+        _probeMessage = '读取模型失败：$error';
+        _probeOk = false;
+      });
+      return;
+    }
+    if (!mounted) return;
+    setState(() {
+      _loadingModels = false;
+      _probeMessage = models.isEmpty
+          ? '服务没有返回可用模型，请手动填写模型名。'
+          : '读取到 ${models.length} 个模型。';
+      _probeOk = models.isNotEmpty;
+    });
+    if (models.isEmpty) return;
+    final picked = await showAiModelPicker(
+      context,
+      models: models,
+      current: _model.text.trim(),
+      providerName: _name.text.trim(),
+    );
+    if (picked == null || !mounted) return;
+    setState(() {
+      _model.text = picked;
+      _probeMessage = '已填入模型 $picked，保存后生效。';
+      _probeOk = true;
+    });
   }
 
   Future<void> _save() async {
@@ -880,18 +1199,70 @@ class _FieldLabel extends StatelessWidget {
 }
 
 class _ProviderPreset {
-  const _ProviderPreset(this.name, this.baseUrl, this.model);
+  const _ProviderPreset(this.name, this.baseUrl, this.model, [this.hint = '']);
 
   final String name;
   final String baseUrl;
   final String model;
+  final String hint;
 }
 
+/// 常见服务预设：只填接口地址，模型可以由「获取模型」从服务端读取。
 const _providerPresets = [
-  _ProviderPreset('DeepSeek', 'https://api.deepseek.com', 'deepseek-chat'),
-  _ProviderPreset('OpenAI', 'https://api.openai.com/v1', 'gpt-4o-mini'),
-  _ProviderPreset('Ollama', 'http://localhost:11434/v1', 'qwen2.5:7b'),
-  _ProviderPreset('LM Studio', 'http://localhost:1234/v1', 'local-model'),
+  _ProviderPreset(
+    '智谱 GLM',
+    'https://open.bigmodel.cn/api/paas/v4',
+    '',
+    'GLM 系列，点击「获取模型」读取可用模型',
+  ),
+  _ProviderPreset(
+    'DeepSeek',
+    'https://api.deepseek.com',
+    'deepseek-chat',
+    '深度求索官方 API',
+  ),
+  _ProviderPreset(
+    'Kimi',
+    'https://api.moonshot.cn/v1',
+    '',
+    'Moonshot 开放平台，模型名从列表中选择',
+  ),
+  _ProviderPreset(
+    '通义千问',
+    'https://dashscope.aliyuncs.com/compatible-mode/v1',
+    '',
+    'DashScope 的 OpenAI 兼容模式',
+  ),
+  _ProviderPreset(
+    'OpenAI',
+    'https://api.openai.com/v1',
+    'gpt-4o-mini',
+    'OpenAI 官方 API',
+  ),
+  _ProviderPreset(
+    'OpenRouter',
+    'https://openrouter.ai/api/v1',
+    '',
+    '一个密钥访问多家模型',
+  ),
+  _ProviderPreset(
+    '硅基流动',
+    'https://api.siliconflow.cn/v1',
+    '',
+    '国内聚合服务，支持多家开源模型',
+  ),
+  _ProviderPreset(
+    'Ollama',
+    'http://localhost:11434/v1',
+    'qwen2.5:7b',
+    '本机运行，无需 API Key',
+  ),
+  _ProviderPreset(
+    'LM Studio',
+    'http://localhost:1234/v1',
+    'local-model',
+    '本机运行，无需 API Key',
+  ),
 ];
 
 class _PresetChip extends StatelessWidget {
@@ -902,7 +1273,7 @@ class _PresetChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Material(
+    final chip = Material(
       color: AppColors.panel,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
@@ -922,5 +1293,7 @@ class _PresetChip extends StatelessWidget {
         ),
       ),
     );
+    if (preset.hint.isEmpty) return chip;
+    return Tooltip(message: preset.hint, child: chip);
   }
 }

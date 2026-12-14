@@ -38,13 +38,13 @@ Windows 桌面英语精听与阅读工作台，使用 Flutter 构建。应用负
 1. 从 GitHub Releases 下载 `English-learn-setup-<version>.exe`
 2. 运行安装器并选择 BiliSub 后端目录
 3. 启动 English-learn，在「设置 → 基础设置」检查 Python 环境
-4. 配置 AI 模型与下载网络
+4. 在「设置 → AI 模型」选择服务预设，直接粘贴 API Key，点「测试连接」确认后可用「获取模型」选择模型，再配置下载网络
 
 「生成环境」卡片会检查后端目录、Python、`main.py`、`config.json` 和输出目录，并给出修复建议。更换后端路径后需重启应用。
 
 安装器也支持内置后端：将完整后端放到 `installer\backend`，CI 检测到 `main.py` 后会将其打包到应用目录的 `backend` 文件夹，并自动写入后端路径。
 
-API Key 和带认证的代理地址保存在 Windows 安全存储中，不会以明文写入 `config.json`。非本机 AI 服务必须使用 HTTPS。
+API Key 在「设置 → AI 模型」中直接粘贴或更换，带认证的代理地址也保存在 Windows 安全存储中，不会以明文写入 `config.json`，保存后也不再回显。非本机 AI 服务必须使用 HTTPS。
 
 ## 数据位置
 

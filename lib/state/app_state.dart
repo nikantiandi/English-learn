@@ -280,6 +280,25 @@ class AppState extends ChangeNotifier {
     return _applyAiModelChange(() => _aiModelStore.deleteProvider(id));
   }
 
+  Future<String?> saveAiProviderKey(String id, String apiKey) {
+    return _applyAiModelChange(
+      () => _aiModelStore.saveProviderApiKey(id, apiKey),
+    );
+  }
+
+  Future<String?> clearAiProviderKey(String id) {
+    return _applyAiModelChange(() => _aiModelStore.clearProviderApiKey(id));
+  }
+
+  /// 读取已保存的密钥用于连接测试；读取失败时返回 null，不阻断界面。
+  Future<String?> readAiProviderKey(String id) async {
+    try {
+      return await _aiModelStore.loadProviderApiKey(id);
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<String?> _applyAiModelChange(
     Future<AiModelSettings> Function() action,
   ) async {

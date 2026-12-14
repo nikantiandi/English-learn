@@ -197,4 +197,50 @@ void main() {
       throwsA(isA<AiModelStoreException>()),
     );
   });
+
+  test('可以只更新密钥，不影响服务名称、地址与模型', () async {
+    final before = await store.load();
+    final provider = before.providers.single;
+
+    final updated = await store.saveProviderApiKey(
+      provider.id,
+      'sk-test-replaced',
+    );
+    expect(updated.providers.single.hasKey, isTrue);
+    expect(updated.providers.single.name, provider.name);
+    expect(updated.providers.single.baseUrl, provider.baseUrl);
+    expect(updated.providers.single.model, provider.model);
+    expect(
+      await secrets.read(aiProviderSecretKey(provider.id)),
+      'sk-test-replaced',
+    );
+    expect(await store.loadProviderApiKey(provider.id), 'sk-test-replaced');
+
+    final raw = await readRaw();
+    expect((raw['deepseek'] as Map).containsKey('api_key'), isFalse);
+  });
+
+  test('可以清除密钥并同步 has_key 状态', () async {
+    final before = await store.load();
+    final provider = before.providers.single;
+
+    final cleared = await store.clearProviderApiKey(provider.id);
+    expect(cleared.providers.single.hasKey, isFalse);
+    expect(await secrets.read(aiProviderSecretKey(provider.id)), isNull);
+
+    final raw = await readRaw();
+    final providers = (raw['ai_models'] as Map)['providers'] as List;
+    expect((providers.single as Map)['has_key'], isFalse);
+  });
+
+  test('空密钥和未知服务会被拒绝', () async {
+    await expectLater(
+      store.saveProviderApiKey('deepseek', '   '),
+      throwsA(isA<AiModelStoreException>()),
+    );
+    await expectLater(
+      store.saveProviderApiKey('missing', 'sk-test'),
+      throwsA(isA<AiModelStoreException>()),
+    );
+  });
 }

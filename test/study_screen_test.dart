@@ -53,6 +53,15 @@ class _MemoryAiModelStore implements AiModelStore {
 
   @override
   Future<AiModelSettings> deleteProvider(String id) => load();
+
+  @override
+  Future<AiModelSettings> saveProviderApiKey(String id, String apiKey) => load();
+
+  @override
+  Future<AiModelSettings> clearProviderApiKey(String id) => load();
+
+  @override
+  Future<String?> loadProviderApiKey(String id) async => null;
 }
 
 class _MemoryPreferencesService extends PreferencesService {

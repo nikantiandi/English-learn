@@ -229,16 +229,24 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     }
   }
 
-  Future<void> _saveSentence(String sentence) async {
-    await context.read<ReadingController>().savePhrase(
-      articleId: widget.article.id,
-      paragraphIndex: widget.focusedParagraphIndex,
-      text: sentence,
-    );
+  Future<void> _toggleSentence(
+    String sentence,
+    ReadingAnnotation? saved,
+  ) async {
+    final controller = context.read<ReadingController>();
+    if (saved == null) {
+      await controller.savePhrase(
+        articleId: widget.article.id,
+        paragraphIndex: widget.focusedParagraphIndex,
+        text: sentence,
+      );
+    } else {
+      await controller.deleteAnnotation(saved.id);
+    }
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(
-        content: Text('句子已收藏到本篇短语与句子'),
+      SnackBar(
+        content: Text(saved == null ? '句子已收藏到本篇短语与句子' : '已取消收藏'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -443,10 +451,10 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     final analysis = _analyses[sentence];
     final translationLoading = _translationLoading.contains(sentence);
     final analysisLoading = _analysisLoading.contains(sentence);
-    final saved = controller.activeAnnotations.any(
-      (item) =>
-          item.kind == ReadingAnnotationKind.phrase &&
-          item.selectedText == sentence,
+    final saved = controller.savedPhraseFor(
+      widget.article.id,
+      widget.focusedParagraphIndex,
+      sentence,
     );
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -505,12 +513,14 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 label: Text(analysisLoading ? '分析中…' : '难句分析'),
               ),
               TextButton.icon(
-                onPressed: saved ? null : () => _saveSentence(sentence),
+                onPressed: () => _toggleSentence(sentence, saved),
                 icon: Icon(
-                  saved ? Icons.bookmark : Icons.bookmark_add_outlined,
+                  saved != null
+                      ? Icons.bookmark_remove_outlined
+                      : Icons.bookmark_add_outlined,
                   size: 14,
                 ),
-                label: Text(saved ? '已收藏' : '收藏句子'),
+                label: Text(saved != null ? '取消收藏' : '收藏句子'),
               ),
             ],
           ),

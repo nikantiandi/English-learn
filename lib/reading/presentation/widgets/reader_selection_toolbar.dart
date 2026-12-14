@@ -11,6 +11,7 @@ class ReadingSelectionToolbar extends StatelessWidget {
     required this.onTranslate,
     required this.onAnalyze,
     required this.onSpeak,
+    this.saved = false,
     required this.onSave,
     required this.onClose,
   });
@@ -20,6 +21,7 @@ class ReadingSelectionToolbar extends StatelessWidget {
   final VoidCallback onTranslate;
   final VoidCallback onAnalyze;
   final VoidCallback onSpeak;
+  final bool saved;
   final VoidCallback onSave;
   final VoidCallback onClose;
 
@@ -71,8 +73,10 @@ class ReadingSelectionToolbar extends StatelessWidget {
               ),
               _ToolbarAction(
                 key: const ValueKey('reading-selection-save'),
-                icon: Icons.bookmark_add_outlined,
-                label: '收藏',
+                icon: saved
+                    ? Icons.bookmark_remove_outlined
+                    : Icons.bookmark_add_outlined,
+                label: saved ? '取消收藏' : '收藏',
                 colors: colors,
                 onTap: onSave,
               ),

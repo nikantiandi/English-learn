@@ -1052,6 +1052,23 @@ class ReadingController extends ChangeNotifier {
     await _reloadActiveArticle();
   }
 
+  ReadingAnnotation? savedPhraseFor(
+    String articleId,
+    int paragraphIndex,
+    String text,
+  ) {
+    final trimmed = text.trim();
+    return activeAnnotations
+        .where(
+          (item) =>
+              item.articleId == articleId &&
+              item.paragraphIndex == paragraphIndex &&
+              item.kind == ReadingAnnotationKind.phrase &&
+              item.selectedText == trimmed,
+        )
+        .firstOrNull;
+  }
+
   Future<void> savePhrase({
     required String articleId,
     required int paragraphIndex,
@@ -1062,14 +1079,7 @@ class ReadingController extends ChangeNotifier {
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) return;
-    final existing = activeAnnotations
-        .where(
-          (item) =>
-              item.paragraphIndex == paragraphIndex &&
-              item.kind == ReadingAnnotationKind.phrase &&
-              item.selectedText == trimmed,
-        )
-        .firstOrNull;
+    final existing = savedPhraseFor(articleId, paragraphIndex, trimmed);
     if (existing != null) {
       if (meaning != null && meaning != existing.meaning) {
         await updateAnnotation(id: existing.id, meaning: meaning);

@@ -434,6 +434,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                     unawaited(_speechCoordinator.speakShort(text));
                   },
                   onSave: _saveLookupWord,
+                  onUnsave: _unsaveLookupWord,
                   contextMeaning: _lookupContextMeaning,
                   contextMeaningLoading: _lookupContextLoading,
                   contextMeaningError: _lookupContextError,
@@ -469,6 +470,29 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     final context = _hostContext;
     if (context == null) return Future<void>.value();
     return onWordTap(context, paragraphIndex, tokenIndex, word, position);
+  }
+
+  Future<void> _unsaveLookupWord() async {
+    final result = _lookupResult;
+    if (result == null || _lookupSaving) return;
+    final saved = _controller.activeSavedWordFor(result.lemma);
+    if (saved == null) return;
+    final seq = _lookupSeq;
+    _lookupSaving = true;
+    _markLookupNeedsBuild();
+    try {
+      await _controller.deleteSavedWord(saved.id);
+      if (_disposed || seq != _lookupSeq) return;
+      _lookupSaved = false;
+      _lookupContextSaved = false;
+    } catch (error) {
+      if (!_disposed && seq == _lookupSeq) _showMessage('取消收藏失败：$error');
+    } finally {
+      if (!_disposed && seq == _lookupSeq) {
+        _lookupSaving = false;
+        _markLookupNeedsBuild();
+      }
+    }
   }
 
   Future<void> _saveLookupWord() async {
@@ -719,7 +743,10 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (anchor == null) return;
     _selectionAnchor = anchor;
     _notify();
-    _insertSelectionToolbar(anchor);
+    _insertSelectionToolbar(
+      anchor,
+      _controller.savedPhraseFor(articleId, paragraphIndex, text),
+    );
   }
 
   (int, int, Offset)? _selectionRangeFor(
@@ -884,7 +911,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     }
   }
 
-  void _insertSelectionToolbar(Offset anchor) {
+  void _insertSelectionToolbar(Offset anchor, ReadingAnnotation? saved) {
     final context = _hostContext;
     if (context == null || !context.mounted) return;
     final position = _positionForAnchor(
@@ -920,7 +947,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 onTranslate: _translateSelection,
                 onAnalyze: _analyzeSelection,
                 onSpeak: _speakSelection,
-                onSave: _saveSelection,
+                saved: saved != null,
+                onSave: () => _toggleSelection(saved),
                 onClose: clearSelection,
               ),
             ),
@@ -1037,20 +1065,24 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     await _speechCoordinator.speakShort(text);
   }
 
-  Future<void> _saveSelection() async {
+  Future<void> _toggleSelection(ReadingAnnotation? saved) async {
     final text = _selectedText;
     final paragraphIndex = _selectedParagraphIndex;
     if (text == null || paragraphIndex == null) return;
-    await _controller.savePhrase(
-      articleId: articleId,
-      paragraphIndex: paragraphIndex,
-      text: text,
-      startOffset: _selectedStartOffset,
-      endOffset: _selectedEndOffset,
-    );
+    if (saved != null) {
+      await _controller.deleteAnnotation(saved.id);
+    } else {
+      await _controller.savePhrase(
+        articleId: articleId,
+        paragraphIndex: paragraphIndex,
+        text: text,
+        startOffset: _selectedStartOffset,
+        endOffset: _selectedEndOffset,
+      );
+    }
     if (_disposed) return;
     clearSelection();
-    _showMessage('已收藏到本篇短语与句子');
+    _showMessage(saved == null ? '已收藏到本篇短语与句子' : '已取消收藏');
   }
 
   Future<void> _runSelectionAction(

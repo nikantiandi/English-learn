@@ -652,7 +652,7 @@ void main() {
     );
   });
 
-  testWidgets('点击已收藏词直接显示已收藏且不重复保存', (tester) async {
+  testWidgets('点击已收藏词可以取消收藏并重新收藏', (tester) async {
     final reading = await _createReading();
     final article = await reading.importText(
       content: 'A reader opened the window.',
@@ -679,7 +679,12 @@ void main() {
     await _tapWord(tester, 'reader');
 
     expect(find.byType(StudyWordPopover), findsOneWidget);
-    expect(find.text('✓ 已收藏'), findsOneWidget);
+    await tester.tap(find.text('取消收藏'));
+    await tester.pumpAndSettle();
+    expect(reading.activeSavedWords, isEmpty);
+    await tester.tap(find.text('+ 收藏到积累本'));
+    await tester.pumpAndSettle();
+    expect(find.text('取消收藏'), findsOneWidget);
     expect(find.text('+ 收藏到积累本'), findsNothing);
     expect(reading.activeSavedWords, hasLength(1));
   });
@@ -864,6 +869,16 @@ void main() {
     expect(annotation.selectedText, 'reader');
     expect(annotation.startOffset, second);
     expect(annotation.endOffset, second + 'reader'.length);
+
+    tester
+        .widget<SelectionArea>(find.byType(SelectionArea).first)
+        .onSelectionChanged!(const SelectedContent(plainText: 'reader'));
+    await tester.pump();
+    listener.onPointerUp!(PointerUpEvent(pointer: 2, position: secondCenter));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('取消收藏'));
+    await tester.pumpAndSettle();
+    expect(reading.activeAnnotations, isEmpty);
   });
 
   testWidgets('按段落索引精准跳转并保持目标段落在视口内', (tester) async {
@@ -1112,6 +1127,31 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.byType(StudyWordPopover), findsNothing);
     expect(tester.takeException(), isNull);
+  });
+
+  testWidgets('精读栏取消收藏只移除本段句子', (tester) async {
+    final reading = await _createReading();
+    const text = 'A reader opened the window.';
+    final article = await reading.importText(
+      title: 'Sentences',
+      content: '$text\n\n$text',
+    );
+    await reading.openArticle(article.id);
+    await reading.savePhrase(
+      articleId: article.id,
+      paragraphIndex: 1,
+      text: text,
+    );
+    await _pumpReader(tester, reading, article);
+    await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('收藏句子'));
+    await tester.pumpAndSettle();
+    expect(reading.activeAnnotations, hasLength(2));
+    await tester.tap(find.text('取消收藏'));
+    await tester.pumpAndSettle();
+    expect(reading.activeAnnotations.single.paragraphIndex, 1);
+    expect(find.text('收藏句子'), findsOneWidget);
   });
 
   testWidgets('右侧精读栏替代底部弹窗并回显缓存分析与导读', (tester) async {

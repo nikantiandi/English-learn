@@ -454,6 +454,7 @@ class StudyWordPopover extends StatelessWidget {
     required this.saving,
     required this.onSpeak,
     required this.onSave,
+    this.onUnsave,
     this.onRetry,
     this.allowSaveWhenLocal = false,
     this.readingMode = false,
@@ -477,6 +478,7 @@ class StudyWordPopover extends StatelessWidget {
   final bool saving;
   final VoidCallback onSpeak;
   final VoidCallback onSave;
+  final VoidCallback? onUnsave;
   final VoidCallback? onRetry;
   final bool allowSaveWhenLocal;
   final bool readingMode;
@@ -656,6 +658,7 @@ class StudyWordPopover extends StatelessWidget {
                       readingMode: readingMode,
                       colors: colors,
                       onSave: onSave,
+                      onUnsave: onUnsave,
                     ),
                   ],
                 ),
@@ -930,6 +933,7 @@ class _SaveAction extends StatelessWidget {
     required this.saved,
     required this.saving,
     required this.onSave,
+    this.onUnsave,
     this.allowSaveWhenLocal = false,
     this.readingMode = false,
     required this.colors,
@@ -939,12 +943,19 @@ class _SaveAction extends StatelessWidget {
   final bool saved;
   final bool saving;
   final VoidCallback onSave;
+  final VoidCallback? onUnsave;
   final bool allowSaveWhenLocal;
   final bool readingMode;
   final ReaderColors colors;
 
   @override
   Widget build(BuildContext context) {
+    if (saved && onUnsave != null) {
+      return TextButton(
+        onPressed: saving ? null : onUnsave,
+        child: Text(saving ? '取消中…' : '取消收藏'),
+      );
+    }
     if (saved || (isLocal && !allowSaveWhenLocal && !readingMode)) {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),

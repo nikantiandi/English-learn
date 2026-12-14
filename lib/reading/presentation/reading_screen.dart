@@ -1,8 +1,8 @@
 import 'dart:async';
 
 import 'package:material_ui/material_ui.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
-import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../application/reading_controller.dart';
 import '../application/reading_tts_controller.dart';
@@ -48,8 +48,11 @@ class _ReadingScreenState extends State<ReadingScreen>
     with WidgetsBindingObserver {
   late final ReadingController _controller;
   late List<String> _paragraphs;
-  final _itemScrollController = ItemScrollController();
-  final _itemPositionsListener = ItemPositionsListener.create();
+  final _scrollController = ScrollController();
+  late List<GlobalKey> _paragraphKeys;
+  final Map<int, double> _paragraphOffsets = {};
+  final Map<int, double> _paragraphExtents = {};
+  bool _scrollSyncScheduled = false;
   final _readerFocusNode = FocusNode(debugLabel: 'reader-shortcuts');
   late final WordLookupService _lookupService;
   late final bool _ownsLookupService;
@@ -73,6 +76,10 @@ class _ReadingScreenState extends State<ReadingScreen>
     super.initState();
     _controller = context.read<ReadingController>();
     _paragraphs = splitReadingParagraphs(widget.article.content);
+    _paragraphKeys = List<GlobalKey>.generate(
+      _paragraphs.length,
+      (index) => GlobalKey(debugLabel: 'reading-paragraph-$index'),
+    );
     final progress = _controller.activeProgress;
     _activityTracker = ReaderActivityTracker(
       controller: _controller,
@@ -130,19 +137,12 @@ class _ReadingScreenState extends State<ReadingScreen>
       scrollToParagraph: _scrollToParagraph,
       changeFontSize: (delta) => changeReaderFontSize(_controller, delta),
     );
-    _itemPositionsListener.itemPositions.addListener(_onItemPositionsChanged);
+    _scrollController.addListener(_scheduleScrollSync);
     WidgetsBinding.instance.addObserver(this);
     _activityTracker.start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
-      final initial = _controller.initialParagraphIndex;
-      if (initial != null) {
-        _scrollToParagraph(initial);
-        _controller.initialParagraphIndex = null;
-      } else {
-        _restoreProgress();
-      }
-      _restoring = false;
+      unawaited(_restoreInitialPosition());
     });
   }
 
@@ -156,7 +156,16 @@ class _ReadingScreenState extends State<ReadingScreen>
     if (!articleChanged && !contentChanged && !metadataChanged) return;
 
     _translationDebounce?.cancel();
+    final paragraphsChanged = articleChanged || contentChanged;
     _paragraphs = splitReadingParagraphs(widget.article.content);
+    if (paragraphsChanged) {
+      _paragraphKeys = List<GlobalKey>.generate(
+        _paragraphs.length,
+        (index) => GlobalKey(debugLabel: 'reading-paragraph-$index'),
+      );
+      _paragraphOffsets.clear();
+      _paragraphExtents.clear();
+    }
     _overlayCoordinator.updateParagraphs(_paragraphs);
     _navigation.updateParagraphs(_paragraphs);
     _autoTranslationAttempted.clear();
@@ -168,14 +177,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     if (articleChanged) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (!mounted) return;
-        final initial = _controller.initialParagraphIndex;
-        if (initial != null) {
-          _scrollToParagraph(initial);
-          _controller.initialParagraphIndex = null;
-        } else {
-          _restoreProgress();
-        }
-        _restoring = false;
+        unawaited(_restoreInitialPosition());
       });
     }
   }
@@ -200,9 +202,8 @@ class _ReadingScreenState extends State<ReadingScreen>
     WidgetsBinding.instance.removeObserver(this);
     _overlayCoordinator.removeListener(_onOverlayChanged);
     _overlayCoordinator.dispose();
-    _itemPositionsListener.itemPositions.removeListener(
-      _onItemPositionsChanged,
-    );
+    _scrollController.removeListener(_scheduleScrollSync);
+    _scrollController.dispose();
     _ttsController.removeListener(_onTtsChanged);
     _ttsController.dispose();
     unawaited(_activityTracker.flush());
@@ -230,25 +231,37 @@ class _ReadingScreenState extends State<ReadingScreen>
     if (mounted) setState(() {});
   }
 
-  void _restoreProgress() {
-    final progress = _controller.activeProgress;
-    if (progress == null ||
-        progress.paragraphIndex <= 0 ||
-        !_itemScrollController.isAttached) {
-      return;
+  Future<void> _restoreInitialPosition() async {
+    final initial = _controller.initialParagraphIndex;
+    if (initial != null) {
+      _controller.initialParagraphIndex = null;
+      await _scrollToParagraph(initial, animate: false);
+    } else {
+      final progress = _controller.activeProgress;
+      if (progress != null && progress.paragraphIndex > 0) {
+        await _scrollToParagraph(progress.paragraphIndex, animate: false);
+      }
     }
-    _itemScrollController.jumpTo(
-      index: progress.paragraphIndex + 1,
-      alignment: 0,
-    );
+    if (!mounted) return;
+    _restoring = false;
+    _syncParagraphGeometry();
+    _handleScrollChange();
   }
 
-  void _onItemPositionsChanged() {
-    if (_restoring || _paragraphs.isEmpty) return;
-    final positions = _itemPositionsListener.itemPositions.value;
-    if (positions.isEmpty) return;
+  void _scheduleScrollSync() {
+    if (_restoring || _scrollSyncScheduled) return;
+    _scrollSyncScheduled = true;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      _scrollSyncScheduled = false;
+      if (!mounted || _restoring) return;
+      _syncParagraphGeometry();
+      _handleScrollChange();
+    });
+  }
+
+  void _handleScrollChange() {
+    if (_paragraphs.isEmpty) return;
     final paragraphIndex = _currentParagraphIndex();
-    final percent = _progressFromItemPositions(positions);
     _toolsPanelController.updateFocusedParagraph(
       paragraphIndex,
       notify: _toolsPanelController.showTools,
@@ -256,24 +269,40 @@ class _ReadingScreenState extends State<ReadingScreen>
     if (_controller.settings.bilingualMode) {
       _scheduleVisibleParagraphTranslation();
     }
-    _activityTracker.updatePosition(paragraphIndex, percent);
+    _activityTracker.updatePosition(paragraphIndex, _scrollPercent());
+  }
+
+  void _syncParagraphGeometry() {
+    final built = <int>{};
+    for (var index = 0; index < _paragraphKeys.length; index++) {
+      final paragraphContext = _paragraphKeys[index].currentContext;
+      if (paragraphContext == null) continue;
+      final box = paragraphContext.findRenderObject();
+      if (box is! RenderBox || !box.hasSize) continue;
+      final viewport = RenderAbstractViewport.maybeOf(box);
+      if (viewport == null) continue;
+      final offset = viewport.getOffsetToReveal(box, 0).offset;
+      if (!offset.isFinite) continue;
+      built.add(index);
+      _paragraphOffsets[index] = offset;
+      _paragraphExtents[index] = box.size.height;
+    }
+    // 字号、窗口宽度或译文变化会让旧高度失效，只保留当前已布局段落的数据。
+    _paragraphOffsets.removeWhere((index, _) => !built.contains(index));
+    _paragraphExtents.removeWhere((index, _) => !built.contains(index));
   }
 
   void _scheduleVisibleParagraphTranslation() {
     _translationDebounce?.cancel();
     _translationDebounce = Timer(const Duration(milliseconds: 350), () {
       if (!mounted || !_controller.settings.bilingualMode) return;
-      _translateVisibleParagraphs(_itemPositionsListener.itemPositions.value);
+      _translateVisibleParagraphs(_visibleParagraphIndexes());
     });
   }
 
-  void _translateVisibleParagraphs(Iterable<ItemPosition> positions) {
-    for (final position in positions) {
-      if (position.index < 1 || position.index > _paragraphs.length) continue;
-      if (position.itemTrailingEdge <= 0 || position.itemLeadingEdge >= 1) {
-        continue;
-      }
-      final index = position.index - 1;
+  void _translateVisibleParagraphs(List<int> indexes) {
+    for (final index in indexes) {
+      if (index < 0 || index >= _paragraphs.length) continue;
       if (_autoTranslationAttempted.contains(index) ||
           _controller.activeTranslations.containsKey(index) ||
           _controller.translationLoading.contains(index) ||
@@ -287,57 +316,108 @@ class _ReadingScreenState extends State<ReadingScreen>
     }
   }
 
-  double _progressFromItemPositions(Iterable<ItemPosition> positions) {
-    if (positions.any((position) => position.index == _paragraphs.length + 1)) {
-      return 1;
+  double _scrollPercent() {
+    if (!_scrollController.hasClients) return 0;
+    final position = _scrollController.position;
+    if (!position.hasContentDimensions) return 0;
+    final max = position.maxScrollExtent;
+    if (max <= 0) return 1;
+    return (position.pixels / max).clamp(0.0, 1.0);
+  }
+
+  List<int> _visibleParagraphIndexes() {
+    if (!_scrollController.hasClients) return const [];
+    final position = _scrollController.position;
+    final viewportTop = position.pixels;
+    final viewportBottom = viewportTop + position.viewportDimension;
+    final indexes = <int>[];
+    for (var index = 0; index < _paragraphs.length; index++) {
+      final offset = _paragraphOffsets[index];
+      final extent = _paragraphExtents[index];
+      if (offset == null || extent == null) continue;
+      if (offset >= viewportBottom) break;
+      if (offset + extent <= viewportTop) continue;
+      indexes.add(index);
     }
-    final visible =
-        positions
-            .where(
-              (position) =>
-                  position.index >= 1 && position.index <= _paragraphs.length,
-            )
-            .toList()
-          ..sort((a, b) => a.itemLeadingEdge.compareTo(b.itemLeadingEdge));
-    if (visible.isEmpty) return 0;
-    final first = visible.first;
-    final visibleFraction = first.itemLeadingEdge < 0
-        ? (-first.itemLeadingEdge).clamp(0.0, 1.0)
-        : 0.0;
-    return ((first.index - 1 + visibleFraction) / _paragraphs.length).clamp(
-      0.0,
-      1.0,
-    );
+    return indexes;
   }
 
   int _currentParagraphIndex() {
-    final positions = _itemPositionsListener.itemPositions.value;
-    if (positions.isEmpty) {
+    if (!_scrollController.hasClients) {
       return _activityTracker.latestParagraphIndex;
     }
-    final visible =
-        positions
-            .where(
-              (position) =>
-                  position.index >= 1 && position.index <= _paragraphs.length,
-            )
-            .toList()
-          ..sort((a, b) => a.itemLeadingEdge.compareTo(b.itemLeadingEdge));
-    if (visible.isNotEmpty) return visible.first.index - 1;
-    if (positions.any((position) => position.index == 0)) return 0;
-    return _paragraphs.length - 1;
+    final pixels = _scrollController.position.pixels;
+    for (var index = 0; index < _paragraphs.length; index++) {
+      final offset = _paragraphOffsets[index];
+      final extent = _paragraphExtents[index];
+      if (offset == null || extent == null) continue;
+      if (offset + extent > pixels) return index;
+    }
+    return _activityTracker.latestParagraphIndex;
   }
 
-  void _scrollToParagraph(int index) {
-    if (!_itemScrollController.isAttached || _paragraphs.isEmpty) return;
+  double _estimateParagraphOffset(int index) {
+    final position = _scrollController.position;
+    if (_paragraphOffsets.isEmpty) {
+      final itemCount = _paragraphs.length + 2;
+      return (position.maxScrollExtent * (index + 1) / itemCount)
+          .clamp(0.0, position.maxScrollExtent);
+    }
+    var anchorIndex = -1;
+    var anchorOffset = 0.0;
+    var firstIndex = _paragraphOffsets.keys.first;
+    for (final entry in _paragraphOffsets.entries) {
+      if (entry.key < firstIndex) firstIndex = entry.key;
+      if (entry.key <= index && entry.key > anchorIndex) {
+        anchorIndex = entry.key;
+        anchorOffset = entry.value;
+      }
+    }
+    if (anchorIndex < 0) {
+      anchorIndex = firstIndex;
+      anchorOffset = _paragraphOffsets[firstIndex] ?? 0;
+    }
+    return (anchorOffset + _averageParagraphExtent() * (index - anchorIndex))
+        .clamp(0.0, position.maxScrollExtent);
+  }
+
+  double _averageParagraphExtent() {
+    if (_paragraphExtents.isEmpty) return 120;
+    final total = _paragraphExtents.values.reduce((a, b) => a + b);
+    return total / _paragraphExtents.length;
+  }
+
+  Future<void> _scrollToParagraph(int index, {bool animate = true}) async {
+    if (_paragraphs.isEmpty) return;
+    final target = index.clamp(0, _paragraphs.length - 1);
     _overlayCoordinator.closeLookup();
-    unawaited(
-      _itemScrollController.scrollTo(
-        index: index.clamp(0, _paragraphs.length - 1) + 1,
-        alignment: 0,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOut,
-      ),
+    for (var attempt = 0; attempt < 5; attempt++) {
+      if (!mounted || !_scrollController.hasClients) return;
+      final paragraphContext = _paragraphKeys[target].currentContext;
+      if (paragraphContext != null && paragraphContext.mounted) {
+        await Scrollable.ensureVisible(
+          paragraphContext,
+          alignment: 0,
+          duration: animate
+              ? const Duration(milliseconds: 280)
+              : Duration.zero,
+          curve: Curves.easeOutCubic,
+        );
+        return;
+      }
+      final position = _scrollController.position;
+      if (!position.hasContentDimensions) return;
+      _scrollController.jumpTo(_estimateParagraphOffset(target));
+      await WidgetsBinding.instance.endOfFrame;
+      if (!mounted) return;
+      _syncParagraphGeometry();
+    }
+    final paragraphContext = _paragraphKeys[target].currentContext;
+    if (paragraphContext == null || !paragraphContext.mounted) return;
+    await Scrollable.ensureVisible(
+      paragraphContext,
+      alignment: 0,
+      duration: Duration.zero,
     );
   }
 
@@ -576,8 +656,8 @@ class _ReadingScreenState extends State<ReadingScreen>
                 metadata: metadata,
                 settings: settings,
                 colors: colors,
-                itemScrollController: _itemScrollController,
-                itemPositionsListener: _itemPositionsListener,
+                scrollController: _scrollController,
+                paragraphKeys: _paragraphKeys,
                 progressNotifier: _progressNotifier,
                 ttsController: _ttsController,
                 speechCoordinator: _speechCoordinator,

@@ -7,7 +7,7 @@ import '../../domain/models.dart';
 import '../reader_colors.dart';
 import '../reading_markdown_text.dart';
 
-class ReaderParagraphLocator extends StatelessWidget {
+class ReaderParagraphLocator extends StatefulWidget {
   const ReaderParagraphLocator({
     super.key,
     required this.progress,
@@ -20,53 +20,101 @@ class ReaderParagraphLocator extends StatelessWidget {
   final ValueChanged<double> onJump;
 
   @override
+  State<ReaderParagraphLocator> createState() => _ReaderParagraphLocatorState();
+}
+
+class _ReaderParagraphLocatorState extends State<ReaderParagraphLocator> {
+  static const double _thumbHeight = 28;
+
+  bool _hovered = false;
+  bool _dragging = false;
+  double _grabOffset = _thumbHeight / 2;
+
+  double _maxThumbTop(double trackHeight) =>
+      math.max(1.0, trackHeight - _thumbHeight);
+
+  void _seek(double fraction) {
+    widget.onJump(fraction.clamp(0.0, 1.0));
+  }
+
+  void _beginDrag(double localY, double trackHeight) {
+    final maxTop = _maxThumbTop(trackHeight);
+    final thumbTop = maxTop * widget.progress.value.clamp(0.0, 1.0);
+    if (localY >= thumbTop && localY <= thumbTop + _thumbHeight) {
+      _grabOffset = localY - thumbTop;
+    } else {
+      _grabOffset = _thumbHeight / 2;
+      _seek((localY - _grabOffset) / maxTop);
+    }
+  }
+
+  void _updateDrag(double localY, double trackHeight) {
+    _seek((localY - _grabOffset) / _maxThumbTop(trackHeight));
+  }
+
+  void _tapAt(double localY, double trackHeight) {
+    _seek((localY - _thumbHeight / 2) / _maxThumbTop(trackHeight));
+  }
+
+  @override
   Widget build(BuildContext context) {
+    final colors = widget.colors;
+    final active = _hovered || _dragging;
     return MouseRegion(
       cursor: SystemMouseCursors.click,
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          void jump(double localY) {
-            if (constraints.maxHeight <= 0) return;
-            onJump(localY / constraints.maxHeight);
-          }
-
+          final trackHeight = constraints.maxHeight;
+          final maxThumbTop = _maxThumbTop(trackHeight);
           return GestureDetector(
             behavior: HitTestBehavior.opaque,
-            onTapDown: (details) => jump(details.localPosition.dy),
-            onVerticalDragStart: (details) => jump(details.localPosition.dy),
-            onVerticalDragUpdate: (details) => jump(details.localPosition.dy),
+            onTapUp: (details) => _tapAt(details.localPosition.dy, trackHeight),
+            onVerticalDragStart: (details) {
+              setState(() => _dragging = true);
+              _beginDrag(details.localPosition.dy, trackHeight);
+            },
+            onVerticalDragUpdate: (details) =>
+                _updateDrag(details.localPosition.dy, trackHeight),
+            onVerticalDragEnd: (_) => setState(() => _dragging = false),
+            onVerticalDragCancel: () => setState(() => _dragging = false),
             child: ValueListenableBuilder<double>(
-              valueListenable: progress,
+              valueListenable: widget.progress,
               builder: (context, value, _) {
-                final trackHeight = constraints.maxHeight;
-                final thumbTop = ((trackHeight - 24) * value.clamp(0.0, 1.0))
-                    .toDouble();
+                final fraction = value.clamp(0.0, 1.0);
+                final thumbTop = maxThumbTop * fraction;
                 return Stack(
+                  alignment: Alignment.topCenter,
                   children: [
                     Positioned(
                       top: 0,
                       bottom: 0,
-                      left: 7,
-                      width: 4,
-                      child: DecoratedBox(
+                      child: Container(
+                        width: 3,
                         decoration: BoxDecoration(
                           color: colors.border,
-                          borderRadius: BorderRadius.circular(2),
+                          borderRadius: BorderRadius.circular(3),
                         ),
                       ),
                     ),
                     Positioned(
                       top: thumbTop,
-                      left: 2,
-                      right: 2,
-                      height: 24,
-                      child: DecoratedBox(
+                      child: AnimatedContainer(
+                        duration: _dragging
+                            ? Duration.zero
+                            : const Duration(milliseconds: 120),
+                        curve: Curves.easeOut,
+                        width: active ? 14 : 10,
+                        height: _thumbHeight,
                         decoration: BoxDecoration(
-                          color: colors.accent,
-                          borderRadius: BorderRadius.circular(8),
+                          color: active
+                              ? colors.accent
+                              : colors.accent.withValues(alpha: 0.82),
+                          borderRadius: BorderRadius.circular(7),
                           boxShadow: const [
                             BoxShadow(
-                              color: Color(0x33000000),
+                              color: Color(0x26000000),
                               blurRadius: 4,
                               offset: Offset(0, 1),
                             ),

@@ -25,7 +25,6 @@ import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 Future<ReadingController> _createReading({
   ArticleFetchService? fetchService,
@@ -199,6 +198,15 @@ Future<void> _pumpReader(
     ),
   );
   await tester.pumpAndSettle();
+}
+
+int _readerPercent(WidgetTester tester) {
+  for (final text in tester.widgetList<Text>(find.byType(Text))) {
+    final data = text.data;
+    final match = data == null ? null : RegExp(r'^(\d+)%$').firstMatch(data);
+    if (match != null) return int.parse(match.group(1)!);
+  }
+  fail('未找到阅读进度百分比');
 }
 
 Future<void> _tapWord(WidgetTester tester, String word) async {
@@ -529,7 +537,7 @@ void main() {
     expect(resizer, findsNothing);
     expect(find.byType(ReadingToolsPanel), findsOneWidget);
     expect(
-      tester.getRect(find.byType(ScrollablePositionedList)).width,
+      tester.getRect(find.byKey(const ValueKey('reader-scroll-view'))).width,
       greaterThan(900),
     );
     expect(tester.takeException(), isNull);
@@ -1084,7 +1092,7 @@ void main() {
     final target = find.byKey(const ValueKey('reading-paragraph-60'));
     expect(target, findsOneWidget);
     final targetRect = tester.getRect(target);
-    final viewportRect = tester.getRect(find.byType(ScrollablePositionedList));
+    final viewportRect = tester.getRect(find.byKey(const ValueKey('reader-scroll-view')));
     expect(targetRect.top, greaterThanOrEqualTo(viewportRect.top - 1));
     expect(targetRect.top, lessThan(viewportRect.bottom));
   });
@@ -1252,7 +1260,7 @@ void main() {
     final target = find.byKey(const ValueKey('reading-paragraph-22'));
     expect(target, findsOneWidget);
     final targetRect = tester.getRect(target);
-    final viewportRect = tester.getRect(find.byType(ScrollablePositionedList));
+    final viewportRect = tester.getRect(find.byKey(const ValueKey('reader-scroll-view')));
     expect(targetRect.top, greaterThanOrEqualTo(viewportRect.top - 1));
     expect(targetRect.top, lessThan(viewportRect.bottom));
   });
@@ -1290,6 +1298,45 @@ void main() {
       visibleParagraphs.any((key) => int.parse(key.split('-').last) > 0),
       isTrue,
     );
+  });
+
+  testWidgets('定位条与滚动进度连续对应，拖到底部才显示 100%', (tester) async {
+    debugDefaultTargetPlatformOverride = TargetPlatform.windows;
+    addTearDown(() => debugDefaultTargetPlatformOverride = null);
+
+    final reading = await _createReading();
+    final content = List.generate(
+      100,
+      (index) =>
+          'Paragraph $index contains enough text to make this article tall.',
+    ).join('\n\n');
+    final article = await reading.importText(
+      content: content,
+      title: 'Scroll progress',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    final locator = find.byKey(const ValueKey('reading-paragraph-locator'));
+    final rect = tester.getRect(locator);
+    expect(_readerPercent(tester), 0);
+
+    await tester.tapAt(rect.center);
+    await tester.pumpAndSettle();
+    expect(_readerPercent(tester), inInclusiveRange(40, 60));
+
+    final gesture = await tester.startGesture(rect.center);
+    await gesture.moveTo(rect.bottomCenter - const Offset(0, 8));
+    await gesture.up();
+    await tester.pumpAndSettle();
+    expect(_readerPercent(tester), 100);
+
+    await tester.drag(
+      find.byKey(const ValueKey('reader-scroll-view')),
+      const Offset(0, 260),
+    );
+    await tester.pumpAndSettle();
+    expect(_readerPercent(tester), lessThan(100));
   });
 
   testWidgets('窗口尺寸变化会关闭旧位置浮层', (tester) async {

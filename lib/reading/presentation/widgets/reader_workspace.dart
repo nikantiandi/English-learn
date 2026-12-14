@@ -1,6 +1,5 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
-import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../../application/reading_controller.dart';
 import '../../application/reading_tts_controller.dart';
@@ -65,8 +64,8 @@ class ReaderWorkspace extends StatelessWidget {
     required this.metadata,
     required this.settings,
     required this.colors,
-    required this.itemScrollController,
-    required this.itemPositionsListener,
+    required this.scrollController,
+    required this.paragraphKeys,
     required this.progressNotifier,
     required this.ttsController,
     required this.speechCoordinator,
@@ -92,8 +91,8 @@ class ReaderWorkspace extends StatelessWidget {
   final String metadata;
   final ReadingSettings settings;
   final ReaderColors colors;
-  final ItemScrollController itemScrollController;
-  final ItemPositionsListener itemPositionsListener;
+  final ScrollController scrollController;
+  final List<GlobalKey> paragraphKeys;
   final ValueNotifier<double> progressNotifier;
   final ReadingTtsController ttsController;
   final ReadingSpeechCoordinator speechCoordinator;
@@ -123,9 +122,9 @@ class ReaderWorkspace extends StatelessWidget {
             Positioned.fill(
               child: NotificationListener<ScrollNotification>(
                 onNotification: callbacks.onScrollNotification,
-                child: ScrollablePositionedList.builder(
-                  itemScrollController: itemScrollController,
-                  itemPositionsListener: itemPositionsListener,
+                child: ListView.builder(
+                  key: const ValueKey('reader-scroll-view'),
+                  controller: scrollController,
                   itemCount: paragraphs.length + 2,
                   padding: EdgeInsets.zero,
                   itemBuilder: (context, index) {
@@ -304,6 +303,12 @@ class ReaderWorkspace extends StatelessWidget {
                     } else {
                       child = const SizedBox(height: 80);
                     }
+                    if (isParagraph) {
+                      child = KeyedSubtree(
+                        key: paragraphKeys[index - 1],
+                        child: child,
+                      );
+                    }
                     return Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 28),
                       child: isParagraph
@@ -345,11 +350,20 @@ class ReaderWorkspace extends StatelessWidget {
                   progress: progressNotifier,
                   colors: colors,
                   onJump: (fraction) {
-                    if (paragraphs.isEmpty) return;
-                    final index =
-                        (fraction.clamp(0.0, 1.0) * (paragraphs.length - 1))
-                            .round();
-                    itemScrollController.jumpTo(index: index + 1, alignment: 0);
+                    if (!scrollController.hasClients) return;
+                    final position = scrollController.position;
+                    if (!position.hasContentDimensions) return;
+                    final clamped = fraction.clamp(0.0, 1.0);
+                    final target =
+                        position.minScrollExtent +
+                        (position.maxScrollExtent - position.minScrollExtent) *
+                            clamped;
+                    scrollController.jumpTo(
+                      target.clamp(
+                        position.minScrollExtent,
+                        position.maxScrollExtent,
+                      ),
+                    );
                   },
                 ),
               ),

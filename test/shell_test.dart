@@ -775,6 +775,38 @@ void main() {
     );
   });
 
+  testWidgets('快速切换精听和阅读时按需加载并保留标签与草稿', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final state = _stateWithDemoData();
+    await tester.pumpWidget(_app(state));
+    await tester.pumpAndSettle();
+    const url = ValueKey('composer-url-field');
+    const article = ValueKey('reading-composer-field');
+    expect(find.byKey(url, skipOffstage: false), findsNothing);
+    await _openListening(tester);
+    await tester.enterText(find.byKey(url), 'listening draft');
+    final input = tester.element(find.byKey(url));
+    state.openReading();
+    await tester.pump();
+    expect(find.byKey(article, skipOffstage: false), findsNothing);
+    await tester.tap(find.byKey(const ValueKey('reading-tab-import')));
+    await tester.pump();
+    await tester.enterText(find.byKey(article), 'reading draft');
+    for (var i = 0; i < 3; i++) {
+      state.openHome();
+      await tester.pump();
+      expect(tester.element(find.byKey(url)), same(input));
+      expect(find.text('listening draft'), findsOneWidget);
+      expect(find.byKey(article), findsNothing);
+      state.openReading();
+      await tester.pump();
+      expect(find.text('reading draft'), findsOneWidget);
+      expect(find.byKey(url), findsNothing);
+    }
+    await tester.pumpAndSettle();
+  });
+
   testWidgets('侧边栏包含首页与三个学习分区', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));

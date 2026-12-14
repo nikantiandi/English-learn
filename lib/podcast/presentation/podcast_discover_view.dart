@@ -153,7 +153,8 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<PodcastController>();
-    final app = context.watch<AppState>();
+    final app = context.read<AppState>();
+    context.select((AppState state) => (state.episodes, state.downloadSettings));
 
     final mainBody = controller.activeShow != null
         ? PodcastEpisodesView(onGenerateEpisode: widget.onGenerateEpisode)

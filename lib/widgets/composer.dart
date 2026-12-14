@@ -1046,8 +1046,8 @@ class _ModelChipState extends State<_ModelChip> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
-    final models = app.aiModels;
+    final app = context.read<AppState>();
+    final models = context.select((AppState state) => state.aiModels);
     final provider = models?.activeProvider;
     final whisper = models?.whisperModel ?? app.config.whisperModel;
     final chat =

@@ -145,11 +145,13 @@ class _ProfileViewState extends State<ProfileView> {
 
   @override
   Widget build(BuildContext context) {
-    final app = context.watch<AppState>();
+    final app = context.read<AppState>();
+    final episodes = context.select((AppState state) => state.episodes);
+    final listening = context.select(
+      (AppState state) => state.listeningProgress,
+    );
     final reading = context.watch<ReadingController?>();
     final practice = context.watch<PracticeController?>();
-    final episodes = app.episodes;
-    final listening = app.listeningProgress;
     final totalMinutes = listening.totalListenedSeconds ~/ 60;
     final todayMinutes = listening.todayListenedSeconds() ~/ 60;
     final seriesCount = episodes

@@ -9,6 +9,7 @@ import '../../state/app_state.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../../theme.dart';
+import '../../widgets/lazy_page_stack.dart';
 import 'article_discover_view.dart';
 import 'article_library_view.dart';
 import 'reading_composer.dart';
@@ -16,7 +17,9 @@ import 'reading_screen.dart';
 import 'saved_words_view.dart';
 
 class ReadingView extends StatefulWidget {
-  const ReadingView({super.key});
+  const ReadingView({super.key, this.active = true});
+
+  final bool active;
 
   @override
   State<ReadingView> createState() => _ReadingViewState();
@@ -24,6 +27,22 @@ class ReadingView extends StatefulWidget {
 
 class _ReadingViewState extends State<ReadingView> {
   int _tab = 0;
+
+  // Reuse the tab widgets so navigation alone does not re-sort the library.
+  late final _tabs = <Widget>[
+    ArticleLibraryView(
+      onImport: () => setState(() => _tab = 2),
+      onDiscover: () => setState(() => _tab = 1),
+      onOpen: _openArticle,
+    ),
+    const ArticleDiscoverView(),
+    const _ImportTabBody(),
+    SavedWordsView(
+      onOpenContext: (article, paragraphIndex) =>
+          _openArticle(article, paragraphIndex: paragraphIndex),
+      onOpenExternalContext: _openExternalContext,
+    ),
+  ];
 
   Future<void> _openArticle(ArticleListItem item, {int? paragraphIndex}) async {
     try {
@@ -85,18 +104,27 @@ class _ReadingViewState extends State<ReadingView> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReadingController>();
-    final pendingTab = controller.takePendingTabIndex();
-    if (pendingTab != null && pendingTab != _tab) {
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (mounted) setState(() => _tab = pendingTab);
-      });
+    if (widget.active) {
+      _tab = controller.takePendingTabIndex() ?? _tab;
     }
-    if (controller.activeArticle case final article?) {
-      return ReadingScreen(
-        key: ValueKey('reading-screen-${article.id}'),
-        article: article,
-      );
-    }
+    final article = controller.activeArticle;
+    return LazyPageStack(
+      index: article == null ? 0 : 1,
+      transientIndex: 1,
+      children: [
+        _library(controller),
+        if (widget.active && article != null)
+          ReadingScreen(
+            key: ValueKey('reading-screen-${article.id}'),
+            article: article,
+          )
+        else
+          const SizedBox.shrink(),
+      ],
+    );
+  }
+
+  Widget _library(ReadingController controller) {
     return Column(
       children: [
         _ReadingHeader(
@@ -112,23 +140,7 @@ class _ReadingViewState extends State<ReadingView> {
                   message: controller.error!,
                   onRetry: controller.init,
                 )
-              : IndexedStack(
-                  index: _tab,
-                  children: [
-                    ArticleLibraryView(
-                      onImport: () => setState(() => _tab = 2),
-                      onDiscover: () => setState(() => _tab = 1),
-                      onOpen: _openArticle,
-                    ),
-                    const ArticleDiscoverView(),
-                    const _ImportTabBody(),
-                    SavedWordsView(
-                      onOpenContext: (article, paragraphIndex) =>
-                          _openArticle(article, paragraphIndex: paragraphIndex),
-                      onOpenExternalContext: _openExternalContext,
-                    ),
-                  ],
-                ),
+              : LazyPageStack(index: _tab, children: _tabs),
         ),
       ],
     );
@@ -572,11 +584,7 @@ class _ErrorState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(
-                Icons.error_outline,
-                size: 34,
-                color: AppColors.danger,
-              ),
+              Icon(Icons.error_outline, size: 34, color: AppColors.danger),
               const SizedBox(height: 12),
               Text(
                 message,

@@ -8,6 +8,7 @@ import '../podcast/podcast_models.dart';
 import '../podcast/presentation/podcast_discover_view.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/lazy_page_stack.dart';
 import '../utils.dart';
 import '../widgets/composer.dart';
 import '../widgets/task_history_dialog.dart';
@@ -68,7 +69,7 @@ class _HomeViewState extends State<HomeView> {
           onTabChanged: _selectTab,
         ),
         Expanded(
-          child: IndexedStack(
+          child: LazyPageStack(
             index: effectiveTab,
             children: [
               if (hasPodcast)

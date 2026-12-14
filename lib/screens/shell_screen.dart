@@ -10,6 +10,7 @@ import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import '../widgets/lazy_page_stack.dart';
 import '../widgets/app_caption.dart';
 import '../widgets/sidebar.dart';
 import '../practice/presentation/practice_view.dart';
@@ -273,13 +274,20 @@ class _ShellContentState extends State<_ShellContent> {
     }
     _lastView = selection.view;
 
-    return switch (selection.view) {
-      AppView.overview => const OverviewView(),
-      AppView.home => const HomeView(),
-      AppView.study => StudyScreen(episode: selection.episode),
-      AppView.reading => const ReadingView(),
-      AppView.practice => const PracticeView(),
-      AppView.profile => const ProfileView(),
-    };
+    return LazyPageStack(
+      index: selection.view.index,
+      transientIndex: AppView.study.index,
+      children: [
+        for (final view in AppView.values)
+          switch (view) {
+            AppView.overview => const OverviewView(),
+            AppView.home => const HomeView(),
+            AppView.study => StudyScreen(episode: selection.episode),
+            AppView.reading => ReadingView(active: selection.view == view),
+            AppView.practice => PracticeView(active: selection.view == view),
+            AppView.profile => const ProfileView(),
+          },
+      ],
+    );
   }
 }

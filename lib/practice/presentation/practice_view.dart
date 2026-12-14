@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../../theme.dart';
+import '../../widgets/lazy_page_stack.dart';
 import '../application/practice_controller.dart';
 import 'history_tab.dart';
 import 'paper_list_tab.dart';
@@ -11,7 +12,9 @@ import 'unit_picker_tab.dart';
 import 'wrong_book_tab.dart';
 
 class PracticeView extends StatefulWidget {
-  const PracticeView({super.key});
+  const PracticeView({super.key, this.active = true});
+
+  final bool active;
 
   @override
   State<PracticeView> createState() => _PracticeViewState();
@@ -22,23 +25,34 @@ class _PracticeViewState extends State<PracticeView> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context.select<
-      PracticeController,
-      ({bool loading, String? error, bool hasSession, bool isSubmitted})
-    >(
-      (c) => (
-        loading: c.loading,
-        error: c.error,
-        hasSession: c.activeSession != null,
-        isSubmitted: c.activeSession?.isSubmitted ?? false,
-      ),
+    final state = context
+        .select<
+          PracticeController,
+          ({bool loading, String? error, bool hasSession, bool isSubmitted})
+        >(
+          (c) => (
+            loading: c.loading,
+            error: c.error,
+            hasSession: c.activeSession != null,
+            isSubmitted: c.activeSession?.isSubmitted ?? false,
+          ),
+        );
+    return LazyPageStack(
+      index: state.hasSession ? 1 : 0,
+      transientIndex: 1,
+      children: [
+        _library(context, state.loading, state.error),
+        if (!widget.active)
+          const SizedBox.shrink()
+        else if (state.isSubmitted)
+          const PracticeReviewView()
+        else
+          const PracticeSessionView(),
+      ],
     );
-    if (state.hasSession) {
-      return state.isSubmitted
-          ? const PracticeReviewView()
-          : const PracticeSessionView();
-    }
+  }
 
+  Widget _library(BuildContext context, bool loading, String? error) {
     return Column(
       children: [
         _PracticeHeader(
@@ -46,19 +60,22 @@ class _PracticeViewState extends State<PracticeView> {
           onTabChanged: (value) => setState(() => _tab = value),
         ),
         Expanded(
-          child: state.loading
+          child: loading
               ? const Center(child: CircularProgressIndicator(strokeWidth: 2))
-              : state.error != null
+              : error != null
               ? _PracticeErrorState(
-                  message: state.error!,
+                  message: error,
                   onRetry: context.read<PracticeController>().init,
                 )
-              : switch (_tab) {
-                  0 => const PaperListTab(),
-                  1 => const UnitPickerTab(),
-                  2 => const WrongBookTab(),
-                  _ => const HistoryTab(),
-                },
+              : LazyPageStack(
+                  index: _tab,
+                  children: const [
+                    PaperListTab(),
+                    UnitPickerTab(),
+                    WrongBookTab(),
+                    HistoryTab(),
+                  ],
+                ),
         ),
       ],
     );

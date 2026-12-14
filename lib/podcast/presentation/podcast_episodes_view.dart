@@ -61,7 +61,8 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<PodcastController>();
-    final app = context.watch<AppState>();
+    final app = context.read<AppState>();
+    context.select((AppState state) => (state.episodes, state.downloadSettings));
     final show = controller.activeShow;
     if (show == null) return const SizedBox.shrink();
 

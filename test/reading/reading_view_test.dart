@@ -907,28 +907,23 @@ void main() {
     await reading.openArticle(article.id);
     await _pumpReader(tester, reading, article);
 
-    final scrollbarFinder = find.byType(Scrollbar);
-    expect(scrollbarFinder, findsOneWidget);
-    final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
-    expect(scrollbar.controller, isNotNull);
-    final controller = scrollbar.controller!;
-    expect(controller.hasClients, isTrue);
+    final locator = find.byKey(const ValueKey('reading-paragraph-locator'));
+    expect(locator, findsOneWidget);
+    expect(find.byType(Scrollbar), findsNothing);
+    expect(find.byKey(const ValueKey('reading-paragraph-0')), findsOneWidget);
 
-    final scrollbarRect = tester.getRect(scrollbarFinder);
-    final beforeOffset = controller.offset;
+    final rect = tester.getRect(locator);
     final mouse = await tester.createGesture(kind: PointerDeviceKind.mouse);
     addTearDown(mouse.removePointer);
     await mouse.addPointer(location: const Offset(2, 2));
-    await mouse.moveTo(Offset(scrollbarRect.right - 4, scrollbarRect.top + 12));
+    await mouse.moveTo(rect.topCenter + const Offset(0, 4));
     await tester.pumpAndSettle();
-    await mouse.down(Offset(scrollbarRect.right - 4, scrollbarRect.top + 12));
-    await mouse.moveTo(
-      Offset(scrollbarRect.right - 4, scrollbarRect.top + 220),
-    );
+    await mouse.down(rect.topCenter + const Offset(0, 4));
+    await mouse.moveTo(rect.center);
     await mouse.up();
     await tester.pumpAndSettle();
 
-    expect(controller.offset, greaterThan(beforeOffset));
+    expect(find.byKey(const ValueKey('reading-paragraph-50')), findsOneWidget);
     expect(find.byKey(const ValueKey('reading-paragraph-0')), findsNothing);
   });
 
@@ -949,12 +944,9 @@ void main() {
     await reading.openArticle(article.id);
     await _pumpReader(tester, reading, article);
 
-    final scrollbarFinder = find.byType(Scrollbar);
-    final scrollbar = tester.widget<Scrollbar>(scrollbarFinder);
-    scrollbar.controller!.jumpTo(1200);
+    await tester.tap(find.byKey(const ValueKey('reading-paragraph-locator')));
     await tester.pump();
     await tester.pump(const Duration(milliseconds: 16));
-    expect(scrollbar.controller!.offset, greaterThan(0));
 
     await tester.pumpWidget(const SizedBox.shrink());
     await tester.pumpAndSettle();

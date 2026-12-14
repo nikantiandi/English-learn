@@ -117,7 +117,8 @@ class ReaderWorkspace extends StatelessWidget {
   Widget build(BuildContext context) {
     return LayoutBuilder(
       builder: (context, constraints) {
-        final reader = Stack(
+        final showLocator = paragraphs.length > 1;
+        final readerStack = Stack(
           children: [
             Positioned.fill(
               child: NotificationListener<ScrollNotification>(
@@ -333,7 +334,7 @@ class ReaderWorkspace extends StatelessWidget {
                 ),
               ),
             ),
-            if (paragraphs.length > 1)
+            if (showLocator)
               Positioned(
                 top: 76,
                 bottom: 76,
@@ -388,6 +389,13 @@ class ReaderWorkspace extends StatelessWidget {
               ),
           ],
         );
+        final reader = showLocator
+            ? ScrollConfiguration(
+                behavior: ScrollConfiguration.of(context)
+                    .copyWith(scrollbars: false),
+                child: readerStack,
+              )
+            : readerStack;
         final panelWidth = toolsPanelWidth.clamp(300.0, 560.0).toDouble();
         if (constraints.maxWidth < 1080) {
           return Stack(

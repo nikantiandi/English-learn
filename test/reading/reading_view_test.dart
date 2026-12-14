@@ -233,6 +233,53 @@ Future<void> _pumpUntilFound(WidgetTester tester, Finder finder) async {
 }
 
 void main() {
+  testWidgets('段落笔记可取消删除，确认删除后可重新添加且保留收藏', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Paragraph notes',
+      content: 'This paragraph has a bookmark and a note.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+
+    Future<void> tap(Finder target) async {
+      await tester.tap(target);
+      await tester.pumpAndSettle();
+    }
+
+    await tap(find.byTooltip('收藏段落'));
+    await tap(find.byTooltip('添加笔记'));
+    expect(find.text('删除笔记'), findsNothing);
+    await tester.enterText(find.byType(TextField), '原笔记');
+    await tap(find.text('保存'));
+    await tap(find.byTooltip('编辑笔记'));
+    await tester.enterText(find.byType(TextField), '   ');
+    await tap(find.text('保存'));
+    expect(find.text('删除段落笔记？'), findsOneWidget);
+    await tap(find.text('取消').last);
+    await tester.enterText(find.byType(TextField), '未保存的修改');
+    await tap(find.text('删除笔记'));
+    await tap(find.text('取消').last);
+    expect(find.text('未保存的修改'), findsOneWidget);
+    await tap(find.text('取消'));
+    await tap(find.byTooltip('编辑笔记'));
+    expect(
+      tester.widget<TextField>(find.byType(TextField)).controller!.text,
+      '原笔记',
+    );
+    await tap(find.text('删除笔记'));
+    await tap(find.text('确认删除'));
+    expect(find.byTooltip('添加笔记'), findsOneWidget);
+    expect(
+      reading.activeAnnotations.single.kind,
+      ReadingAnnotationKind.bookmark,
+    );
+    await tap(find.byTooltip('添加笔记'));
+    await tester.enterText(find.byType(TextField), '新笔记');
+    await tap(find.text('保存'));
+    expect(reading.activeAnnotations.map((item) => item.note), contains('新笔记'));
+  });
+
   testWidgets('段落按钮固定在侧边空白且悬停不改变正文宽度', (tester) async {
     final reading = await _createReading();
     final article = await reading.importText(

@@ -13,13 +13,17 @@ class ReaderToolsPanelController extends ChangeNotifier {
   double? _dragWidth;
   double _startWidth = 380;
   double _startX = 0;
-  int _focusedParagraphIndex = 0;
+  int _visibleParagraphIndex = 0;
+  List<int> _selectedParagraphs = const [];
   int _tabIndex = 0;
 
   bool get showTools => _showTools;
   double? get dragWidth => _dragWidth;
   double get panelWidth => _dragWidth ?? _width;
-  int get focusedParagraphIndex => _focusedParagraphIndex;
+  List<int> get selectedParagraphs => _selectedParagraphs;
+  int get focusedParagraphIndex => _selectedParagraphs.isEmpty
+      ? _visibleParagraphIndex
+      : _selectedParagraphs.first;
   int get tabIndex => _tabIndex;
 
   void toggle() {
@@ -28,9 +32,17 @@ class ReaderToolsPanelController extends ChangeNotifier {
   }
 
   void open(int paragraphIndex) {
-    _focusedParagraphIndex = paragraphIndex;
+    _selectedParagraphs = [
+      paragraphIndex,
+      ..._selectedParagraphs.where((i) => i != paragraphIndex),
+    ];
     _tabIndex = 0;
     _showTools = true;
+    notifyListeners();
+  }
+
+  void removeParagraph(int index) {
+    _selectedParagraphs = _selectedParagraphs.where((i) => i != index).toList();
     notifyListeners();
   }
 
@@ -46,14 +58,15 @@ class ReaderToolsPanelController extends ChangeNotifier {
   }
 
   void resetFocus() {
-    _focusedParagraphIndex = 0;
+    _visibleParagraphIndex = 0;
+    _selectedParagraphs = const [];
     notifyListeners();
   }
 
   void updateFocusedParagraph(int index, {required bool notify}) {
-    if (_focusedParagraphIndex == index) return;
-    _focusedParagraphIndex = index;
-    if (notify) notifyListeners();
+    if (_visibleParagraphIndex == index) return;
+    _visibleParagraphIndex = index;
+    if (notify && _selectedParagraphs.isEmpty) notifyListeners();
   }
 
   void onResizeStart(DragStartDetails details) {

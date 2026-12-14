@@ -1176,6 +1176,33 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
+  testWidgets('精读分析保留手动添加的多个段落并按段收藏', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      title: 'Multiple paragraphs',
+      content: 'The first sentence.\n\nThe second sentence.',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(tester, reading, article);
+    final tools = find.byTooltip('段落翻译与逐句工具');
+    for (final index in [0, 1, 1]) {
+      await tester.tap(tools.at(index));
+      await tester.pumpAndSettle();
+    }
+    final first = find.text('第 1 段 · 逐句精读');
+    final second = find.text('第 2 段 · 逐句精读');
+    expect(second, findsOneWidget);
+    expect(first, findsOneWidget);
+    expect(tester.getTopLeft(second).dy, lessThan(tester.getTopLeft(first).dy));
+    await tester.tap(find.text('收藏句子').last);
+    await tester.pumpAndSettle();
+    expect(reading.activeAnnotations.single.paragraphIndex, 0);
+    await tester.tap(find.byTooltip('移出精读').first);
+    await tester.pumpAndSettle();
+    expect(second, findsNothing);
+    expect(first, findsOneWidget);
+  });
+
   testWidgets('精读栏取消收藏只移除本段句子', (tester) async {
     final reading = await _createReading();
     const text = 'A reader opened the window.';

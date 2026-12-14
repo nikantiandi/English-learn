@@ -160,7 +160,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     _overlayCoordinator.updateParagraphs(_paragraphs);
     _navigation.updateParagraphs(_paragraphs);
     _autoTranslationAttempted.clear();
-    _toolsPanelController.resetFocus();
+    if (articleChanged || contentChanged) _toolsPanelController.resetFocus();
     _lastTtsParagraphIndex = null;
     unawaited(_ttsController.updateParagraphs(_paragraphs));
     _activityTracker.updateParagraphs(_paragraphs, _controller.activeProgress);
@@ -477,6 +477,8 @@ class _ReadingScreenState extends State<ReadingScreen>
     final toolsPanel = ReadingToolsPanel(
       article: widget.article,
       paragraphs: _paragraphs,
+      selectedParagraphs: _toolsPanelController.selectedParagraphs,
+      onRemoveParagraph: _toolsPanelController.removeParagraph,
       focusedParagraphIndex: _toolsPanelController.focusedParagraphIndex,
       tabIndex: _toolsPanelController.tabIndex,
       colors: colors,

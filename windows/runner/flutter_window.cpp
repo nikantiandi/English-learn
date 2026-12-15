@@ -61,6 +61,8 @@ bool FlutterWindow::OnCreate() {
   RegisterPlugins(flutter_controller_->engine());
   pronouncer_ = std::make_unique<SapiPronouncer>(
       flutter_controller_->engine()->messenger());
+  overlay_detector_ = std::make_unique<OverlayDetector>(
+      flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   ::SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
                       BlockAccessibilityProbe, 1, 0);
@@ -78,6 +80,7 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  overlay_detector_.reset();
   pronouncer_.reset();
   if (flutter_controller_) {
     flutter_controller_ = nullptr;

@@ -5,6 +5,10 @@
 #include "flutter_window.h"
 #include "utils.h"
 
+// 声明不接受 RTSS（RivaTuner Statistics Server）等游戏覆层挂钩，
+// 避免按需渲染的桌面窗口被误判为游戏并触发 OSD 卡顿。
+extern "C" __declspec(dllexport) DWORD RTSSHooksCompatibility = 0x00000000;
+
 namespace {
 
 constexpr wchar_t kSingleInstanceMutexName[] =
@@ -87,7 +91,17 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
   // plugins.
   ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
 
+  // 屏蔽全局 Vulkan 隐式层（游戏加加、录屏/FPS 覆层常通过注册表隐式层自动注入），
+  // 避免其介入 Impeller 渲染管线导致掉帧卡顿；外部显式设置该变量时保留外部值。
+  if (::GetEnvironmentVariableW(L"VK_LOADER_LAYERS_DISABLE", nullptr, 0) == 0) {
+    ::SetEnvironmentVariableW(L"VK_LOADER_LAYERS_DISABLE", L"~implicit~");
+  }
+
   flutter::DartProject project(L"data");
+
+  // 桌面阅读/精听软件无需独显，优先选择低功耗核显以省电并降低被游戏加速工具误判的概率；
+  // 无核显（如单独显台式机）时引擎会自动回退到独显。
+  project.set_gpu_preference(flutter::GpuPreference::LowPowerPreference);
 
   // Diagnostic escape hatch for comparing renderer resize behavior on this
   // machine. Normal launches keep the engine default (Impeller).

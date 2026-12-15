@@ -7,6 +7,7 @@
 #include <functional>
 #include <memory>
 
+#include "overlay_detector.h"
 #include "sapi_pronouncer.h"
 #include "win32_window.h"
 
@@ -34,6 +35,9 @@ class FlutterWindow : public Win32Window {
 
   // Native Windows SAPI5 pronunciation channel for vocabulary playback.
   std::unique_ptr<SapiPronouncer> pronouncer_;
+
+  // Read-only runtime detector for injected game overlay DLLs (GamePP, RTSS...).
+  std::unique_ptr<OverlayDetector> overlay_detector_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

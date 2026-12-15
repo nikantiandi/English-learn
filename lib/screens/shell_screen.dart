@@ -8,10 +8,12 @@ import 'package:window_manager/window_manager.dart';
 import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
+import '../services/overlay_guard_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/lazy_page_stack.dart';
 import '../widgets/app_caption.dart';
+import '../widgets/overlay_warning_banner.dart';
 import '../widgets/sidebar.dart';
 import '../practice/presentation/practice_view.dart';
 import '../reading/presentation/reading_view.dart';
@@ -26,10 +28,16 @@ class ShellScreen extends StatefulWidget {
     super.key,
     this.customChrome = false,
     this.allowGlobalShortcuts = true,
+    this.overlayGuardService,
+    this.overlayCheckInitialDelay = const Duration(milliseconds: 1500),
+    this.overlayCheckFollowUpDelay = const Duration(seconds: 5),
   });
 
   final bool customChrome;
   final bool allowGlobalShortcuts;
+  final OverlayGuardService? overlayGuardService;
+  final Duration overlayCheckInitialDelay;
+  final Duration overlayCheckFollowUpDelay;
 
   @override
   State<ShellScreen> createState() => _ShellScreenState();
@@ -39,6 +47,10 @@ class _ShellScreenState extends State<ShellScreen> {
   Window? _window;
   ListenerId? _focusListener;
   AppState? _app;
+  late final OverlayGuardService _overlayGuardService;
+  List<DetectedGameOverlay> _detectedOverlays = const <DetectedGameOverlay>[];
+  bool _overlayWarningDismissed = false;
+  Timer? _overlayCheckTimer;
   bool _settingsDialogVisible = false;
   bool _closingSettingsDialog = false;
   NavigatorState? _settingsNavigator;
@@ -47,6 +59,11 @@ class _ShellScreenState extends State<ShellScreen> {
   @override
   void initState() {
     super.initState();
+    _overlayGuardService = widget.overlayGuardService ?? OverlayGuardService();
+    _scheduleOverlayCheck(
+      delay: widget.overlayCheckInitialDelay,
+      allowFollowUp: true,
+    );
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
     if (!widget.customChrome) return;
     try {
@@ -154,8 +171,38 @@ class _ShellScreenState extends State<ShellScreen> {
     });
   }
 
+  void _scheduleOverlayCheck({
+    required Duration delay,
+    required bool allowFollowUp,
+  }) {
+    if (!_overlayGuardService.enabled || _overlayWarningDismissed) {
+      return;
+    }
+    _overlayCheckTimer?.cancel();
+    _overlayCheckTimer = Timer(delay, () {
+      unawaited(_runOverlayCheck(allowFollowUp: allowFollowUp));
+    });
+  }
+
+  Future<void> _runOverlayCheck({required bool allowFollowUp}) async {
+    if (!mounted || _overlayWarningDismissed) return;
+    final detected = await _overlayGuardService.detectInjectedOverlays();
+    if (!mounted || _overlayWarningDismissed) return;
+    if (detected.isNotEmpty) {
+      setState(() => _detectedOverlays = detected);
+      return;
+    }
+    if (allowFollowUp) {
+      _scheduleOverlayCheck(
+        delay: widget.overlayCheckFollowUpDelay,
+        allowFollowUp: false,
+      );
+    }
+  }
+
   @override
   void dispose() {
+    _overlayCheckTimer?.cancel();
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _app?.removeListener(_handleAppChanged);
     final window = _window;
@@ -202,7 +249,22 @@ class _ShellScreenState extends State<ShellScreen> {
                             ],
                           ),
                           clipBehavior: Clip.antiAlias,
-                          child: const _ShellContent(),
+                          child: Column(
+                            children: [
+                              if (_detectedOverlays.isNotEmpty &&
+                                  !_overlayWarningDismissed)
+                                OverlayWarningBanner(
+                                  overlays: _detectedOverlays,
+                                  onDismiss: () {
+                                    _overlayCheckTimer?.cancel();
+                                    setState(() {
+                                      _overlayWarningDismissed = true;
+                                    });
+                                  },
+                                ),
+                              const Expanded(child: _ShellContent()),
+                            ],
+                          ),
                         ),
                       ),
                     ),

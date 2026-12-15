@@ -7,7 +7,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from types import SimpleNamespace
+from types import ModuleType, SimpleNamespace
 from unittest import mock
 
 import numpy as np
@@ -29,6 +29,26 @@ def _ffmpeg_gen(args: list[str]) -> None:
         timeout=30,
     )
     assert res.returncode == 0, f"ffmpeg failed: {res.stderr}"
+
+
+def _fake_faster_whisper_vad(fake_timestamps: list[dict]):
+    """在未安装 faster-whisper 的精简 CI 环境中注入伪造的 faster_whisper.vad 模块。"""
+    fake_get_ts = mock.Mock(return_value=fake_timestamps)
+    fake_vad_mod = ModuleType("faster_whisper.vad")
+    fake_vad_mod.VadOptions = lambda **kwargs: SimpleNamespace(**kwargs)
+    fake_vad_mod.get_speech_timestamps = fake_get_ts
+    fake_pkg = ModuleType("faster_whisper")
+    fake_pkg.vad = fake_vad_mod
+    return (
+        mock.patch.dict(
+            sys.modules,
+            {
+                "faster_whisper": fake_pkg,
+                "faster_whisper.vad": fake_vad_mod,
+            },
+        ),
+        fake_get_ts,
+    )
 
 
 class TestAudioExtractionAndAlign(unittest.TestCase):
@@ -208,10 +228,12 @@ class TestTranscribeOptimization(unittest.TestCase):
             # 2.5s 间隔（广告/音乐转场），不应与前段合并
             {"start": int(5.7 * sr), "end": int(39.0 * sr)},
         ]
-        with mock.patch("faster_whisper.vad.get_speech_timestamps", return_value=fake_vad):
+        patch_vad, mock_get_ts = _fake_faster_whisper_vad(fake_vad)
+        with patch_vad:
             clips = transcribe._plan_transcription_clips(
                 pcm, rms, 0.01, 0.002, 0.01, max_chunk=27.5, max_merge_gap=0.90
             )
+        mock_get_ts.assert_called_once()
 
         # 第一段保持独立 [0, 3.2]
         self.assertEqual(clips[0]["start"], 0.0)
@@ -234,10 +256,12 @@ class TestTranscribeOptimization(unittest.TestCase):
             {"start": 10.5, "end": 14.0, "text": "Outro."},
         ]
         fake_sub_vad = [{"start": int(0.8 * sr), "end": int(4.5 * sr)}]
-        with mock.patch("faster_whisper.vad.get_speech_timestamps", return_value=fake_sub_vad):
+        patch_vad, mock_get_ts = _fake_faster_whisper_vad(fake_sub_vad)
+        with patch_vad:
             gaps = transcribe._find_uncovered_speech_gaps(
                 segs, pcm, 15.0, rms, 0.01, 0.002, 0.01
             )
+        mock_get_ts.assert_called_once()
         self.assertEqual(len(gaps), 1)
         self.assertGreaterEqual(gaps[0]["start"], 3.0)
         self.assertLessEqual(gaps[0]["end"], 10.5)

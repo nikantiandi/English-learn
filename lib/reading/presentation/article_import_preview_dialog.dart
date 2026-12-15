@@ -70,7 +70,7 @@ class _ArticleImportPreviewDialogState
   bool _editing = false;
   bool _busy = false;
   String? _notice;
-  late final ImportPlan _plan;
+  ImportPlan? _plan;
 
   _Draft get _current => _useAi ? _organized! : _original;
   String get _content => _editing ? _body.text : _current.content;
@@ -83,9 +83,10 @@ class _ArticleImportPreviewDialogState
     _inputWords = widget.preview.wordCount;
     final reading = widget.reading;
     if (reading == null) return;
-    _plan = planImport(widget.preview, reading.settings);
-    if (_plan != ImportPlan.overLimit &&
-        (widget.manual || _plan == ImportPlan.automatic)) {
+    final plan = planImport(widget.preview, reading.settings);
+    _plan = plan;
+    if (plan != ImportPlan.overLimit &&
+        (widget.manual || plan == ImportPlan.automatic)) {
       unawaited(_organize(manual: widget.manual));
     }
   }
@@ -97,11 +98,207 @@ class _ArticleImportPreviewDialogState
     super.dispose();
   }
 
-  Future<void> _organize({required bool manual}) async {
+  Future<void> _confirmAndOrganize() async {
     if (_busy) return;
-    setState(() => _busy = true);
+    final text = _content;
+    final trimmed = text.trim();
+    final wordCount = countEnglishWords(text);
+    final charCount = text.length;
+    final isEmpty = trimmed.isEmpty;
+    final isOverLimit = wordCount > 3000 || charCount > 20000;
+    final isLong = !isOverLimit && (wordCount > 1500 || charCount > 10000);
+    final hasReading = widget.reading != null;
+    final canOrganize = !isEmpty && !isOverLimit && hasReading;
+    final excludedCount = _editing ? 0 : _current.removed.length;
+    final willRefresh = _notice != null || _organized != null;
+
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.panel,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(16),
+          side: BorderSide(color: AppColors.border),
+        ),
+        title: Row(
+          children: [
+            Icon(
+              Icons.auto_awesome_outlined,
+              size: 18,
+              color: AppColors.greenDeep,
+            ),
+            const SizedBox(width: 8),
+            const Text('用 AI 整理该文章'),
+          ],
+        ),
+        content: SizedBox(
+          width: 480,
+          child: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Text(
+                  '确认后，将把当前勾选的正文发送给已配置的 AI 模型整理。AI 将会：',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.55,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                const _AiActionItem(
+                  title: '衔接碎片与修复排版',
+                  detail:
+                      '按事件脉络合并快讯、采访、视频转录或分散图注，修复断句与标点，整理为适合精读的自然段落。',
+                ),
+                const SizedBox(height: 8),
+                const _AiActionItem(
+                  title: '清理无关噪音',
+                  detail: '删除广告、页面导航与完全重复的噪音内容，仅补充必要的指代和过渡衔接。',
+                ),
+                const SizedBox(height: 8),
+                const _AiActionItem(
+                  title: '保留原文词汇、难度与事实',
+                  detail:
+                      '尽量逐句保留原词、句式、数字、时间、观点与引语；不会概括缩写、降低难度、编造内容或翻译成中文。',
+                ),
+                const SizedBox(height: 8),
+                const _AiActionItem(
+                  title: '自动校验，可随时切回原文',
+                  detail:
+                      '若原文已连贯完整会保留不变；若整理结果与原文差异过大（或改动数字）会自动拦截。整理后可在「原始文稿」与「AI 整理稿」之间随时切换。',
+                ),
+                const SizedBox(height: 12),
+                Container(
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: AppColors.panelTint,
+                    borderRadius: BorderRadius.circular(9),
+                    border: Border.all(color: AppColors.cardBorder),
+                  ),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '当前将发送约 $wordCount 词（$charCount 字符）给 AI，会消耗模型 API 额度。',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          height: 1.5,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                      if (excludedCount > 0)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '已排除 $excludedCount 个未勾选段落，不会发送给 AI。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                      if (_editing)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '确认后将先保存当前正文编辑内容，再发送给 AI 整理。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                      if (isLong)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '当前文章较长，整理会消耗较多额度且耗时略长。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                      if (willRefresh && canOrganize)
+                        Padding(
+                          padding: const EdgeInsets.only(top: 4),
+                          child: Text(
+                            '本次将重新请求 AI 整理，不复用上次缓存结果。',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.5,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+                if (!canOrganize) ...[
+                  const SizedBox(height: 10),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: AppColors.highlight,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: AppColors.highlightBorder),
+                    ),
+                    child: Text(
+                      isEmpty
+                          ? '当前正文为空，请至少保留一个正文段落后再整理。'
+                          : isOverLimit
+                          ? '当前正文超过 3,000 词或 20,000 字符上限，请先取消勾选无关段落或拆分后再整理。'
+                          : '当前未连接 AI 服务，暂无法发起整理。',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        height: 1.5,
+                        color: AppColors.danger,
+                      ),
+                    ),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            key: const ValueKey('reading-import-ai-organize-confirm'),
+            onPressed: canOrganize
+                ? () => Navigator.of(dialogContext).pop(true)
+                : null,
+            child: const Text('开始 AI 整理'),
+          ),
+        ],
+      ),
+    );
+    if (confirmed != true || !mounted) return;
+    if (_editing) {
+      setState(_toggleEditor);
+    }
+    await _organize(manual: true, forceRefresh: willRefresh);
+  }
+
+  Future<void> _organize({
+    required bool manual,
+    bool forceRefresh = false,
+  }) async {
+    final reading = widget.reading;
+    if (_busy || reading == null) return;
+    setState(() {
+      _busy = true;
+      _notice = null;
+    });
     try {
-      final reading = widget.reading!;
       var input = widget.preview;
       // 手动请求仅包含当前勾选且编辑后的正文，不重新发送被删掉的段落。
       if (manual && _content != input.content) {
@@ -117,13 +314,18 @@ class _ArticleImportPreviewDialogState
         }
       }
       _inputWords = input.wordCount;
-      final result = await reading.organizeImport(input, manual: manual);
+      final result = await reading.organizeImport(
+        input,
+        manual: manual,
+        forceRefresh: forceRefresh,
+      );
       if (!mounted) return;
       if (result == input.content) {
         _notice = '无需整理，已保留原文。';
       } else {
         _organized = _Draft(result);
         _useAi = true;
+        _notice = null;
       }
     } on FormatException {
       _notice = '整理稿与原文差异过大，已保留原文。';
@@ -146,59 +348,110 @@ class _ArticleImportPreviewDialogState
   }
 
   Widget _organizationControls() {
+    final organizeButton = OutlinedButton.icon(
+      key: const ValueKey('reading-import-ai-organize'),
+      onPressed: _busy ? null : _confirmAndOrganize,
+      icon: _busy
+          ? SizedBox(
+              width: 13,
+              height: 13,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.8,
+                color: AppColors.greenDeep,
+              ),
+            )
+          : const Icon(Icons.auto_awesome_outlined, size: 15),
+      label: Text(_busy ? 'AI 正在整理…' : '用 AI 整理该文章'),
+      style: OutlinedButton.styleFrom(
+        foregroundColor: AppColors.greenDeep,
+        side: BorderSide(color: AppColors.greenBorder),
+        backgroundColor: AppColors.greenSoft,
+        minimumSize: const Size(0, 32),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
+        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      ),
+    );
+
     if (_busy) {
-      return const Column(
+      return Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Text('AI 正在整理原稿…', style: TextStyle(fontSize: 12)),
-          SizedBox(height: 6),
-          LinearProgressIndicator(),
-        ],
-      );
-    }
-    if (_organized != null) {
-      return Wrap(
-        spacing: 8,
-        crossAxisAlignment: WrapCrossAlignment.center,
-        children: [
-          for (final ai in [false, true])
-            ChoiceChip(
-              label: Text(ai ? 'AI 整理稿' : '原始文稿'),
-              selected: _useAi == ai,
-              onSelected: (_) => setState(() {
-                if (_editing) _toggleEditor();
-                _useAi = ai;
-              }),
-            ),
-          Text(
-            '原稿 $_inputWords 词 → 整理后 ${countEnglishWords(_useAi ? _content : _organized!.content)} 词',
-            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              organizeButton,
+              Text(
+                'AI 正在整理原稿…',
+                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              ),
+            ],
           ),
+          const SizedBox(height: 6),
+          const LinearProgressIndicator(),
         ],
       );
     }
+
+    if (_organized != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            children: [
+              organizeButton,
+              for (final ai in [false, true])
+                ChoiceChip(
+                  label: Text(ai ? 'AI 整理稿' : '原始文稿'),
+                  selected: _useAi == ai,
+                  onSelected: (_) => setState(() {
+                    if (_editing) _toggleEditor();
+                    _useAi = ai;
+                  }),
+                ),
+              Text(
+                '原稿 $_inputWords 词 → 整理后 ${countEnglishWords(_useAi ? _content : _organized!.content)} 词',
+                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              ),
+            ],
+          ),
+          if (_notice != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              _notice!,
+              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            ),
+          ],
+        ],
+      );
+    }
+
     final message =
         _notice ??
         switch (_plan) {
           ImportPlan.long => '长文未自动发送，手动整理会消耗较多额度。',
-          ImportPlan.overLimit => '超过 3,000 词或 20,000 字符，请拆分后再整理。',
+          ImportPlan.overLimit => '超过 3,000 词或 20,000 字符，请拆分或取消勾选部分段落后再整理。',
           ImportPlan.intact => '本地判断结构完整，未调用 AI。',
           ImportPlan.manual => '仅手动整理时将勾选的正文发送给 AI。',
           ImportPlan.disabled => '网页自动整理已关闭。',
           ImportPlan.duplicate => '已跳过重复文章的自动整理。',
-          ImportPlan.automatic => '',
+          ImportPlan.automatic || null => '',
         };
     return Wrap(
       spacing: 10,
+      runSpacing: 8,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        Text(message, style: TextStyle(fontSize: 12, color: AppColors.inkSoft)),
-        if (_notice == null && _plan != ImportPlan.overLimit)
-          TextButton(
-            onPressed: _editing || _content.trim().isEmpty
-                ? null
-                : () => _organize(manual: true),
-            child: const Text('用 AI 整理原稿'),
+        organizeButton,
+        if (message.isNotEmpty)
+          Text(
+            message,
+            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
           ),
       ],
     );
@@ -254,9 +507,10 @@ class _ArticleImportPreviewDialogState
                   _MetaPill(text: '$wordCount 词'),
                   _MetaPill(text: difficulty.label),
                   _MetaPill(text: difficulty.examLabel),
-                  if (preview.siteName != null)
-                    _MetaPill(text: preview.siteName!),
-                  if (preview.author != null) _MetaPill(text: preview.author!),
+                  if (preview.siteName?.trim().isNotEmpty == true)
+                    _MetaPill(text: preview.siteName!.trim()),
+                  if (preview.author?.trim().isNotEmpty == true)
+                    _MetaPill(text: preview.author!.trim()),
                   if (preview.publishedAt != null)
                     _MetaPill(
                       text:
@@ -329,10 +583,8 @@ class _ArticleImportPreviewDialogState
                   ),
                 ),
               ],
-              if (widget.reading != null) ...[
-                const SizedBox(height: 10),
-                _organizationControls(),
-              ],
+              const SizedBox(height: 10),
+              _organizationControls(),
               const SizedBox(height: 8),
               Row(
                 children: [
@@ -464,6 +716,55 @@ class _ArticleImportPreviewDialogState
                 : () => _pop(ArticleImportAction.import),
             child: const Text('导入并阅读'),
           ),
+      ],
+    );
+  }
+}
+
+class _AiActionItem extends StatelessWidget {
+  const _AiActionItem({required this.title, required this.detail});
+
+  final String title;
+  final String detail;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(top: 5),
+          child: Container(
+            width: 5,
+            height: 5,
+            decoration: BoxDecoration(
+              color: AppColors.greenDeep,
+              shape: BoxShape.circle,
+            ),
+          ),
+        ),
+        const SizedBox(width: 8),
+        Expanded(
+          child: Text.rich(
+            TextSpan(
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.55,
+                color: AppColors.inkSoft,
+              ),
+              children: [
+                TextSpan(
+                  text: '$title：',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                TextSpan(text: detail),
+              ],
+            ),
+          ),
+        ),
       ],
     );
   }

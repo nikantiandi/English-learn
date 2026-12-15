@@ -725,13 +725,17 @@ class ReadingController extends ChangeNotifier {
   Future<String> organizeImport(
     ArticleImportPreview preview, {
     bool manual = false,
+    bool forceRefresh = false,
   }) async {
     final plan = planImport(preview, settings);
     if (plan == ImportPlan.overLimit ||
         (!manual && plan != ImportPlan.automatic)) {
       return preview.content;
     }
-    return _aiCoordinator.organizeArticle(preview.content);
+    return _aiCoordinator.organizeArticle(
+      preview.content,
+      forceRefresh: forceRefresh,
+    );
   }
 
   Future<ReadingArticle> importPreview(

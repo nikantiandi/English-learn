@@ -42,20 +42,29 @@ class ReadingAiCoordinator {
 
   final _draftsInFlight = <String, Future<String>>{};
 
-  Future<String> organizeArticle(String text) {
+  Future<String> organizeArticle(String text, {bool forceRefresh = false}) {
     final key = sha256.convert(utf8.encode(text)).toString();
+    final flightKey = forceRefresh ? '$key:refresh' : key;
     return _draftsInFlight.putIfAbsent(
-      key,
-      () => _loadOrOrganize(key, text).whenComplete(() {
-        _draftsInFlight.remove(key);
-      }),
+      flightKey,
+      () => _loadOrOrganize(key, text, forceRefresh: forceRefresh).whenComplete(
+        () {
+          _draftsInFlight.remove(flightKey);
+        },
+      ),
     );
   }
 
-  Future<String> _loadOrOrganize(String key, String text) async {
+  Future<String> _loadOrOrganize(
+    String key,
+    String text, {
+    bool forceRefresh = false,
+  }) async {
     const kind = 'organize-v1';
-    final cached = await _repository.getCachedAi(kind, key);
-    if (cached != null) return cached == 'UNCHANGED' ? text : cached;
+    if (!forceRefresh) {
+      final cached = await _repository.getCachedAi(kind, key);
+      if (cached != null) return cached == 'UNCHANGED' ? text : cached;
+    }
     final service = _service;
     if (_disposed || service == null) throw StateError('AI 服务不可用');
     final draft = normalizeReadingText(await service.organizeArticle(text));

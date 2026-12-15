@@ -684,7 +684,14 @@ void main() {
     expect(ai.organizeCalls, 0);
     await tester.tap(find.byKey(const ValueKey('reading-import-paragraph-1')));
     await tester.pump();
-    await tester.tap(find.text('用 AI 整理原稿'));
+    await tester.tap(find.byKey(const ValueKey('reading-import-ai-organize')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('AI 将会'), findsOneWidget);
+    expect(find.textContaining('已排除 1 个未勾选段落'), findsOneWidget);
+    expect(ai.organizeCalls, 0);
+    await tester.tap(
+      find.byKey(const ValueKey('reading-import-ai-organize-confirm')),
+    );
     await tester.pumpAndSettle();
     expect(ai.organizeInput, '10:32 GMT The park opened.\n\nThe council spoke.');
     await tester.tap(find.text('导入并阅读'));

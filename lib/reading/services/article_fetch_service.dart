@@ -20,6 +20,25 @@ class ArticleFetchException implements Exception {
   String toString() => message;
 }
 
+/// 把非 200 的 HTTP 状态码转成面向用户、可操作的错误说明。
+///
+/// 403 / 429 在新闻站点上通常来自 WAF 反爬虫风控，提示中需给出可执行的排查动作，
+/// 而不是只暴露裸状态码。
+ArticleFetchException describeHttpStatusFailure(int statusCode) {
+  return switch (statusCode) {
+    401 || 402 => ArticleFetchException('该文章需要登录或订阅后才能访问（HTTP $statusCode）'),
+    403 => const ArticleFetchException(
+      '网站拒绝了本次访问（HTTP 403），可能触发了反爬虫风控。'
+      '可切换网络或代理节点后重试，或用浏览器打开原文复制正文后粘贴导入',
+    ),
+    404 || 410 => ArticleFetchException('文章不存在或已被删除（HTTP $statusCode）'),
+    429 => const ArticleFetchException('请求过于频繁（HTTP 429），请稍后再试'),
+    451 => const ArticleFetchException('该内容在当前网络所在地区不可用（HTTP 451）'),
+    >= 500 && <= 599 => ArticleFetchException('网站服务暂时不可用（HTTP $statusCode），请稍后重试'),
+    _ => ArticleFetchException('网站返回状态码 $statusCode'),
+  };
+}
+
 class ArticleHttpResponse {
   const ArticleHttpResponse({
     required this.statusCode,
@@ -139,6 +158,75 @@ bool _isBlockedIpv4Bytes(int a, int b, int c, int d) {
   return false;
 }
 
+/// 桌面 Chrome 的 User-Agent。
+///
+/// 不再在末尾追加 `EnglishLearn/1.0` 之类的自定义产品标识：新闻站点的 WAF /
+/// 反爬虫规则会把非浏览器 UA 直接判定为脚本流量并返回 403。
+/// 主版本号需与 [buildArticleRequestHeaders] 中的 `sec-ch-ua` 保持一致。
+const articleBrowserUserAgent =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 '
+    '(KHTML, like Gecko) Chrome/159.0.0.0 Safari/537.36';
+
+const _secChUa =
+    '"Chromium";v="159", "Not_A Brand";v="24", "Google Chrome";v="159"';
+const _browserAcceptLanguage = 'en-US,en;q=0.9';
+const _browserHtmlAccept =
+    'text/html,application/xhtml+xml,application/xml;q=0.9,'
+    'image/avif,image/webp,image/apng,*/*;q=0.8,'
+    'application/signed-exchange;v=b3;q=0.7';
+const _feedAccept =
+    'application/rss+xml, application/atom+xml, application/xml;q=0.9, '
+    'text/xml;q=0.8, */*;q=0.7';
+
+/// 构造抓取文章正文或订阅源时发送的请求头。
+///
+/// - 文章正文按桌面浏览器地址栏导航的特征补齐 `Accept`、`Accept-Language`、
+///   `Sec-Fetch-*`、`sec-ch-ua` 等头；`Accept` 必须以 `text/html` 开头，不能复用
+///   订阅源优先的 `Accept`。
+/// - 订阅源请求保留 RSS / Atom 的 `Accept`，便于服务端返回 XML 而不是网页。
+/// - `Accept-Encoding` 只声明 `gzip`：Dart 的 [HttpClient] 仅自动解压 gzip，
+///   声明 br / zstd 会导致响应体无法解码。
+/// - [referer] 仅在同站重定向时传入；首次请求不带 Referer，与浏览器地址栏直接
+///   打开链接的行为一致。
+Map<String, String> buildArticleRequestHeaders({
+  required bool forFeed,
+  String? referer,
+}) {
+  final headers = <String, String>{
+    HttpHeaders.userAgentHeader: articleBrowserUserAgent,
+    HttpHeaders.acceptHeader: forFeed ? _feedAccept : _browserHtmlAccept,
+    HttpHeaders.acceptLanguageHeader: _browserAcceptLanguage,
+    HttpHeaders.acceptEncodingHeader: 'gzip',
+  };
+  if (forFeed) return headers;
+  headers.addAll({
+    'cache-control': 'max-age=0',
+    'upgrade-insecure-requests': '1',
+    'sec-fetch-dest': 'document',
+    'sec-fetch-mode': 'navigate',
+    'sec-fetch-site': 'none',
+    'sec-fetch-user': '?1',
+    'sec-ch-ua': _secChUa,
+    'sec-ch-ua-mobile': '?0',
+    'sec-ch-ua-platform': '"Windows"',
+  });
+  if (referer != null && referer.isNotEmpty) {
+    headers[HttpHeaders.refererHeader] = referer;
+  }
+  return headers;
+}
+
+/// 计算重定向后下一跳请求应携带的 Referer，近似浏览器的
+/// `strict-origin-when-cross-origin` 策略：同源保留完整地址，跨源只给 origin，
+/// HTTPS 降级到 HTTP 时不带 Referer。
+String? _refererForRedirect(Uri from, Uri to) {
+  if (from.scheme == 'https' && to.scheme == 'http') return null;
+  if (from.scheme == to.scheme && from.host == to.host) {
+    return from.removeFragment().toString();
+  }
+  return '${from.scheme}://${from.host}/';
+}
+
 class ArticleFetchService {
   // ignore: prefer_initializing_formals
   ArticleFetchService({
@@ -232,7 +320,7 @@ class ArticleFetchService {
 
   Future<FetchedArticle> fetchArticle(String rawUrl) async {
     final uri = normalizeArticleUrl(rawUrl);
-    final response = await _get(uri);
+    final response = await _get(uri, forFeed: false);
     final contentType = response.contentType.toLowerCase();
     if (contentType.contains('text/html') ||
         contentType.contains('application/xhtml+xml')) {
@@ -252,7 +340,7 @@ class ArticleFetchService {
 
   Future<FetchedFeed> fetchFeed(String rawUrl) async {
     final uri = normalizeArticleUrl(rawUrl);
-    final response = await _get(uri);
+    final response = await _get(uri, forFeed: true);
     try {
       final document = XmlDocument.parse(response.body);
       final rssItems = document.findAllElements('item');
@@ -458,13 +546,13 @@ class ArticleFetchService {
     }
   }
 
-  Future<ArticleHttpResponse> _get(Uri uri) async {
+  Future<ArticleHttpResponse> _get(Uri uri, {required bool forFeed}) async {
     try {
       final response = _httpGet != null
           ? await _httpGet(uri).timeout(timeout)
-          : await _defaultGet(uri);
+          : await _defaultGet(uri, forFeed: forFeed);
       if (response.statusCode != HttpStatus.ok) {
-        throw ArticleFetchException('网站返回状态码 ${response.statusCode}');
+        throw describeHttpStatusFailure(response.statusCode);
       }
       return response;
     } on ArticleFetchException {
@@ -476,7 +564,10 @@ class ArticleFetchService {
     }
   }
 
-  Future<ArticleHttpResponse> _defaultGet(Uri uri) async {
+  Future<ArticleHttpResponse> _defaultGet(
+    Uri uri, {
+    required bool forFeed,
+  }) async {
     final deadline = DateTime.now().add(timeout);
     Duration remaining() {
       final left = deadline.difference(DateTime.now());
@@ -506,20 +597,17 @@ class ArticleFetchService {
     }
     try {
       var current = uri;
+      String? referer;
       HttpClientResponse? response;
       for (var hop = 0; hop <= _maxRedirects; hop++) {
         await validateTargetUri(current).timeout(remaining());
         final request = await client.getUrl(current).timeout(remaining());
         request.followRedirects = false;
-        request.headers.set(
-          HttpHeaders.userAgentHeader,
-          'Mozilla/5.0 (Windows NT 10.0; Win64; x64) EnglishLearn/1.0',
+        final headers = buildArticleRequestHeaders(
+          forFeed: forFeed,
+          referer: referer,
         );
-        request.headers.set(
-          HttpHeaders.acceptHeader,
-          'application/rss+xml, application/atom+xml, application/xml, '
-          'text/xml, text/html, text/plain;q=0.9, */*;q=0.8',
-        );
+        headers.forEach(request.headers.set);
         final res = await request.close().timeout(remaining());
         final isRedirect =
             res.statusCode == HttpStatus.movedPermanently ||
@@ -536,7 +624,9 @@ class ArticleFetchService {
           if (hop == _maxRedirects) {
             throw const ArticleFetchException('网站重定向次数过多');
           }
-          current = current.resolve(location.trim());
+          final next = current.resolve(location.trim());
+          referer = _refererForRedirect(current, next);
+          current = next;
           continue;
         }
         response = res;

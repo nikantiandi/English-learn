@@ -306,6 +306,139 @@ void main() {
     );
   });
 
+  test('文章请求头按桌面浏览器特征构造，订阅源请求保留 RSS Accept', () {
+    final article = buildArticleRequestHeaders(forFeed: false);
+    expect(article['user-agent'], articleBrowserUserAgent);
+    expect(article['user-agent'], isNot(contains('EnglishLearn')));
+    expect(article['accept'], startsWith('text/html,application/xhtml+xml'));
+    expect(article['accept-language'], 'en-US,en;q=0.9');
+    expect(article['accept-encoding'], 'gzip');
+    expect(article['sec-fetch-dest'], 'document');
+    expect(article['sec-fetch-mode'], 'navigate');
+    expect(article['sec-fetch-site'], 'none');
+    expect(article['sec-fetch-user'], '?1');
+    expect(article['upgrade-insecure-requests'], '1');
+    expect(article['sec-ch-ua'], contains('"Google Chrome";v="159"'));
+    expect(article['sec-ch-ua-platform'], '"Windows"');
+    expect(article['sec-ch-ua-mobile'], '?0');
+    expect(article['referer'], isNull);
+    // UA 与 sec-ch-ua 的主版本号必须一致，否则会形成明显的伪装特征。
+    expect(articleBrowserUserAgent, contains('Chrome/159.0.0.0'));
+    expect(
+      buildArticleRequestHeaders(
+        forFeed: false,
+        referer: 'https://www.nytimes.com/',
+      )['referer'],
+      'https://www.nytimes.com/',
+    );
+
+    final feed = buildArticleRequestHeaders(forFeed: true);
+    expect(feed['user-agent'], articleBrowserUserAgent);
+    expect(feed['accept'], startsWith('application/rss+xml'));
+    expect(feed['accept-language'], 'en-US,en;q=0.9');
+    expect(feed.containsKey('sec-fetch-site'), isFalse);
+    expect(feed.containsKey('referer'), isFalse);
+  });
+
+  test('非 200 状态码给出可操作的中文错误说明', () {
+    expect(
+      describeHttpStatusFailure(403).message,
+      allOf(contains('403'), contains('反爬')),
+    );
+    expect(describeHttpStatusFailure(429).message, contains('频繁'));
+    expect(describeHttpStatusFailure(401).message, contains('登录或订阅'));
+    expect(describeHttpStatusFailure(404).message, contains('不存在'));
+    expect(describeHttpStatusFailure(451).message, contains('地区'));
+    expect(describeHttpStatusFailure(503).message, contains('暂时不可用'));
+    expect(describeHttpStatusFailure(418).message, '网站返回状态码 418');
+  });
+
+  test('默认网络层实际发送浏览器请求头，重定向后续请求携带 Referer', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final seen = <String, HttpHeaders>{};
+    server.listen((request) async {
+      seen[request.uri.path] = request.headers;
+      if (request.uri.path == '/redirect') {
+        request.response.statusCode = HttpStatus.found;
+        request.response.headers.set(HttpHeaders.locationHeader, '/article');
+        await request.response.close();
+        return;
+      }
+      if (request.uri.path == '/feed.xml') {
+        request.response.headers.contentType = ContentType(
+          'application',
+          'rss+xml',
+          charset: 'utf-8',
+        );
+        request.response.write('''<?xml version="1.0"?><rss version="2.0">
+          <channel><title>Feed</title>
+          <item><title>Item</title><link>http://example.com/a</link></item>
+          </channel></rss>''');
+        await request.response.close();
+        return;
+      }
+      request.response.headers.contentType = ContentType.html;
+      request.response.write('''<html><head><title>Header check</title></head>
+        <body><article>
+        <p>This is a sufficiently long article paragraph used to verify that the
+        fetch service sends browser-like request headers and follows the local
+        redirect without tripping the extraction threshold in the parser.</p>
+        <p>The second paragraph adds more readable content so that the imported
+        article body stays complete and the fetch completes successfully.</p>
+        </article></body></html>''');
+      await request.response.close();
+    });
+
+    final service = ArticleFetchService(
+      allowPrivateHosts: true,
+      timeout: const Duration(seconds: 5),
+    );
+    final article = await service.fetchArticle(
+      'http://127.0.0.1:${server.port}/redirect',
+    );
+    expect(article.content, contains('browser-like request headers'));
+
+    final first = seen['/redirect']!;
+    expect(first.value('user-agent'), articleBrowserUserAgent);
+    expect(first.value('accept'), startsWith('text/html'));
+    expect(first.value('accept-language'), 'en-US,en;q=0.9');
+    expect(first.value('sec-fetch-site'), 'none');
+    expect(first.value('referer'), isNull);
+
+    final second = seen['/article']!;
+    expect(second.value('referer'), 'http://127.0.0.1:${server.port}/redirect');
+    expect(second.value('accept'), startsWith('text/html'));
+
+    final feed = await service.fetchFeed(
+      'http://127.0.0.1:${server.port}/feed.xml',
+    );
+    expect(feed.items, hasLength(1));
+    final feedHeaders = seen['/feed.xml']!;
+    expect(feedHeaders.value('accept'), startsWith('application/rss+xml'));
+    expect(feedHeaders.value('user-agent'), articleBrowserUserAgent);
+  });
+
+  test('HTTP 403 抛出带排查建议的异常', () async {
+    final service = ArticleFetchService(
+      httpGet: (uri) async => const ArticleHttpResponse(
+        statusCode: 403,
+        contentType: 'text/html',
+        body: 'Access Denied',
+      ),
+    );
+    await expectLater(
+      service.fetchArticle('https://www.nytimes.com/2026/12/15/world/example.html'),
+      throwsA(
+        isA<ArticleFetchException>().having(
+          (e) => e.message,
+          'message',
+          allOf(contains('HTTP 403'), contains('反爬')),
+        ),
+      ),
+    );
+  });
+
   test('超过 3MB 的响应立即中止而不等待完整流传输', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));

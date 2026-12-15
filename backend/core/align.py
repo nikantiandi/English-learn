@@ -16,20 +16,34 @@ import re
 import numpy as np
 
 
-def envelope(audio_path, sr: int = 16000, hop: float = 0.01):
-    """返回 (每 10ms 的 RMS 序列, hop)。失败时返回 (None, hop)。"""
+def envelope_from_pcm(pcm, sr: int = 16000, hop: float = 0.01):
+    """直接从已解码的 16kHz 单声道 PCM 计算每 10ms RMS 包络，避免重复解码。"""
+    if pcm is None or len(pcm) == 0:
+        return None, hop
+    step = max(1, int(hop * sr))
+    n = len(pcm) // step
+    if n <= 0:
+        return None, hop
+    frames = np.asarray(pcm[: n * step], dtype=np.float32).reshape(n, step)
+    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    return rms, hop
+
+
+def decode_and_envelope(audio_path, sr: int = 16000, hop: float = 0.01):
+    """一次解码音频，同时返回 (pcm, rms, hop)，供转写/VAD/能量精修共用。"""
     from faster_whisper.audio import decode_audio
 
     from core.transcribe import _patch_av
 
     _patch_av()
     pcm = decode_audio(str(audio_path), sampling_rate=sr)
-    step = int(hop * sr)
-    n = len(pcm) // step
-    if n <= 0:
-        return None, hop
-    frames = pcm[: n * step].reshape(n, step).astype(np.float32)
-    rms = np.sqrt(np.mean(frames * frames, axis=1))
+    rms, hop = envelope_from_pcm(pcm, sr=sr, hop=hop)
+    return pcm, rms, hop
+
+
+def envelope(audio_path, sr: int = 16000, hop: float = 0.01):
+    """返回 (每 10ms 的 RMS 序列, hop)。失败时返回 (None, hop)。"""
+    _, rms, hop = decode_and_envelope(audio_path, sr=sr, hop=hop)
     return rms, hop
 
 
@@ -74,6 +88,24 @@ def local_thresholds(
     return loc_low, loc_high
 
 
+def _smoothed_slice(rms, i0: int, i1: int) -> np.ndarray:
+    """向量化计算 rms[i0:i1+1] 对应的 30ms（3 帧）均值平滑序列。"""
+    n = len(rms)
+    arr = np.asarray(rms, dtype=np.float32)
+    a = max(0, i0 - 1)
+    b = min(n, i1 + 2)
+    seg = arr[a:b]
+    # 使用前缀和在 O(k) 内计算任意边界长度的局部 3 帧均值
+    csum = np.empty(len(seg) + 1, dtype=np.float64)
+    csum[0] = 0.0
+    np.cumsum(seg, out=csum[1:])
+    idxs = np.arange(i0, i1 + 1)
+    left = np.maximum(0, idxs - 1) - a
+    right = np.minimum(n, idxs + 2) - a
+    counts = np.maximum(1, right - left)
+    return (csum[right] - csum[left]) / counts
+
+
 def find_valley(
     rms,
     hop: float,
@@ -90,22 +122,15 @@ def find_valley(
     if i1 <= i0:
         return round(i0 * hop, 3)
 
-    best_i = i0
-    best_score = float("inf")
-    half_span = max((hi_s - lo_s) / 2.0, 0.02)
-
-    for idx in range(i0, i1 + 1):
-        a = max(0, idx - 1)
-        b = min(len(rms), idx + 2)
-        energy = float(np.mean(rms[a:b]))
-        if target_s is not None:
-            dist = ((idx * hop) - target_s) / half_span
-            score = (energy + 1e-5) * (1.0 + 0.15 * dist * dist)
-        else:
-            score = energy
-        if score < best_score:
-            best_score = score
-            best_i = idx
+    energies = _smoothed_slice(rms, i0, i1)
+    if target_s is not None:
+        half_span = max((hi_s - lo_s) / 2.0, 0.02)
+        times = np.arange(i0, i1 + 1, dtype=np.float64) * hop
+        dist = (times - target_s) / half_span
+        scores = (energies + 1e-5) * (1.0 + 0.15 * dist * dist)
+        best_i = i0 + int(np.argmin(scores))
+    else:
+        best_i = i0 + int(np.argmin(energies))
 
     return round(best_i * hop, 3)
 
@@ -116,14 +141,7 @@ def min_boundary_rms(rms, hop: float, lo_s: float, hi_s: float) -> float:
         return 0.0
     i0 = max(0, min(len(rms) - 1, int(round(lo_s / hop))))
     i1 = max(i0, min(len(rms) - 1, int(round(hi_s / hop))))
-    best = float("inf")
-    for idx in range(i0, i1 + 1):
-        a = max(0, idx - 1)
-        b = min(len(rms), idx + 2)
-        val = float(np.mean(rms[a:b]))
-        if val < best:
-            best = val
-    return best if best < float("inf") else 0.0
+    return float(np.min(_smoothed_slice(rms, i0, i1)))
 
 
 def tighten_word_onset(

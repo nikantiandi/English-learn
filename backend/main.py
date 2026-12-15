@@ -244,13 +244,33 @@ def run_pipeline(
         title = f"{title}（{_clip_label(clip_start, clip_end)}）"
 
     log("[3/5] 语音转写（首次运行需下载模型，约 3GB）...")
-    rms = hop = thr = None
-    try:
-        rms, hop = align.envelope(audio)
-        thr = align.speech_threshold(rms)
-    except Exception as e:  # noqa: BLE001
-        log(f"  [跳过能量分析] {e}")
     transcript_path = out_dir / "transcript.json"
+    sents_path = out_dir / "sentences.json"
+    transcript_cache_ready = transcribe.can_reuse_transcript_cache(
+        transcript_path, cfg["whisper"], resume=resume
+    )
+    cached_sentences: list[dict] | None = None
+    if transcript_cache_ready and sents_path.exists():
+        try:
+            parsed_sents = json.loads(sents_path.read_text(encoding="utf-8"))
+        except Exception:  # noqa: BLE001
+            parsed_sents = None
+        if isinstance(parsed_sents, list) and parsed_sents and parsed_sents[0].get("v") == 4:
+            cached_sentences = parsed_sents
+
+    pcm = None
+    rms = hop = thr = None
+    if not (transcript_cache_ready and cached_sentences is not None):
+        try:
+            if getattr(align.envelope, "__module__", "") == "core.align":
+                pcm, rms, hop = align.decode_and_envelope(audio)
+            else:
+                rms, hop = align.envelope(audio)
+            if rms is not None:
+                thr = align.speech_threshold(rms)
+        except Exception as e:  # noqa: BLE001
+            log(f"  [跳过能量分析] {e}")
+
     transcript_mtime_before = (
         transcript_path.stat().st_mtime_ns if transcript_path.exists() else None
     )
@@ -259,9 +279,10 @@ def run_pipeline(
         cfg["whisper"],
         transcript_path,
         rms,
-        hop,
+        hop or 0.01,
         thr,
         resume=resume,
+        pcm=pcm,
     )
     transcript_mtime_after = (
         transcript_path.stat().st_mtime_ns if transcript_path.exists() else None
@@ -272,9 +293,11 @@ def run_pipeline(
     )
 
     log("[4/5] 切句 ...")
-    sents_path = out_dir / "sentences.json"
     sentences: list[dict] | None = None
-    if transcript_reused and sents_path.exists():
+    if transcript_reused and cached_sentences is not None:
+        sentences = cached_sentences
+        log(f"  [缓存] 复用 {len(sentences)} 句")
+    elif transcript_reused and sents_path.exists():
         try:
             cached = json.loads(sents_path.read_text(encoding="utf-8"))
         except Exception:  # noqa: BLE001
@@ -285,12 +308,12 @@ def run_pipeline(
 
     if sentences is None:
         sentences = segment.build_sentences(
-            tr["segments"], cfg["segment"], rms, hop, thr
+            tr["segments"], cfg["segment"], rms, hop or 0.01, thr
         )
         if rms is not None:
-            moved = align.refine_sentence_edges(sentences, rms, hop, thr)
+            moved = align.refine_sentence_edges(sentences, rms, hop or 0.01, thr)
             log(f"  句界按音频能量精修：{moved} 处")
-        segment.apply_pads(sentences, cfg["segment"], rms=rms, hop=hop)
+        segment.apply_pads(sentences, cfg["segment"], rms=rms, hop=hop or 0.01)
 
         atomic_write_json(sents_path, sentences, indent=1)
         avg = (

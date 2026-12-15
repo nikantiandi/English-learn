@@ -753,6 +753,7 @@ def build_ydl_opts(
         opts["format"] = "bestaudio[ext=m4a]/bestaudio/best"
         opts["outtmpl"] = str(out_dir / "audio.%(ext)s")
         opts["noprogress"] = True
+        opts["concurrent_fragment_downloads"] = 4
     else:
         opts["skip_download"] = True
 
@@ -1042,6 +1043,47 @@ def _probe_media_streams(path: Path) -> tuple[float, bool, bool]:
         raise RuntimeError(f"无法读取媒体文件信息（请确认文件未损坏）：{e}") from e
 
 
+def _probe_audio_codec(path: Path) -> str | None:
+    """探测媒体文件首个音轨的编码格式（如 aac / mp3 / opus），失败返回 None。"""
+    ffprobe = shutil.which("ffprobe")
+    if ffprobe:
+        try:
+            res = subprocess.run(
+                [
+                    ffprobe,
+                    "-v",
+                    "error",
+                    "-select_streams",
+                    "a:0",
+                    "-show_entries",
+                    "stream=codec_name",
+                    "-of",
+                    "default=noprint_wrappers=1:nokey=1",
+                    str(path),
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=15,
+            )
+            if res.returncode == 0 and res.stdout.strip():
+                return res.stdout.strip().splitlines()[0].strip().lower()
+        except Exception:  # noqa: BLE001
+            pass
+    try:
+        import av
+
+        with av.open(str(path)) as container:
+            if container.streams.audio:
+                codec = getattr(container.streams.audio[0].codec_context, "name", None)
+                if codec:
+                    return str(codec).strip().lower()
+    except Exception:  # noqa: BLE001
+        pass
+    return None
+
+
 def _extract_audio_with_ffmpeg(src: Path, dst: Path) -> Path:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
@@ -1049,7 +1091,45 @@ def _extract_audio_with_ffmpeg(src: Path, dst: Path) -> Path:
             "需要 ffmpeg 提取视频音轨，但本机未找到 ffmpeg。请安装 ffmpeg 并加入 PATH。"
         )
     tmp_dst = dst.with_name(f"{dst.stem}.converting{dst.suffix}")
+    codec = _probe_audio_codec(src) if dst.suffix.lower() == ".m4a" else None
     try:
+        # 若源视频音轨本身已是 AAC，直接无损流拷贝到 m4a（秒级完成且零二次压缩损耗），
+        # 失败时再平滑回退到重新编码，兼容 ADTS/畸形时间戳等容器。
+        if codec == "aac":
+            copy_cmd = [
+                ffmpeg,
+                "-y",
+                "-hide_banner",
+                "-loglevel",
+                "error",
+                "-i",
+                str(src),
+                "-vn",
+                "-map",
+                "0:a:0",
+                "-c:a",
+                "copy",
+                "-movflags",
+                "+faststart",
+                str(tmp_dst),
+            ]
+            copy_res = subprocess.run(
+                copy_cmd,
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                errors="replace",
+                timeout=300,
+            )
+            if copy_res.returncode == 0 and tmp_dst.is_file() and tmp_dst.stat().st_size > 0:
+                tmp_dst.replace(dst)
+                return dst
+            if tmp_dst.exists():
+                try:
+                    tmp_dst.unlink()
+                except OSError:
+                    pass
+
         res = subprocess.run(
             [
                 ffmpeg,
@@ -1060,6 +1140,8 @@ def _extract_audio_with_ffmpeg(src: Path, dst: Path) -> Path:
                 "-i",
                 str(src),
                 "-vn",
+                "-map",
+                "0:a:0",
                 "-c:a",
                 "aac",
                 "-b:a",

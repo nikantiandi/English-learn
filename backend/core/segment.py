@@ -21,11 +21,23 @@ from core import align as audio_align
 SPLIT_RE = re.compile(r"""(?<=[.?!])["')\]]*\s+""")
 HAS_LETTER = re.compile(r"[A-Za-z]")
 
-_ABBREVS = {
+_NON_FINAL_ABBREVS = {
     "mr.", "mrs.", "ms.", "dr.", "prof.", "sr.", "jr.", "st.",
-    "vs.", "etc.", "e.g.", "i.e.", "u.s.", "u.s.a.", "u.k.",
-    "a.m.", "p.m.", "no.", "fig.", "vol.",
+    "vs.", "e.g.", "i.e.", "no.", "fig.", "vol.", "gov.", "sen.",
+    "rep.", "gen.", "lt.", "col.", "sgt.", "capt.", "rev.", "est.",
+    "approx.", "dept.", "univ.", "mt.", "al.",
+    "jan.", "feb.", "mar.", "apr.", "jun.", "jul.",
+    "aug.", "sep.", "sept.", "oct.", "nov.", "dec.",
 }
+
+_CONTEXT_ABBREVS = {
+    "u.s.", "u.s.a.", "u.k.", "a.m.", "p.m.", "etc.", "inc.", "ltd.",
+    "corp.", "co.", "ave.", "blvd.", "rd.", "ft.", "ph.d.", "b.c.", "a.d.",
+}
+
+_ABBREVS = _NON_FINAL_ABBREVS | _CONTEXT_ABBREVS
+
+_MULTI_DOT_ACRONYM_RE = re.compile(r"^(?:[A-Za-z]\.){2,}$")
 
 _DANGLING_WORDS = {
     "a", "an", "the", "to", "of", "in", "on", "at", "for", "with", "from",
@@ -69,16 +81,39 @@ def _norm_token(word: str) -> str:
     return re.sub(r"^[^A-Za-z0-9']+|[^A-Za-z0-9']+$", "", word).lower()
 
 
-def _ends_sentence(word: str) -> bool:
+def _starts_lowercase(word: str | None) -> bool:
+    if not word:
+        return False
+    lead = word.strip().lstrip("\"'“‘([")
+    return bool(lead) and lead[0].islower()
+
+
+def _ends_sentence(word: str, next_word: str | None = None) -> bool:
     stripped = word.strip().rstrip("\"'”’)]")
     if not stripped or stripped[-1] not in ".?!":
         return False
     low = stripped.lower()
-    if low in _ABBREVS:
+    if low in _NON_FINAL_ABBREVS:
         return False
-    # 单字母缩写（如 "J."）不作为句末
-    if stripped[-1] == "." and len(stripped) == 2 and stripped[0].isalpha():
+    if low in _CONTEXT_ABBREVS:
+        # 如 "U.S.A. is ..." / "Inc. announced ..." 仍在句中；后接大写新句或句末则允许断句
+        if next_word is not None and _starts_lowercase(next_word):
+            return False
+        if next_word is None:
+            return True
+    # 省略号（如 "Well..."）后紧接小写续接词时不强行切句
+    if stripped.endswith("...") and _starts_lowercase(next_word):
         return False
+    if stripped[-1] == ".":
+        # 单字母缩写/选项标记（如 "J." / "a." / "b."）不作为句末
+        if len(stripped) == 2 and stripped[0].isalpha():
+            return False
+        # 列表编号（如 "1." / "2."）不作为句末
+        if len(stripped) >= 2 and stripped[:-1].isdigit():
+            return False
+        # 多点缩写（如 "U.S.A." / "B.B.C."）后跟小写续接词时仍在句中
+        if _MULTI_DOT_ACRONYM_RE.match(stripped) and _starts_lowercase(next_word):
+            return False
     return True
 
 
@@ -94,27 +129,63 @@ def _join_words(words: list[dict]) -> str:
     return " ".join(str(w["w"]).strip() for w in words if str(w["w"]).strip())
 
 
+_STRICT_NON_TERMINAL_WORDS = {
+    "a", "an", "the", "of", "to", "for", "with", "from", "into", "onto",
+    "and", "but", "or", "nor", "because", "although", "though", "if",
+    "unless", "while", "whereas", "my", "your", "our", "their", "his",
+    "her", "its",
+}
+
+
 def _should_merge_blocks(a: list[dict], b: list[dict]) -> bool:
     if not a or not b:
         return False
     last_w = str(a[-1]["w"]).strip()
     first_w = str(b[0]["w"]).strip()
-    if _ends_sentence(last_w):
-        return False
-
     gap = float(b[0]["s"]) - float(a[-1]["e"])
-    if gap >= 0.70:
+
+    b_lower = _starts_lowercase(first_w)
+    b_is_i = _norm_token(first_w) in {"i", "i'm", "i've", "i'll", "i'd"}
+    last_norm = _norm_token(last_w)
+
+    # 修复分片边界偶发多出的假句号：
+    # 1) 后块以小写字母无缝续接（如 "for all." + "your family..."）
+    # 2) 前块停在明显不可能收句的虚词或 "is that." 上（如 "...is that." + "Climate change..."）
+    if (
+        last_w.endswith(".")
+        and not last_w.endswith("...")
+        and last_w.lower() not in _ABBREVS
+        and gap <= 0.45
+    ):
+        prev_norm = _norm_token(str(a[-2]["w"])) if len(a) >= 2 else ""
+        spurious_dangling = (
+            last_norm in _STRICT_NON_TERMINAL_WORDS
+            or (last_norm == "that" and prev_norm in {"is", "was", "are", "were", "means", "says", "said", "think", "know"})
+        )
+        if b_lower or (spurious_dangling and gap <= 0.35):
+            a[-1]["w"] = last_w[:-1]
+            return True
+
+    if _ends_sentence(last_w, first_w):
         return False
 
-    last_norm = _norm_token(last_w)
-    a_dangling = last_norm in _DANGLING_WORDS or last_w.endswith((",", ";", ":", "—", "-"))
-    b_lead = first_w.lstrip("\"'“‘([")
-    b_lower = bool(b_lead) and b_lead[0].islower()
-    b_is_i = _norm_token(first_w) in {"i", "i'm", "i've", "i'll", "i'd"}
+    if gap >= 1.30:
+        return False
 
-    if (b_lower or a_dangling) and gap <= 0.65:
+    # 无句末标点且语音几乎无缝衔接（<=0.35s）：即便后词是大写专有名词
+    # （如 "Against All | Odds"、"BBC | Learning English"、"Vietnamese | Robusta"）也应合并
+    if gap <= 0.35:
         return True
-    if gap <= 0.22 and b_is_i:
+
+    a_clause_punct = last_w.endswith((",", ";", ":", "—", "-"))
+    a_dangling = last_norm in _DANGLING_WORDS or a_clause_punct
+
+    # 逗号/分号/破折号或悬空虚词后接小写从句（如 "after Brazil," + "but they..."），允许更长喘气停顿
+    if a_dangling and (b_lower or b_is_i) and gap <= 1.25:
+        return True
+    if a_dangling and gap <= 0.75:
+        return True
+    if b_lower and gap <= 0.85:
         return True
     return False
 
@@ -191,14 +262,46 @@ def _merge_word_blocks(
     return blocks
 
 
-def _split_block_on_punctuation(words: list[dict]) -> list[list[dict]]:
+def _split_block_on_punctuation(
+    words: list[dict],
+    rms=None,
+    hop: float = 0.01,
+    thr_low: float = 0.002,
+) -> list[list[dict]]:
     chunks: list[list[dict]] = []
     cur: list[dict] = []
-    for w in words:
+    n = len(words)
+    for idx, w in enumerate(words):
         cur.append(w)
-        if _ends_sentence(w["w"]):
+        nxt = words[idx + 1] if idx + 1 < n else None
+        nxt_text = nxt["w"] if nxt is not None else None
+        if _ends_sentence(w["w"], nxt_text):
             chunks.append(cur)
             cur = []
+            continue
+
+        # Whisper 漏标点时，利用显著真实静音停顿（>=1.25s）识别独立句子或词表项边界
+        if nxt is not None:
+            gap = float(nxt["s"]) - float(w["e"])
+            if gap >= 1.25:
+                lw_text = str(w["w"]).strip()
+                lw_norm = _norm_token(lw_text)
+                left_safe = (
+                    lw_norm not in _DANGLING_WORDS
+                    and not lw_text.endswith((",", ";", ":", "—", "-"))
+                )
+                right_starts_new = not _starts_lowercase(nxt_text) or (n - idx - 1) >= 2
+                left_enough = len(cur) >= 2 or (float(w["e"]) - float(cur[0]["s"])) >= 0.6
+                if left_safe and right_starts_new and left_enough:
+                    silent_ok = True
+                    if rms is not None and len(rms) > 0:
+                        min_e = audio_align.min_boundary_rms(
+                            rms, hop, float(w["e"]) - 0.03, float(nxt["s"]) + 0.03
+                        )
+                        silent_ok = min_e < thr_low * 1.4
+                    if silent_ok:
+                        chunks.append(cur)
+                        cur = []
     if cur:
         chunks.append(cur)
     return chunks
@@ -239,7 +342,9 @@ def _score_word_split(
 
     # 2. 句法 / 标点边界
     lw_text = left_w["w"].strip()
-    if lw_text.endswith((",", ";", ":", "—")):
+    if lw_text.endswith((";", ":", "—")):
+        score += 2.8
+    elif lw_text.endswith(","):
         score += 2.2
     rw_norm = _norm_token(right_w["w"])
     lw_norm = _norm_token(lw_text)
@@ -274,13 +379,13 @@ def _split_long_word_chunk(
     if len(words) <= 6:
         return [words]
     dur = float(words[-1]["e"]) - float(words[0]["s"])
-    if dur <= max_s * 1.05 and len(words) <= 28:
+    if dur <= max_s * 1.05 and len(words) <= 34:
         return [words]
 
     n_chunks = max(
         2,
         int(math.ceil(dur / max(max_s * 0.85, 4.0))),
-        int(math.ceil(len(words) / 24.0)),
+        int(math.ceil(len(words) / 28.0)),
     )
     target_dur = dur / n_chunks
     target_t = float(words[0]["s"]) + target_dur
@@ -466,7 +571,9 @@ def build_sentences(
     if has_words:
         blocks = _merge_word_blocks(segments, rms, hop, thr_low, thr_high)
         for block in blocks:
-            for sent_words in _split_block_on_punctuation(block):
+            for sent_words in _split_block_on_punctuation(
+                block, rms=rms, hop=hop, thr_low=thr_low
+            ):
                 for sub_words in _split_long_word_chunk(
                     sent_words, max_s, rms, hop, thr_low, thr_high
                 ):

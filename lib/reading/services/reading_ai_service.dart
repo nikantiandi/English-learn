@@ -80,8 +80,6 @@ class OpenAiReadingAiService implements ReadingAiService {
     ),
     userPrompt: text,
     temperature: 0.1,
-    maxTokens: (text.length * 0.45 + 256).ceil().clamp(512, 6000),
-    rejectTruncated: true,
     onPartial: onPartial,
     cancelToken: cancelToken,
   );

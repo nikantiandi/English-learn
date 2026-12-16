@@ -405,7 +405,7 @@ void main() {
     },
   );
 
-  test('整理只发送一次原稿，限制输出预算，并拒绝截断的结果', () async {
+  test('整理只发送一次原稿，不设置输出上限，也不因 finish_reason length 拒绝结果', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     addTearDown(() => server.close(force: true));
     final requests = <Map<String, dynamic>>[];
@@ -449,13 +449,10 @@ void main() {
     addTearDown(ai.dispose);
     const text = 'The city opened the park.';
     expect(await ai.organizeArticle(text), 'UNCHANGED');
-    expect(requests.single['max_tokens'], inInclusiveRange(100, 512));
+    expect(requests.single.containsKey('max_tokens'), isFalse);
     expect((requests.single['messages'] as List).last['content'], text);
-    await expectLater(
-      ai.organizeArticle('word ' * 3000),
-      throwsA(isA<PracticeAiException>()),
-    );
-    expect(requests.last['max_tokens'], 6000);
+    expect(await ai.organizeArticle('word ' * 3000), 'UNCHANGED');
+    expect(requests.last.containsKey('max_tokens'), isFalse);
     expect(requests, hasLength(2));
   });
 
@@ -843,7 +840,7 @@ void main() {
       expect(out, 'Clean paragraph.');
       expect(partials, ['Clean paragraph.']);
       expect(capturedPayloads.last['stream'], isTrue);
-      expect(capturedPayloads.last['max_tokens'], inInclusiveRange(512, 6000));
+      expect(capturedPayloads.last.containsKey('max_tokens'), isFalse);
       final sysPrompt =
           ((capturedPayloads.last['messages'] as List).first
               as Map<String, dynamic>)['content'] as String;

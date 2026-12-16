@@ -392,6 +392,7 @@ class ReadingSettings {
     this.focusMode = false,
     this.highlightSavedWords = true,
     this.autoOrganizeWeb = true,
+    this.compactAiOrganizeConfirm = false,
     this.bilingualMode = false,
     this.toolsPanelWidth = 380,
   });
@@ -405,6 +406,7 @@ class ReadingSettings {
   final bool focusMode;
   final bool highlightSavedWords;
   final bool autoOrganizeWeb;
+  final bool compactAiOrganizeConfirm;
   final bool bilingualMode;
   final double toolsPanelWidth;
 
@@ -418,6 +420,7 @@ class ReadingSettings {
     bool? focusMode,
     bool? highlightSavedWords,
     bool? autoOrganizeWeb,
+    bool? compactAiOrganizeConfirm,
     bool? bilingualMode,
     double? toolsPanelWidth,
   }) {
@@ -431,6 +434,8 @@ class ReadingSettings {
       focusMode: focusMode ?? this.focusMode,
       highlightSavedWords: highlightSavedWords ?? this.highlightSavedWords,
       autoOrganizeWeb: autoOrganizeWeb ?? this.autoOrganizeWeb,
+      compactAiOrganizeConfirm:
+          compactAiOrganizeConfirm ?? this.compactAiOrganizeConfirm,
       bilingualMode: bilingualMode ?? this.bilingualMode,
       toolsPanelWidth: toolsPanelWidth ?? this.toolsPanelWidth,
     );
@@ -446,6 +451,7 @@ class ReadingSettings {
     'focus_mode': focusMode.toString(),
     'highlight_saved_words': highlightSavedWords.toString(),
     'auto_organize_web': autoOrganizeWeb.toString(),
+    'compact_ai_organize_confirm': compactAiOrganizeConfirm.toString(),
     'bilingual_mode': bilingualMode.toString(),
     'tools_panel_width': toolsPanelWidth.toString(),
   };
@@ -463,6 +469,8 @@ class ReadingSettings {
       focusMode: values['focus_mode'] == 'true',
       highlightSavedWords: values['highlight_saved_words'] != 'false',
       autoOrganizeWeb: values['auto_organize_web'] != 'false',
+      compactAiOrganizeConfirm:
+          values['compact_ai_organize_confirm'] == 'true',
       bilingualMode: values['bilingual_mode'] == 'true',
       toolsPanelWidth: readDouble(
         'tools_panel_width',

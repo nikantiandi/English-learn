@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ui_primitives.dart';
 
 class TopStrip extends StatelessWidget {
   const TopStrip({
@@ -117,17 +118,13 @@ class _StripIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
+    return AppIconButton(
+      icon: icon,
       tooltip: tooltip,
+      size: 32,
+      iconSize: 16.5,
+      color: AppColors.inkSoft,
       onPressed: onTap,
-      icon: Icon(icon, size: 17, color: AppColors.inkSoft),
-      constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-      padding: EdgeInsets.zero,
-      style: IconButton.styleFrom(
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        hoverColor: AppColors.hover,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
     );
   }
 }

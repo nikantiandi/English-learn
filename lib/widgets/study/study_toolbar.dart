@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../models.dart';
 import '../../theme.dart';
+import '../ui_primitives.dart';
 import 'study_widgets.dart';
 
 class StudyToolbar extends StatelessWidget {
@@ -106,55 +107,15 @@ class StudyToolbar extends StatelessWidget {
   }
 
   Widget _modeSwitch() {
-    return Container(
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          _modeButton('英文', StudyMode.en),
-          _modeButton('中英', StudyMode.bilingual),
-          _modeButton('盲听', StudyMode.blind),
-        ],
-      ),
-    );
-  }
-
-  Widget _modeButton(String label, StudyMode mode) {
-    final selected = this.mode == mode;
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: '字幕模式：$label',
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(6),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(6),
-          hoverColor: AppColors.hover,
-          onTap: () => onModeChanged(mode),
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.accent : Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.onAccent : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return SlidingSegmentedControl<StudyMode>(
+      value: mode,
+      compact: true,
+      onChanged: onModeChanged,
+      options: const [
+        SegmentedOption(value: StudyMode.en, label: '英文'),
+        SegmentedOption(value: StudyMode.bilingual, label: '中英'),
+        SegmentedOption(value: StudyMode.blind, label: '盲听'),
+      ],
     );
   }
 
@@ -180,27 +141,30 @@ class StudyToolbar extends StatelessWidget {
             ),
           ),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppColors.panel,
-          borderRadius: BorderRadius.circular(7),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Text(
-              _speedLabel(rate),
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: FontWeight.w500,
-                color: AppColors.inkSoft,
-                fontFeatures: [FontFeature.tabularFigures()],
+      child: TactilePress(
+        pressedScale: 0.96,
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+          decoration: BoxDecoration(
+            color: AppColors.panel,
+            borderRadius: BorderRadius.circular(999),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Text(
+                _speedLabel(rate),
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.inkSoft,
+                  fontFeatures: [FontFeature.tabularFigures()],
+                ),
               ),
-            ),
-            const SizedBox(width: 2),
-            Icon(Icons.expand_more, size: 12, color: AppColors.muted),
-          ],
+              const SizedBox(width: 2),
+              Icon(Icons.expand_more, size: 12, color: AppColors.muted),
+            ],
+          ),
         ),
       ),
     );

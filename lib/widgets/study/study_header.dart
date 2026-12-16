@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../models.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../ui_primitives.dart';
 import 'study_widgets.dart';
 
 class StudyHeader extends StatelessWidget {
@@ -62,22 +63,13 @@ class StudyHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          IconButton(
+          AppIconButton(
+            icon: Icons.arrow_back,
             tooltip: '返回听力工作台 (Esc)',
+            size: 32,
+            iconSize: 17.5,
+            color: AppColors.inkSoft,
             onPressed: onBack,
-            icon: Icon(
-              Icons.arrow_back,
-              size: 18,
-              color: AppColors.inkSoft,
-            ),
-            constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              hoverColor: AppColors.hover,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
           ),
           const SizedBox(width: 8),
           Expanded(
@@ -130,58 +122,48 @@ class StudyHeader extends StatelessWidget {
           if (hasProgress) ...[
             Tooltip(
               message: '从头重新精听（保留难句收藏）',
-              child: TextButton.icon(
-                key: const ValueKey('study-restart'),
-                onPressed: onRestart,
-                icon: const Icon(Icons.replay, size: 14),
-                label: const Text('从头'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.inkSoft,
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 9),
-                  textStyle: const TextStyle(fontSize: 11.5),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+              child: TactilePress(
+                pressedScale: 0.96,
+                child: TextButton.icon(
+                  key: const ValueKey('study-restart'),
+                  onPressed: onRestart,
+                  icon: const Icon(Icons.replay, size: 14),
+                  label: const Text('从头'),
+                  style: TextButton.styleFrom(
+                    foregroundColor: AppColors.inkSoft,
+                    minimumSize: const Size(0, 32),
+                    padding: const EdgeInsets.symmetric(horizontal: 11),
+                    textStyle: const TextStyle(fontSize: 11.5),
                   ),
                 ),
               ),
             ),
             const SizedBox(width: 4),
           ],
-          IconButton(
+          AppIconButton(
             key: const ValueKey('study-import-reading'),
+            icon: Icons.menu_book_outlined,
             tooltip: '转入文本阅读精读',
+            semanticLabel: '转入文本阅读精读',
+            size: 32,
+            iconSize: 16.5,
+            active: true,
             onPressed: onImportReading,
-            icon: Icon(
-              Icons.menu_book_outlined,
-              size: 17,
-              color: AppColors.greenDeep,
-            ),
-            constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              backgroundColor: AppColors.greenSoft,
-              hoverColor: AppColors.hover,
-              side: BorderSide(color: AppColors.greenBorder),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
           ),
           const SizedBox(width: 4),
           Tooltip(
             message: episode.audioPath == null ? '打开该集的文件夹' : '在资源管理器中显示当前音频',
-            child: TextButton.icon(
-              onPressed: onOpenFiles,
-              icon: const Icon(Icons.folder_open, size: 14),
-              label: const Text('文件'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 9),
-                textStyle: const TextStyle(fontSize: 11.5),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+            child: TactilePress(
+              pressedScale: 0.96,
+              child: TextButton.icon(
+                onPressed: onOpenFiles,
+                icon: const Icon(Icons.folder_open, size: 14),
+                label: const Text('文件'),
+                style: TextButton.styleFrom(
+                  foregroundColor: AppColors.inkSoft,
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 11),
+                  textStyle: const TextStyle(fontSize: 11.5),
                 ),
               ),
             ),

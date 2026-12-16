@@ -1,10 +1,11 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
+import '../ui_primitives.dart';
 
 TextStyle get settingsCaptionStyle => TextStyle(
-  fontSize: 11,
-  height: 1.6,
+  fontSize: 11.5,
+  height: 1.55,
   color: AppColors.muted,
 );
 
@@ -19,42 +20,58 @@ class SettingsFieldLabel extends StatelessWidget {
       text,
       style: TextStyle(
         fontSize: 12,
-        fontWeight: FontWeight.w500,
+        fontWeight: FontWeight.w600,
         color: AppColors.inkSoft,
       ),
     );
   }
 }
 
-class SettingsToggleRow extends StatelessWidget {
+class SettingsToggleRow extends StatefulWidget {
   const SettingsToggleRow({
     super.key,
     required this.label,
     required this.hint,
     required this.value,
     required this.onChanged,
+    this.padding = const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+    this.borderRadius = 10,
   });
 
   final String label;
   final String hint;
   final bool value;
   final ValueChanged<bool> onChanged;
+  final EdgeInsetsGeometry padding;
+  final double borderRadius;
+
+  @override
+  State<SettingsToggleRow> createState() => _SettingsToggleRowState();
+}
+
+class _SettingsToggleRowState extends State<SettingsToggleRow> {
+  bool _pressed = false;
 
   @override
   Widget build(BuildContext context) {
     return Semantics(
-      toggled: value,
-      label: label,
-      hint: hint,
+      toggled: widget.value,
+      label: widget.label,
+      hint: widget.hint,
       child: Material(
         color: Colors.transparent,
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(widget.borderRadius),
         child: InkWell(
-          borderRadius: BorderRadius.circular(9),
-          hoverColor: AppColors.hover.withValues(alpha: 0.55),
-          onTap: () => onChanged(!value),
+          borderRadius: BorderRadius.circular(widget.borderRadius),
+          splashFactory: NoSplash.splashFactory,
+          hoverColor: AppColors.hover.withValues(alpha: 0.48),
+          highlightColor: AppColors.hover.withValues(alpha: 0.72),
+          onHighlightChanged: (h) {
+            if (_pressed != h) setState(() => _pressed = h);
+          },
+          onTap: () => widget.onChanged(!widget.value),
           child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 7),
+            padding: widget.padding,
             child: Row(
               children: [
                 Expanded(
@@ -62,61 +79,27 @@ class SettingsToggleRow extends StatelessWidget {
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Text(
-                        label,
+                        widget.label,
                         style: TextStyle(
                           fontSize: 12.5,
-                          fontWeight: FontWeight.w500,
+                          fontWeight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
                       ),
-                      const SizedBox(height: 2),
-                      Text(hint, style: settingsCaptionStyle),
+                      const SizedBox(height: 2.5),
+                      Text(widget.hint, style: settingsCaptionStyle),
                     ],
                   ),
                 ),
-                const SizedBox(width: 12),
-                ExcludeSemantics(child: _SettingsToggle(value: value)),
+                const SizedBox(width: 14),
+                ExcludeSemantics(
+                  child: AppToggleSwitch(
+                    value: widget.value,
+                    pressed: _pressed,
+                  ),
+                ),
               ],
             ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _SettingsToggle extends StatelessWidget {
-  const _SettingsToggle({required this.value});
-
-  final bool value;
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      width: 40,
-      height: 22,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: value ? AppColors.accent : AppColors.borderStrong,
-        borderRadius: BorderRadius.circular(11),
-      ),
-      child: AnimatedAlign(
-        duration: const Duration(milliseconds: 140),
-        alignment: value ? Alignment.centerRight : Alignment.centerLeft,
-        child: Container(
-          width: 18,
-          height: 18,
-          decoration: BoxDecoration(
-            color: AppColors.onAccent,
-            shape: BoxShape.circle,
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x1F000000),
-                blurRadius: 2,
-                offset: Offset(0, 1),
-              ),
-            ],
           ),
         ),
       ),

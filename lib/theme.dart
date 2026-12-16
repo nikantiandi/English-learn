@@ -416,18 +416,191 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
     scaffoldBackgroundColor: palette.bg,
     canvasColor: palette.panel,
     fontFamily: 'Microsoft YaHei UI',
-    splashFactory: InkRipple.splashFactory,
-    hoverColor: palette.hover.withValues(alpha: 0.7),
+    splashFactory: NoSplash.splashFactory,
+    hoverColor: palette.hover.withValues(alpha: 0.72),
     focusColor: palette.focusRing.withValues(alpha: 0.16),
-    highlightColor: palette.hover.withValues(alpha: 0.45),
+    highlightColor: palette.hover.withValues(alpha: 0.42),
     dividerColor: palette.cardBorder,
     extensions: <ThemeExtension<dynamic>>[palette],
   );
+
+  final pillShape = const StadiumBorder();
 
   return base.copyWith(
     textTheme: base.textTheme.apply(
       bodyColor: palette.ink,
       displayColor: palette.ink,
+    ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(pillShape),
+        splashFactory: NoSplash.splashFactory,
+        elevation: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled) ||
+              states.contains(WidgetState.pressed)) {
+            return 0;
+          }
+          if (states.contains(WidgetState.hovered)) return 1.5;
+          return 0.5;
+        }),
+        shadowColor: WidgetStatePropertyAll(
+          palette.accent.withValues(alpha: 0.28),
+        ),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.accent.withValues(alpha: 0.42);
+          }
+          if (states.contains(WidgetState.pressed)) {
+            return palette.accent.withValues(alpha: 0.88);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return Color.lerp(
+              palette.accent,
+              palette.isDark ? Colors.white : palette.green,
+              0.12,
+            );
+          }
+          return palette.accent;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.onAccent.withValues(alpha: 0.72);
+          }
+          return palette.onAccent;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: palette.focusRing, width: 1.5);
+          }
+          return BorderSide.none;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: 'Microsoft YaHei UI',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(pillShape),
+        splashFactory: NoSplash.splashFactory,
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.panelTint.withValues(alpha: 0.5);
+          }
+          if (states.contains(WidgetState.pressed)) {
+            return palette.hover;
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return palette.hover.withValues(alpha: 0.85);
+          }
+          return palette.panelTint;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.muted.withValues(alpha: 0.55);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return palette.ink;
+          }
+          return palette.inkSoft;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: palette.focusRing, width: 1.5);
+          }
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(color: palette.border.withValues(alpha: 0.55));
+          }
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.pressed)) {
+            return BorderSide(color: palette.borderStrong);
+          }
+          return BorderSide(color: palette.border);
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 33)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: 'Microsoft YaHei UI',
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        shape: WidgetStatePropertyAll(pillShape),
+        splashFactory: NoSplash.splashFactory,
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return palette.hover;
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return palette.hover.withValues(alpha: 0.72);
+          }
+          return Colors.transparent;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.muted.withValues(alpha: 0.55);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return palette.ink;
+          }
+          return palette.inkSoft;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        ),
+        minimumSize: const WidgetStatePropertyAll(Size(0, 30)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: 'Microsoft YaHei UI',
+            fontSize: 12,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(CircleBorder()),
+        splashFactory: NoSplash.splashFactory,
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) return palette.hover;
+          if (states.contains(WidgetState.hovered)) {
+            return palette.hover.withValues(alpha: 0.8);
+          }
+          return Colors.transparent;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: palette.focusRing, width: 1.5);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return BorderSide(color: palette.border);
+          }
+          return BorderSide.none;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
     ),
     tooltipTheme: TooltipThemeData(
       waitDuration: const Duration(milliseconds: 350),
@@ -463,9 +636,13 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
     popupMenuTheme: PopupMenuThemeData(
       color: palette.panel,
       surfaceTintColor: Colors.transparent,
+      elevation: 6,
+      shadowColor: palette.isDark
+          ? const Color(0x88000000)
+          : const Color(0x261F2819),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: palette.border),
+        borderRadius: BorderRadius.circular(12),
+        side: BorderSide(color: palette.borderStrong),
       ),
       textStyle: TextStyle(fontSize: 12.5, color: palette.ink),
     ),
@@ -473,7 +650,7 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
       backgroundColor: palette.panelTint,
       selectedColor: palette.greenSoft,
       side: BorderSide(color: palette.border),
-      shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(9)),
+      shape: const StadiumBorder(),
       labelStyle: TextStyle(fontSize: 12, color: palette.inkSoft),
       secondaryLabelStyle: TextStyle(
         fontSize: 12,

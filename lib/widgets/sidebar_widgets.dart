@@ -5,6 +5,7 @@ import '../models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ui_primitives.dart';
 
 class LibrarySearchField extends StatefulWidget {
   const LibrarySearchField({
@@ -240,19 +241,27 @@ class LibrarySortButton extends StatelessWidget {
       child: Tooltip(
         message: '排序：${mode.label}',
         waitDuration: const Duration(milliseconds: 300),
-        child: Material(
-          color: Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          child: InkWell(
-            key: const ValueKey('library-sort-button'),
-            borderRadius: BorderRadius.circular(6),
-            hoverColor: AppColors.hover,
-            onTap: () => _openMenu(context),
-            child: SizedBox(
-              width: 24,
-              height: 24,
-              child: Center(
-                child: Icon(Icons.swap_vert, size: 15, color: AppColors.inkSoft),
+        child: TactilePress(
+          pressedScale: 0.92,
+          child: Material(
+            color: Colors.transparent,
+            shape: const CircleBorder(),
+            child: InkWell(
+              key: const ValueKey('library-sort-button'),
+              customBorder: const CircleBorder(),
+              splashFactory: NoSplash.splashFactory,
+              hoverColor: AppColors.hover,
+              onTap: () => _openMenu(context),
+              child: SizedBox(
+                width: 26,
+                height: 26,
+                child: Center(
+                  child: Icon(
+                    Icons.swap_vert,
+                    size: 15,
+                    color: AppColors.inkSoft,
+                  ),
+                ),
               ),
             ),
           ),
@@ -439,38 +448,42 @@ class NavTile extends StatelessWidget {
         label: label,
         child: Tooltip(
           message: label,
-          child: Material(
-            color: selected ? AppColors.navActive : Colors.transparent,
-            borderRadius: BorderRadius.circular(9),
-            child: InkWell(
+          child: TactilePress(
+            pressedScale: 0.95,
+            child: Material(
+              color: selected ? AppColors.navActive : Colors.transparent,
               borderRadius: BorderRadius.circular(9),
-              hoverColor: AppColors.hover,
-              onTap: onTap,
-              child: SizedBox(
-                width: 40,
-                height: 38,
-                child: Stack(
-                  alignment: Alignment.center,
-                  children: [
-                    if (selected)
-                      Positioned(
-                        left: 0,
-                        top: 9,
-                        bottom: 9,
-                        child: Container(
-                          width: 3,
-                          decoration: BoxDecoration(
-                            color: AppColors.greenDeep,
-                            borderRadius: BorderRadius.circular(2),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(9),
+                splashFactory: NoSplash.splashFactory,
+                hoverColor: AppColors.hover,
+                onTap: onTap,
+                child: SizedBox(
+                  width: 40,
+                  height: 38,
+                  child: Stack(
+                    alignment: Alignment.center,
+                    children: [
+                      if (selected)
+                        Positioned(
+                          left: 0,
+                          top: 9,
+                          bottom: 9,
+                          child: Container(
+                            width: 3,
+                            decoration: BoxDecoration(
+                              color: AppColors.accent,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
                           ),
                         ),
+                      Icon(
+                        icon,
+                        size: 18,
+                        color: selected ? AppColors.ink : AppColors.inkSoft,
                       ),
-                    Icon(
-                      icon,
-                      size: 18,
-                      color: selected ? AppColors.ink : AppColors.inkSoft,
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),
@@ -483,46 +496,52 @@ class NavTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
-      child: Material(
-        color: selected ? AppColors.navActive : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-            child: Row(
-              children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 140),
-                  width: 3,
-                  height: selected ? 14 : 0,
-                  margin: const EdgeInsets.only(right: 6),
-                  decoration: BoxDecoration(
-                    color: AppColors.greenDeep,
-                    borderRadius: BorderRadius.circular(2),
-                  ),
-                ),
-                Icon(
-                  icon,
-                  size: 16,
-                  color: selected ? AppColors.ink : AppColors.inkSoft,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: selected ? AppColors.ink : AppColors.inkSoft,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+      child: TactilePress(
+        pressedScale: 0.98,
+        child: Material(
+          color: selected ? AppColors.navActive : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: AppColors.hover,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+              child: Row(
+                children: [
+                  AnimatedContainer(
+                    duration: const Duration(milliseconds: 140),
+                    width: 3,
+                    height: selected ? 14 : 0,
+                    margin: const EdgeInsets.only(right: 6),
+                    decoration: BoxDecoration(
+                      color: AppColors.accent,
+                      borderRadius: BorderRadius.circular(999),
                     ),
                   ),
-                ),
-              ],
+                  Icon(
+                    icon,
+                    size: 16,
+                    color: selected ? AppColors.ink : AppColors.inkSoft,
+                  ),
+                  const SizedBox(width: 9),
+                  Expanded(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        color: selected ? AppColors.ink : AppColors.inkSoft,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w400,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),
@@ -826,28 +845,32 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
       ),
       actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
       actions: [
-        TextButton(
-          onPressed: _saving ? null : () => Navigator.of(context).pop(false),
-          style: TextButton.styleFrom(
-            foregroundColor: AppColors.inkSoft,
-            textStyle: const TextStyle(fontSize: 12),
-          ),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          key: const ValueKey('rename-folder-save'),
-          onPressed: _saving ? null : _save,
-          style: FilledButton.styleFrom(
-            backgroundColor: AppColors.accent,
-            foregroundColor: AppColors.onAccent,
-            minimumSize: const Size(0, 34),
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(8),
+        TactilePress(
+          enabled: !_saving,
+          child: TextButton(
+            onPressed: _saving ? null : () => Navigator.of(context).pop(false),
+            style: TextButton.styleFrom(
+              foregroundColor: AppColors.inkSoft,
+              textStyle: const TextStyle(fontSize: 12),
             ),
-            textStyle: const TextStyle(fontSize: 12),
+            child: const Text('取消'),
           ),
-          child: Text(_saving ? '保存中…' : '保存'),
+        ),
+        TactilePress(
+          enabled: !_saving,
+          child: FilledButton(
+            key: const ValueKey('rename-folder-save'),
+            onPressed: _saving ? null : _save,
+            style: FilledButton.styleFrom(
+              minimumSize: const Size(0, 34),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              textStyle: const TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+            child: Text(_saving ? '保存中…' : '保存'),
+          ),
         ),
       ],
     );
@@ -874,7 +897,8 @@ class FooterIcon extends StatelessWidget {
   Widget build(BuildContext context) {
     final keys = shortcutKeys;
     final child = InkWell(
-      borderRadius: BorderRadius.circular(7),
+      customBorder: const CircleBorder(),
+      splashFactory: NoSplash.splashFactory,
       hoverColor: AppColors.hover,
       onTap: onTap,
       child: SizedBox(
@@ -937,10 +961,13 @@ class FooterIcon extends StatelessWidget {
       button: true,
       selected: selected,
       label: tooltip,
-      child: Material(
-        color: selected ? AppColors.navActive : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
-        child: wrapped,
+      child: TactilePress(
+        pressedScale: 0.92,
+        child: Material(
+          color: selected ? AppColors.navActive : Colors.transparent,
+          shape: const CircleBorder(),
+          child: wrapped,
+        ),
       ),
     );
   }

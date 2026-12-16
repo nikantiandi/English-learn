@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
 import '../../utils.dart';
+import '../ui_primitives.dart';
 import 'study_widgets.dart';
 
 class StudyPlayerDock extends StatelessWidget {
@@ -150,19 +151,41 @@ class StudyPlayerDock extends StatelessWidget {
           label: label,
           child: Tooltip(
             message: label,
-            child: Material(
-              color: !hasAudio ? AppColors.borderStrong : AppColors.accent,
-              shape: const CircleBorder(),
-              child: InkWell(
-                customBorder: const CircleBorder(),
-                onTap: onTogglePlay,
-                child: SizedBox(
-                  width: 38,
-                  height: 38,
-                  child: Icon(
-                    playing ? Icons.pause : Icons.play_arrow,
-                    size: 20,
-                    color: !hasAudio ? AppColors.inkSoft : AppColors.onAccent,
+            child: TactilePress(
+              enabled: hasAudio,
+              pressedScale: 0.92,
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  boxShadow: hasAudio
+                      ? [
+                          BoxShadow(
+                            color: AppColors.accent.withValues(alpha: 0.24),
+                            blurRadius: 8,
+                            offset: const Offset(0, 2),
+                          ),
+                        ]
+                      : null,
+                ),
+                child: Material(
+                  color: !hasAudio ? AppColors.borderStrong : AppColors.accent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    splashFactory: NoSplash.splashFactory,
+                    hoverColor: Colors.white.withValues(alpha: 0.08),
+                    onTap: onTogglePlay,
+                    child: SizedBox(
+                      width: 38,
+                      height: 38,
+                      child: Icon(
+                        playing ? Icons.pause : Icons.play_arrow,
+                        size: 20,
+                        color: !hasAudio
+                            ? AppColors.inkSoft
+                            : AppColors.onAccent,
+                      ),
+                    ),
                   ),
                 ),
               ),
@@ -223,25 +246,30 @@ class StudyPlayerDock extends StatelessWidget {
           label: '$label，点击定位到当前句',
           child: Tooltip(
             message: '点击定位到当前句',
-            child: Material(
-              color: Colors.transparent,
-              borderRadius: BorderRadius.circular(6),
-              child: InkWell(
-                borderRadius: BorderRadius.circular(6),
-                hoverColor: AppColors.hover,
-                onTap: total > 0 ? onCurrentSentence : null,
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 4,
-                  ),
-                  child: Text(
-                    label,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      color: AppColors.inkSoft,
-                      fontWeight: FontWeight.w500,
-                      fontFeatures: [FontFeature.tabularFigures()],
+            child: TactilePress(
+              enabled: total > 0,
+              pressedScale: 0.96,
+              child: Material(
+                color: Colors.transparent,
+                shape: const StadiumBorder(),
+                child: InkWell(
+                  customBorder: const StadiumBorder(),
+                  splashFactory: NoSplash.splashFactory,
+                  hoverColor: AppColors.hover,
+                  onTap: total > 0 ? onCurrentSentence : null,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    child: Text(
+                      label,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSoft,
+                        fontWeight: FontWeight.w500,
+                        fontFeatures: [FontFeature.tabularFigures()],
+                      ),
                     ),
                   ),
                 ),

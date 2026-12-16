@@ -9,6 +9,7 @@ import '../services/update_service.dart';
 import '../theme.dart';
 import 'brand_mark.dart';
 import 'settings_card.dart';
+import 'ui_primitives.dart';
 
 class UpdateControls extends StatefulWidget {
   const UpdateControls({
@@ -90,13 +91,17 @@ class _UpdateControlsState extends State<UpdateControls> {
           ),
         ),
         actions: [
-          TextButton(
-            onPressed: () => Navigator.of(context).pop(false),
-            child: const Text('稍后'),
+          TactilePress(
+            child: TextButton(
+              onPressed: () => Navigator.of(context).pop(false),
+              child: const Text('稍后'),
+            ),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(context).pop(true),
-            child: const Text('下载并安装'),
+          TactilePress(
+            child: FilledButton(
+              onPressed: () => Navigator.of(context).pop(true),
+              child: const Text('下载并安装'),
+            ),
           ),
         ],
       ),
@@ -134,7 +139,7 @@ class _UpdateControlsState extends State<UpdateControls> {
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
             color: AppColors.panelTint,
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(color: AppColors.cardBorder),
           ),
           child: Column(
@@ -174,6 +179,7 @@ class _UpdateControlsState extends State<UpdateControls> {
                   SoftActionButton(
                     icon: Icons.system_update_alt,
                     label: buttonLabel,
+                    compact: true,
                     onTap: busy ? null : _check,
                   ),
                 ],

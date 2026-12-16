@@ -12,6 +12,7 @@ import '../utils.dart';
 import 'brand_mark.dart';
 import 'dialogs.dart';
 import 'sidebar_widgets.dart';
+import 'ui_primitives.dart';
 
 class Sidebar extends StatefulWidget {
   const Sidebar({super.key});
@@ -1041,26 +1042,14 @@ class _SidebarState extends State<Sidebar> {
             ),
           ),
         ),
-        Tooltip(
-          message: '收起侧栏',
-          child: IconButton(
-            key: const ValueKey('sidebar-collapse-toggle'),
-            onPressed: () => setState(() => _railCollapsed = true),
-            icon: Icon(
-              Icons.chevron_left_rounded,
-              size: 17,
-              color: AppColors.muted,
-            ),
-            constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-            padding: EdgeInsets.zero,
-            style: IconButton.styleFrom(
-              tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-              hoverColor: AppColors.hover,
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(7),
-              ),
-            ),
-          ),
+        AppIconButton(
+          key: const ValueKey('sidebar-collapse-toggle'),
+          icon: Icons.chevron_left_rounded,
+          tooltip: '收起侧栏',
+          size: 28,
+          iconSize: 17,
+          color: AppColors.muted,
+          onPressed: () => setState(() => _railCollapsed = true),
         ),
       ],
     );
@@ -1077,66 +1066,70 @@ class _SidebarState extends State<Sidebar> {
             label: '学习档案',
             child: Tooltip(
               message: '学习档案',
-              child: Material(
-                color: profileSelected
-                    ? AppColors.navActive
-                    : Colors.transparent,
-                borderRadius: BorderRadius.circular(8),
-                child: InkWell(
+              child: TactilePress(
+                pressedScale: 0.98,
+                child: Material(
+                  color: profileSelected
+                      ? AppColors.navActive
+                      : Colors.transparent,
                   borderRadius: BorderRadius.circular(8),
-                  hoverColor: AppColors.hover,
-                  onTap: app.openProfile,
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 5,
-                    ),
-                    child: Row(
-                      children: [
-                        ExcludeSemantics(
-                          child: Container(
-                            width: 22,
-                            height: 22,
-                            decoration: BoxDecoration(
-                              color: AppColors.greenBorder,
-                              shape: BoxShape.circle,
-                              border: profileSelected
-                                  ? Border.all(
-                                      color: AppColors.greenDeep.withValues(
-                                        alpha: 0.45,
-                                      ),
-                                    )
-                                  : null,
-                            ),
-                            alignment: Alignment.center,
-                            child: Text(
-                              'E',
-                              style: TextStyle(
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                                color: AppColors.greenDeep,
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(8),
+                    splashFactory: NoSplash.splashFactory,
+                    hoverColor: AppColors.hover,
+                    onTap: app.openProfile,
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 5,
+                      ),
+                      child: Row(
+                        children: [
+                          ExcludeSemantics(
+                            child: Container(
+                              width: 22,
+                              height: 22,
+                              decoration: BoxDecoration(
+                                color: AppColors.greenBorder,
+                                shape: BoxShape.circle,
+                                border: profileSelected
+                                    ? Border.all(
+                                        color: AppColors.greenDeep.withValues(
+                                          alpha: 0.45,
+                                        ),
+                                      )
+                                    : null,
+                              ),
+                              alignment: Alignment.center,
+                              child: Text(
+                                'E',
+                                style: TextStyle(
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  color: AppColors.greenDeep,
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                        const SizedBox(width: 8),
-                        Flexible(
-                          child: Text(
-                            'English-learn',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: profileSelected
-                                  ? AppColors.ink
-                                  : AppColors.inkSoft,
-                              fontWeight: profileSelected
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
+                          const SizedBox(width: 8),
+                          Flexible(
+                            child: Text(
+                              'English-learn',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: profileSelected
+                                    ? AppColors.ink
+                                    : AppColors.inkSoft,
+                                fontWeight: profileSelected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
                             ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                 ),

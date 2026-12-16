@@ -13,6 +13,7 @@ import '../podcast/podcast_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ui_primitives.dart';
 import 'episode_picker_dialog.dart';
 import 'task_panel.dart';
 
@@ -489,26 +490,16 @@ class _ComposerState extends State<_Composer> {
   }
 
   Widget _buildFilePicker() {
-    return Semantics(
-      button: true,
-      label: '导入本地音视频',
-      child: Tooltip(
-        message: '导入本地音视频',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            key: const ValueKey('composer-pick-file-button'),
-            borderRadius: BorderRadius.circular(7),
-            hoverColor: AppColors.hover,
-            onTap: _pickFile,
-            child: _SquareToolBody(
-              icon: Icons.add,
-              color:
-                  _localFile != null ? AppColors.greenDeep : AppColors.inkSoft,
-            ),
-          ),
-        ),
-      ),
+    return AppIconButton(
+      key: const ValueKey('composer-pick-file-button'),
+      icon: Icons.add,
+      tooltip: '导入本地音视频',
+      semanticLabel: '导入本地音视频',
+      size: 30,
+      iconSize: 16,
+      bordered: true,
+      active: _localFile != null,
+      onPressed: _pickFile,
     );
   }
 }
@@ -582,27 +573,6 @@ class _LocalFileChip extends StatelessWidget {
           ],
         ),
       ),
-    );
-  }
-}
-
-class _SquareToolBody extends StatelessWidget {
-  const _SquareToolBody({required this.icon, this.color});
-
-  final IconData icon;
-  final Color? color;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      width: 28,
-      height: 28,
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(7),
-        border: Border.all(color: AppColors.border),
-      ),
-      alignment: Alignment.center,
-      child: Icon(icon, size: 15, color: color ?? AppColors.inkSoft),
     );
   }
 }
@@ -764,43 +734,53 @@ class _OptionsChipState extends State<_OptionsChip> {
       link: _link,
       child: Tooltip(
         message: '生成选项',
-        child: Material(
-          color: Colors.transparent,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: AppColors.hover,
-            onTap: _toggle,
-            child: AnimatedContainer(
-              key: const ValueKey('composer-options-chip'),
-              duration: const Duration(milliseconds: 140),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-              decoration: BoxDecoration(
-                color: _open ? AppColors.navActive : AppColors.panel,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(
-                  color: _open
-                      ? AppColors.border
-                      : AppColors.border,
+        child: TactilePress(
+          pressedScale: 0.96,
+          child: Material(
+            color: Colors.transparent,
+            shape: const StadiumBorder(),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              splashFactory: NoSplash.splashFactory,
+              hoverColor: AppColors.hover,
+              onTap: _toggle,
+              child: AnimatedContainer(
+                key: const ValueKey('composer-options-chip'),
+                duration: const Duration(milliseconds: 140),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 6,
                 ),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    '生成选项',
-                    style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                decoration: BoxDecoration(
+                  color: _open ? AppColors.navActive : AppColors.panelTint,
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: _open ? AppColors.borderStrong : AppColors.border,
                   ),
-                  const SizedBox(width: 4),
-                  AnimatedRotation(
-                    turns: _open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 140),
-                    child: Icon(
-                      Icons.expand_more,
-                      size: 13,
-                      color: AppColors.muted,
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      '生成选项',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.inkSoft,
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 4),
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 140),
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 13.5,
+                        color: AppColors.muted,
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -1055,65 +1035,70 @@ class _ModelChipState extends State<_ModelChip> {
     final label = 'Whisper $whisper · $chat';
     return Tooltip(
       message: '切换翻译或转写模型',
-      child: Material(
-        color: Colors.transparent,
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: _toggle,
-          child: AnimatedContainer(
-            key: const ValueKey('composer-model-chip'),
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-            decoration: BoxDecoration(
-              color: _open ? AppColors.navActive : Colors.transparent,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: _open ? AppColors.border : Colors.transparent,
-              ),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                Container(
-                  width: 14,
-                  height: 14,
-                  decoration: BoxDecoration(
-                    color: AppColors.greenSoft,
-                    borderRadius: BorderRadius.circular(4),
-                  ),
-                  alignment: Alignment.center,
-                  child: Icon(
-                    Icons.graphic_eq,
-                    size: 10,
-                    color: AppColors.greenDeep,
-                  ),
+      child: TactilePress(
+        pressedScale: 0.96,
+        child: Material(
+          color: Colors.transparent,
+          shape: const StadiumBorder(),
+          child: InkWell(
+            customBorder: const StadiumBorder(),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: AppColors.hover,
+            onTap: _toggle,
+            child: AnimatedContainer(
+              key: const ValueKey('composer-model-chip'),
+              duration: const Duration(milliseconds: 140),
+              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 5),
+              decoration: BoxDecoration(
+                color: _open ? AppColors.navActive : Colors.transparent,
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: _open ? AppColors.border : Colors.transparent,
                 ),
-                if (!widget.compact) ...[
-                  const SizedBox(width: 5),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.inkSoft,
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Container(
+                    width: 15,
+                    height: 15,
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      shape: BoxShape.circle,
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      Icons.graphic_eq,
+                      size: 10,
+                      color: AppColors.greenDeep,
+                    ),
+                  ),
+                  if (!widget.compact) ...[
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: Text(
+                        label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.inkSoft,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 1),
-                  AnimatedRotation(
-                    turns: _open ? 0.5 : 0,
-                    duration: const Duration(milliseconds: 140),
-                    child: Icon(
-                      Icons.expand_more,
-                      size: 13,
-                      color: AppColors.muted,
+                    const SizedBox(width: 1),
+                    AnimatedRotation(
+                      turns: _open ? 0.5 : 0,
+                      duration: const Duration(milliseconds: 140),
+                      child: Icon(
+                        Icons.expand_more,
+                        size: 13,
+                        color: AppColors.muted,
+                      ),
                     ),
-                  ),
+                  ],
                 ],
-              ],
+              ),
             ),
           ),
         ),
@@ -1451,49 +1436,55 @@ class _GenerateButton extends StatelessWidget {
       label: loading ? '正在检测分集' : '开始生成',
       child: Tooltip(
         message: loading ? '正在检测分集…' : '开始生成',
-        child: Material(
-          color: (enabled || loading)
-              ? AppColors.accent
-              : AppColors.borderStrong,
-          borderRadius: BorderRadius.circular(17),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(17),
-            onTap: enabled ? onTap : null,
-            child: Container(
-              height: 34,
-              padding: const EdgeInsets.symmetric(horizontal: 13),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  if (loading)
-                    SizedBox(
-                      width: 12,
-                      height: 12,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.8,
-                        color: AppColors.onAccent,
+        child: TactilePress(
+          enabled: enabled,
+          pressedScale: 0.96,
+          child: Material(
+            color: (enabled || loading)
+                ? AppColors.accent
+                : AppColors.borderStrong,
+            shape: const StadiumBorder(),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              splashFactory: NoSplash.splashFactory,
+              hoverColor: Colors.white.withValues(alpha: 0.08),
+              onTap: enabled ? onTap : null,
+              child: Container(
+                height: 34,
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (loading)
+                      SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.8,
+                          color: AppColors.onAccent,
+                        ),
+                      )
+                    else
+                      Icon(
+                        Icons.arrow_upward,
+                        size: 14,
+                        color: (enabled || loading)
+                            ? AppColors.onAccent
+                            : AppColors.inkSoft,
                       ),
-                    )
-                  else
-                    Icon(
-                      Icons.arrow_upward,
-                      size: 14,
-                      color: (enabled || loading)
-                          ? AppColors.onAccent
-                          : AppColors.inkSoft,
+                    const SizedBox(width: 5),
+                    Text(
+                      loading ? '检测分集…' : '开始生成',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: (enabled || loading)
+                            ? AppColors.onAccent
+                            : AppColors.inkSoft,
+                      ),
                     ),
-                  const SizedBox(width: 5),
-                  Text(
-                    loading ? '检测分集…' : '开始生成',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: (enabled || loading)
-                          ? AppColors.onAccent
-                          : AppColors.inkSoft,
-                    ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ),
           ),

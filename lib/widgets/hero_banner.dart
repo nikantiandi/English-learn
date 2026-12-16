@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../data/daily_quotes.dart';
 import '../services/check_in_store.dart';
 import '../theme.dart';
+import 'ui_primitives.dart';
 
 /// 一天里的五个时段。天空配色、问候语和插画氛围都跟着它走。
 enum DayPhase { morning, noon, afternoon, evening, night }
@@ -638,55 +639,65 @@ class _StatusRow extends StatelessWidget {
           child: Tooltip(
             message: checkInTooltip,
             waitDuration: const Duration(milliseconds: 350),
-            child: Material(
-              color: checkedToday
-                  ? AppColors.panel.withValues(alpha: AppColors.isDark ? 0.55 : 0.45)
-                  : AppColors.panel.withValues(alpha: AppColors.isDark ? 0.82 : 0.72),
-              borderRadius: BorderRadius.circular(20),
-              child: InkWell(
+            child: TactilePress(
+              enabled: !checkedToday,
+              pressedScale: 0.96,
+              child: Material(
+                color: checkedToday
+                    ? AppColors.panel.withValues(
+                        alpha: AppColors.isDark ? 0.55 : 0.45,
+                      )
+                    : AppColors.panel.withValues(
+                        alpha: AppColors.isDark ? 0.82 : 0.72,
+                      ),
                 borderRadius: BorderRadius.circular(20),
-                hoverColor: AppColors.isDark
-                    ? AppColors.hover
-                    : Colors.white.withValues(alpha: 0.92),
-                onTap: checkedToday ? null : onCheckIn,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: checkedToday
-                          ? AppColors.green.withValues(alpha: 0.35)
-                          : AppColors.borderStrong,
+                child: InkWell(
+                  borderRadius: BorderRadius.circular(20),
+                  splashFactory: NoSplash.splashFactory,
+                  hoverColor: AppColors.isDark
+                      ? AppColors.hover
+                      : Colors.white.withValues(alpha: 0.92),
+                  onTap: checkedToday ? null : onCheckIn,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 4,
                     ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Container(
-                        width: 6,
-                        height: 6,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color:
-                              checkedToday ? AppColors.green : AppColors.muted,
-                        ),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: checkedToday
+                            ? AppColors.green.withValues(alpha: 0.35)
+                            : AppColors.borderStrong,
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        checkedToday ? '今天已打卡' : '点我打卡',
-                        style: TextStyle(
-                          fontSize: 12,
-                          height: 1.3,
-                          fontWeight: FontWeight.w600,
-                          color: checkedToday
-                              ? AppColors.greenDeep
-                              : AppColors.ink,
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 6,
+                          height: 6,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: checkedToday
+                                ? AppColors.green
+                                : AppColors.muted,
+                          ),
                         ),
-                      ),
-                    ],
+                        const SizedBox(width: 6),
+                        Text(
+                          checkedToday ? '今天已打卡' : '点我打卡',
+                          style: TextStyle(
+                            fontSize: 12,
+                            height: 1.3,
+                            fontWeight: FontWeight.w600,
+                            color: checkedToday
+                                ? AppColors.greenDeep
+                                : AppColors.ink,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ),
               ),

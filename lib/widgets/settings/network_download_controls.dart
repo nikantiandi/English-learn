@@ -6,6 +6,7 @@ import '../../models.dart';
 import '../../services/app_http_client.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
+import '../ui_primitives.dart';
 import 'settings_common.dart';
 
 class NetworkDownloadControls extends StatefulWidget {
@@ -308,20 +309,20 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                 ),
               ),
               const SizedBox(width: 8),
-              FilledButton(
-                key: const ValueKey('network-proxy-save'),
-                onPressed: _saveCustomProxy,
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: AppColors.onAccent,
-                  minimumSize: const Size(0, 36),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
+              TactilePress(
+                child: FilledButton(
+                  key: const ValueKey('network-proxy-save'),
+                  onPressed: _saveCustomProxy,
+                  style: FilledButton.styleFrom(
+                    minimumSize: const Size(0, 36),
+                    padding: const EdgeInsets.symmetric(horizontal: 16),
+                    textStyle: const TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
                   ),
-                  textStyle: const TextStyle(fontSize: 12),
+                  child: const Text('保存'),
                 ),
-                child: const Text('保存'),
               ),
             ],
           ),
@@ -463,20 +464,16 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                         ),
                                       ),
                                     ),
-                                    InkWell(
+                                    AppIconButton(
                                       key: ValueKey(
                                         'network-cookie-file-remove-$i',
                                       ),
-                                      borderRadius: BorderRadius.circular(6),
-                                      onTap: () => _removeCookieFileAt(i),
-                                      child: Padding(
-                                        padding: EdgeInsets.all(4),
-                                        child: Icon(
-                                          Icons.close,
-                                          size: 13,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
+                                      icon: Icons.close,
+                                      tooltip: '移除',
+                                      size: 24,
+                                      iconSize: 13,
+                                      danger: true,
+                                      onPressed: () => _removeCookieFileAt(i),
                                     ),
                                   ],
                                 ),
@@ -488,34 +485,37 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      OutlinedButton.icon(
-                        key: const ValueKey('network-cookie-file-pick'),
-                        onPressed: _pickCookieFiles,
-                        icon: const Icon(Icons.add, size: 14),
-                        label: Text(files.isEmpty ? '添加 cookies.txt' : '继续添加'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: AppColors.inkSoft,
-                          side: BorderSide(color: AppColors.border),
-                          minimumSize: const Size(0, 34),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
+                      TactilePress(
+                        child: OutlinedButton.icon(
+                          key: const ValueKey('network-cookie-file-pick'),
+                          onPressed: _pickCookieFiles,
+                          icon: const Icon(Icons.add, size: 14),
+                          label: Text(
+                            files.isEmpty ? '添加 cookies.txt' : '继续添加',
                           ),
-                          textStyle: const TextStyle(fontSize: 11.5),
+                          style: OutlinedButton.styleFrom(
+                            minimumSize: const Size(0, 32),
+                            padding: const EdgeInsets.symmetric(horizontal: 13),
+                            textStyle: const TextStyle(fontSize: 11.5),
+                          ),
                         ),
                       ),
                       if (files.isNotEmpty) ...[
                         const SizedBox(width: 8),
-                        TextButton(
-                          key: const ValueKey('network-cookie-file-clear'),
-                          onPressed: _clearCookieFiles,
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.muted,
-                            minimumSize: const Size(0, 34),
-                            padding: const EdgeInsets.symmetric(horizontal: 8),
-                            textStyle: const TextStyle(fontSize: 11.5),
+                        TactilePress(
+                          child: TextButton(
+                            key: const ValueKey('network-cookie-file-clear'),
+                            onPressed: _clearCookieFiles,
+                            style: TextButton.styleFrom(
+                              foregroundColor: AppColors.muted,
+                              minimumSize: const Size(0, 32),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                              ),
+                              textStyle: const TextStyle(fontSize: 11.5),
+                            ),
+                            child: const Text('全部清空'),
                           ),
-                          child: const Text('全部清空'),
                         ),
                       ],
                     ],
@@ -571,47 +571,18 @@ class _SegmentedBar<T> extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.logBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final item in items)
-            InkWell(
-              key: keyOf(item),
-              borderRadius: BorderRadius.circular(7),
-              onTap: () => onSelected(item),
-              child: AnimatedContainer(
-                duration: const Duration(milliseconds: 140),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 13,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: item == selected
-                      ? AppColors.accent
-                      : Colors.transparent,
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                child: Text(
-                  labelOf(item),
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: item == selected
-                        ? FontWeight.w500
-                        : FontWeight.w400,
-                    color: item == selected ? AppColors.onAccent : AppColors.inkSoft,
-                  ),
-                ),
-              ),
-            ),
-        ],
-      ),
+    return SlidingSegmentedControl<T>(
+      value: selected,
+      compact: true,
+      onChanged: onSelected,
+      options: [
+        for (final item in items)
+          SegmentedOption<T>(
+            key: keyOf(item),
+            value: item,
+            label: labelOf(item),
+          ),
+      ],
     );
   }
 }
@@ -630,28 +601,11 @@ class _NetworkChip extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      borderRadius: BorderRadius.circular(8),
+    return AppChoiceChip(
+      label: label,
+      selected: selected,
       onTap: onTap,
-      child: AnimatedContainer(
-        duration: const Duration(milliseconds: 140),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.greenSoft : AppColors.panel,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? AppColors.greenBorder : AppColors.cardBorder,
-          ),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: 11.5,
-            fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-            color: selected ? AppColors.greenDeep : AppColors.inkSoft,
-          ),
-        ),
-      ),
+      compact: true,
     );
   }
 }

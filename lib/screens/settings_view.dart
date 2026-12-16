@@ -22,6 +22,7 @@ import '../widgets/model_manager.dart';
 import '../widgets/settings/network_download_controls.dart';
 import '../widgets/settings/settings_common.dart';
 import '../widgets/settings_card.dart';
+import '../widgets/ui_primitives.dart';
 import '../widgets/update_controls.dart';
 
 const String settingsDialogRouteName = '/settings-modal';
@@ -287,6 +288,7 @@ class _SettingsViewState extends State<SettingsView> {
   late SettingsSection _section;
   SettingsSection? _lastSyncedAppSection;
   bool _pendingEditorScheduled = false;
+  bool _contentScrolled = false;
   String? _checkedPdfDir;
   bool _checkedPdfDirExists = false;
 
@@ -318,7 +320,16 @@ class _SettingsViewState extends State<SettingsView> {
     final app = context.read<AppState>();
     _lastSyncedAppSection = app.settingsSection;
     _section = widget.initialSection ?? app.settingsSection;
+    _contentScrollController.addListener(_onContentScroll);
     _schedulePendingEditorIfNeeded(app);
+  }
+
+  void _onContentScroll() {
+    if (!_contentScrollController.hasClients) return;
+    final next = _contentScrollController.offset > 4;
+    if (next != _contentScrolled) {
+      setState(() => _contentScrolled = next);
+    }
   }
 
   @override
@@ -354,6 +365,7 @@ class _SettingsViewState extends State<SettingsView> {
   @override
   void dispose() {
     _app?.removeListener(_handleAppStateChanged);
+    _contentScrollController.removeListener(_onContentScroll);
     _searchController.dispose();
     _searchFocusNode.dispose();
     _contentScrollController.dispose();
@@ -463,6 +475,7 @@ class _SettingsViewState extends State<SettingsView> {
                       title: searching ? '搜索结果' : activeSection.label,
                       subtitle: searching ? '共匹配与「$query」相关的设置项' : null,
                       horizontalPadding: horizontal,
+                      showDivider: _contentScrolled,
                       onClose: widget.onClose,
                     ),
                     Expanded(
@@ -765,46 +778,54 @@ class _SettingsViewState extends State<SettingsView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         const UpdateControls(),
-        const SizedBox(height: 18),
-        _CurrentThemeSummaryCard(
-          style: app.themeStyle,
-          palette: palette,
-          onChangeTheme: () => _selectSection(SettingsSection.appearance),
-        ),
-        const SizedBox(height: 14),
-        SettingsCard(
-          icon: Icons.info_outline,
+        const SizedBox(height: 16),
+        SettingsGroupCard(
+          icon: Icons.palette_outlined,
           title: '关于本机工作台',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              const SettingsInfoRow('精听管线', 'BiliSub · Whisper · OpenAI 兼容'),
-              const SettingsInfoRow('数据存储', '本地优先 · 无账号，密钥保存在 Windows 安全存储'),
-              const SettingsInfoRow('快捷打开', '随时按 Ctrl + , 打开或关闭设置窗口'),
-              const SizedBox(height: 4),
-              Text(
-                '音频下载与转写在本机完成；字幕翻译与 AI 讲解会调用你所选的翻译服务。',
-                style: settingsCaptionStyle,
+          subtitle: '本地优先，所有学习记录、词库与密钥仅保存在本机',
+          children: [
+            _CurrentThemeSummaryRow(
+              style: app.themeStyle,
+              palette: palette,
+              onChangeTheme: () => _selectSection(SettingsSection.appearance),
+            ),
+            SettingsItemRow(
+              title: '精听与转写管线',
+              subtitle: 'BiliSub · Whisper 本地转写 · OpenAI 兼容云端翻译',
+              trailing: const StatusPill('本地优先'),
+            ),
+            SettingsItemRow(
+              title: '快捷开关设置',
+              subtitle: '随时在任意页面快速呼出或关闭本设置窗口',
+              trailing: const Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [AppKeyCap('Ctrl'), SizedBox(width: 4), AppKeyCap(',')],
               ),
-              const SizedBox(height: 12),
-              Wrap(
+            ),
+            SettingsItemRow(
+              title: '使用说明与模型入口',
+              subtitle: '音频下载与转写在本机完成；字幕翻译与 AI 讲解按所选服务执行',
+              stacked: true,
+              trailing: Wrap(
                 spacing: 8,
                 runSpacing: 8,
                 children: [
                   SoftActionButton(
                     icon: Icons.menu_book_outlined,
                     label: '打开使用说明',
+                    compact: true,
                     onTap: () => showHelpDialog(context),
                   ),
                   SoftActionButton(
                     icon: Icons.memory,
                     label: '管理 AI 模型',
+                    compact: true,
                     onTap: () => _selectSection(SettingsSection.models),
                   ),
                 ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ],
     );
@@ -823,26 +844,14 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Widget _modelsBody(AppState app) {
-    return SettingsCard(
-      icon: Icons.memory,
-      title: 'AI 模型',
-      description:
-          '转写模型在本机运行；翻译和 AI 讲解使用下方接入的模型服务。API Key 可直接粘贴，保存在 Windows 安全存储，不写入 config.json。',
-      child: _AiModelControls(app: app),
-    );
+    return _AiModelControls(app: app);
   }
 
   Widget _networkBody(AppState app) {
-    return SettingsCard(
-      icon: Icons.public,
-      title: '下载与网络',
-      description:
-          '配置代理与浏览器 Cookie，用于 YouTube、抖音及海外新闻站点下载；代理凭据保存在 Windows 安全存储。',
-      child: NetworkDownloadControls(
-        app: app,
-        onPickCookieFile: widget.onPickCookieFile,
-        onPickCookieFiles: widget.onPickCookieFiles,
-      ),
+    return NetworkDownloadControls(
+      app: app,
+      onPickCookieFile: widget.onPickCookieFile,
+      onPickCookieFiles: widget.onPickCookieFiles,
     );
   }
 
@@ -856,54 +865,44 @@ class _SettingsViewState extends State<SettingsView> {
   }
 
   Widget _shortcutsBody() {
+    const globalShortcuts = <(List<String>, String)>[
+      (['Ctrl', ','], '打开 / 关闭设置窗口'),
+      (['Esc'], '关闭当前弹窗'),
+    ];
+    const studyShortcuts = <(List<String>, String)>[
+      (['空格'], '播放 / 暂停（逐句模式接下一句）'),
+      (['↑', '↓'], '上一句 / 下一句'),
+      (['←', '→'], '快退 / 快进 5 秒'),
+      (['R'], '重听本句'),
+      (['L'], '单句循环'),
+      (['V'], '盲听逐级看原文 / 译文'),
+      (['S'], '收藏难句'),
+      (['[', ']'], '减速 / 加速'),
+      (['1', '2', '3'], '英文 / 中英 / 盲听'),
+      (['Esc'], '返回首页'),
+    ];
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsCard(
+        SettingsGroupCard(
           icon: Icons.window_outlined,
           title: '全局快捷键',
-          description: '在应用任意页面均可直接使用的桌面快捷键。',
-          child: const Wrap(
-            spacing: 18,
-            runSpacing: 12,
-            children: [
-              _Shortcut(keys: ['Ctrl', ','], label: '打开 / 关闭设置窗口'),
-              _Shortcut(keys: ['Esc'], label: '关闭当前弹窗'),
-            ],
-          ),
+          subtitle: '在应用任意页面均可直接使用的桌面快捷键',
+          children: [_ShortcutGrid(items: globalShortcuts)],
         ),
-        const SizedBox(height: 12),
-        SettingsCard(
+        const SizedBox(height: 14),
+        SettingsGroupCard(
           icon: Icons.keyboard_outlined,
           title: '精听页快捷键',
-          description: '在听力精听页面内生效的键盘操作。',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const Wrap(
-                spacing: 18,
-                runSpacing: 12,
-                children: [
-                  _Shortcut(keys: ['空格'], label: '播放 / 暂停（逐句模式接下一句）'),
-                  _Shortcut(keys: ['↑', '↓'], label: '上一句 / 下一句'),
-                  _Shortcut(keys: ['←', '→'], label: '快退 / 快进 5 秒'),
-                  _Shortcut(keys: ['R'], label: '重听本句'),
-                  _Shortcut(keys: ['L'], label: '单句循环'),
-                  _Shortcut(keys: ['V'], label: '盲听逐级看原文 / 译文'),
-                  _Shortcut(keys: ['S'], label: '收藏难句'),
-                  _Shortcut(keys: ['[', ']'], label: '减速 / 加速'),
-                  _Shortcut(keys: ['1', '2', '3'], label: '英文 / 中英 / 盲听'),
-                  _Shortcut(keys: ['Esc'], label: '返回首页'),
-                ],
-              ),
-              const SizedBox(height: 14),
-              SoftActionButton(
-                icon: Icons.menu_book_outlined,
-                label: '打开使用说明',
-                onTap: () => showHelpDialog(context),
-              ),
-            ],
+          subtitle: '在听力精听页面内生效的键盘操作',
+          trailing: SoftActionButton(
+            icon: Icons.menu_book_outlined,
+            label: '打开使用说明',
+            compact: true,
+            onTap: () => showHelpDialog(context),
           ),
+          children: [_ShortcutGrid(items: studyShortcuts)],
         ),
       ],
     );
@@ -913,80 +912,71 @@ class _SettingsViewState extends State<SettingsView> {
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsCard(
+        SettingsGroupCard(
           icon: Icons.tune,
           title: '学习偏好',
-          description: '打开一集精听时使用的初始状态。',
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              const SettingsFieldLabel('默认模式'),
-              const SizedBox(height: 8),
-              _ModeSelector(
-                selected: app.preferences.mode,
-                onSelected: (mode) {
-                  app.setDefaultStudyMode(mode);
-                },
+          subtitle: '打开一集精听时使用的初始状态，在精听页内仍可随时临时调整',
+          trailing: TactilePress(
+            child: TextButton.icon(
+              onPressed: app.resetPreferences,
+              icon: const Icon(Icons.restart_alt, size: 14),
+              label: const Text('恢复默认偏好'),
+              style: TextButton.styleFrom(
+                foregroundColor: AppColors.inkSoft,
+                minimumSize: const Size(0, 28),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                textStyle: const TextStyle(fontSize: 11.5),
               ),
-              const SizedBox(height: 8),
-              Text('英文只看英文字幕；中英对照；盲听先隐藏文本。', style: settingsCaptionStyle),
-              const SizedBox(height: 18),
-              const SettingsFieldLabel('默认速度'),
-              const SizedBox(height: 8),
-              Wrap(
-                spacing: 7,
-                runSpacing: 7,
+            ),
+          ),
+          children: [
+            SettingsItemRow(
+              title: '默认模式',
+              subtitle: '英文只看英文字幕；中英对照；盲听先隐藏文本',
+              trailing: _ModeSelector(
+                selected: app.preferences.mode,
+                onSelected: app.setDefaultStudyMode,
+              ),
+            ),
+            SettingsItemRow(
+              title: '默认速度',
+              subtitle: '决定每次打开课程时的初始播放倍速',
+              stacked: true,
+              trailing: Wrap(
+                spacing: 6,
+                runSpacing: 6,
                 children: [
                   for (final speed in studySpeeds)
                     _SpeedChip(
                       speed: speed,
                       selected: app.preferences.speed == speed,
-                      onTap: () {
-                        app.setDefaultSpeed(speed);
-                      },
+                      onTap: () => app.setDefaultSpeed(speed),
                     ),
                 ],
               ),
-              const SizedBox(height: 8),
-              Text(
-                '在精听页里仍可临时调整，这里只决定每次打开时的初始值。',
-                style: settingsCaptionStyle,
-              ),
-              const SizedBox(height: 14),
-              SettingsToggleRow(
-                label: '默认开启逐句停顿',
-                hint: '每播完一句自动暂停，按空格进入下一句（适合精听复述）',
-                value: app.preferences.sentenceBySentence,
-                onChanged: app.setDefaultSentenceBySentence,
-              ),
-              SettingsToggleRow(
-                label: '默认开启自动跟随',
-                hint: '播放或切换句子时，列表自动平滑滚动到当前句',
-                value: app.preferences.autoFollow,
-                onChanged: app.setDefaultAutoFollow,
-              ),
-              const SizedBox(height: 10),
-              Align(
-                alignment: Alignment.centerRight,
-                child: TextButton.icon(
-                  onPressed: app.resetPreferences,
-                  icon: const Icon(Icons.restart_alt, size: 14),
-                  label: const Text('恢复默认偏好'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.inkSoft,
-                    minimumSize: Size.zero,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 6,
-                    ),
-                    textStyle: const TextStyle(fontSize: 11.5),
-                  ),
-                ),
-              ),
-            ],
-          ),
+            ),
+            SettingsToggleRow(
+              label: '默认开启逐句停顿',
+              hint: '每播完一句自动暂停，按空格进入下一句（适合精听复述）',
+              value: app.preferences.sentenceBySentence,
+              onChanged: app.setDefaultSentenceBySentence,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              borderRadius: 0,
+            ),
+            SettingsToggleRow(
+              label: '默认开启自动跟随',
+              hint: '播放或切换句子时，列表自动平滑滚动到当前句',
+              value: app.preferences.autoFollow,
+              onChanged: app.setDefaultAutoFollow,
+              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+              borderRadius: 0,
+            ),
+          ],
         ),
-        const SizedBox(height: 12),
+        const SizedBox(height: 14),
         SettingsCard(
           icon: Icons.play_circle_outline,
           title: '播放行为',
@@ -1024,32 +1014,30 @@ class _SettingsViewState extends State<SettingsView> {
         return Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            SettingsCard(
+            SettingsGroupCard(
               icon: Icons.folder_copy_outlined,
               title: '真题原件目录',
-              description: '复盘时点击「原卷 PDF」「逐年解析 PDF」将从该目录读取对应文件。',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  SettingsInfoRow(
-                    '当前目录',
-                    hasDir ? settings.sourcePdfDir : '未设置',
-                  ),
-                  SettingsInfoRow(
-                    '目录状态',
-                    !hasDir
-                        ? '未设置（可选，如需查看本地真题 PDF 请选择目录）'
-                        : (dirExists ? '已找到目录' : '目录不存在'),
-                    danger: hasDir && !dirExists,
-                  ),
-                  const SizedBox(height: 4),
-                  Wrap(
+              subtitle: '复盘时点击「原卷 PDF」「逐年解析 PDF」将从该目录读取对应文件',
+              trailing: StatusPill(
+                !hasDir ? '未设置' : (dirExists ? '已找到目录' : '目录不存在'),
+                active: hasDir && dirExists,
+                danger: hasDir && !dirExists,
+              ),
+              children: [
+                SettingsItemRow(
+                  title: '当前目录',
+                  subtitle: hasDir
+                      ? settings.sourcePdfDir
+                      : '未设置（可选，如需查看本地真题 PDF 请选择目录）',
+                  stacked: true,
+                  trailing: Wrap(
                     spacing: 8,
                     runSpacing: 8,
                     children: [
                       SoftActionButton(
                         icon: Icons.drive_folder_upload_outlined,
                         label: hasDir ? '重新选择目录' : '选择目录',
+                        compact: true,
                         onTap: () async {
                           final picked = await getDirectoryPath(
                             initialDirectory: dirExists
@@ -1065,44 +1053,43 @@ class _SettingsViewState extends State<SettingsView> {
                       SoftActionButton(
                         icon: Icons.folder_open,
                         label: '打开真题目录',
+                        compact: true,
                         onTap: dirExists
                             ? () => openInExplorer(settings.sourcePdfDir)
                             : null,
                       ),
                     ],
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            SettingsCard(
+            const SizedBox(height: 14),
+            SettingsGroupCard(
               icon: Icons.quiz_outlined,
               title: '刷题默认偏好',
-              description: '套卷模考、专项练习与复盘的默认行为。',
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  const SettingsFieldLabel('默认科目'),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
-                    children: [
+              subtitle: '套卷模考、专项练习与复盘的默认行为',
+              children: [
+                SettingsItemRow(
+                  title: '默认科目',
+                  subtitle: '新建真题练习时默认选中的考研科目',
+                  trailing: SlidingSegmentedControl<ExamType>(
+                    value: settings.defaultExamType,
+                    compact: true,
+                    options: [
                       for (final exam in ExamType.values)
-                        _ChoiceChip(
-                          label: exam.displayName,
-                          selected: settings.defaultExamType == exam,
-                          onTap: () =>
-                              update(settings.copyWith(defaultExamType: exam)),
-                        ),
+                        SegmentedOption(value: exam, label: exam.displayName),
                     ],
+                    onChanged: (exam) =>
+                        update(settings.copyWith(defaultExamType: exam)),
                   ),
-                  const SizedBox(height: 14),
-                  const SettingsFieldLabel('套卷默认计时方式'),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
+                ),
+                SettingsItemRow(
+                  title: '套卷默认计时方式',
+                  subtitle: '模考套卷进入时的默认计时器模式',
+                  stacked: true,
+                  trailing: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       for (final tm in TimerMode.values)
                         _ChoiceChip(
@@ -1115,12 +1102,14 @@ class _SettingsViewState extends State<SettingsView> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 14),
-                  const SettingsFieldLabel('文章默认字号'),
-                  const SizedBox(height: 6),
-                  Wrap(
-                    spacing: 7,
-                    runSpacing: 7,
+                ),
+                SettingsItemRow(
+                  title: '文章默认字号',
+                  subtitle: '阅读理解与完形正文排版字号',
+                  stacked: true,
+                  trailing: Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
                     children: [
                       for (final entry in const [
                         (size: 14.0, label: '小 (14)'),
@@ -1138,25 +1127,38 @@ class _SettingsViewState extends State<SettingsView> {
                         ),
                     ],
                   ),
-                  const SizedBox(height: 12),
-                  SettingsToggleRow(
-                    label: '专项练习默认开启点词查词',
-                    hint: '套卷模考始终默认关闭查词；专项练习可按需默认开启',
-                    value: settings.lookupInUnitMode,
-                    onChanged: (v) =>
-                        update(settings.copyWith(lookupInUnitMode: v)),
+                ),
+                SettingsToggleRow(
+                  label: '专项练习默认开启点词查词',
+                  hint: '套卷模考始终默认关闭查词；专项练习可按需默认开启',
+                  value: settings.lookupInUnitMode,
+                  onChanged: (v) =>
+                      update(settings.copyWith(lookupInUnitMode: v)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 13,
                   ),
-                  SettingsToggleRow(
-                    label: '交卷复盘默认开启点词查词',
-                    hint: '复盘时点击文章英文单词可直接查释义并收藏到积累本',
-                    value: settings.lookupInReviewMode,
-                    onChanged: (v) =>
-                        update(settings.copyWith(lookupInReviewMode: v)),
+                  borderRadius: 0,
+                ),
+                SettingsToggleRow(
+                  label: '交卷复盘默认开启点词查词',
+                  hint: '复盘时点击文章英文单词可直接查释义并收藏到积累本',
+                  value: settings.lookupInReviewMode,
+                  onChanged: (v) =>
+                      update(settings.copyWith(lookupInReviewMode: v)),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 13,
                   ),
-                  const SizedBox(height: 10),
-                  SoftActionButton(
+                  borderRadius: 0,
+                ),
+                SettingsItemRow(
+                  title: '本地 AI 解析缓存',
+                  subtitle: '清空已缓存的真题 AI 讲题与作文批改记录',
+                  trailing: SoftActionButton(
                     icon: Icons.cleaning_services_outlined,
                     label: '清空本地 AI 解析缓存',
+                    compact: true,
                     onTap: () async {
                       await practice.clearAiCache();
                       if (!mounted) return;
@@ -1168,8 +1170,8 @@ class _SettingsViewState extends State<SettingsView> {
                       );
                     },
                   ),
-                ],
-              ),
+                ),
+              ],
             ),
           ],
         );
@@ -1207,22 +1209,32 @@ class _ContentHeader extends StatelessWidget {
     required this.title,
     required this.horizontalPadding,
     this.subtitle,
+    this.showDivider = false,
     this.onClose,
   });
 
   final String title;
   final String? subtitle;
   final double horizontalPadding;
+  final bool showDivider;
   final VoidCallback? onClose;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 140),
       padding: EdgeInsets.fromLTRB(
         horizontalPadding,
         16,
         onClose != null ? 14 : horizontalPadding,
         12,
+      ),
+      decoration: BoxDecoration(
+        border: Border(
+          bottom: BorderSide(
+            color: showDivider ? AppColors.cardBorder : Colors.transparent,
+          ),
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
@@ -1254,25 +1266,15 @@ class _ContentHeader extends StatelessWidget {
             ),
           ),
           if (onClose != null)
-            Tooltip(
-              message: '关闭 (Esc)',
-              child: IconButton(
-                key: const ValueKey('settings-close-button'),
-                onPressed: onClose,
-                icon: Icon(Icons.close, size: 17, color: AppColors.muted),
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
-                ),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  hoverColor: AppColors.hover,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
+            AppIconButton(
+              key: const ValueKey('settings-close-button'),
+              icon: Icons.close,
+              tooltip: '关闭 (Esc)',
+              semanticLabel: '关闭设置',
+              size: 30,
+              iconSize: 16,
+              color: AppColors.muted,
+              onPressed: onClose,
             ),
         ],
       ),
@@ -1280,8 +1282,8 @@ class _ContentHeader extends StatelessWidget {
   }
 }
 
-class _CurrentThemeSummaryCard extends StatelessWidget {
-  const _CurrentThemeSummaryCard({
+class _CurrentThemeSummaryRow extends StatelessWidget {
+  const _CurrentThemeSummaryRow({
     required this.style,
     required this.palette,
     required this.onChangeTheme,
@@ -1300,102 +1302,85 @@ class _CurrentThemeSummaryCard extends StatelessWidget {
       palette.highlight,
       palette.starActive,
     ];
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Text(
-          '当前界面风格',
-          style: TextStyle(
-            fontSize: 13,
-            fontWeight: FontWeight.w600,
-            color: AppColors.ink,
-          ),
-        ),
-        const SizedBox(height: 3),
-        Text(
-          '自定义应用的亮暗配色与护眼画布',
-          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
-        ),
-        const SizedBox(height: 10),
-        Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
-          decoration: BoxDecoration(
-            color: AppColors.panelTint,
-            borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.cardBorder),
-          ),
-          child: Row(
-            children: [
-              SizedBox(width: 82, child: _ThemeStylePreview(palette: palette)),
-              const SizedBox(width: 14),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
+    return Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+      child: Row(
+        children: [
+          SizedBox(width: 82, child: _ThemeStylePreview(palette: palette)),
+          const SizedBox(width: 14),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '当前界面风格',
+                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                ),
+                const SizedBox(height: 2),
+                Row(
                   children: [
-                    Row(
-                      children: [
-                        Text(
-                          style.label,
-                          style: TextStyle(
-                            fontSize: 13,
-                            fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.panel,
-                            borderRadius: BorderRadius.circular(6),
-                            border: Border.all(color: AppColors.cardBorder),
-                          ),
-                          child: Text(
-                            style.isDark ? '暗色' : '亮色',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                      ],
+                    Text(
+                      style.label,
+                      style: TextStyle(
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
                     ),
-                    const SizedBox(height: 7),
-                    Row(
-                      children: [
-                        for (var i = 0; i < swatches.length; i++) ...[
-                          if (i > 0) const SizedBox(width: 4),
-                          Container(
-                            width: 11,
-                            height: 11,
-                            decoration: BoxDecoration(
-                              color: swatches[i],
-                              borderRadius: BorderRadius.circular(3),
-                              border: Border.all(
-                                color: AppColors.border.withValues(alpha: 0.8),
-                                width: 0.8,
-                              ),
-                            ),
-                          ),
-                        ],
-                      ],
+                    const SizedBox(width: 6),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 7,
+                        vertical: 1.5,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.panelTint,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Text(
+                        style.isDark ? '暗色' : '亮色',
+                        style: TextStyle(
+                          fontSize: 10,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.muted,
+                        ),
+                      ),
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(width: 12),
-              SoftActionButton(
-                icon: Icons.palette_outlined,
-                label: '切换风格',
-                onTap: onChangeTheme,
-              ),
-            ],
+                const SizedBox(height: 6),
+                Row(
+                  children: [
+                    for (var i = 0; i < swatches.length; i++) ...[
+                      if (i > 0) const SizedBox(width: 4),
+                      Container(
+                        width: 11,
+                        height: 11,
+                        decoration: BoxDecoration(
+                          color: swatches[i],
+                          borderRadius: BorderRadius.circular(3),
+                          border: Border.all(
+                            color: AppColors.border.withValues(alpha: 0.8),
+                            width: 0.8,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ],
+            ),
           ),
-        ),
-      ],
+          const SizedBox(width: 12),
+          SoftActionButton(
+            icon: Icons.palette_outlined,
+            label: '切换风格',
+            compact: true,
+            onTap: onChangeTheme,
+          ),
+        ],
+      ),
     );
   }
 }
@@ -1689,29 +1674,33 @@ class _SettingDropdown<T> extends StatelessWidget {
             ),
         ];
       },
-      child: Container(
-        height: 38,
-        padding: const EdgeInsets.symmetric(horizontal: 11),
-        decoration: BoxDecoration(
-          color: enabled ? AppColors.panel : AppColors.logBg,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppColors.border),
-        ),
-        child: Row(
-          children: [
-            Expanded(
-              child: Text(
-                display,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12,
-                  color: enabled ? AppColors.inkSoft : AppColors.muted,
+      child: TactilePress(
+        enabled: enabled && items.isNotEmpty,
+        pressedScale: 0.99,
+        child: Container(
+          height: 36,
+          padding: const EdgeInsets.symmetric(horizontal: 11),
+          decoration: BoxDecoration(
+            color: enabled ? AppColors.panelTint : AppColors.logBg,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: AppColors.border),
+          ),
+          child: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  display,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: enabled ? AppColors.ink : AppColors.muted,
+                  ),
                 ),
               ),
-            ),
-            Icon(Icons.expand_more, size: 14, color: AppColors.muted),
-          ],
+              Icon(Icons.expand_more, size: 15, color: AppColors.muted),
+            ],
+          ),
         ),
       ),
     );
@@ -1967,33 +1956,66 @@ class _SettingsNavTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: section.label,
-      child: Material(
-        color: selected ? AppColors.navActive : Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-            child: Row(
+      child: TactilePress(
+        pressedScale: 0.98,
+        child: Material(
+          color: selected ? AppColors.navActive : Colors.transparent,
+          borderRadius: BorderRadius.circular(9),
+          child: InkWell(
+            borderRadius: BorderRadius.circular(9),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: AppColors.hover.withValues(alpha: 0.72),
+            highlightColor: AppColors.hover,
+            onTap: onTap,
+            child: Stack(
+              alignment: Alignment.centerLeft,
               children: [
-                Icon(
-                  section.icon,
-                  size: 16,
-                  color: selected ? AppColors.ink : AppColors.inkSoft,
-                ),
-                const SizedBox(width: 9),
-                Expanded(
-                  child: Text(
-                    section.label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      color: selected ? AppColors.ink : AppColors.inkSoft,
-                      fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                AnimatedPositioned(
+                  duration: const Duration(milliseconds: 160),
+                  curve: Curves.easeOutCubic,
+                  left: 0,
+                  top: selected ? 7 : 15,
+                  bottom: selected ? 7 : 15,
+                  child: AnimatedOpacity(
+                    duration: const Duration(milliseconds: 140),
+                    opacity: selected ? 1 : 0,
+                    child: Container(
+                      width: 3,
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        borderRadius: BorderRadius.circular(999),
+                      ),
                     ),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 8,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        section.icon,
+                        size: 15.5,
+                        color: selected ? AppColors.ink : AppColors.inkSoft,
+                      ),
+                      const SizedBox(width: 9),
+                      Expanded(
+                        child: Text(
+                          section.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: selected ? AppColors.ink : AppColors.inkSoft,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                          ),
+                        ),
+                      ),
+                    ],
                   ),
                 ),
               ],
@@ -2022,33 +2044,11 @@ class _ChoiceChip extends StatelessWidget {
       button: true,
       selected: selected,
       label: label,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.greenSoft : AppColors.panel,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: selected ? AppColors.greenBorder : AppColors.cardBorder,
-              ),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.greenDeep : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
+      child: AppChoiceChip(
+        label: label,
+        selected: selected,
+        onTap: onTap,
+        compact: true,
       ),
     );
   }
@@ -2062,70 +2062,14 @@ class _ModeSelector extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.logBg,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final mode in StudyMode.values)
-            _ModeButton(
-              mode: mode,
-              selected: mode == selected,
-              onTap: () => onSelected(mode),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _ModeButton extends StatelessWidget {
-  const _ModeButton({
-    required this.mode,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final StudyMode mode;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: mode.label,
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.accent : Colors.transparent,
-              borderRadius: BorderRadius.circular(7),
-            ),
-            child: Text(
-              mode.label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w500 : FontWeight.w400,
-                color: selected ? AppColors.onAccent : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return SlidingSegmentedControl<StudyMode>(
+      value: selected,
+      compact: true,
+      onChanged: onSelected,
+      options: [
+        for (final mode in StudyMode.values)
+          SegmentedOption<StudyMode>(value: mode, label: mode.label),
+      ],
     );
   }
 }
@@ -2148,78 +2092,91 @@ class _SpeedChip extends StatelessWidget {
       button: true,
       selected: selected,
       label: '默认速度 $label',
-      child: Material(
-        color: Colors.transparent,
-        borderRadius: BorderRadius.circular(8),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-            decoration: BoxDecoration(
-              color: selected ? AppColors.greenSoft : AppColors.panel,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: selected ? AppColors.greenBorder : AppColors.cardBorder,
-              ),
-            ),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.greenDeep : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
+      child: AppChoiceChip(
+        label: label,
+        selected: selected,
+        onTap: onTap,
+        showDot: false,
+        compact: true,
       ),
     );
   }
 }
 
-class _Shortcut extends StatelessWidget {
-  const _Shortcut({required this.keys, required this.label});
+class _ShortcutGrid extends StatelessWidget {
+  const _ShortcutGrid({required this.items});
 
-  final List<String> keys;
-  final String label;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        for (final key in keys) _KeyCap(key),
-        const SizedBox(width: 5),
-        Text(
-          label,
-          style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
-        ),
-      ],
-    );
-  }
-}
-
-class _KeyCap extends StatelessWidget {
-  const _KeyCap(this.text);
-
-  final String text;
+  final List<(List<String>, String)> items;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 3),
-      padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(5),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 10, color: AppColors.inkSoft),
+    return Padding(
+      padding: const EdgeInsets.all(14),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final twoCols = constraints.maxWidth >= 460;
+          final cellWidth = twoCols
+              ? (constraints.maxWidth - 12) / 2
+              : constraints.maxWidth;
+          return Wrap(
+            spacing: 12,
+            runSpacing: 10,
+            children: [
+              for (final (keys, label) in items)
+                SizedBox(
+                  width: cellWidth,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 10,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.panelTint,
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(color: AppColors.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            for (var i = 0; i < keys.length; i++) ...[
+                              if (i > 0)
+                                Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 2,
+                                  ),
+                                  child: Text(
+                                    '+',
+                                    style: TextStyle(
+                                      fontSize: 10,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                ),
+                              AppKeyCap(keys[i], fontSize: 10.5),
+                            ],
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -2286,78 +2243,83 @@ class _ThemeStyleTile extends StatelessWidget {
       button: true,
       selected: selected,
       label: '${style.label}，${style.isDark ? '暗色' : '亮色'}，${style.description}',
-      child: Material(
-        key: ValueKey('theme-style-${style.name}'),
-        color: selected ? AppColors.greenSoft : AppColors.panelTint,
-        borderRadius: BorderRadius.circular(11),
-        child: InkWell(
+      child: TactilePress(
+        pressedScale: 0.985,
+        child: Material(
+          key: ValueKey('theme-style-${style.name}'),
+          color: selected ? AppColors.greenSoft : AppColors.panelTint,
           borderRadius: BorderRadius.circular(11),
-          hoverColor: AppColors.hover.withValues(alpha: 0.7),
-          onTap: onTap,
-          child: Container(
-            padding: const EdgeInsets.all(12),
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(11),
-              border: Border.all(
-                color: selected ? AppColors.greenBorder : AppColors.border,
-                width: selected ? 1.5 : 1,
+          child: InkWell(
+            borderRadius: BorderRadius.circular(11),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: AppColors.hover.withValues(alpha: 0.7),
+            onTap: onTap,
+            child: AnimatedContainer(
+              duration: const Duration(milliseconds: 140),
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: selected ? AppColors.greenBorder : AppColors.border,
+                  width: selected ? 1.5 : 1,
+                ),
               ),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                _ThemeStylePreview(palette: preview),
-                const SizedBox(height: 10),
-                Row(
-                  children: [
-                    Text(
-                      style.label,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: selected ? AppColors.greenDeep : AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.panel,
-                        borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.cardBorder),
-                      ),
-                      child: Text(
-                        style.isDark ? '暗色' : '亮色',
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  _ThemeStylePreview(palette: preview),
+                  const SizedBox(height: 10),
+                  Row(
+                    children: [
+                      Text(
+                        style.label,
                         style: TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.muted,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: selected ? AppColors.greenDeep : AppColors.ink,
                         ),
                       ),
-                    ),
-                    const Spacer(),
-                    if (selected)
-                      Icon(
-                        Icons.check_circle_rounded,
-                        size: 16,
-                        color: AppColors.greenDeep,
+                      const SizedBox(width: 6),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 1.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: AppColors.panel,
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: AppColors.cardBorder),
+                        ),
+                        child: Text(
+                          style.isDark ? '暗色' : '亮色',
+                          style: TextStyle(
+                            fontSize: 10,
+                            color: AppColors.muted,
+                          ),
+                        ),
                       ),
-                  ],
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  style.description,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.45,
-                    color: AppColors.muted,
+                      const Spacer(),
+                      if (selected)
+                        Icon(
+                          Icons.check_circle_rounded,
+                          size: 16,
+                          color: AppColors.greenDeep,
+                        ),
+                    ],
                   ),
-                ),
-              ],
+                  const SizedBox(height: 4),
+                  Text(
+                    style.description,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      height: 1.45,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

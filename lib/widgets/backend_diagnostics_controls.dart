@@ -102,17 +102,39 @@ class _BackendDiagnosticsControlsState
               : !result.pythonHealthy
               ? '启动异常'
               : (result.pythonVersion ?? '已找到'),
-          danger: result != null && (!result.pythonExists || !result.pythonHealthy),
+          danger:
+              result != null && (!result.pythonExists || !result.pythonHealthy),
+          trailing: result == null
+              ? null
+              : StatusPill(
+                  result.pythonExists && result.pythonHealthy ? '就绪' : '异常',
+                  active: result.pythonExists && result.pythonHealthy,
+                  danger: !result.pythonExists || !result.pythonHealthy,
+                ),
         ),
         SettingsInfoRow(
           '入口文件',
           result == null ? '检查中…' : (result.mainExists ? '已找到' : '未找到'),
           danger: result != null && !result.mainExists,
+          trailing: result == null
+              ? null
+              : StatusPill(
+                  result.mainExists ? '正常' : '缺失',
+                  active: result.mainExists,
+                  danger: !result.mainExists,
+                ),
         ),
         SettingsInfoRow(
           '配置文件',
           result == null ? '检查中…' : (result.configExists ? '已找到' : '未找到'),
           danger: result != null && !result.configExists,
+          trailing: result == null
+              ? null
+              : StatusPill(
+                  result.configExists ? '正常' : '缺失',
+                  active: result.configExists,
+                  danger: !result.configExists,
+                ),
         ),
         SettingsInfoRow(
           '输出目录',
@@ -160,16 +182,19 @@ class _BackendDiagnosticsControlsState
             SoftActionButton(
               icon: Icons.refresh,
               label: '重新检查',
+              compact: true,
               onTap: _loading ? null : _check,
             ),
             SoftActionButton(
               icon: Icons.folder_open,
               label: '选择后端目录',
+              compact: true,
               onTap: _loading ? null : _selectDirectory,
             ),
             SoftActionButton(
               icon: Icons.open_in_new,
               label: '打开后端目录',
+              compact: true,
               onTap: () => openInExplorer(widget.config.bilisubRoot),
             ),
           ],

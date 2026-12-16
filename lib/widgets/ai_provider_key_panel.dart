@@ -8,6 +8,8 @@ import '../services/app_http_client.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'settings/settings_common.dart';
+import 'settings_card.dart';
+import 'ui_primitives.dart';
 
 /// 按当前代理设置构建探测器；没有注入代理工厂时退回系统默认网络。
 AiProviderProbe buildAiProviderProbe(BuildContext context) {
@@ -116,15 +118,13 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                       ],
                     ),
                   ),
-                  IconButton(
+                  AppIconButton(
+                    icon: Icons.close,
                     tooltip: '关闭',
+                    size: 28,
+                    iconSize: 16,
+                    color: AppColors.muted,
                     onPressed: () => Navigator.of(context).pop(),
-                    icon: Icon(Icons.close, size: 17, color: AppColors.muted),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 30,
-                      height: 30,
-                    ),
-                    padding: EdgeInsets.zero,
                   ),
                 ],
               ),
@@ -499,35 +499,39 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
         const SizedBox(height: 8),
         Row(
           children: [
-            FilledButton(
-              key: const ValueKey('ai-key-save'),
-              onPressed: _saving ? null : _save,
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.accent,
-                foregroundColor: AppColors.onAccent,
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
+            TactilePress(
+              enabled: !_saving,
+              child: FilledButton(
+                key: const ValueKey('ai-key-save'),
+                onPressed: _saving ? null : _save,
+                style: FilledButton.styleFrom(
+                  minimumSize: const Size(0, 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 15),
+                  textStyle: const TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
-                textStyle: const TextStyle(fontSize: 11.5),
+                child: Text(_saving ? '保存中…' : '保存密钥'),
               ),
-              child: Text(_saving ? '保存中…' : '保存密钥'),
             ),
             if (_editing) ...[
               const SizedBox(width: 8),
-              TextButton(
-                key: const ValueKey('ai-key-cancel'),
-                onPressed: _saving
-                    ? null
-                    : () => setState(() {
-                        _editing = false;
-                        _reveal = false;
-                        _key.clear();
-                        _message = null;
-                      }),
-                style: _linkStyle(AppColors.muted),
-                child: const Text('取消'),
+              TactilePress(
+                enabled: !_saving,
+                child: TextButton(
+                  key: const ValueKey('ai-key-cancel'),
+                  onPressed: _saving
+                      ? null
+                      : () => setState(() {
+                          _editing = false;
+                          _reveal = false;
+                          _key.clear();
+                          _message = null;
+                        }),
+                  style: _linkStyle(AppColors.muted),
+                  child: const Text('取消'),
+                ),
               ),
             ],
           ],
@@ -787,24 +791,10 @@ class _KeyStatePill extends StatelessWidget {
         : isLocal
         ? '本地免密钥'
         : '未配置';
-    final color = hasKey || isLocal ? AppColors.greenDeep : AppColors.danger;
-    final background = hasKey || isLocal
-        ? AppColors.greenSoft
-        : AppColors.dangerSoft;
-    final border = hasKey || isLocal
-        ? AppColors.greenBorder
-        : AppColors.dangerBorder;
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-      decoration: BoxDecoration(
-        color: background,
-        borderRadius: BorderRadius.circular(20),
-        border: Border.all(color: border),
-      ),
-      child: Text(
-        label,
-        style: TextStyle(fontSize: 9.5, height: 1.2, color: color),
-      ),
+    return StatusPill(
+      label,
+      active: hasKey || isLocal,
+      danger: !hasKey && !isLocal,
     );
   }
 }
@@ -823,14 +813,16 @@ class _SuffixIcon extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return IconButton(
-      tooltip: tooltip,
-      onPressed: onTap,
-      icon: Icon(icon, size: 15),
-      color: AppColors.muted,
-      visualDensity: VisualDensity.compact,
-      constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-      padding: EdgeInsets.zero,
+    return Padding(
+      padding: const EdgeInsets.only(right: 2),
+      child: AppIconButton(
+        icon: icon,
+        tooltip: tooltip,
+        size: 26,
+        iconSize: 14.5,
+        color: AppColors.muted,
+        onPressed: onTap,
+      ),
     );
   }
 }
@@ -849,19 +841,11 @@ class _SmallAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton.icon(
-      onPressed: onTap,
-      icon: Icon(icon, size: 13),
-      label: Text(label),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.inkSoft,
-        side: BorderSide(color: AppColors.border),
-        backgroundColor: AppColors.panel,
-        minimumSize: const Size(0, 30),
-        padding: const EdgeInsets.symmetric(horizontal: 10),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(7)),
-        textStyle: const TextStyle(fontSize: 11),
-      ),
+    return SoftActionButton(
+      icon: icon,
+      label: label,
+      compact: true,
+      onTap: onTap,
     );
   }
 }

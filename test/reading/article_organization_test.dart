@@ -139,6 +139,21 @@ void main() {
         OrganizationValidationStatus.needsReview,
       );
     });
+
+    test('does not penalize PDF cross-line de-hyphenation in layoutOnly mode', () {
+      const original =
+          'Broken PDF\nline with infor-\nmation and com-\nmunication here.';
+      const draft =
+          'Broken PDF line with information and communication here.';
+
+      final result = evaluateOrganizedDraft(
+        original,
+        draft,
+        mode: ArticleOrganizationMode.layoutOnly,
+      );
+      expect(result.status, OrganizationValidationStatus.passed);
+      expect(result.reasons, isEmpty);
+    });
   });
 
   group('defaultOrganizationMode', () {

@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -851,4 +852,127 @@ void main() {
       expect(sysPrompt, contains('仅当原文'));
     },
   );
+
+  test('redacts apiKey in SSE stream error payloads', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+
+    server.listen((req) async {
+      await utf8.decoder.bind(req).join();
+      req.response.headers.contentType = ContentType('text', 'event-stream');
+      req.response.write(
+        'data: ${jsonEncode({'error': {'message': 'Invalid key secret-sse-key-999'}})}\n\n',
+      );
+      await req.response.close();
+    });
+
+    final cfgPath = await writeConfig({
+      'ai_models': {
+        'active_provider': 'p1',
+        'providers': [
+          {
+            'id': 'p1',
+            'base_url': 'http://127.0.0.1:${server.port}/v1',
+            'model': 'mock-chat',
+            'api_key': 'secret-sse-key-999',
+          },
+        ],
+      },
+    });
+    final service = OpenAiPracticeAiService(
+      configPath: cfgPath,
+      secretStore: MemorySecretStore(),
+    );
+    addTearDown(service.dispose);
+
+    await expectLater(
+      service.completeText(
+        systemPrompt: 'sys',
+        userPrompt: 'usr',
+        onPartial: (_) {},
+      ),
+      throwsA(
+        isA<PracticeAiException>()
+            .having((e) => e.message, 'message', isNot(contains('secret-sse-key-999')))
+            .having((e) => e.message, 'message', contains('***')),
+      ),
+    );
+  });
+
+  test('aborting HttpClientRequest on postUrl cancel race leaks no unhandled async error', () async {
+    final cfgPath = await writeConfig({
+      'ai_models': {
+        'active_provider': 'p1',
+        'providers': [
+          {
+            'id': 'p1',
+            'base_url': 'http://127.0.0.1:9999/v1',
+            'model': 'mock-chat',
+            'api_key': '',
+          },
+        ],
+      },
+    });
+    final postUrlCompleter = Completer<HttpClientRequest>();
+    final fakeClient = _DelayedPostUrlHttpClient(postUrlCompleter.future);
+    final service = OpenAiPracticeAiService(
+      configPath: cfgPath,
+      secretStore: MemorySecretStore(),
+      client: fakeClient,
+    );
+    addTearDown(service.dispose);
+
+    final unhandled = <Object>[];
+    final token = AiCancelToken();
+    await runZonedGuarded(
+      () async {
+        final future = service.completeText(
+          systemPrompt: 'sys',
+          userPrompt: 'usr',
+          cancelToken: token,
+        );
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+        token.cancel();
+        postUrlCompleter.complete(_AbortableFakeRequest());
+        await expectLater(future, throwsA(isA<AiCancelledException>()));
+        await Future<void>.delayed(const Duration(milliseconds: 20));
+      },
+      (error, stack) {
+        unhandled.add(error);
+      },
+    );
+    expect(unhandled, isEmpty);
+  });
+}
+
+class _DelayedPostUrlHttpClient implements HttpClient {
+  _DelayedPostUrlHttpClient(this._requestFuture);
+
+  final Future<HttpClientRequest> _requestFuture;
+
+  @override
+  Future<HttpClientRequest> postUrl(Uri url) => _requestFuture;
+
+  @override
+  void close({bool force = false}) {}
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
+}
+
+class _AbortableFakeRequest implements HttpClientRequest {
+  final _done = Completer<HttpClientResponse>();
+
+  @override
+  Future<HttpClientResponse> get done => _done.future;
+
+  @override
+  void abort([Object? exception, StackTrace? stackTrace]) {
+    if (!_done.isCompleted) {
+      _done.completeError(exception ?? Exception('aborted'), stackTrace);
+    }
+  }
+
+  @override
+  dynamic noSuchMethod(Invocation invocation) => super.noSuchMethod(invocation);
 }

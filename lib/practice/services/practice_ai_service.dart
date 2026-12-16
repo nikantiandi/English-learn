@@ -590,13 +590,18 @@ ${request.userAnswer}
       }
       removeCancelListener = cancelToken?.addListener(() {
         try {
-          activeRequest?.abort(const AiCancelledException());
+          final req = activeRequest;
+          if (req != null) {
+            unawaited(req.done.then<void>((_) {}, onError: (_) {}));
+            req.abort(const AiCancelledException());
+          }
         } catch (_) {}
         requestClient?.close(force: true);
       });
       final req = await client.postUrl(endpoint).timeout(timeout);
       activeRequest = req;
       if (cancelToken?.isCancelled == true) {
+        unawaited(req.done.then<void>((_) {}, onError: (_) {}));
         req.abort(const AiCancelledException());
         throw const AiCancelledException();
       }
@@ -682,9 +687,16 @@ ${request.userAnswer}
       );
     } on AiCancelledException {
       rethrow;
-    } on PracticeAiException {
+    } on PracticeAiException catch (e) {
       if (cancelToken?.isCancelled == true) {
         throw const AiCancelledException();
+      }
+      final safeMessage = _redactKey(e.message, provider.apiKey);
+      if (safeMessage != e.message) {
+        throw PracticeAiException(
+          safeMessage,
+          isConfigMissing: e.isConfigMissing,
+        );
       }
       rethrow;
     } on TimeoutException {

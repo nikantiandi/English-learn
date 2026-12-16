@@ -153,6 +153,7 @@ String sanitizeOrganizedDraft(String raw) {
 final _numberPattern = RegExp(r'\d+(?:[.,:]\d+)*%?');
 final _wordPattern = RegExp('[a-z]+');
 final _cjkPattern = RegExp(r'[\u4e00-\u9fff]');
+final _lineBreakHyphen = RegExp(r'([A-Za-z])-\s*\n\s*([A-Za-z])');
 
 String _sampleValues(Set<String> values, {int max = 4}) {
   final list = values.take(max).toList(growable: false);
@@ -184,7 +185,12 @@ OrganizationValidationResult evaluateOrganizedDraft(
   var inputWords = 0;
   var outputWords = 0;
   var retained = 0;
-  for (final match in _wordPattern.allMatches(original.toLowerCase())) {
+  final normalizedOriginalForWords = original.replaceAllMapped(
+    _lineBreakHyphen,
+    (m) => '${m[1]}${m[2]}',
+  );
+  for (final match
+      in _wordPattern.allMatches(normalizedOriginalForWords.toLowerCase())) {
     final word = match[0]!;
     remaining[word] = (remaining[word] ?? 0) + 1;
     inputWords++;

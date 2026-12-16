@@ -1,8 +1,10 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
+import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/article_source.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
@@ -17,11 +19,33 @@ import 'package:flutter_test/flutter_test.dart';
 class _FakeReadingAiService implements ReadingAiService {
   int organizeCalls = 0;
   String? organized;
+  ArticleOrganizationMode? lastMode;
+  ReadingSourceType? lastSourceType;
+  bool? lastManual;
 
   @override
-  Future<String> organizeArticle(String text) async {
+  Future<ReadingAiAvailability> checkAvailability() async =>
+      const ReadingAiAvailability(available: true, modelName: 'fake-model');
+
+  @override
+  Future<String> organizeArticle(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
     organizeCalls++;
-    return organized ?? text.replaceAll('\n\n', ' ');
+    lastMode = mode;
+    lastSourceType = sourceType;
+    lastManual = manual;
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    final result = organized ?? text.replaceAll('\n\n', ' ');
+    onPartial?.call(result);
+    return result;
   }
 
   int translateCalls = 0;
@@ -144,7 +168,18 @@ class _RecordingArticleFetchService extends ArticleFetchService {
 
 class _ControlledReadingAiService implements ReadingAiService {
   @override
-  Future<String> organizeArticle(String text) => throw UnimplementedError();
+  Future<ReadingAiAvailability> checkAvailability() async =>
+      const ReadingAiAvailability(available: true, modelName: 'controlled-model');
+
+  @override
+  Future<String> organizeArticle(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) => throw UnimplementedError();
 
   final List<
     ({

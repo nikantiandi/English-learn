@@ -1,5 +1,7 @@
+import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
+import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/presentation/article_import_preview_dialog.dart';
@@ -15,7 +17,18 @@ class _TestOrganizeAiService implements ReadingAiService {
   int calls = 0;
 
   @override
-  Future<String> organizeArticle(String text) async {
+  Future<ReadingAiAvailability> checkAvailability() async =>
+      const ReadingAiAvailability(available: true, modelName: 'test-model');
+
+  @override
+  Future<String> organizeArticle(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
     final index = calls++;
     return index < responses.length ? responses[index] : 'UNCHANGED';
   }

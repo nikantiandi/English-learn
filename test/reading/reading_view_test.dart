@@ -1,7 +1,9 @@
 import 'dart:async';
 
+import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart' hide ReadingArticle;
+import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/article_source.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
@@ -71,7 +73,18 @@ class _FakeReadingAiService implements ReadingAiService {
   String? organizeInput;
 
   @override
-  Future<String> organizeArticle(String text) async {
+  Future<ReadingAiAvailability> checkAvailability() async =>
+      const ReadingAiAvailability(available: true, modelName: 'fake-model');
+
+  @override
+  Future<String> organizeArticle(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
     organizeCalls++;
     organizeInput = text;
     return text

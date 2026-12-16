@@ -1,6 +1,9 @@
+import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart'
     hide ReadingAnnotation, ReadingArticle;
+import 'package:bilisub_studio/reading/domain/article_organization.dart';
+import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/presentation/reading_screen.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
@@ -14,7 +17,18 @@ import 'package:provider/provider.dart';
 
 class _SequentialContextAiService implements ReadingAiService {
   @override
-  Future<String> organizeArticle(String text) => throw UnimplementedError();
+  Future<ReadingAiAvailability> checkAvailability() async =>
+      const ReadingAiAvailability(available: true, modelName: 'test-model');
+
+  @override
+  Future<String> organizeArticle(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) => throw UnimplementedError();
 
   int explainCount = 0;
 

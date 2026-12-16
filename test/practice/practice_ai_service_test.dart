@@ -1,9 +1,12 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:bilisub_studio/practice/domain/models.dart';
 import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
+import 'package:bilisub_studio/reading/domain/article_organization.dart';
+import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
 import 'package:bilisub_studio/services/secret_store.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -452,7 +455,7 @@ void main() {
       ai.organizeArticle('word ' * 3000),
       throwsA(isA<PracticeAiException>()),
     );
-    expect(requests.last['max_tokens'], 5000);
+    expect(requests.last['max_tokens'], 6000);
     expect(requests, hasLength(2));
   });
 
@@ -642,6 +645,211 @@ void main() {
       );
       expect(res.suggestedScore, 14.5);
       expect(capturedPrompt, isNot(contains('未附原图视觉信息')));
+    },
+  );
+
+  test(
+    'rejects truncated SSE stream on finish_reason length and supports AiCancelToken',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      var requestCount = 0;
+      server.listen((req) async {
+        requestCount++;
+        await utf8.decoder.bind(req).join();
+        req.response.headers.contentType = ContentType('text', 'event-stream');
+        if (requestCount == 1) {
+          req.response.write(
+            'data: ${jsonEncode({'choices': [{'delta': {'content': 'Half sentence'}}]})}\n\n',
+          );
+          req.response.write(
+            'data: ${jsonEncode({'choices': [{'delta': {}, 'finish_reason': 'length'}]})}\n\n',
+          );
+          req.response.write('data: [DONE]\n\n');
+          await req.response.close();
+          return;
+        }
+        // Second request: slow multi-chunk stream so client can cancel mid-stream.
+        req.response.write(
+          'data: ${jsonEncode({'choices': [{'delta': {'content': 'First chunk '}}]})}\n\n',
+        );
+        await req.response.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        try {
+          req.response.write(
+            'data: ${jsonEncode({'choices': [{'delta': {'content': 'second chunk'}}]})}\n\n',
+          );
+          req.response.write('data: [DONE]\n\n');
+          await req.response.close();
+        } catch (_) {}
+      });
+
+      final cfgPath = await writeConfig({
+        'ai_models': {
+          'active_provider': 'p1',
+          'providers': [
+            {
+              'id': 'p1',
+              'name': 'LocalMock',
+              'base_url': 'http://127.0.0.1:${server.port}/v1',
+              'model': 'stream-model',
+              'api_key': '',
+            },
+          ],
+        },
+      });
+      final service = OpenAiPracticeAiService(
+        configPath: cfgPath,
+        secretStore: MemorySecretStore(),
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(
+        service.completeText(
+          systemPrompt: 'sys',
+          userPrompt: 'usr',
+          maxTokens: 200,
+          onPartial: (_) {},
+        ),
+        throwsA(
+          isA<PracticeAiException>().having(
+            (e) => e.message,
+            'message',
+            contains('达到上限'),
+          ),
+        ),
+      );
+
+      final preCancelled = AiCancelToken()..cancel();
+      await expectLater(
+        service.completeText(
+          systemPrompt: 'sys',
+          userPrompt: 'usr',
+          cancelToken: preCancelled,
+        ),
+        throwsA(isA<AiCancelledException>()),
+      );
+      expect(requestCount, 1);
+
+      final midToken = AiCancelToken();
+      final received = <String>[];
+      await expectLater(
+        service.completeText(
+          systemPrompt: 'sys',
+          userPrompt: 'usr',
+          cancelToken: midToken,
+          onPartial: (partial) {
+            received.add(partial);
+            midToken.cancel();
+          },
+        ),
+        throwsA(isA<AiCancelledException>()),
+      );
+      expect(received, ['First chunk ']);
+    },
+  );
+
+  test(
+    'OpenAiReadingAiService checks availability and sends mode-aware streaming organize requests',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      final capturedPayloads = <Map<String, dynamic>>[];
+      server.listen((req) async {
+        final rawBody = await utf8.decoder.bind(req).join();
+        capturedPayloads.add(jsonDecode(rawBody) as Map<String, dynamic>);
+        req.response.headers.contentType = ContentType('text', 'event-stream');
+        req.response.write(
+          'data: ${jsonEncode({'choices': [{'delta': {'content': 'Clean paragraph.'}}]})}\n\n',
+        );
+        req.response.write('data: [DONE]\n\n');
+        await req.response.close();
+      });
+
+      // 1. Missing providers
+      final emptyCfg = await writeConfig({});
+      final emptyReading = OpenAiReadingAiService(
+        delegate: OpenAiPracticeAiService(
+          configPath: emptyCfg,
+          secretStore: MemorySecretStore(),
+        ),
+      );
+      addTearDown(emptyReading.dispose);
+      final emptyAvail = await emptyReading.checkAvailability();
+      expect(emptyAvail.available, isFalse);
+      expect(emptyAvail.issue, contains('尚未配置'));
+
+      // 2. HTTPS provider missing API key
+      final noKeyCfg = await writeConfig({
+        'ai_models': {
+          'active_provider': 'p1',
+          'providers': [
+            {
+              'id': 'p1',
+              'base_url': 'https://api.example.com/v1',
+              'model': 'remote-model',
+              'api_key': '',
+            },
+          ],
+        },
+      });
+      final noKeyReading = OpenAiReadingAiService(
+        delegate: OpenAiPracticeAiService(
+          configPath: noKeyCfg,
+          secretStore: MemorySecretStore(),
+        ),
+      );
+      addTearDown(noKeyReading.dispose);
+      final noKeyAvail = await noKeyReading.checkAvailability();
+      expect(noKeyAvail.available, isFalse);
+      expect(noKeyAvail.issue, contains('API Key'));
+
+      // 3. Ready local provider + streaming mode prompts
+      final okCfg = await writeConfig({
+        'ai_models': {
+          'active_provider': 'p1',
+          'providers': [
+            {
+              'id': 'p1',
+              'base_url': 'http://127.0.0.1:${server.port}/v1',
+              'model': 'mock-chat',
+              'api_key': '',
+            },
+          ],
+        },
+      });
+      final okReading = OpenAiReadingAiService(
+        delegate: OpenAiPracticeAiService(
+          configPath: okCfg,
+          secretStore: MemorySecretStore(),
+        ),
+      );
+      addTearDown(okReading.dispose);
+      final okAvail = await okReading.checkAvailability();
+      expect(okAvail.available, isTrue);
+      expect(okAvail.modelName, 'mock-chat');
+      expect(okAvail.issue, isNull);
+
+      final partials = <String>[];
+      final out = await okReading.organizeArticle(
+        'infor-\nmation',
+        mode: ArticleOrganizationMode.layoutOnly,
+        sourceType: ReadingSourceType.pdf,
+        manual: true,
+        onPartial: partials.add,
+      );
+      expect(out, 'Clean paragraph.');
+      expect(partials, ['Clean paragraph.']);
+      expect(capturedPayloads.last['stream'], isTrue);
+      expect(capturedPayloads.last['max_tokens'], inInclusiveRange(512, 6000));
+      final sysPrompt =
+          ((capturedPayloads.last['messages'] as List).first
+              as Map<String, dynamic>)['content'] as String;
+      expect(sysPrompt, contains('PDF 文档'));
+      expect(sysPrompt, contains('连字符'));
+      expect(sysPrompt, contains('仅当原文'));
     },
   );
 }

@@ -18,6 +18,43 @@ class PracticeAiException implements Exception {
   String toString() => message;
 }
 
+class AiCancelledException implements Exception {
+  const AiCancelledException([this.message = '已取消 AI 请求。']);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class AiCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final snapshot = List<void Function()>.of(_listeners);
+    _listeners.clear();
+    for (final listener in snapshot) {
+      try {
+        listener();
+      } catch (_) {}
+    }
+  }
+
+  void Function() addListener(void Function() listener) {
+    if (_cancelled) {
+      listener();
+      return () {};
+    }
+    _listeners.add(listener);
+    return () => _listeners.remove(listener);
+  }
+}
+
 class ObjectiveExplainRequest {
   const ObjectiveExplainRequest({
     required this.questionKey,
@@ -134,21 +171,46 @@ class OpenAiPracticeAiService implements PracticeAiService {
     return provider.model;
   }
 
+  Future<({bool available, String? modelName, String? issue})>
+  checkProviderAvailability() async {
+    try {
+      final provider = await _loadActiveProvider(requireApiKey: true);
+      return (available: true, modelName: provider.model, issue: null);
+    } on PracticeAiException catch (error) {
+      String? modelName;
+      try {
+        final partial = await _loadActiveProvider(requireApiKey: false);
+        modelName = partial.model;
+      } catch (_) {}
+      return (available: false, modelName: modelName, issue: error.message);
+    }
+  }
+
   Future<String> completeText({
     required String systemPrompt,
     required String userPrompt,
     double temperature = 0.3,
     int? maxTokens,
+    bool? rejectTruncated,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     final provider = await _loadActiveProvider(requireApiKey: true);
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     return _chatCompletion(
       provider: provider,
       systemPrompt: systemPrompt,
       userPrompt: userPrompt,
       temperature: temperature,
       maxTokens: maxTokens,
+      rejectTruncated: rejectTruncated ?? (maxTokens != null),
       onPartial: onPartial,
+      cancelToken: cancelToken,
     );
   }
 
@@ -501,8 +563,13 @@ ${request.userAnswer}
     required String userPrompt,
     double temperature = 0.3,
     int? maxTokens,
+    bool rejectTruncated = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     final normalizedBase = provider.baseUrl.replaceAll(RegExp(r'/+$'), '');
     final endpoint = normalizedBase.endsWith('/chat/completions')
         ? Uri.parse(normalizedBase)
@@ -510,13 +577,29 @@ ${request.userAnswer}
     final useStream = onPartial != null;
 
     HttpClient? requestClient;
+    HttpClientRequest? activeRequest;
+    void Function()? removeCancelListener;
     try {
       final client = _httpClientFactory != null
           ? (requestClient = await _httpClientFactory.create(
               connectionTimeout: const Duration(seconds: 15),
             ))
           : _client;
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
+      removeCancelListener = cancelToken?.addListener(() {
+        try {
+          activeRequest?.abort(const AiCancelledException());
+        } catch (_) {}
+        requestClient?.close(force: true);
+      });
       final req = await client.postUrl(endpoint).timeout(timeout);
+      activeRequest = req;
+      if (cancelToken?.isCancelled == true) {
+        req.abort(const AiCancelledException());
+        throw const AiCancelledException();
+      }
       req.headers.contentType = ContentType.json;
       if (useStream) {
         req.headers.set(
@@ -543,6 +626,9 @@ ${request.userAnswer}
       req.write(jsonEncode(payload));
 
       final res = await req.close().timeout(timeout);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
 
       if (res.statusCode < 200 || res.statusCode >= 300) {
         final body = await utf8.decoder.bind(res).join().timeout(timeout);
@@ -555,36 +641,73 @@ ${request.userAnswer}
       if (useStream) {
         final mimeType = res.headers.contentType?.mimeType.toLowerCase();
         if (mimeType == 'text/event-stream') {
-          return await _consumeSseStream(res, onPartial);
+          return await _consumeSseStream(
+            res,
+            onPartial,
+            rejectTruncated: rejectTruncated,
+            cancelToken: cancelToken,
+          );
         }
         // 部分兼容代理开启 stream 后仍可能返回 SSE（未标 mime）或直接返回 JSON。
         final body = await utf8.decoder.bind(res).join().timeout(timeout);
-        if (_looksLikeSseBody(body)) {
-          return _parseSseText(body, onPartial);
+        if (cancelToken?.isCancelled == true) {
+          throw const AiCancelledException();
         }
-        final content = _extractCompletionContent(body);
+        if (_looksLikeSseBody(body)) {
+          return _parseSseText(
+            body,
+            onPartial,
+            rejectTruncated: rejectTruncated,
+            cancelToken: cancelToken,
+          );
+        }
+        final content = _extractCompletionContent(
+          body,
+          rejectTruncated: rejectTruncated,
+        );
+        if (cancelToken?.isCancelled == true) {
+          throw const AiCancelledException();
+        }
         onPartial(content);
         return content;
       }
 
       final body = await utf8.decoder.bind(res).join().timeout(timeout);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       return _extractCompletionContent(
         body,
-        rejectTruncated: maxTokens != null,
+        rejectTruncated: rejectTruncated,
       );
+    } on AiCancelledException {
+      rethrow;
     } on PracticeAiException {
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       rethrow;
     } on TimeoutException {
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       throw PracticeAiException('AI 请求超时（60 秒），请检查网络或稍后重试。');
     } on SocketException catch (e) {
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       throw PracticeAiException(
         '无法连接到 AI 服务：${_redactKey(e.message, provider.apiKey)}',
       );
     } catch (e) {
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       throw PracticeAiException(
         '调用 AI 服务失败：${_redactKey(e.toString(), provider.apiKey)}',
       );
     } finally {
+      removeCancelListener?.call();
       requestClient?.close(force: true);
     }
   }
@@ -600,28 +723,115 @@ ${request.userAnswer}
 
   Future<String> _consumeSseStream(
     HttpClientResponse response,
-    void Function(String partial) onPartial,
-  ) async {
+    void Function(String partial) onPartial, {
+    bool rejectTruncated = false,
+    AiCancelToken? cancelToken,
+  }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     final buffer = StringBuffer();
+    final completer = Completer<String>();
     final lines = utf8.decoder
         .bind(response)
         .transform(const LineSplitter())
         .timeout(timeout);
-    await for (final rawLine in lines) {
-      final done = _handleSseLine(rawLine, buffer, onPartial);
-      if (done) break;
+    late final StreamSubscription<String> subscription;
+    void Function()? removeCancelListener;
+
+    void finishError(Object error, [StackTrace? stackTrace]) {
+      if (!completer.isCompleted) {
+        completer.completeError(error, stackTrace);
+      }
     }
-    final content = buffer.toString();
-    if (content.trim().isEmpty) {
-      throw PracticeAiException('AI 返回内容为空。');
+
+    void finishSuccess() {
+      if (completer.isCompleted) return;
+      final content = buffer.toString();
+      if (content.trim().isEmpty) {
+        completer.completeError(PracticeAiException('AI 返回内容为空。'));
+      } else {
+        completer.complete(content);
+      }
     }
-    return content;
+
+    subscription = lines.listen(
+      (rawLine) {
+        if (cancelToken?.isCancelled == true) {
+          unawaited(subscription.cancel());
+          finishError(const AiCancelledException());
+          return;
+        }
+        try {
+          final done = _handleSseLine(
+            rawLine,
+            buffer,
+            onPartial,
+            rejectTruncated: rejectTruncated,
+          );
+          if (cancelToken?.isCancelled == true) {
+            unawaited(subscription.cancel());
+            finishError(const AiCancelledException());
+            return;
+          }
+          if (done) {
+            unawaited(subscription.cancel());
+            finishSuccess();
+          }
+        } catch (error, stackTrace) {
+          unawaited(subscription.cancel());
+          finishError(error, stackTrace);
+        }
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        if (cancelToken?.isCancelled == true) {
+          finishError(const AiCancelledException());
+        } else {
+          finishError(error, stackTrace);
+        }
+      },
+      onDone: () {
+        if (cancelToken?.isCancelled == true) {
+          finishError(const AiCancelledException());
+        } else {
+          finishSuccess();
+        }
+      },
+      cancelOnError: true,
+    );
+
+    removeCancelListener = cancelToken?.addListener(() {
+      unawaited(subscription.cancel());
+      finishError(const AiCancelledException());
+    });
+
+    try {
+      return await completer.future;
+    } finally {
+      removeCancelListener?.call();
+    }
   }
 
-  String _parseSseText(String body, void Function(String partial) onPartial) {
+  String _parseSseText(
+    String body,
+    void Function(String partial) onPartial, {
+    bool rejectTruncated = false,
+    AiCancelToken? cancelToken,
+  }) {
     final buffer = StringBuffer();
     for (final rawLine in const LineSplitter().convert(body)) {
-      final done = _handleSseLine(rawLine, buffer, onPartial);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
+      final done = _handleSseLine(
+        rawLine,
+        buffer,
+        onPartial,
+        rejectTruncated: rejectTruncated,
+      );
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       if (done) break;
     }
     final content = buffer.toString();
@@ -635,8 +845,9 @@ ${request.userAnswer}
   bool _handleSseLine(
     String rawLine,
     StringBuffer buffer,
-    void Function(String partial) onPartial,
-  ) {
+    void Function(String partial) onPartial, {
+    bool rejectTruncated = false,
+  }) {
     final line = rawLine.trim();
     if (line.isEmpty || line.startsWith(':') || !line.startsWith('data:')) {
       return false;
@@ -662,6 +873,9 @@ ${request.userAnswer}
     if (choices is! List || choices.isEmpty) return false;
     final first = choices.first;
     if (first is! Map<String, dynamic>) return false;
+    if (rejectTruncated && first['finish_reason'] == 'length') {
+      throw PracticeAiException('AI 输出达到上限，未返回完整正文。');
+    }
     final delta = first['delta'];
     String? piece;
     if (delta is Map<String, dynamic> && delta['content'] is String) {

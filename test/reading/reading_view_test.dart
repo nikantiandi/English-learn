@@ -666,9 +666,18 @@ void main() {
     );
     await tester.pump();
     expect(ai.organizeCalls, 0);
-    await tester.tap(find.text('AI 整理预览'));
+    await tester.tap(find.text('预览与整理'));
+    await tester.pumpAndSettle();
+    expect(ai.organizeCalls, 0);
+    await tester.tap(find.byKey(const ValueKey('reading-import-ai-organize')));
+    await tester.pumpAndSettle();
+    expect(ai.organizeCalls, 0);
+    await tester.tap(
+      find.byKey(const ValueKey('reading-import-ai-organize-confirm')),
+    );
     await _pumpUntilFound(tester, find.text('AI 整理稿'));
     await tester.pump(const Duration(milliseconds: 350));
+    expect(find.text('变更对比'), findsOneWidget);
     await tester.tap(find.text('原始文稿'));
     await tester.pump(const Duration(milliseconds: 350));
     await tester.tap(find.text('导入并阅读'));
@@ -725,9 +734,17 @@ void main() {
       raw,
     );
     await tester.pump();
-    await tester.tap(find.text('AI 整理预览'));
-    await _pumpUntilFound(tester, find.textContaining('AI 整理失败'));
-    await tester.pump(const Duration(milliseconds: 350));
+    await tester.tap(find.text('预览与整理'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('reading-import-ai-organize')));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('当前未连接 AI 服务'), findsOneWidget);
+    final confirmBtn = tester.widget<FilledButton>(
+      find.byKey(const ValueKey('reading-import-ai-organize-confirm')),
+    );
+    expect(confirmBtn.onPressed, isNull);
+    await tester.tap(find.text('取消').last);
+    await tester.pumpAndSettle();
     await tester.tap(find.text('导入并阅读'));
     await tester.pumpAndSettle();
     expect(reading.activeArticle?.content, raw);

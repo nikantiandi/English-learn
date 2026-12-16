@@ -87,7 +87,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
     }
   }
 
-  Future<void> _submit({bool organizePaste = false}) async {
+  Future<void> _submit({bool previewPaste = false}) async {
     if (!_canSubmit) return;
     final reading = context.read<ReadingController>();
     setState(() {
@@ -135,7 +135,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
         final raw = _controller.text.trim();
         if (_looksLikeUrl) {
           preview = await reading.previewWebArticle(raw);
-        } else if (organizePaste) {
+        } else if (previewPaste) {
           preview = await reading.previewContent(
             content: raw,
             title: inferArticleTitle(content: raw),
@@ -147,13 +147,14 @@ class _ReadingComposerState extends State<ReadingComposer> {
         }
       }
       if (!mounted) return;
+      setState(() => _loading = false);
       final result = await showArticleImportPreviewDialog(
         context,
         preview,
         reading: reading,
-        manual: organizePaste,
       );
       if (!mounted || result.action == ArticleImportAction.cancel) return;
+      setState(() => _loading = true);
       if (result.action == ArticleImportAction.openExisting) {
         final duplicate = preview.duplicate;
         if (duplicate != null) await reading.openArticle(duplicate.id);
@@ -287,12 +288,12 @@ class _ReadingComposerState extends State<ReadingComposer> {
                   !_looksLikeUrl &&
                   _controller.text.trim().isNotEmpty)
                 Tooltip(
-                  message: '将粘贴的正文发送给 AI 整理，可能消耗额度',
+                  message: '打开导入预览，可编辑标题、剔除噪音段落并用 AI 整理',
                   child: TextButton(
                     onPressed: _canSubmit
-                        ? () => _submit(organizePaste: true)
+                        ? () => _submit(previewPaste: true)
                         : null,
-                    child: const Text('AI 整理预览'),
+                    child: const Text('预览与整理'),
                   ),
                 )
               else ...[

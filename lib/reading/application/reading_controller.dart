@@ -21,6 +21,7 @@ import 'reading_ai_coordinator.dart';
 import '../services/reading_sample_service.dart';
 import '../../domain/part_of_speech.dart';
 import '../../models.dart' show DownloadSettings;
+import '../../practice/services/practice_ai_service.dart';
 import '../../services/word_lookup_service.dart';
 
 class ReadingController extends ChangeNotifier {
@@ -722,20 +723,69 @@ class ReadingController extends ChangeNotifier {
     );
   }
 
+  Future<ReadingAiAvailability> checkAiAvailability() =>
+      _aiCoordinator.checkAvailability();
+
+  Future<ArticleOrganizationOutcome> organizeImportDetailed(
+    ArticleImportPreview preview, {
+    ArticleOrganizationMode? mode,
+    bool manual = false,
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
+    final plan = planImport(preview, settings);
+    final resolvedMode =
+        mode ??
+        (manual
+            ? defaultOrganizationMode(preview)
+            : ArticleOrganizationMode.fragmented);
+    if (plan == ImportPlan.overLimit ||
+        (!manual && plan != ImportPlan.automatic)) {
+      final words = countEnglishWords(preview.content);
+      return ArticleOrganizationOutcome(
+        content: preview.content,
+        unchanged: true,
+        mode: resolvedMode,
+        validation: OrganizationValidationResult(
+          status: OrganizationValidationStatus.passed,
+          reasons: const [],
+          addedNumbers: const {},
+          removedNumbers: const {},
+          inputWordCount: words,
+          outputWordCount: words,
+          retainedInputRatio: 1,
+          retainedOutputRatio: 1,
+        ),
+      );
+    }
+    return _aiCoordinator.organizeArticleDetailed(
+      preview.content,
+      mode: resolvedMode,
+      sourceType: preview.sourceType,
+      manual: manual,
+      forceRefresh: forceRefresh,
+      onPartial: onPartial,
+      cancelToken: cancelToken,
+    );
+  }
+
   Future<String> organizeImport(
     ArticleImportPreview preview, {
+    ArticleOrganizationMode? mode,
     bool manual = false,
     bool forceRefresh = false,
   }) async {
-    final plan = planImport(preview, settings);
-    if (plan == ImportPlan.overLimit ||
-        (!manual && plan != ImportPlan.automatic)) {
-      return preview.content;
-    }
-    return _aiCoordinator.organizeArticle(
-      preview.content,
+    final outcome = await organizeImportDetailed(
+      preview,
+      mode: mode,
+      manual: manual,
       forceRefresh: forceRefresh,
     );
+    if (!manual && !outcome.validation.isPassed) {
+      return preview.content;
+    }
+    return outcome.content;
   }
 
   Future<ReadingArticle> importPreview(

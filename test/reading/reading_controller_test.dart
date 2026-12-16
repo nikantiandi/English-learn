@@ -348,6 +348,122 @@ void main() {
       expect(await reading.organizeImport(huge, manual: true), huge.content);
       expect(ai.organizeCalls, 3);
     });
+
+    test('详细整理支持清洗代码块、needsReview 不写缓存、按模式隔离缓存、取消透传及无预览保守回退', () async {
+      final avail = await reading.checkAiAvailability();
+      expect(avail.available, isTrue);
+      expect(avail.modelName, 'fake-model');
+
+      final noAiDb = ReadingDatabase(NativeDatabase.memory());
+      final noAiReading = ReadingController(db: noAiDb);
+      addTearDown(noAiReading.dispose);
+      addTearDown(noAiDb.close);
+      await noAiReading.init();
+      expect((await noAiReading.checkAiAvailability()).available, isFalse);
+
+      // 1. 剥离外层 Markdown 围栏并通过校验
+      final item = await preview(live);
+      ai.organized = '```text\nAt 10:32 GMT, the town opened a park. At 10:45 GMT, the mayor spoke.\n```';
+      final partials = <String>[];
+      final cleaned = await reading.organizeImportDetailed(
+        item,
+        mode: ArticleOrganizationMode.fragmented,
+        manual: true,
+        onPartial: partials.add,
+      );
+      expect(cleaned.validation.status, OrganizationValidationStatus.passed);
+      expect(cleaned.content, isNot(contains('```')));
+      expect(partials, isNotEmpty);
+      expect(ai.organizeCalls, 1);
+
+      // 2. 同模式命中缓存；切换模式则重新调用 AI
+      final cachedHit = await reading.organizeImportDetailed(
+        item,
+        mode: ArticleOrganizationMode.fragmented,
+        manual: true,
+      );
+      expect(cachedHit.fromCache, isTrue);
+      expect(ai.organizeCalls, 1);
+
+      await reading.organizeImportDetailed(
+        item,
+        mode: ArticleOrganizationMode.standard,
+        manual: true,
+      );
+      expect(ai.lastMode, ArticleOrganizationMode.standard);
+      expect(ai.organizeCalls, 2);
+
+      // 3. 自动 UNCHANGED 缓存不阻断手动整理
+      final other = await preview(
+        '10:10 GMT Trains resumed.\n\n10:20 GMT Commuters boarded.',
+      );
+      ai.organized = 'UNCHANGED';
+      final autoUnchanged = await reading.organizeImportDetailed(other);
+      expect(autoUnchanged.unchanged, isTrue);
+      expect(ai.organizeCalls, 3);
+      ai.organized = 'At 10:10 GMT, trains resumed. At 10:20 GMT, commuters boarded.';
+      final manualAfterAuto = await reading.organizeImportDetailed(
+        other,
+        mode: ArticleOrganizationMode.fragmented,
+        manual: true,
+      );
+      expect(manualAfterAuto.unchanged, isFalse);
+      expect(ai.organizeCalls, 4);
+
+      // 4. 移除含数字噪音返回 needsReview 且不写入缓存；无预览自动导入保守回退原文
+      const noisy =
+          '10:32 GMT The town opened a park for families.\n\n'
+          '10:45 GMT The mayor spoke at the central gate.\n\n'
+          '12 comments · Page 3 of 8';
+      final noisyPreview = await preview(noisy);
+      ai.organized =
+          'At 10:32 GMT, the town opened a park for families. '
+          'At 10:45 GMT, the mayor spoke at the central gate.';
+      final reviewOutcome = await reading.organizeImportDetailed(
+        noisyPreview,
+        manual: true,
+      );
+      expect(reviewOutcome.validation.status, OrganizationValidationStatus.needsReview);
+      expect(reviewOutcome.validation.removedNumbers, containsAll(['12', '3', '8']));
+      expect(ai.organizeCalls, 5);
+
+      // 再次调用应重新请求 AI（needsReview 不缓存）
+      await reading.organizeImportDetailed(noisyPreview, manual: true);
+      expect(ai.organizeCalls, 6);
+
+      // 无预览自动导入遇到 needsReview 保守回退原文
+      final headlessImported = await reading.importPreview(noisyPreview);
+      expect(headlessImported.content, noisyPreview.content);
+
+      // 5. 拒绝新增数字时抛出 ArticleOrganizationException（兼容 FormatException）
+      ai.organized = live.replaceFirst('10:32', '12:12');
+      await expectLater(
+        reading.organizeImportDetailed(
+          item,
+          mode: ArticleOrganizationMode.layoutOnly,
+          manual: true,
+        ),
+        throwsA(
+          isA<ArticleOrganizationException>().having(
+            (e) => e.validation.addedNumbers,
+            'addedNumbers',
+            contains('12:12'),
+          ),
+        ),
+      );
+
+      // 6. 取消令牌透传 AiCancelledException
+      final token = AiCancelToken()..cancel();
+      await expectLater(
+        reading.organizeImportDetailed(
+          item,
+          mode: ArticleOrganizationMode.layoutOnly,
+          manual: true,
+          cancelToken: token,
+        ),
+        throwsA(isA<AiCancelledException>()),
+      );
+    });
   });
 
   test('阅读控制器支持导入、进度、书签、笔记与语境生词', () async {

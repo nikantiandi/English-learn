@@ -6,6 +6,7 @@ import 'dart:convert';
 
 import 'package:crypto/crypto.dart';
 
+import '../../practice/services/practice_ai_service.dart';
 import '../data/reading_repository.dart';
 import '../domain/article_organization.dart';
 import '../domain/models.dart';
@@ -40,43 +41,178 @@ class ReadingAiCoordinator {
   int _generation = 0;
   bool _disposed = false;
 
-  final _draftsInFlight = <String, Future<String>>{};
+  final _draftsInFlight = <String, Future<ArticleOrganizationOutcome>>{};
 
-  Future<String> organizeArticle(String text, {bool forceRefresh = false}) {
-    final key = sha256.convert(utf8.encode(text)).toString();
-    final flightKey = forceRefresh ? '$key:refresh' : key;
+  Future<ReadingAiAvailability> checkAvailability() async {
+    final service = _service;
+    if (_disposed || service == null) {
+      return const ReadingAiAvailability(
+        available: false,
+        issue: '当前未连接 AI 服务，暂无法发起整理。',
+      );
+    }
+    return service.checkAvailability();
+  }
+
+  Future<String> organizeArticle(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    bool forceRefresh = false,
+  }) async {
+    final outcome = await organizeArticleDetailed(
+      text,
+      mode: mode,
+      sourceType: sourceType,
+      manual: manual,
+      forceRefresh: forceRefresh,
+    );
+    return outcome.content;
+  }
+
+  Future<ArticleOrganizationOutcome> organizeArticleDetailed(
+    String text, {
+    ArticleOrganizationMode mode = ArticleOrganizationMode.standard,
+    ReadingSourceType sourceType = ReadingSourceType.web,
+    bool manual = false,
+    bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) {
+    if (cancelToken?.isCancelled == true) {
+      return Future<ArticleOrganizationOutcome>.error(
+        const AiCancelledException(),
+      );
+    }
+    final textHash = sha256.convert(utf8.encode(text)).toString();
+    final cacheKey = '${mode.code}|${manual ? 'manual' : 'auto'}|$textHash';
+    if (onPartial != null || cancelToken != null) {
+      return _loadOrOrganize(
+        cacheKey,
+        text,
+        mode: mode,
+        sourceType: sourceType,
+        manual: manual,
+        forceRefresh: forceRefresh,
+        onPartial: onPartial,
+        cancelToken: cancelToken,
+      );
+    }
+    final flightKey = forceRefresh ? '$cacheKey:refresh' : cacheKey;
     return _draftsInFlight.putIfAbsent(
       flightKey,
-      () => _loadOrOrganize(key, text, forceRefresh: forceRefresh).whenComplete(
-        () {
-          _draftsInFlight.remove(flightKey);
-        },
-      ),
+      () => _loadOrOrganize(
+        cacheKey,
+        text,
+        mode: mode,
+        sourceType: sourceType,
+        manual: manual,
+        forceRefresh: forceRefresh,
+      ).whenComplete(() {
+        _draftsInFlight.remove(flightKey);
+      }),
     );
   }
 
-  Future<String> _loadOrOrganize(
-    String key,
+  OrganizationValidationResult _unchangedValidation(String text) {
+    final words = countEnglishWords(text);
+    return OrganizationValidationResult(
+      status: OrganizationValidationStatus.passed,
+      reasons: const [],
+      addedNumbers: const {},
+      removedNumbers: const {},
+      inputWordCount: words,
+      outputWordCount: words,
+      retainedInputRatio: 1,
+      retainedOutputRatio: 1,
+    );
+  }
+
+  Future<ArticleOrganizationOutcome> _loadOrOrganize(
+    String cacheKey,
     String text, {
+    required ArticleOrganizationMode mode,
+    required ReadingSourceType sourceType,
+    required bool manual,
     bool forceRefresh = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
-    const kind = 'organize-v1';
+    const kind = 'organize-v2';
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     if (!forceRefresh) {
-      final cached = await _repository.getCachedAi(kind, key);
-      if (cached != null) return cached == 'UNCHANGED' ? text : cached;
+      final cached = await _repository.getCachedAi(kind, cacheKey);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
+      if (cached != null) {
+        if (cached == 'UNCHANGED') {
+          return ArticleOrganizationOutcome(
+            content: text,
+            unchanged: true,
+            mode: mode,
+            validation: _unchangedValidation(text),
+            fromCache: true,
+          );
+        }
+        return ArticleOrganizationOutcome(
+          content: cached,
+          unchanged: false,
+          mode: mode,
+          validation: evaluateOrganizedDraft(text, cached, mode: mode),
+          fromCache: true,
+        );
+      }
     }
     final service = _service;
-    if (_disposed || service == null) throw StateError('AI 服务不可用');
-    final draft = normalizeReadingText(await service.organizeArticle(text));
-    final unchanged = draft == 'UNCHANGED' || draft == text;
-    if (!unchanged && !preservesArticle(text, draft)) {
-      throw const FormatException('整理稿与原稿差异过大');
+    if (_disposed || service == null) {
+      throw PracticeAiException('当前未连接 AI 服务，暂无法发起整理。', isConfigMissing: true);
     }
-    if (!_disposed) {
-      await _repository.cacheAi(kind, key, unchanged ? 'UNCHANGED' : draft);
+    final raw = await service.organizeArticle(
+      text,
+      mode: mode,
+      sourceType: sourceType,
+      manual: manual,
+      onPartial: onPartial,
+      cancelToken: cancelToken,
+    );
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    final draft = sanitizeOrganizedDraft(raw);
+    final unchanged = draft == 'UNCHANGED' || draft == text;
+    if (unchanged) {
+      if (!_disposed && cancelToken?.isCancelled != true) {
+        await _repository.cacheAi(kind, cacheKey, 'UNCHANGED');
+        _onAiCacheChanged?.call();
+      }
+      return ArticleOrganizationOutcome(
+        content: text,
+        unchanged: true,
+        mode: mode,
+        validation: _unchangedValidation(text),
+      );
+    }
+    final validation = evaluateOrganizedDraft(text, draft, mode: mode);
+    if (validation.isRejected) {
+      throw ArticleOrganizationException(
+        validation.reasons.join('；'),
+        validation: validation,
+      );
+    }
+    if (validation.isPassed && !_disposed && cancelToken?.isCancelled != true) {
+      await _repository.cacheAi(kind, cacheKey, draft);
       _onAiCacheChanged?.call();
     }
-    return unchanged ? text : draft;
+    return ArticleOrganizationOutcome(
+      content: draft,
+      unchanged: false,
+      mode: mode,
+      validation: validation,
+    );
   }
 
   Map<int, String> translations = const {};

@@ -390,6 +390,111 @@ abstract final class AppColors {
   static Color get sliderInactive => _current.sliderInactive;
 }
 
+/// 统一 4px/8px 间距基准。
+abstract final class AppSpacing {
+  static const double xs = 4.0;
+  static const double sm = 8.0;
+  static const double md = 12.0;
+  static const double lg = 16.0;
+  static const double xl = 20.0;
+  static const double xxl = 24.0;
+}
+
+/// 统一圆角令牌。
+abstract final class AppRadii {
+  static const double xs = 6.0;
+  static const double sm = 8.0;
+  static const double md = 10.0;
+  static const double lg = 12.0;
+  static const double card = 14.0;
+  static const double dialog = 16.0;
+  static const double hero = 20.0;
+  static const double pill = 999.0;
+}
+
+/// 统一控件尺寸令牌。
+abstract final class AppControlSizes {
+  static const double button = 36.0;
+  static const double buttonCompact = 34.0;
+  static const double buttonLarge = 40.0;
+  static const double iconButton = 36.0;
+  static const double iconButtonCompact = 34.0;
+  static const double iconButtonLarge = 40.0;
+  static const double input = 38.0;
+  static const double chip = 32.0;
+  static const double segmented = 36.0;
+  static const double segmentedCompact = 32.0;
+}
+
+/// 统一桌面端字体层级。
+abstract final class AppTypography {
+  static const String fontFamily = 'Microsoft YaHei UI';
+
+  static TextStyle get pageTitle => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 21,
+    fontWeight: FontWeight.w700,
+    height: 1.25,
+    color: AppColors.ink,
+  );
+
+  static TextStyle get sectionTitle => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 15.5,
+    fontWeight: FontWeight.w600,
+    height: 1.35,
+    color: AppColors.ink,
+  );
+
+  static TextStyle get cardTitle => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 14,
+    fontWeight: FontWeight.w600,
+    height: 1.4,
+    color: AppColors.ink,
+  );
+
+  static TextStyle get body => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13.5,
+    fontWeight: FontWeight.w400,
+    height: 1.55,
+    color: AppColors.ink,
+  );
+
+  static TextStyle get label => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w500,
+    height: 1.35,
+    color: AppColors.ink,
+  );
+
+  static TextStyle get labelStrong => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 13,
+    fontWeight: FontWeight.w600,
+    height: 1.35,
+    color: AppColors.ink,
+  );
+
+  static TextStyle get caption => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 12,
+    fontWeight: FontWeight.w400,
+    height: 1.45,
+    color: AppColors.muted,
+  );
+
+  static TextStyle get meta => TextStyle(
+    fontFamily: fontFamily,
+    fontSize: 11.5,
+    fontWeight: FontWeight.w500,
+    height: 1.3,
+    color: AppColors.muted,
+  );
+}
+
 ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
   AppColors.apply(style);
   final palette = style.palette;
@@ -470,20 +575,22 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
         }),
         side: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.focused)) {
-            return BorderSide(color: palette.focusRing, width: 1.5);
+            return BorderSide(color: palette.focusRing, width: 2.0);
           }
           return BorderSide.none;
         }),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+          EdgeInsets.symmetric(horizontal: 16, vertical: 9),
         ),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 34)),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(0, AppControlSizes.button),
+        ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: const WidgetStatePropertyAll(
           TextStyle(
-            fontFamily: 'Microsoft YaHei UI',
-            fontSize: 12.5,
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
           ),
         ),
@@ -516,7 +623,7 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
         }),
         side: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.focused)) {
-            return BorderSide(color: palette.focusRing, width: 1.5);
+            return BorderSide(color: palette.focusRing, width: 2.0);
           }
           if (states.contains(WidgetState.disabled)) {
             return BorderSide(color: palette.border.withValues(alpha: 0.55));
@@ -529,14 +636,16 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
         }),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         padding: const WidgetStatePropertyAll(
-          EdgeInsets.symmetric(horizontal: 14, vertical: 9),
+          EdgeInsets.symmetric(horizontal: 16, vertical: 9),
         ),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 33)),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(0, AppControlSizes.button),
+        ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: const WidgetStatePropertyAll(
           TextStyle(
-            fontFamily: 'Microsoft YaHei UI',
-            fontSize: 12.5,
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -564,16 +673,24 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
           }
           return palette.inkSoft;
         }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: palette.focusRing, width: 2.0);
+          }
+          return BorderSide.none;
+        }),
         overlayColor: const WidgetStatePropertyAll(Colors.transparent),
         padding: const WidgetStatePropertyAll(
           EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         ),
-        minimumSize: const WidgetStatePropertyAll(Size(0, 30)),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(0, AppControlSizes.button),
+        ),
         tapTargetSize: MaterialTapTargetSize.shrinkWrap,
         textStyle: const WidgetStatePropertyAll(
           TextStyle(
-            fontFamily: 'Microsoft YaHei UI',
-            fontSize: 12,
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
             fontWeight: FontWeight.w500,
           ),
         ),
@@ -583,6 +700,21 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
       style: ButtonStyle(
         shape: const WidgetStatePropertyAll(CircleBorder()),
         splashFactory: NoSplash.splashFactory,
+        minimumSize: const WidgetStatePropertyAll(
+          Size(AppControlSizes.iconButton, AppControlSizes.iconButton),
+        ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return palette.muted.withValues(alpha: 0.48);
+          }
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.pressed)) {
+            return palette.ink;
+          }
+          return palette.inkSoft;
+        }),
         backgroundColor: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.pressed)) return palette.hover;
           if (states.contains(WidgetState.hovered)) {
@@ -592,7 +724,7 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
         }),
         side: WidgetStateProperty.resolveWith((states) {
           if (states.contains(WidgetState.focused)) {
-            return BorderSide(color: palette.focusRing, width: 1.5);
+            return BorderSide(color: palette.focusRing, width: 2.0);
           }
           if (states.contains(WidgetState.hovered)) {
             return BorderSide(color: palette.border);
@@ -607,7 +739,7 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
         color: palette.isDark ? palette.panelTint : palette.ink,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
         border: palette.isDark ? Border.all(color: palette.border) : null,
         boxShadow: [
           BoxShadow(
@@ -620,8 +752,8 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
         ],
       ),
       textStyle: TextStyle(
-        fontSize: 11.5,
-        height: 1.35,
+        fontSize: 12,
+        height: 1.4,
         color: palette.isDark ? palette.ink : Colors.white,
       ),
     ),
@@ -629,7 +761,7 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
       backgroundColor: palette.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
         side: BorderSide(color: palette.border),
       ),
     ),
@@ -641,7 +773,7 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
           ? const Color(0x88000000)
           : const Color(0x261F2819),
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(AppRadii.lg),
         side: BorderSide(color: palette.borderStrong),
       ),
       textStyle: TextStyle(fontSize: 12.5, color: palette.ink),
@@ -651,32 +783,42 @@ ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {
       selectedColor: palette.greenSoft,
       side: BorderSide(color: palette.border),
       shape: const StadiumBorder(),
-      labelStyle: TextStyle(fontSize: 12, color: palette.inkSoft),
+      labelStyle: TextStyle(fontSize: 12.5, color: palette.inkSoft),
       secondaryLabelStyle: TextStyle(
-        fontSize: 12,
+        fontSize: 12.5,
         fontWeight: FontWeight.w600,
         color: palette.greenDeep,
       ),
       checkmarkColor: palette.greenDeep,
     ),
     inputDecorationTheme: InputDecorationTheme(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       hintStyle: TextStyle(color: palette.muted),
       labelStyle: TextStyle(color: palette.inkSoft),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: palette.border),
+      ),
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(AppRadii.md),
         borderSide: BorderSide(color: palette.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
-        borderSide: BorderSide(color: palette.greenDeep, width: 1.5),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: palette.focusRing, width: 1.8),
       ),
       errorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
+        borderRadius: BorderRadius.circular(AppRadii.md),
         borderSide: BorderSide(color: palette.danger),
       ),
       focusedErrorBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(9),
-        borderSide: BorderSide(color: palette.danger, width: 1.5),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: palette.danger, width: 1.8),
+      ),
+      disabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: palette.border.withValues(alpha: 0.55)),
       ),
     ),
     scrollbarTheme: ScrollbarThemeData(

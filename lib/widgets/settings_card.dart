@@ -24,10 +24,10 @@ class SettingsCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: contentPadding ?? const EdgeInsets.fromLTRB(18, 16, 18, 18),
+      padding: contentPadding ?? const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
         color: AppColors.panel,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadii.card),
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
@@ -56,16 +56,20 @@ class SettingsCard extends StatelessWidget {
                 child: Icon(icon, size: 13.5, color: AppColors.greenDeep),
               ),
               const SizedBox(width: 9),
-              Text(
-                title,
-                style: TextStyle(
-                  fontSize: 13.5,
-                  fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+              Expanded(
+                child: Text(
+                  title,
+                  style: TextStyle(
+                    fontSize: 14,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
                 ),
               ),
-              const Spacer(),
-              ?trailing,
+              if (trailing != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                trailing!,
+              ],
             ],
           ),
           if (description != null) ...[
@@ -73,7 +77,7 @@ class SettingsCard extends StatelessWidget {
             Text(
               description!,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12.5,
                 height: 1.55,
                 color: AppColors.muted,
               ),
@@ -111,7 +115,7 @@ class SettingsGroupCard extends StatelessWidget {
     return Container(
       decoration: BoxDecoration(
         color: AppColors.panel,
-        borderRadius: BorderRadius.circular(14),
+        borderRadius: BorderRadius.circular(AppRadii.card),
         border: Border.all(color: AppColors.cardBorder),
         boxShadow: const [
           BoxShadow(
@@ -127,7 +131,10 @@ class SettingsGroupCard extends StatelessWidget {
         children: [
           if (title != null)
             Container(
-              padding: const EdgeInsets.fromLTRB(16, 13, 16, 11),
+              padding: const EdgeInsets.symmetric(
+                horizontal: AppSpacing.lg,
+                vertical: AppSpacing.md,
+              ),
               decoration: BoxDecoration(
                 border: Border(
                   bottom: BorderSide(color: AppColors.cardBorder),
@@ -158,7 +165,7 @@ class SettingsGroupCard extends StatelessWidget {
                         Text(
                           title!,
                           style: TextStyle(
-                            fontSize: 13,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
@@ -168,8 +175,8 @@ class SettingsGroupCard extends StatelessWidget {
                           Text(
                             subtitle!,
                             style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.45,
+                              fontSize: 12.5,
+                              height: 1.5,
                               color: AppColors.muted,
                             ),
                           ),
@@ -201,7 +208,7 @@ class SettingsGroupCard extends StatelessWidget {
 
 /// Horizontal settings row: left label + hint, right aligned control.
 /// Gracefully stacks vertically when horizontal space is tight.
-class SettingsItemRow extends StatelessWidget {
+class SettingsItemRow extends StatefulWidget {
   const SettingsItemRow({
     super.key,
     required this.title,
@@ -209,7 +216,10 @@ class SettingsItemRow extends StatelessWidget {
     this.titleTrailing,
     required this.trailing,
     this.onTap,
-    this.padding = const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
+    this.padding = const EdgeInsets.symmetric(
+      horizontal: AppSpacing.lg,
+      vertical: AppSpacing.md,
+    ),
     this.stackBelowWidth = 460,
     this.stacked = false,
   });
@@ -224,6 +234,13 @@ class SettingsItemRow extends StatelessWidget {
   final bool stacked;
 
   @override
+  State<SettingsItemRow> createState() => _SettingsItemRowState();
+}
+
+class _SettingsItemRowState extends State<SettingsItemRow> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     final labelCol = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -233,27 +250,27 @@ class SettingsItemRow extends StatelessWidget {
           children: [
             Flexible(
               child: Text(
-                title,
+                widget.title,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
             ),
-            if (titleTrailing != null) ...[
-              const SizedBox(width: 8),
-              titleTrailing!,
+            if (widget.titleTrailing != null) ...[
+              const SizedBox(width: AppSpacing.sm),
+              widget.titleTrailing!,
             ],
           ],
         ),
-        if (subtitle != null && subtitle!.isNotEmpty) ...[
+        if (widget.subtitle != null && widget.subtitle!.isNotEmpty) ...[
           const SizedBox(height: 3),
           Text(
-            subtitle!,
+            widget.subtitle!,
             style: TextStyle(
-              fontSize: 11.5,
-              height: 1.5,
+              fontSize: 12.5,
+              height: 1.55,
               color: AppColors.muted,
             ),
           ),
@@ -263,14 +280,15 @@ class SettingsItemRow extends StatelessWidget {
 
     final body = LayoutBuilder(
       builder: (context, constraints) {
-        final compact = stacked || constraints.maxWidth < stackBelowWidth;
+        final compact =
+            widget.stacked || constraints.maxWidth < widget.stackBelowWidth;
         if (compact) {
           return Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               labelCol,
               const SizedBox(height: 10),
-              trailing,
+              widget.trailing,
             ],
           );
         }
@@ -278,30 +296,42 @@ class SettingsItemRow extends StatelessWidget {
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
             Expanded(child: labelCol),
-            const SizedBox(width: 16),
+            const SizedBox(width: AppSpacing.lg),
             ConstrainedBox(
               constraints: BoxConstraints(
                 maxWidth: constraints.maxWidth * 0.62,
               ),
-              child: trailing,
+              child: widget.trailing,
             ),
           ],
         );
       },
     );
 
-    if (onTap == null) {
-      return Padding(padding: padding, child: body);
+    if (widget.onTap == null) {
+      return Padding(padding: widget.padding, child: body);
     }
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
-        onTap: onTap,
+        onTap: widget.onTap,
+        canRequestFocus: true,
         splashFactory: NoSplash.splashFactory,
         hoverColor: AppColors.hover.withValues(alpha: 0.45),
         highlightColor: AppColors.hover.withValues(alpha: 0.65),
-        child: Padding(padding: padding, child: body),
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        child: DecoratedBox(
+          position: DecorationPosition.foreground,
+          decoration: _focused
+              ? BoxDecoration(
+                  border: Border.all(color: AppColors.focusRing, width: 2.0),
+                )
+              : const BoxDecoration(),
+          child: Padding(padding: widget.padding, child: body),
+        ),
       ),
     );
   }
@@ -325,28 +355,61 @@ class SettingsInfoRow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: const EdgeInsets.only(bottom: 9),
-      child: Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          SizedBox(
-            width: 88,
-            child: Text(
-              label,
-              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final labelWidget = Text(
+            label,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: AppColors.muted,
             ),
-          ),
-          Expanded(
-            child: Text(
-              value,
-              style: TextStyle(
-                fontSize: 11.5,
-                height: 1.5,
-                color: danger ? AppColors.danger : AppColors.inkSoft,
+          );
+          final valueWidget = Text(
+            value,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.5,
+              color: danger ? AppColors.danger : AppColors.inkSoft,
+            ),
+          );
+
+          if (constraints.maxWidth < 260) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                labelWidget,
+                const SizedBox(height: AppSpacing.xs),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(child: valueWidget),
+                    if (trailing != null) ...[
+                      const SizedBox(width: AppSpacing.sm),
+                      trailing!,
+                    ],
+                  ],
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              ConstrainedBox(
+                constraints: const BoxConstraints(minWidth: 88, maxWidth: 140),
+                child: labelWidget,
               ),
-            ),
-          ),
-          if (trailing != null) ...[const SizedBox(width: 8), trailing!],
-        ],
+              const SizedBox(width: AppSpacing.sm),
+              Expanded(child: valueWidget),
+              if (trailing != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                trailing!,
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -382,10 +445,10 @@ class StatusPill extends StatelessWidget {
         : (active ? AppColors.green : AppColors.muted.withValues(alpha: 0.6));
 
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3.5),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
       decoration: BoxDecoration(
         color: bg,
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(AppRadii.pill),
         border: Border.all(color: border),
       ),
       child: Row(
@@ -405,7 +468,7 @@ class StatusPill extends StatelessWidget {
           Text(
             label,
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 11.5,
               fontWeight: FontWeight.w600,
               height: 1.2,
               color: fg,
@@ -420,88 +483,40 @@ class StatusPill extends StatelessWidget {
 class SoftActionButton extends StatelessWidget {
   const SoftActionButton({
     super.key,
-    required this.icon,
+    this.icon,
     required this.label,
-    required this.onTap,
+    this.onTap,
+    this.onPressed,
     this.primary = false,
     this.danger = false,
     this.compact = false,
+    this.loading = false,
+    this.tooltip,
   });
 
-  final IconData icon;
+  final IconData? icon;
   final String label;
   final VoidCallback? onTap;
+  final VoidCallback? onPressed;
   final bool primary;
   final bool danger;
   final bool compact;
+  final bool loading;
+  final String? tooltip;
 
   @override
   Widget build(BuildContext context) {
-    final hPad = compact ? 11.0 : 13.0;
-    final vPad = compact ? 7.0 : 8.5;
-    final minHeight = compact ? 30.0 : 33.0;
-
-    if (primary) {
-      return TactilePress(
-        enabled: onTap != null,
-        child: FilledButton.icon(
-          onPressed: onTap,
-          icon: Icon(icon, size: 14),
-          label: Text(label, style: const TextStyle(fontSize: 12)),
-          style: FilledButton.styleFrom(
-            minimumSize: Size(0, minHeight),
-            padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
-          ),
-        ),
-      );
-    }
-
-    if (danger) {
-      return TactilePress(
-        enabled: onTap != null,
-        child: OutlinedButton.icon(
-          onPressed: onTap,
-          icon: Icon(icon, size: 14),
-          label: Text(label, style: const TextStyle(fontSize: 12)),
-          style: ButtonStyle(
-            shape: const WidgetStatePropertyAll(StadiumBorder()),
-            splashFactory: NoSplash.splashFactory,
-            backgroundColor: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.hovered) ||
-                  states.contains(WidgetState.pressed)) {
-                return AppColors.dangerSoft;
-              }
-              return AppColors.dangerSoft.withValues(alpha: 0.72);
-            }),
-            foregroundColor: WidgetStatePropertyAll(AppColors.danger),
-            side: WidgetStateProperty.resolveWith((states) {
-              if (states.contains(WidgetState.hovered)) {
-                return BorderSide(color: AppColors.danger);
-              }
-              return BorderSide(color: AppColors.dangerBorder);
-            }),
-            overlayColor: const WidgetStatePropertyAll(Colors.transparent),
-            minimumSize: WidgetStatePropertyAll(Size(0, minHeight)),
-            padding: WidgetStatePropertyAll(
-              EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
-            ),
-            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-          ),
-        ),
-      );
-    }
-
-    return TactilePress(
-      enabled: onTap != null,
-      child: OutlinedButton.icon(
-        onPressed: onTap,
-        icon: Icon(icon, size: 14),
-        label: Text(label, style: const TextStyle(fontSize: 12)),
-        style: OutlinedButton.styleFrom(
-          minimumSize: Size(0, minHeight),
-          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
-        ),
-      ),
+    final variant = primary
+        ? AppButtonVariant.primary
+        : (danger ? AppButtonVariant.danger : AppButtonVariant.secondary);
+    return AppButton(
+      label: label,
+      icon: icon,
+      onPressed: onPressed ?? onTap,
+      variant: variant,
+      size: compact ? AppButtonSize.compact : AppButtonSize.regular,
+      loading: loading,
+      tooltip: tooltip,
     );
   }
 }

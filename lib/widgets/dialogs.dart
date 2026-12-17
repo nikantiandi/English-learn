@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
+import 'ui_primitives.dart';
 
 Future<void> showHelpDialog(BuildContext context) {
   return showDialog<void>(
@@ -9,8 +10,12 @@ Future<void> showHelpDialog(BuildContext context) {
     builder: (dialogContext) {
       return Dialog(
         backgroundColor: AppColors.panel,
+        surfaceTintColor: Colors.transparent,
         elevation: 12,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.dialog),
+          side: BorderSide(color: AppColors.border),
+        ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
           child: SingleChildScrollView(
@@ -29,34 +34,23 @@ Future<void> showHelpDialog(BuildContext context) {
                     const SizedBox(width: 7),
                     Semantics(
                       header: true,
-                      child: const Text(
+                      child: Text(
                         '怎么用',
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
                         ),
                       ),
                     ),
                     const Spacer(),
-                    IconButton(
+                    AppIconButton(
+                      icon: Icons.close,
+                      size: 34,
+                      iconSize: 16,
                       tooltip: '关闭',
+                      color: AppColors.muted,
                       onPressed: () => Navigator.of(dialogContext).pop(),
-                      icon: Icon(
-                        Icons.close,
-                        size: 16,
-                        color: AppColors.muted,
-                      ),
-                      constraints: const BoxConstraints.tightFor(
-                        width: 30,
-                        height: 30,
-                      ),
-                      padding: EdgeInsets.zero,
-                      style: IconButton.styleFrom(
-                        hoverColor: AppColors.hover,
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(7),
-                        ),
-                      ),
                     ),
                   ],
                 ),
@@ -82,8 +76,8 @@ Future<void> showHelpDialog(BuildContext context) {
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
                         Container(
-                          width: 17,
-                          height: 17,
+                          width: 20,
+                          height: 20,
                           margin: const EdgeInsets.only(top: 1),
                           decoration: BoxDecoration(
                             color: AppColors.greenSoft,
@@ -93,7 +87,7 @@ Future<void> showHelpDialog(BuildContext context) {
                           child: Text(
                             '$index',
                             style: TextStyle(
-                              fontSize: 9.5,
+                              fontSize: 11,
                               color: AppColors.greenDeep,
                               fontWeight: FontWeight.w600,
                             ),
@@ -104,7 +98,7 @@ Future<void> showHelpDialog(BuildContext context) {
                           child: Text(
                             text,
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 13,
                               height: 1.6,
                               color: AppColors.inkSoft,
                             ),
@@ -117,7 +111,7 @@ Future<void> showHelpDialog(BuildContext context) {
                 Text(
                   '默认模式和速度可以在左下角齿轮的「设置」里调整。',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.6,
                     color: AppColors.muted,
                   ),
@@ -137,12 +131,12 @@ Future<void> showHelpDialog(BuildContext context) {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _KeyChip('空格'),
-                          SizedBox(width: 5),
+                          const AppKeyCap('空格'),
+                          const SizedBox(width: 6),
                           Text(
                             '播放 / 暂停',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -151,13 +145,14 @@ Future<void> showHelpDialog(BuildContext context) {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _KeyChip('↑'),
-                          _KeyChip('↓'),
-                          SizedBox(width: 5),
+                          const AppKeyCap('↑'),
+                          const SizedBox(width: 4),
+                          const AppKeyCap('↓'),
+                          const SizedBox(width: 6),
                           Text(
                             '上 / 下一句',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -166,13 +161,14 @@ Future<void> showHelpDialog(BuildContext context) {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _KeyChip('←'),
-                          _KeyChip('→'),
-                          SizedBox(width: 5),
+                          const AppKeyCap('←'),
+                          const SizedBox(width: 4),
+                          const AppKeyCap('→'),
+                          const SizedBox(width: 6),
                           Text(
                             '快退 / 快进 5 秒',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -181,15 +177,18 @@ Future<void> showHelpDialog(BuildContext context) {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _KeyChip('R'),
-                          _KeyChip('L'),
-                          _KeyChip('V'),
-                          _KeyChip('S'),
-                          SizedBox(width: 5),
+                          const AppKeyCap('R'),
+                          const SizedBox(width: 4),
+                          const AppKeyCap('L'),
+                          const SizedBox(width: 4),
+                          const AppKeyCap('V'),
+                          const SizedBox(width: 4),
+                          const AppKeyCap('S'),
+                          const SizedBox(width: 6),
                           Text(
                             '重播 / 循环 / 显隐 / 难句',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -198,14 +197,16 @@ Future<void> showHelpDialog(BuildContext context) {
                       Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          _KeyChip('['),
-                          _KeyChip(']'),
-                          _KeyChip('1/2/3'),
-                          SizedBox(width: 5),
+                          const AppKeyCap('['),
+                          const SizedBox(width: 4),
+                          const AppKeyCap(']'),
+                          const SizedBox(width: 4),
+                          const AppKeyCap('1/2/3'),
+                          const SizedBox(width: 6),
                           Text(
                             '倍速 / 模式',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -217,19 +218,10 @@ Future<void> showHelpDialog(BuildContext context) {
                 const SizedBox(height: 12),
                 Align(
                   alignment: Alignment.centerRight,
-                  child: FilledButton(
+                  child: AppButton(
+                    variant: AppButtonVariant.primary,
+                    label: '知道了',
                     onPressed: () => Navigator.of(dialogContext).pop(),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: AppColors.onAccent,
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    child: const Text('知道了'),
                   ),
                 ),
               ],
@@ -239,27 +231,4 @@ Future<void> showHelpDialog(BuildContext context) {
       );
     },
   );
-}
-
-class _KeyChip extends StatelessWidget {
-  const _KeyChip(this.text);
-
-  final String text;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(right: 3),
-      padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 2),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(4),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Text(
-        text,
-        style: TextStyle(fontSize: 10, color: AppColors.inkSoft),
-      ),
-    );
-  }
 }

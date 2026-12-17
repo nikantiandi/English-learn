@@ -27,79 +27,87 @@ class TopStrip extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
-      child: Row(
-        children: [
-          if (showActions) const SizedBox(width: 80),
-          Expanded(
-            child: Center(
-              child: Semantics(
-                header: true,
-                label: label,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.panelTint,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(icon, size: 14, color: AppColors.inkSoft),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.inkSoft,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      ExcludeSemantics(
-                        child: Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: AppColors.green,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final useSymmetricSpacer = showActions && constraints.maxWidth >= 520;
+          final pill = Semantics(
+            header: true,
+            label: label,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              decoration: BoxDecoration(
+                color: AppColors.panelTint,
+                borderRadius: BorderRadius.circular(20),
+                border: Border.all(color: AppColors.border),
               ),
-            ),
-          ),
-          if (showActions)
-            SizedBox(
-              width: 80,
               child: Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  _StripIcon(
-                    icon: Icons.folder_open,
-                    tooltip: '打开输出目录',
-                    onTap: () => openInExplorer(app.config.outputDir),
+                  Icon(icon, size: 14, color: AppColors.inkSoft),
+                  const SizedBox(width: 7),
+                  Flexible(
+                    child: TruncatedTooltipText(
+                      label,
+                      maxLines: 1,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w500,
+                        color: AppColors.inkSoft,
+                      ),
+                    ),
                   ),
-                  const SizedBox(width: 4),
-                  _StripIcon(
-                    icon: Icons.refresh,
-                    tooltip: '刷新最近任务',
-                    onTap: app.refreshLibrary,
+                  const SizedBox(width: 7),
+                  ExcludeSemantics(
+                    child: Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        color: AppColors.green,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
                   ),
                 ],
               ),
             ),
-        ],
+          );
+
+          return Row(
+            children: [
+              if (useSymmetricSpacer) const SizedBox(width: 80),
+              Expanded(
+                child: Align(
+                  alignment: useSymmetricSpacer
+                      ? Alignment.center
+                      : Alignment.centerLeft,
+                  child: pill,
+                ),
+              ),
+              if (showActions) ...[
+                const SizedBox(width: AppSpacing.sm),
+                SizedBox(
+                  width: 80,
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      _StripIcon(
+                        icon: Icons.folder_open,
+                        tooltip: '打开输出目录',
+                        onTap: () => openInExplorer(app.config.outputDir),
+                      ),
+                      const SizedBox(width: 4),
+                      _StripIcon(
+                        icon: Icons.refresh,
+                        tooltip: '刷新最近任务',
+                        onTap: app.refreshLibrary,
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          );
+        },
       ),
     );
   }
@@ -121,7 +129,8 @@ class _StripIcon extends StatelessWidget {
     return AppIconButton(
       icon: icon,
       tooltip: tooltip,
-      size: 32,
+      semanticLabel: tooltip,
+      size: 36,
       iconSize: 16.5,
       color: AppColors.inkSoft,
       onPressed: onTap,

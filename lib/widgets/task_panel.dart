@@ -11,6 +11,7 @@ import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ui_primitives.dart';
 
 final RegExp _querySecretPattern = RegExp(
   r'([?&](?:api[_-]?key|access[_-]?token|token)=)[^&\s]+',
@@ -194,135 +195,155 @@ class _TaskPanelState extends State<TaskPanel> {
     return Padding(
       padding: const EdgeInsets.fromLTRB(14, 10, 8, 2),
       child: Row(
+        crossAxisAlignment: CrossAxisAlignment.center,
         children: [
-          Icon(icon, size: 15, color: color),
-          const SizedBox(width: 7),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 12.5,
-              fontWeight: FontWeight.w600,
-              color: color,
-            ),
-          ),
-          if (app.taskIsLocal) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.greenSoft,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                '本地文件',
-                style: TextStyle(fontSize: 10, color: AppColors.greenDeep),
-              ),
-            ),
-          ] else if (app.taskPage != null) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.greenSoft,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                '第 ${app.taskPage} 集',
-                style: TextStyle(
-                  fontSize: 10,
-                  color: AppColors.greenDeep,
-                ),
-              ),
-            ),
-          ],
-          if (app.taskClipStartSeconds != null ||
-              app.taskClipEndSeconds != null) ...[
-            const SizedBox(width: 8),
-            Container(
-              padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: AppColors.panelTint,
-                borderRadius: BorderRadius.circular(5),
-              ),
-              child: Text(
-                '片段 ${formatGenerationClock(app.taskClipStartSeconds ?? 0)}-'
-                '${app.taskClipEndSeconds == null ? '尾' : formatGenerationClock(app.taskClipEndSeconds!)}',
-                style: TextStyle(fontSize: 10, color: AppColors.inkSoft),
-              ),
-            ),
-          ],
-          const SizedBox(width: 10),
-          if (app.phase == TaskPhase.running) ...[
-            Text(
-              '步骤 ${app.stepIndex + 1}/5',
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
-            ),
-            const SizedBox(width: 8),
-            ValueListenableBuilder<Duration>(
-              valueListenable: _elapsed,
-              builder: (context, elapsed, _) {
-                final estimate = _estimateRemaining(app, elapsed);
-                return Row(
+          Expanded(
+            child: Wrap(
+              spacing: 8,
+              runSpacing: 4,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                Row(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
+                    Icon(icon, size: 15, color: color),
+                    const SizedBox(width: 7),
                     Text(
-                      '已用时 ${formatClock(elapsed)}',
+                      title,
                       style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                        color: color,
                       ),
                     ),
-                    if (estimate != null) ...[
-                      const SizedBox(width: 8),
-                      Text(
-                        '粗估 ${formatClock(estimate)}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                    ],
                   ],
-                );
-              },
-            ),
-          ],
-          const Spacer(),
-          if (app.logs.isNotEmpty)
-            IconButton(
-              tooltip: '导出日志',
-              onPressed: _exportLogs,
-              icon: const Icon(Icons.download_outlined, size: 15),
-              color: AppColors.muted,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              padding: EdgeInsets.zero,
-            ),
-          if (app.phase == TaskPhase.running)
-            TextButton.icon(
-              onPressed: app.cancelTask,
-              icon: const Icon(Icons.stop_circle_outlined, size: 15),
-              label: const Text('停止'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                minimumSize: const Size(0, 28),
-                textStyle: const TextStyle(fontSize: 11.5),
-              ),
-            )
-          else
-            IconButton(
-              onPressed: app.dismissTask,
-              icon: const Icon(Icons.close, size: 16),
-              color: AppColors.muted,
-              tooltip: '收起任务',
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              padding: EdgeInsets.zero,
-              style: IconButton.styleFrom(
-                hoverColor: AppColors.hover,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(6),
                 ),
-              ),
+                if (app.taskIsLocal)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      '本地文件',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.greenDeep,
+                      ),
+                    ),
+                  )
+                else if (app.taskPage != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      '第 ${app.taskPage} 集',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.greenDeep,
+                      ),
+                    ),
+                  ),
+                if (app.taskClipStartSeconds != null ||
+                    app.taskClipEndSeconds != null)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.panelTint,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      '片段 ${formatGenerationClock(app.taskClipStartSeconds ?? 0)}-'
+                      '${app.taskClipEndSeconds == null ? '尾' : formatGenerationClock(app.taskClipEndSeconds!)}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.inkSoft,
+                      ),
+                    ),
+                  ),
+                if (app.phase == TaskPhase.running) ...[
+                  Text(
+                    '步骤 ${app.stepIndex + 1}/5',
+                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                  ),
+                  ValueListenableBuilder<Duration>(
+                    valueListenable: _elapsed,
+                    builder: (context, elapsed, _) {
+                      final estimate = _estimateRemaining(app, elapsed);
+                      return Wrap(
+                        spacing: 8,
+                        children: [
+                          Text(
+                            '已用时 ${formatClock(elapsed)}',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          if (estimate != null)
+                            Text(
+                              '粗估 ${formatClock(estimate)}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                        ],
+                      );
+                    },
+                  ),
+                ],
+              ],
             ),
+          ),
+          const SizedBox(width: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (app.logs.isNotEmpty)
+                AppIconButton(
+                  tooltip: '导出日志',
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 16,
+                  iconColor: AppColors.muted,
+                  onPressed: _exportLogs,
+                  icon: Icons.download_outlined,
+                ),
+              if (app.phase == TaskPhase.running) ...[
+                if (app.logs.isNotEmpty) const SizedBox(width: 4),
+                AppButton(
+                  label: '停止',
+                  icon: Icons.stop_circle_outlined,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  onPressed: app.cancelTask,
+                ),
+              ] else ...[
+                if (app.logs.isNotEmpty) const SizedBox(width: 4),
+                AppIconButton(
+                  onPressed: app.dismissTask,
+                  icon: Icons.close,
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 16,
+                  iconColor: AppColors.muted,
+                  tooltip: '收起任务',
+                ),
+              ],
+            ],
+          ),
         ],
       ),
     );
@@ -369,7 +390,7 @@ class _TaskPanelState extends State<TaskPanel> {
         Text(
           label,
           style: TextStyle(
-            fontSize: 9.5,
+            fontSize: 11.5,
             color: done || active
                 ? AppColors.inkSoft
                 : AppColors.muted.withValues(alpha: 0.8),
@@ -392,7 +413,7 @@ class _TaskPanelState extends State<TaskPanel> {
           ? Center(
               child: Text(
                 '等待 Python 输出…',
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
               ),
             )
           : ListView.builder(
@@ -406,7 +427,7 @@ class _TaskPanelState extends State<TaskPanel> {
                     child: Text(
                       entry.text,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 11.5,
                         height: 1.45,
                         fontFamily: 'Consolas',
                         color: entry.isError
@@ -422,107 +443,100 @@ class _TaskPanelState extends State<TaskPanel> {
 
   Widget _footer(BuildContext context, AppState app) {
     final content = switch (app.phase) {
-      TaskPhase.running => Row(
-        children: [
-          SizedBox(
-            width: 11,
-            height: 11,
-            child: CircularProgressIndicator(
-              strokeWidth: 1.6,
-              color: AppColors.green,
+      TaskPhase.running => Padding(
+        padding: const EdgeInsets.symmetric(vertical: 6),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 12,
+              height: 12,
+              child: CircularProgressIndicator(
+                strokeWidth: 1.6,
+                color: AppColors.green,
+              ),
             ),
-          ),
-          SizedBox(width: 8),
-          Text(
-            '首次运行需要下载 Whisper 模型，请耐心等待',
-            style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-          ),
-        ],
+            const SizedBox(width: 8),
+            Expanded(
+              child: TruncatedTooltipText(
+                '首次运行需要下载 Whisper 模型，请耐心等待',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ),
+          ],
+        ),
       ),
       TaskPhase.success => Row(
         children: [
-          Icon(Icons.check_circle, size: 13, color: AppColors.greenDeep),
+          Icon(Icons.check_circle, size: 14, color: AppColors.greenDeep),
           const SizedBox(width: 6),
-          Text(
-            '材料已写入输出目录',
-            style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
-          ),
-          const Spacer(),
-          TextButton(
-            onPressed: () => openInExplorer(app.config.outputDir),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.inkSoft,
-              minimumSize: const Size(0, 30),
-              textStyle: const TextStyle(fontSize: 11.5),
+          Expanded(
+            child: TruncatedTooltipText(
+              '材料已写入输出目录',
+              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
             ),
-            child: const Text('输出目录'),
+          ),
+          const SizedBox(width: 8),
+          AppButton(
+            label: '输出目录',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            onPressed: () => openInExplorer(app.config.outputDir),
           ),
           const SizedBox(width: 6),
-          FilledButton(
+          AppButton(
+            label: '打开精听',
+            variant: AppButtonVariant.primary,
+            size: AppButtonSize.compact,
             onPressed: app.lastGenerated == null
                 ? null
                 : () => app.openEpisode(app.lastGenerated!),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              minimumSize: const Size(0, 30),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              textStyle: const TextStyle(fontSize: 11.5),
-            ),
-            child: const Text('打开精听'),
           ),
         ],
       ),
       TaskPhase.failure => Row(
         children: [
           Expanded(
-            child: Text(
+            child: TruncatedTooltipText(
               app.taskError ?? '生成失败',
               maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, color: AppColors.danger),
+              style: TextStyle(fontSize: 12, color: AppColors.danger),
             ),
           ),
-          if (!app.taskIsLocal && _mentionsNetworkOrCookie(app.taskError))
-            TextButton(
+          if (!app.taskIsLocal && _mentionsNetworkOrCookie(app.taskError)) ...[
+            const SizedBox(width: 8),
+            AppButton(
               key: const ValueKey('task-open-network-settings'),
+              label: '网络设置',
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
               onPressed: app.openNetworkSettings,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                minimumSize: const Size(0, 30),
-                textStyle: const TextStyle(fontSize: 11.5),
-              ),
-              child: const Text('网络设置'),
             ),
-          TextButton(
+          ],
+          const SizedBox(width: 6),
+          AppButton(
+            label: '重试',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            foregroundColor: AppColors.greenDeep,
             onPressed: app.taskUrl == null ? null : app.retryTask,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.greenDeep,
-              minimumSize: const Size(0, 30),
-              textStyle: const TextStyle(fontSize: 11.5),
-            ),
-            child: const Text('重试'),
           ),
         ],
       ),
       TaskPhase.stopped => Row(
         children: [
-          Text(
-            '任务已停止，可以重新开始。',
-            style: TextStyle(fontSize: 11, color: AppColors.muted),
-          ),
-          const Spacer(),
-          TextButton(
-            onPressed: app.taskUrl == null ? null : app.retryTask,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.greenDeep,
-              minimumSize: const Size(0, 30),
-              textStyle: const TextStyle(fontSize: 11.5),
+          Expanded(
+            child: TruncatedTooltipText(
+              '任务已停止，可以重新开始。',
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
-            child: const Text('重新开始'),
+          ),
+          const SizedBox(width: 8),
+          AppButton(
+            label: '重新开始',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            foregroundColor: AppColors.greenDeep,
+            onPressed: app.taskUrl == null ? null : app.retryTask,
           ),
         ],
       ),

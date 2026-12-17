@@ -26,6 +26,7 @@ class ReaderColors {
     required this.searchHighlight,
     required this.onSearchHighlight,
     required this.danger,
+    required this.focusRing,
   });
 
   final Color background;
@@ -47,6 +48,7 @@ class ReaderColors {
   final Color searchHighlight;
   final Color onSearchHighlight;
   final Color danger;
+  final Color focusRing;
 
   factory ReaderColors.fromTheme(ReadingPageTheme theme) {
     final globalDark = AppColors.isDark;
@@ -75,6 +77,7 @@ class ReaderColors {
             ? const Color(0xFFFFF8DF)
             : const Color(0xFF2B2200),
         danger: AppColors.danger,
+        focusRing: AppColors.focusRing,
       ),
       ReadingPageTheme.white => ReaderColors(
         background: Colors.white,
@@ -96,6 +99,7 @@ class ReaderColors {
         searchHighlight: const Color(0xFFFBE394),
         onSearchHighlight: const Color(0xFF2B2200),
         danger: const Color(0xFFB0493B),
+        focusRing: const Color(0xFF3F5B50),
       ),
       ReadingPageTheme.dark => const ReaderColors(
         background: Color(0xFF171A16),
@@ -117,9 +121,60 @@ class ReaderColors {
         searchHighlight: Color(0xFF6B5A23),
         onSearchHighlight: Color(0xFFFFF8DF),
         danger: Color(0xFFE69A8F),
+        focusRing: Color(0xFF7F97B8),
       ),
     };
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is ReaderColors &&
+        other.background == background &&
+        other.panel == panel &&
+        other.panelTint == panelTint &&
+        other.noteTint == noteTint &&
+        other.border == border &&
+        other.cardBorder == cardBorder &&
+        other.text == text &&
+        other.secondary == secondary &&
+        other.muted == muted &&
+        other.accent == accent &&
+        other.accentSoft == accentSoft &&
+        other.accentBorder == accentBorder &&
+        other.action == action &&
+        other.onAction == onAction &&
+        other.hover == hover &&
+        other.highlight == highlight &&
+        other.searchHighlight == searchHighlight &&
+        other.onSearchHighlight == onSearchHighlight &&
+        other.danger == danger &&
+        other.focusRing == focusRing;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    background,
+    panel,
+    panelTint,
+    noteTint,
+    border,
+    cardBorder,
+    text,
+    secondary,
+    muted,
+    accent,
+    accentSoft,
+    accentBorder,
+    action,
+    onAction,
+    hover,
+    highlight,
+    searchHighlight,
+    onSearchHighlight,
+    danger,
+    focusRing,
+  ]);
 }
 
 ThemeData readingDialogTheme(ReaderColors colors) {
@@ -145,44 +200,272 @@ ThemeData readingDialogTheme(ReaderColors colors) {
   final textTheme = brightness == Brightness.dark
       ? ThemeData.dark().textTheme
       : ThemeData.light().textTheme;
+  const pillShape = StadiumBorder();
   return ThemeData(
     useMaterial3: true,
     colorScheme: scheme,
     scaffoldBackgroundColor: colors.background,
     canvasColor: colors.panel,
     dividerColor: colors.cardBorder,
+    splashFactory: NoSplash.splashFactory,
+    hoverColor: colors.hover.withValues(alpha: 0.72),
+    focusColor: colors.focusRing.withValues(alpha: 0.16),
+    highlightColor: colors.hover.withValues(alpha: 0.42),
     textTheme: textTheme.apply(
       bodyColor: colors.text,
       displayColor: colors.text,
     ),
+    filledButtonTheme: FilledButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(pillShape),
+        splashFactory: NoSplash.splashFactory,
+        elevation: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled) ||
+              states.contains(WidgetState.pressed)) {
+            return 0;
+          }
+          if (states.contains(WidgetState.hovered)) return 1.5;
+          return 0.5;
+        }),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colors.action.withValues(alpha: 0.42);
+          }
+          if (states.contains(WidgetState.pressed)) {
+            return colors.action.withValues(alpha: 0.88);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return Color.lerp(
+              colors.action,
+              brightness == Brightness.dark ? Colors.white : colors.accent,
+              0.12,
+            );
+          }
+          return colors.action;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colors.onAction.withValues(alpha: 0.72);
+          }
+          return colors.onAction;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: colors.focusRing, width: 2.0);
+          }
+          return BorderSide.none;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        ),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(0, AppControlSizes.button),
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w600,
+          ),
+        ),
+      ),
+    ),
+    outlinedButtonTheme: OutlinedButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(pillShape),
+        splashFactory: NoSplash.splashFactory,
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colors.panelTint.withValues(alpha: 0.5);
+          }
+          if (states.contains(WidgetState.pressed)) {
+            return colors.hover;
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colors.hover.withValues(alpha: 0.85);
+          }
+          return colors.panelTint;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colors.muted.withValues(alpha: 0.55);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colors.text;
+          }
+          return colors.secondary;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: colors.focusRing, width: 2.0);
+          }
+          if (states.contains(WidgetState.disabled)) {
+            return BorderSide(color: colors.border.withValues(alpha: 0.55));
+          }
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.pressed)) {
+            return BorderSide(color: colors.accentBorder);
+          }
+          return BorderSide(color: colors.border);
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 16, vertical: 9),
+        ),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(0, AppControlSizes.button),
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+    textButtonTheme: TextButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(pillShape),
+        splashFactory: NoSplash.splashFactory,
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) {
+            return colors.hover;
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colors.hover.withValues(alpha: 0.72);
+          }
+          return Colors.transparent;
+        }),
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colors.muted.withValues(alpha: 0.55);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return colors.text;
+          }
+          return colors.secondary;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: colors.focusRing, width: 2.0);
+          }
+          return BorderSide.none;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+        padding: const WidgetStatePropertyAll(
+          EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        ),
+        minimumSize: const WidgetStatePropertyAll(
+          Size(0, AppControlSizes.button),
+        ),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        textStyle: const WidgetStatePropertyAll(
+          TextStyle(
+            fontFamily: AppTypography.fontFamily,
+            fontSize: 13,
+            fontWeight: FontWeight.w500,
+          ),
+        ),
+      ),
+    ),
+    iconButtonTheme: IconButtonThemeData(
+      style: ButtonStyle(
+        shape: const WidgetStatePropertyAll(CircleBorder()),
+        splashFactory: NoSplash.splashFactory,
+        minimumSize: const WidgetStatePropertyAll(
+          Size(AppControlSizes.iconButton, AppControlSizes.iconButton),
+        ),
+        padding: const WidgetStatePropertyAll(EdgeInsets.all(6)),
+        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+        foregroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.disabled)) {
+            return colors.muted.withValues(alpha: 0.48);
+          }
+          if (states.contains(WidgetState.hovered) ||
+              states.contains(WidgetState.pressed)) {
+            return colors.text;
+          }
+          return colors.secondary;
+        }),
+        backgroundColor: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.pressed)) return colors.hover;
+          if (states.contains(WidgetState.hovered)) {
+            return colors.hover.withValues(alpha: 0.8);
+          }
+          return Colors.transparent;
+        }),
+        side: WidgetStateProperty.resolveWith((states) {
+          if (states.contains(WidgetState.focused)) {
+            return BorderSide(color: colors.focusRing, width: 2.0);
+          }
+          if (states.contains(WidgetState.hovered)) {
+            return BorderSide(color: colors.border);
+          }
+          return BorderSide.none;
+        }),
+        overlayColor: const WidgetStatePropertyAll(Colors.transparent),
+      ),
+    ),
     dialogTheme: DialogThemeData(
       backgroundColor: colors.panel,
       surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
+        side: BorderSide(color: colors.border),
+      ),
       titleTextStyle: TextStyle(
         color: colors.text,
         fontSize: 20,
         fontWeight: FontWeight.w600,
       ),
-      contentTextStyle: TextStyle(color: colors.text, fontSize: 14),
+      contentTextStyle: TextStyle(
+        color: colors.text,
+        fontSize: 13.5,
+        height: 1.55,
+      ),
     ),
     inputDecorationTheme: InputDecorationTheme(
+      isDense: true,
+      contentPadding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
       labelStyle: TextStyle(color: colors.secondary),
       hintStyle: TextStyle(color: colors.muted),
       enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
         borderSide: BorderSide(color: colors.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderSide: BorderSide(color: colors.accent, width: 1.5),
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: colors.focusRing, width: 1.8),
       ),
-      border: OutlineInputBorder(borderSide: BorderSide(color: colors.border)),
+      errorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: colors.danger),
+      ),
+      focusedErrorBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: colors.danger, width: 1.8),
+      ),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        borderSide: BorderSide(color: colors.border),
+      ),
     ),
     chipTheme: ChipThemeData(
       backgroundColor: colors.panelTint,
       selectedColor: colors.accentSoft,
       disabledColor: colors.panelTint,
       side: BorderSide(color: colors.border),
-      labelStyle: TextStyle(color: colors.text),
-      secondaryLabelStyle: TextStyle(color: colors.accent),
+      shape: const StadiumBorder(),
+      labelStyle: TextStyle(fontSize: 12.5, color: colors.text),
+      secondaryLabelStyle: TextStyle(
+        fontSize: 12.5,
+        fontWeight: FontWeight.w600,
+        color: colors.accent,
+      ),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
     ),
     switchTheme: SwitchThemeData(

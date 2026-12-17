@@ -632,77 +632,10 @@ class _StatusRow extends StatelessWidget {
         const _StatusSeparator(),
         _valueLabel('$streak', ' 天连续'),
         const _StatusSeparator(),
-        Semantics(
-          button: !checkedToday,
-          label: checkedToday ? '今天已打卡' : '点我打卡',
-          hint: checkInTooltip,
-          child: Tooltip(
-            message: checkInTooltip,
-            waitDuration: const Duration(milliseconds: 350),
-            child: TactilePress(
-              enabled: !checkedToday,
-              pressedScale: 0.96,
-              child: Material(
-                color: checkedToday
-                    ? AppColors.panel.withValues(
-                        alpha: AppColors.isDark ? 0.55 : 0.45,
-                      )
-                    : AppColors.panel.withValues(
-                        alpha: AppColors.isDark ? 0.82 : 0.72,
-                      ),
-                borderRadius: BorderRadius.circular(20),
-                child: InkWell(
-                  borderRadius: BorderRadius.circular(20),
-                  splashFactory: NoSplash.splashFactory,
-                  hoverColor: AppColors.isDark
-                      ? AppColors.hover
-                      : Colors.white.withValues(alpha: 0.92),
-                  onTap: checkedToday ? null : onCheckIn,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: checkedToday
-                            ? AppColors.green.withValues(alpha: 0.35)
-                            : AppColors.borderStrong,
-                      ),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            color: checkedToday
-                                ? AppColors.green
-                                : AppColors.muted,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Text(
-                          checkedToday ? '今天已打卡' : '点我打卡',
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.3,
-                            fontWeight: FontWeight.w600,
-                            color: checkedToday
-                                ? AppColors.greenDeep
-                                : AppColors.ink,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
+        _CheckInPill(
+          checkedToday: checkedToday,
+          tooltip: checkInTooltip,
+          onTap: onCheckIn,
         ),
       ],
     );
@@ -724,9 +657,145 @@ class _StatusRow extends StatelessWidget {
         ],
       ),
       style: TextStyle(
-        fontSize: 12,
+        fontSize: 12.5,
         height: 1.3,
         color: AppColors.inkSoft,
+      ),
+    );
+  }
+}
+
+class _CheckInPill extends StatefulWidget {
+  const _CheckInPill({
+    required this.checkedToday,
+    required this.tooltip,
+    required this.onTap,
+  });
+
+  final bool checkedToday;
+  final String tooltip;
+  final VoidCallback onTap;
+
+  @override
+  State<_CheckInPill> createState() => _CheckInPillState();
+}
+
+class _CheckInPillState extends State<_CheckInPill> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final interactive = !widget.checkedToday;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final Color bg;
+    if (widget.checkedToday) {
+      bg = AppColors.panel.withValues(alpha: AppColors.isDark ? 0.55 : 0.45);
+    } else if (_pressed) {
+      bg = AppColors.isDark
+          ? AppColors.hover
+          : Colors.white.withValues(alpha: 0.96);
+    } else if (_hovered) {
+      bg = AppColors.isDark
+          ? AppColors.hover
+          : Colors.white.withValues(alpha: 0.92);
+    } else {
+      bg = AppColors.panel.withValues(alpha: AppColors.isDark ? 0.82 : 0.72);
+    }
+
+    final Color borderColor;
+    if (_focused && interactive) {
+      borderColor = AppColors.focusRing;
+    } else if (widget.checkedToday) {
+      borderColor = AppColors.green.withValues(alpha: 0.35);
+    } else {
+      borderColor = AppColors.borderStrong;
+    }
+
+    return Semantics(
+      button: true,
+      enabled: interactive,
+      label: widget.checkedToday ? '今天已打卡' : '点我打卡',
+      hint: widget.tooltip,
+      child: Tooltip(
+        message: widget.tooltip,
+        waitDuration: const Duration(milliseconds: 350),
+        child: TactilePress(
+          enabled: interactive,
+          pressedScale: 0.96,
+          child: Material(
+            color: Colors.transparent,
+            shape: const StadiumBorder(),
+            child: InkWell(
+              customBorder: const StadiumBorder(),
+              canRequestFocus: interactive,
+              splashFactory: NoSplash.splashFactory,
+              hoverColor: Colors.transparent,
+              highlightColor: Colors.transparent,
+              mouseCursor: interactive
+                  ? SystemMouseCursors.click
+                  : SystemMouseCursors.basic,
+              onHover: (h) {
+                if (_hovered != h) setState(() => _hovered = h);
+              },
+              onHighlightChanged: (p) {
+                if (_pressed != p) setState(() => _pressed = p);
+              },
+              onFocusChange: (f) {
+                if (_focused != f) setState(() => _focused = f);
+              },
+              onTap: interactive ? widget.onTap : null,
+              child: AnimatedContainer(
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 120),
+                constraints: const BoxConstraints(minHeight: 32),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: bg,
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
+                  border: Border.all(
+                    color: borderColor,
+                    width: (_focused && interactive) ? 2.0 : 1.0,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 6,
+                      height: 6,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        color: widget.checkedToday
+                            ? AppColors.green
+                            : AppColors.muted,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                    Text(
+                      widget.checkedToday ? '今天已打卡' : '点我打卡',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        height: 1.3,
+                        fontWeight: FontWeight.w600,
+                        color: widget.checkedToday
+                            ? AppColors.greenDeep
+                            : AppColors.ink,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
       ),
     );
   }
@@ -740,7 +809,7 @@ class _StatusSeparator extends StatelessWidget {
     return Text(
       '·',
       style: TextStyle(
-        fontSize: 12,
+        fontSize: 12.5,
         height: 1.3,
         color: AppColors.ink.withValues(alpha: 0.22),
       ),
@@ -801,7 +870,7 @@ class _QuotePanel extends StatelessWidget {
               '— ${quote.author} · ${quote.source}',
               key: const ValueKey('daily-quote-source'),
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 12,
                 height: 1.6,
                 color: AppColors.muted,
               ),

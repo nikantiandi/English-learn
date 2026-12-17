@@ -1,3 +1,4 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
@@ -42,14 +43,18 @@ class _TactilePressState extends State<TactilePress> {
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     return Listener(
       behavior: HitTestBehavior.translucent,
       onPointerDown: (_) => _setPressed(true),
       onPointerUp: (_) => _setPressed(false),
       onPointerCancel: (_) => _setPressed(false),
       child: AnimatedScale(
-        scale: _pressed && widget.enabled ? widget.pressedScale : 1.0,
-        duration: widget.duration,
+        scale: _pressed && widget.enabled && !disableAnimations
+            ? widget.pressedScale
+            : 1.0,
+        duration: disableAnimations ? Duration.zero : widget.duration,
         curve: Curves.easeOutCubic,
         child: widget.child,
       ),
@@ -57,21 +62,336 @@ class _TactilePressState extends State<TactilePress> {
   }
 }
 
-/// Compact circular/pill desktop icon button with hover surface + subtle border
-/// and 0.92 tactile press detent (Plan A: Antigravity-inspired restraint).
+/// Visual hierarchy variants for [AppButton].
+enum AppButtonVariant { primary, secondary, ghost, danger }
+
+/// Height and padding presets for [AppButton].
+enum AppButtonSize { compact, regular, large }
+
+/// Standardized desktop pill button supporting hover, tactile press,
+/// keyboard focus ring, disabled state, danger styling, and loading spinner.
+class AppButton extends StatefulWidget {
+  const AppButton({
+    super.key,
+    required this.label,
+    required this.onPressed,
+    this.icon,
+    this.trailingIcon,
+    this.variant = AppButtonVariant.secondary,
+    this.size = AppButtonSize.regular,
+    this.loading = false,
+    this.expand = false,
+    this.tooltip,
+    this.semanticLabel,
+    this.foregroundColor,
+    this.backgroundColor,
+    this.borderColor,
+    this.focusRingColor,
+  });
+
+  final String label;
+  final VoidCallback? onPressed;
+  final IconData? icon;
+  final IconData? trailingIcon;
+  final AppButtonVariant variant;
+  final AppButtonSize size;
+  final bool loading;
+  final bool expand;
+  final String? tooltip;
+  final String? semanticLabel;
+  final Color? foregroundColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final Color? focusRingColor;
+
+  @override
+  State<AppButton> createState() => _AppButtonState();
+}
+
+class _AppButtonState extends State<AppButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onPressed != null;
+    final interactive = enabled && !widget.loading;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final double minHeight;
+    final double hPad;
+    final double vPad;
+    final double fontSize;
+    final double iconSize;
+    switch (widget.size) {
+      case AppButtonSize.compact:
+        minHeight = AppControlSizes.buttonCompact;
+        hPad = 12.0;
+        vPad = 7.0;
+        fontSize = 12.5;
+        iconSize = 15.0;
+      case AppButtonSize.regular:
+        minHeight = AppControlSizes.button;
+        hPad = 16.0;
+        vPad = 8.0;
+        fontSize = 13.0;
+        iconSize = 15.5;
+      case AppButtonSize.large:
+        minHeight = AppControlSizes.buttonLarge;
+        hPad = 18.0;
+        vPad = 10.0;
+        fontSize = 13.5;
+        iconSize = 16.0;
+    }
+
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final Color fg;
+    final Color bg;
+    final BorderSide side;
+
+    switch (widget.variant) {
+      case AppButtonVariant.primary:
+        final baseBg = widget.backgroundColor ?? AppColors.accent;
+        final baseFg = widget.foregroundColor ?? AppColors.onAccent;
+        if (!enabled && !widget.loading) {
+          bg = baseBg.withValues(alpha: 0.42);
+          fg = baseFg.withValues(alpha: 0.72);
+        } else if (widget.loading) {
+          bg = baseBg.withValues(alpha: 0.86);
+          fg = baseFg;
+        } else if (_pressed) {
+          bg = baseBg.withValues(alpha: 0.88);
+          fg = baseFg;
+        } else if (_hovered) {
+          bg = Color.lerp(
+            baseBg,
+            AppColors.isDark ? Colors.white : AppColors.green,
+            0.12,
+          )!;
+          fg = baseFg;
+        } else {
+          bg = baseBg;
+          fg = baseFg;
+        }
+        if (_focused && interactive) {
+          side = BorderSide(color: focusRing, width: 2.0);
+        } else if (widget.borderColor != null) {
+          side = BorderSide(color: widget.borderColor!);
+        } else {
+          side = BorderSide.none;
+        }
+      case AppButtonVariant.secondary:
+        final baseBg = widget.backgroundColor ?? AppColors.panelTint;
+        final baseBorder = widget.borderColor ?? AppColors.border;
+        if (!enabled && !widget.loading) {
+          bg = baseBg.withValues(alpha: 0.5);
+          fg = AppColors.muted.withValues(alpha: 0.55);
+        } else if (widget.loading) {
+          bg = baseBg;
+          fg = widget.foregroundColor ?? AppColors.inkSoft;
+        } else if (_pressed) {
+          bg = AppColors.hover;
+          fg = widget.foregroundColor ?? AppColors.ink;
+        } else if (_hovered) {
+          bg = AppColors.hover.withValues(alpha: 0.85);
+          fg = widget.foregroundColor ?? AppColors.ink;
+        } else {
+          bg = baseBg;
+          fg = widget.foregroundColor ?? AppColors.inkSoft;
+        }
+        if (_focused && interactive) {
+          side = BorderSide(color: focusRing, width: 2.0);
+        } else if (!enabled && !widget.loading) {
+          side = BorderSide(color: baseBorder.withValues(alpha: 0.55));
+        } else if ((_hovered || _pressed) && interactive) {
+          side = BorderSide(color: widget.borderColor ?? AppColors.borderStrong);
+        } else {
+          side = BorderSide(color: baseBorder);
+        }
+      case AppButtonVariant.ghost:
+        final baseBg = widget.backgroundColor ?? Colors.transparent;
+        if (!enabled && !widget.loading) {
+          bg = Colors.transparent;
+          fg = AppColors.muted.withValues(alpha: 0.55);
+        } else if (widget.loading) {
+          bg = baseBg;
+          fg = widget.foregroundColor ?? AppColors.inkSoft;
+        } else if (_pressed) {
+          bg = AppColors.hover;
+          fg = widget.foregroundColor ?? AppColors.ink;
+        } else if (_hovered) {
+          bg = AppColors.hover.withValues(alpha: 0.72);
+          fg = widget.foregroundColor ?? AppColors.ink;
+        } else {
+          bg = baseBg;
+          fg = widget.foregroundColor ?? AppColors.inkSoft;
+        }
+        if (_focused && interactive) {
+          side = BorderSide(color: focusRing, width: 2.0);
+        } else if (widget.borderColor != null) {
+          side = BorderSide(color: widget.borderColor!);
+        } else {
+          side = BorderSide.none;
+        }
+      case AppButtonVariant.danger:
+        final baseBg = widget.backgroundColor ?? AppColors.dangerSoft;
+        final baseFg = widget.foregroundColor ?? AppColors.danger;
+        final baseBorder = widget.borderColor ?? AppColors.dangerBorder;
+        if (!enabled && !widget.loading) {
+          bg = baseBg.withValues(alpha: 0.45);
+          fg = baseFg.withValues(alpha: 0.48);
+        } else if (widget.loading) {
+          bg = baseBg.withValues(alpha: 0.85);
+          fg = baseFg;
+        } else if (_pressed) {
+          bg = Color.lerp(baseBg, AppColors.danger, 0.14)!;
+          fg = baseFg;
+        } else if (_hovered) {
+          bg = baseBg;
+          fg = baseFg;
+        } else {
+          bg = baseBg.withValues(alpha: 0.72);
+          fg = baseFg;
+        }
+        if (_focused && interactive) {
+          side = BorderSide(color: focusRing, width: 2.0);
+        } else if (!enabled && !widget.loading) {
+          side = BorderSide(color: baseBorder.withValues(alpha: 0.5));
+        } else if ((_hovered || _pressed) && interactive) {
+          side = BorderSide(color: widget.borderColor ?? AppColors.danger);
+        } else {
+          side = BorderSide(color: baseBorder);
+        }
+    }
+
+    final fontWeight = widget.variant == AppButtonVariant.primary
+        ? FontWeight.w600
+        : FontWeight.w500;
+
+    final Widget? leadingWidget = widget.loading
+        ? SizedBox(
+            width: 14,
+            height: 14,
+            child: CircularProgressIndicator(
+              strokeWidth: 1.8,
+              valueColor: AlwaysStoppedAnimation<Color>(fg),
+            ),
+          )
+        : (widget.icon != null
+              ? Icon(widget.icon, size: iconSize, color: fg)
+              : null);
+
+    Widget content = AnimatedContainer(
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
+      curve: Curves.easeOut,
+      constraints: BoxConstraints(minHeight: minHeight),
+      padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
+      decoration: ShapeDecoration(
+        color: bg,
+        shape: StadiumBorder(side: side),
+      ),
+      child: Row(
+        mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
+        mainAxisAlignment: MainAxisAlignment.center,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (leadingWidget != null) ...[
+            leadingWidget,
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
+                fontSize: fontSize,
+                fontWeight: fontWeight,
+                height: 1.2,
+                color: fg,
+              ),
+            ),
+          ),
+          if (widget.trailingIcon != null) ...[
+            const SizedBox(width: 6),
+            Icon(widget.trailingIcon, size: iconSize, color: fg),
+          ],
+        ],
+      ),
+    );
+
+    Widget button = TactilePress(
+      enabled: interactive,
+      pressedScale: 0.97,
+      child: Material(
+        color: Colors.transparent,
+        shape: const StadiumBorder(),
+        child: InkWell(
+          onTap: interactive ? widget.onPressed : null,
+          canRequestFocus: interactive,
+          customBorder: const StadiumBorder(),
+          splashFactory: NoSplash.splashFactory,
+          hoverColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          mouseCursor: interactive
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onHover: (h) {
+            if (_hovered != h) setState(() => _hovered = h);
+          },
+          onHighlightChanged: (p) {
+            if (_pressed != p) setState(() => _pressed = p);
+          },
+          onFocusChange: (f) {
+            if (_focused != f) setState(() => _focused = f);
+          },
+          child: content,
+        ),
+      ),
+    );
+
+    if (widget.semanticLabel != null && widget.semanticLabel!.isNotEmpty) {
+      button = Semantics(
+        button: true,
+        enabled: interactive,
+        label: widget.semanticLabel,
+        child: button,
+      );
+    }
+
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      button = Tooltip(message: widget.tooltip!, child: button);
+    }
+
+    return button;
+  }
+}
+
+/// Compact circular/pill desktop icon button with hover surface + subtle border,
+/// loading state, focus ring, and 0.95 tactile press detent.
 class AppIconButton extends StatefulWidget {
   const AppIconButton({
     super.key,
     required this.icon,
     required this.onPressed,
     this.tooltip,
-    this.size = 30,
-    this.iconSize = 15,
+    this.size = AppControlSizes.iconButton,
+    this.iconSize = 16,
     this.active = false,
     this.bordered = false,
     this.danger = false,
+    this.loading = false,
     this.color,
     this.activeColor,
+    this.iconColor,
+    this.backgroundColor,
+    this.borderColor,
+    this.focusRingColor,
     this.semanticLabel,
   });
 
@@ -83,8 +403,13 @@ class AppIconButton extends StatefulWidget {
   final bool active;
   final bool bordered;
   final bool danger;
+  final bool loading;
   final Color? color;
   final Color? activeColor;
+  final Color? iconColor;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final Color? focusRingColor;
   final String? semanticLabel;
 
   @override
@@ -93,109 +418,157 @@ class AppIconButton extends StatefulWidget {
 
 class _AppIconButtonState extends State<AppIconButton> {
   bool _hovered = false;
+  bool _pressed = false;
   bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onPressed != null;
+    final interactive = enabled && !widget.loading;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final baseColor = widget.iconColor ?? widget.color;
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+
     final Color fg;
-    if (!enabled) {
+    if (!enabled && !widget.loading) {
       fg = AppColors.muted.withValues(alpha: 0.48);
     } else if (widget.danger) {
-      fg = AppColors.danger;
+      fg = widget.iconColor ?? AppColors.danger;
     } else if (widget.active) {
-      fg = widget.activeColor ?? AppColors.greenDeep;
-    } else if (_hovered) {
-      fg = widget.color ?? AppColors.ink;
+      fg = widget.activeColor ?? widget.iconColor ?? AppColors.greenDeep;
+    } else if (_hovered || _pressed) {
+      fg = baseColor ?? AppColors.ink;
     } else {
-      fg = widget.color ?? AppColors.inkSoft;
+      fg = baseColor ?? AppColors.inkSoft;
     }
 
     final Color bg;
-    if (!enabled) {
+    if (!enabled && !widget.loading) {
       bg = widget.bordered
-          ? AppColors.panelTint.withValues(alpha: 0.55)
+          ? (widget.backgroundColor ?? AppColors.panelTint).withValues(
+              alpha: 0.55,
+            )
           : Colors.transparent;
-    } else if (widget.danger && _hovered) {
-      bg = AppColors.dangerSoft;
+    } else if (widget.danger && (_hovered || _pressed)) {
+      bg = _pressed
+          ? Color.lerp(AppColors.dangerSoft, AppColors.danger, 0.14)!
+          : AppColors.dangerSoft;
+    } else if (widget.danger && widget.bordered) {
+      bg = widget.backgroundColor ?? AppColors.dangerSoft.withValues(alpha: 0.6);
     } else if (widget.active) {
-      bg = _hovered ? AppColors.hover : AppColors.greenSoft;
-    } else if (_hovered) {
+      bg = _pressed
+          ? AppColors.hover
+          : (_hovered
+                ? AppColors.hover
+                : (widget.backgroundColor ?? AppColors.greenSoft));
+    } else if (_pressed) {
       bg = AppColors.hover;
+    } else if (_hovered) {
+      bg = AppColors.hover.withValues(alpha: 0.85);
     } else if (widget.bordered) {
-      bg = AppColors.panelTint;
+      bg = widget.backgroundColor ?? AppColors.panelTint;
     } else {
-      bg = Colors.transparent;
+      bg = widget.backgroundColor ?? Colors.transparent;
     }
 
     final Color borderColor;
-    if (_focused) {
-      borderColor = AppColors.focusRing;
-    } else if (!enabled) {
-      borderColor = widget.bordered
-          ? AppColors.border.withValues(alpha: 0.5)
-          : Colors.transparent;
-    } else if (widget.danger && _hovered) {
-      borderColor = AppColors.dangerBorder;
+    if (_focused && interactive) {
+      borderColor = focusRing;
+    } else if (!enabled && !widget.loading) {
+      if (widget.bordered && widget.danger) {
+        borderColor = (widget.borderColor ?? AppColors.dangerBorder).withValues(
+          alpha: 0.48,
+        );
+      } else {
+        borderColor = widget.bordered
+            ? (widget.borderColor ?? AppColors.border).withValues(alpha: 0.5)
+            : Colors.transparent;
+      }
+    } else if (widget.danger && (_hovered || _pressed)) {
+      borderColor = widget.borderColor ?? AppColors.danger;
+    } else if (widget.danger && widget.bordered) {
+      borderColor = widget.borderColor ?? AppColors.dangerBorder;
     } else if (widget.active) {
-      borderColor = AppColors.greenBorder;
-    } else if (_hovered) {
-      borderColor = widget.bordered ? AppColors.borderStrong : AppColors.border;
+      borderColor = widget.borderColor ?? AppColors.greenBorder;
+    } else if (_hovered || _pressed) {
+      borderColor =
+          widget.borderColor ??
+          (widget.bordered ? AppColors.borderStrong : AppColors.border);
     } else if (widget.bordered) {
-      borderColor = AppColors.border;
+      borderColor = widget.borderColor ?? AppColors.border;
     } else {
-      borderColor = Colors.transparent;
+      borderColor = widget.borderColor ?? Colors.transparent;
     }
 
     Widget button = TactilePress(
-      enabled: enabled,
-      pressedScale: 0.92,
-      child: FocusableActionDetector(
-        enabled: enabled,
-        mouseCursor: enabled
-            ? SystemMouseCursors.click
-            : SystemMouseCursors.basic,
-        onShowHoverHighlight: (h) {
-          if (_hovered != h) setState(() => _hovered = h);
-        },
-        onShowFocusHighlight: (f) {
-          if (_focused != f) setState(() => _focused = f);
-        },
-        child: Material(
-          color: Colors.transparent,
-          shape: const CircleBorder(),
-          child: InkWell(
-            onTap: widget.onPressed,
-            customBorder: const CircleBorder(),
-            splashFactory: NoSplash.splashFactory,
-            hoverColor: Colors.transparent,
-            highlightColor: AppColors.hover.withValues(alpha: 0.35),
-            child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
-              curve: Curves.easeOut,
-              width: widget.size,
-              height: widget.size,
-              decoration: BoxDecoration(
-                color: bg,
-                shape: BoxShape.circle,
-                border: Border.all(
-                  color: borderColor,
-                  width: _focused ? 1.5 : 1,
-                ),
+      enabled: interactive,
+      pressedScale: 0.95,
+      child: Material(
+        color: Colors.transparent,
+        shape: const CircleBorder(),
+        child: InkWell(
+          onTap: interactive ? widget.onPressed : null,
+          canRequestFocus: interactive,
+          customBorder: const CircleBorder(),
+          splashFactory: NoSplash.splashFactory,
+          hoverColor: Colors.transparent,
+          highlightColor: Colors.transparent,
+          mouseCursor: interactive
+              ? SystemMouseCursors.click
+              : SystemMouseCursors.basic,
+          onHover: (h) {
+            if (_hovered != h) setState(() => _hovered = h);
+          },
+          onHighlightChanged: (p) {
+            if (_pressed != p) setState(() => _pressed = p);
+          },
+          onFocusChange: (f) {
+            if (_focused != f) setState(() => _focused = f);
+          },
+          child: AnimatedContainer(
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 120),
+            curve: Curves.easeOut,
+            width: widget.size,
+            height: widget.size,
+            decoration: BoxDecoration(
+              color: bg,
+              shape: BoxShape.circle,
+              border: Border.all(
+                color: borderColor,
+                width: (_focused && interactive) ? 2.0 : 1.0,
               ),
-              alignment: Alignment.center,
-              child: Icon(widget.icon, size: widget.iconSize, color: fg),
             ),
+            alignment: Alignment.center,
+            child: widget.loading
+                ? SizedBox(
+                    width: 14,
+                    height: 14,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 1.8,
+                      valueColor: AlwaysStoppedAnimation<Color>(fg),
+                    ),
+                  )
+                : Icon(widget.icon, size: widget.iconSize, color: fg),
           ),
         ),
       ),
     );
 
-    if (widget.semanticLabel != null) {
+    final effectiveLabel =
+        (widget.semanticLabel != null && widget.semanticLabel!.isNotEmpty)
+        ? widget.semanticLabel
+        : ((widget.tooltip != null && widget.tooltip!.isNotEmpty)
+              ? widget.tooltip
+              : null);
+    if (effectiveLabel != null) {
       button = Semantics(
         button: true,
-        enabled: enabled,
-        label: widget.semanticLabel,
+        enabled: interactive,
+        toggled: widget.active ? true : null,
+        label: effectiveLabel,
         child: button,
       );
     }
@@ -234,6 +607,15 @@ class SlidingSegmentedControl<T> extends StatefulWidget {
     required this.onChanged,
     this.expand = false,
     this.compact = false,
+    this.enabled = true,
+    this.trackColor,
+    this.borderColor,
+    this.thumbColor,
+    this.selectedTextColor,
+    this.unselectedTextColor,
+    this.hoverTextColor,
+    this.hoverFillColor,
+    this.focusRingColor,
   });
 
   final T value;
@@ -241,6 +623,15 @@ class SlidingSegmentedControl<T> extends StatefulWidget {
   final ValueChanged<T> onChanged;
   final bool expand;
   final bool compact;
+  final bool enabled;
+  final Color? trackColor;
+  final Color? borderColor;
+  final Color? thumbColor;
+  final Color? selectedTextColor;
+  final Color? unselectedTextColor;
+  final Color? hoverTextColor;
+  final Color? hoverFillColor;
+  final Color? focusRingColor;
 
   @override
   State<SlidingSegmentedControl<T>> createState() =>
@@ -255,6 +646,8 @@ class _SlidingSegmentedControlState<T>
   double? _thumbWidth;
   bool _hasAnimatedOnce = false;
   int? _hoveredIndex;
+  int? _pressedIndex;
+  int? _focusedIndex;
 
   @override
   void initState() {
@@ -289,7 +682,10 @@ class _SlidingSegmentedControlState<T>
         _trackKey.currentContext?.findRenderObject() as RenderBox?;
     final itemBox =
         _itemKeys[activeIdx].currentContext?.findRenderObject() as RenderBox?;
-    if (trackBox == null || itemBox == null || !trackBox.hasSize || !itemBox.hasSize) {
+    if (trackBox == null ||
+        itemBox == null ||
+        !trackBox.hasSize ||
+        !itemBox.hasSize) {
       return;
     }
     final offset = itemBox.localToGlobal(Offset.zero, ancestor: trackBox);
@@ -308,70 +704,128 @@ class _SlidingSegmentedControlState<T>
 
   @override
   Widget build(BuildContext context) {
-    final vPad = widget.compact ? 5.0 : 6.0;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final height = widget.compact
+        ? AppControlSizes.segmentedCompact
+        : AppControlSizes.segmented;
     final hPad = widget.compact ? 10.0 : 12.0;
-    final fontSize = widget.compact ? 11.5 : 12.0;
+    final fontSize = widget.compact ? 12.0 : 13.0;
     final hasThumb = _thumbLeft != null && _thumbWidth != null;
+
+    final trackBg = widget.trackColor ?? AppColors.logBg;
+    final trackBorder = widget.borderColor ?? AppColors.border;
+    final thumbBg = widget.thumbColor ?? AppColors.accent;
+    final selectedFg = widget.selectedTextColor ?? AppColors.onAccent;
+    final unselectedFg = widget.unselectedTextColor ?? AppColors.inkSoft;
+    final hoverFg = widget.hoverTextColor ?? AppColors.ink;
+    final hoverFill = widget.hoverFillColor ?? AppColors.hover;
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
 
     Widget buildOption(int index) {
       final opt = widget.options[index];
       final selected = opt.value == widget.value;
-      final hovered = _hoveredIndex == index;
+      final hovered = widget.enabled && _hoveredIndex == index;
+      final pressed = widget.enabled && _pressedIndex == index;
+      final focused = widget.enabled && _focusedIndex == index;
 
-      Widget content = InkWell(
-        key: opt.key,
-        onTap: () => widget.onChanged(opt.value),
-        borderRadius: BorderRadius.circular(7),
-        splashFactory: NoSplash.splashFactory,
-        hoverColor: Colors.transparent,
-        highlightColor: Colors.transparent,
-        onHover: (h) {
-          if (h && _hoveredIndex != index) {
-            setState(() => _hoveredIndex = index);
-          } else if (!h && _hoveredIndex == index) {
-            setState(() => _hoveredIndex = null);
-          }
-        },
-        child: Container(
-          key: _itemKeys[index],
-          padding: EdgeInsets.symmetric(horizontal: hPad, vertical: vPad),
-          decoration: BoxDecoration(
+      final Color fg = selected
+          ? selectedFg
+          : ((hovered || pressed) ? hoverFg : unselectedFg);
+
+      final Color fill;
+      if (selected && !hasThumb) {
+        fill = thumbBg;
+      } else if (!selected && pressed) {
+        fill = hoverFill.withValues(alpha: 0.92);
+      } else if (!selected && hovered) {
+        fill = hoverFill.withValues(alpha: 0.65);
+      } else {
+        fill = Colors.transparent;
+      }
+
+      Widget content = Semantics(
+        button: true,
+        selected: selected,
+        enabled: widget.enabled,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(7),
+          child: InkWell(
+            key: opt.key,
+            onTap: widget.enabled ? () => widget.onChanged(opt.value) : null,
+            canRequestFocus: widget.enabled,
             borderRadius: BorderRadius.circular(7),
-            // Fallback fill on frame 0 before measurement completes
-            color: selected && !hasThumb
-                ? AppColors.accent
-                : (!selected && hovered
-                      ? AppColors.hover.withValues(alpha: 0.65)
-                      : Colors.transparent),
-          ),
-          alignment: Alignment.center,
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              if (opt.icon != null) ...[
-                Icon(
-                  opt.icon,
-                  size: 13.5,
-                  color: selected
-                      ? AppColors.onAccent
-                      : (hovered ? AppColors.ink : AppColors.inkSoft),
-                ),
-                const SizedBox(width: 5),
-              ],
-              AnimatedDefaultTextStyle(
-                duration: const Duration(milliseconds: 140),
-                style: TextStyle(
-                  fontFamily: 'Microsoft YaHei UI',
-                  fontSize: fontSize,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w500,
-                  color: selected
-                      ? AppColors.onAccent
-                      : (hovered ? AppColors.ink : AppColors.inkSoft),
-                ),
-                child: Text(opt.label),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            mouseCursor: widget.enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onHover: (h) {
+              if (h && _hoveredIndex != index) {
+                setState(() => _hoveredIndex = index);
+              } else if (!h && _hoveredIndex == index) {
+                setState(() => _hoveredIndex = null);
+              }
+            },
+            onHighlightChanged: (p) {
+              if (p && _pressedIndex != index) {
+                setState(() => _pressedIndex = index);
+              } else if (!p && _pressedIndex == index) {
+                setState(() => _pressedIndex = null);
+              }
+            },
+            onFocusChange: (f) {
+              if (f && _focusedIndex != index) {
+                setState(() => _focusedIndex = index);
+              } else if (!f && _focusedIndex == index) {
+                setState(() => _focusedIndex = null);
+              }
+            },
+            child: Container(
+              key: _itemKeys[index],
+              padding: EdgeInsets.symmetric(horizontal: hPad),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(7),
+                color: fill,
+                border: focused
+                    ? Border.all(color: focusRing, width: 2.0)
+                    : null,
               ),
-            ],
+              alignment: Alignment.center,
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  if (opt.icon != null) ...[
+                    Icon(opt.icon, size: 13.5, color: fg),
+                    const SizedBox(width: 5),
+                  ],
+                  Flexible(
+                    child: AnimatedDefaultTextStyle(
+                      duration: disableAnimations
+                          ? Duration.zero
+                          : const Duration(milliseconds: 140),
+                      style: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
+                        fontSize: fontSize,
+                        fontWeight: selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        height: 1.2,
+                        color: fg,
+                      ),
+                      child: Text(
+                        opt.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
@@ -382,58 +836,63 @@ class _SlidingSegmentedControlState<T>
       return widget.expand ? Expanded(child: content) : content;
     }
 
-    return NotificationListener<SizeChangedLayoutNotification>(
-      onNotification: (_) {
-        _scheduleMeasure();
-        return false;
-      },
-      child: SizeChangedLayoutNotifier(
-        child: Container(
-          padding: const EdgeInsets.all(3),
-          decoration: BoxDecoration(
-            color: AppColors.logBg,
-            borderRadius: BorderRadius.circular(10),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Stack(
-            key: _trackKey,
-            children: [
-              if (hasThumb)
-                AnimatedPositioned(
-                  duration: _hasAnimatedOnce
-                      ? const Duration(milliseconds: 190)
-                      : Duration.zero,
-                  curve: Curves.easeOutCubic,
-                  left: _thumbLeft!,
-                  top: 0,
-                  bottom: 0,
-                  width: _thumbWidth!,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(7),
-                        boxShadow: [
-                          BoxShadow(
-                            color: AppColors.accent.withValues(alpha: 0.22),
-                            blurRadius: 4,
-                            offset: const Offset(0, 1),
-                          ),
-                        ],
+    return Opacity(
+      opacity: widget.enabled ? 1.0 : 0.48,
+      child: NotificationListener<SizeChangedLayoutNotification>(
+        onNotification: (_) {
+          _scheduleMeasure();
+          return false;
+        },
+        child: SizeChangedLayoutNotifier(
+          child: Container(
+            height: height,
+            padding: const EdgeInsets.all(3),
+            decoration: BoxDecoration(
+              color: trackBg,
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(color: trackBorder),
+            ),
+            child: Stack(
+              key: _trackKey,
+              children: [
+                if (hasThumb)
+                  AnimatedPositioned(
+                    duration: (_hasAnimatedOnce && !disableAnimations)
+                        ? const Duration(milliseconds: 190)
+                        : Duration.zero,
+                    curve: Curves.easeOutCubic,
+                    left: _thumbLeft!,
+                    top: 0,
+                    bottom: 0,
+                    width: _thumbWidth!,
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          color: thumbBg,
+                          borderRadius: BorderRadius.circular(7),
+                          boxShadow: [
+                            BoxShadow(
+                              color: thumbBg.withValues(alpha: 0.22),
+                              blurRadius: 4,
+                              offset: const Offset(0, 1),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
+                Row(
+                  mainAxisSize: widget.expand
+                      ? MainAxisSize.max
+                      : MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    for (var i = 0; i < widget.options.length; i++)
+                      buildOption(i),
+                  ],
                 ),
-              Row(
-                mainAxisSize: widget.expand
-                    ? MainAxisSize.max
-                    : MainAxisSize.min,
-                children: [
-                  for (var i = 0; i < widget.options.length; i++)
-                    buildOption(i),
-                ],
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -441,7 +900,8 @@ class _SlidingSegmentedControlState<T>
   }
 }
 
-/// Pill-shaped choice/toggle chip with active indicator dot and tactile press.
+/// Pill-shaped choice/toggle chip with active indicator dot, focus ring,
+/// disabled styling, and tactile press.
 class AppChoiceChip extends StatefulWidget {
   const AppChoiceChip({
     super.key,
@@ -451,6 +911,12 @@ class AppChoiceChip extends StatefulWidget {
     this.icon,
     this.showDot = true,
     this.compact = false,
+    this.tooltip,
+    this.semanticLabel,
+    this.selectedBackgroundColor,
+    this.selectedBorderColor,
+    this.selectedForegroundColor,
+    this.focusRingColor,
   });
 
   final String label;
@@ -459,6 +925,12 @@ class AppChoiceChip extends StatefulWidget {
   final IconData? icon;
   final bool showDot;
   final bool compact;
+  final String? tooltip;
+  final String? semanticLabel;
+  final Color? selectedBackgroundColor;
+  final Color? selectedBorderColor;
+  final Color? selectedForegroundColor;
+  final Color? focusRingColor;
 
   @override
   State<AppChoiceChip> createState() => _AppChoiceChipState();
@@ -466,51 +938,86 @@ class AppChoiceChip extends StatefulWidget {
 
 class _AppChoiceChipState extends State<AppChoiceChip> {
   bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+
     final bg = widget.selected
-        ? AppColors.greenSoft
-        : (_hovered && enabled ? AppColors.hover : AppColors.panelTint);
-    final border = widget.selected
-        ? AppColors.greenBorder
-        : (_hovered && enabled ? AppColors.borderStrong : AppColors.border);
+        ? (widget.selectedBackgroundColor ?? AppColors.greenSoft)
+        : (_pressed && enabled
+              ? AppColors.hover
+              : (_hovered && enabled ? AppColors.hover : AppColors.panelTint));
+    final border = (_focused && enabled)
+        ? focusRing
+        : (widget.selected
+              ? (widget.selectedBorderColor ?? AppColors.greenBorder)
+              : (_hovered && enabled
+                    ? AppColors.borderStrong
+                    : AppColors.border));
     final fg = widget.selected
-        ? AppColors.greenDeep
+        ? (widget.selectedForegroundColor ?? AppColors.greenDeep)
         : (_hovered && enabled ? AppColors.ink : AppColors.inkSoft);
 
-    return TactilePress(
-      enabled: enabled,
-      pressedScale: 0.96,
-      child: MouseRegion(
-        cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
+    final height = widget.compact
+        ? AppControlSizes.chip
+        : AppControlSizes.buttonCompact;
+    final fontSize = widget.compact ? 12.5 : 13.0;
+
+    Widget chip = Opacity(
+      opacity: enabled ? 1.0 : 0.48,
+      child: TactilePress(
+        enabled: enabled,
+        pressedScale: 0.96,
         child: Material(
           color: Colors.transparent,
           shape: const StadiumBorder(),
           child: InkWell(
             onTap: widget.onTap,
+            canRequestFocus: enabled,
             customBorder: const StadiumBorder(),
             splashFactory: NoSplash.splashFactory,
             hoverColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            mouseCursor: enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onHover: (h) {
+              if (_hovered != h) setState(() => _hovered = h);
+            },
+            onHighlightChanged: (p) {
+              if (_pressed != p) setState(() => _pressed = p);
+            },
+            onFocusChange: (f) {
+              if (_focused != f) setState(() => _focused = f);
+            },
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 120),
+              duration: disableAnimations
+                  ? Duration.zero
+                  : const Duration(milliseconds: 120),
+              height: height,
               padding: EdgeInsets.symmetric(
                 horizontal: widget.compact ? 10 : 12,
-                vertical: widget.compact ? 5 : 6,
               ),
               decoration: BoxDecoration(
                 color: bg,
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(color: border),
+                borderRadius: BorderRadius.circular(AppRadii.pill),
+                border: Border.all(
+                  color: border,
+                  width: (_focused && enabled) ? 2.0 : 1.0,
+                ),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.center,
                 children: [
                   if (widget.icon != null) ...[
-                    Icon(widget.icon, size: 13, color: fg),
+                    Icon(widget.icon, size: 13.5, color: fg),
                     const SizedBox(width: 5),
                   ] else if (widget.showDot && widget.selected) ...[
                     Container(
@@ -518,19 +1025,26 @@ class _AppChoiceChipState extends State<AppChoiceChip> {
                       height: 5,
                       margin: const EdgeInsets.only(right: 5),
                       decoration: BoxDecoration(
-                        color: AppColors.green,
+                        color:
+                            widget.selectedForegroundColor ?? AppColors.green,
                         shape: BoxShape.circle,
                       ),
                     ),
                   ],
-                  Text(
-                    widget.label,
-                    style: TextStyle(
-                      fontSize: widget.compact ? 11.5 : 12,
-                      fontWeight: widget.selected
-                          ? FontWeight.w600
-                          : FontWeight.w500,
-                      color: fg,
+                  Flexible(
+                    child: Text(
+                      widget.label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontFamily: AppTypography.fontFamily,
+                        fontSize: fontSize,
+                        fontWeight: widget.selected
+                            ? FontWeight.w600
+                            : FontWeight.w500,
+                        height: 1.2,
+                        color: fg,
+                      ),
                     ),
                   ),
                 ],
@@ -540,22 +1054,42 @@ class _AppChoiceChipState extends State<AppChoiceChip> {
         ),
       ),
     );
+
+    chip = Semantics(
+      button: true,
+      selected: widget.selected,
+      enabled: enabled,
+      label: widget.semanticLabel,
+      child: chip,
+    );
+
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      chip = Tooltip(message: widget.tooltip!, child: chip);
+    }
+
+    return chip;
   }
 }
 
-/// Refined 42x24 desktop toggle switch with crisp off-border, hover lift,
-/// and subtle horizontal knob squash/stretch on press.
+/// Refined 42x24 desktop toggle switch with keyboard support, focus ring,
+/// crisp off-border, hover lift, and horizontal knob squash/stretch on press.
 class AppToggleSwitch extends StatefulWidget {
   const AppToggleSwitch({
     super.key,
     required this.value,
     this.onChanged,
     this.pressed = false,
+    this.semanticLabel,
+    this.focusRingColor,
+    this.activeColor,
   });
 
   final bool value;
   final ValueChanged<bool>? onChanged;
   final bool pressed;
+  final String? semanticLabel;
+  final Color? focusRingColor;
+  final Color? activeColor;
 
   @override
   State<AppToggleSwitch> createState() => _AppToggleSwitchState();
@@ -564,67 +1098,739 @@ class AppToggleSwitch extends StatefulWidget {
 class _AppToggleSwitchState extends State<AppToggleSwitch> {
   bool _hovered = false;
   bool _localPressed = false;
+  bool _focused = false;
+
+  void _toggle() {
+    widget.onChanged?.call(!widget.value);
+  }
 
   @override
   Widget build(BuildContext context) {
+    final enabled = widget.onChanged != null;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final activePressed = widget.pressed || _localPressed;
-    final trackColor = widget.value
-        ? AppColors.green
-        : (_hovered ? AppColors.border : AppColors.sliderInactive);
-    final borderColor = widget.value
-        ? AppColors.green
-        : (_hovered ? AppColors.inkSoft : AppColors.borderStrong);
+    final activeBg = widget.activeColor ?? AppColors.green;
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
 
-    Widget track = AnimatedContainer(
-      duration: const Duration(milliseconds: 160),
-      curve: Curves.easeOut,
-      width: 42,
-      height: 24,
-      padding: const EdgeInsets.all(2),
-      decoration: BoxDecoration(
-        color: trackColor,
-        borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: borderColor, width: 1),
+    final trackColor = widget.value
+        ? activeBg
+        : (_hovered && enabled ? AppColors.border : AppColors.sliderInactive);
+    final borderColor = (_focused && enabled)
+        ? focusRing
+        : (widget.value
+              ? activeBg
+              : (_hovered && enabled
+                    ? AppColors.inkSoft
+                    : AppColors.borderStrong));
+    final borderWidth = (_focused && enabled) ? 2.0 : 1.0;
+
+    Widget track = Opacity(
+      opacity: enabled ? 1.0 : 0.45,
+      child: AnimatedContainer(
+        duration: disableAnimations
+            ? Duration.zero
+            : const Duration(milliseconds: 160),
+        curve: Curves.easeOut,
+        width: 42,
+        height: 24,
+        // Keep borderWidth + padding = 3.0 so knob never shifts/overflows.
+        padding: EdgeInsets.all(borderWidth == 2.0 ? 1.0 : 2.0),
+        decoration: BoxDecoration(
+          color: trackColor,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(color: borderColor, width: borderWidth),
+        ),
+        child: AnimatedAlign(
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 170),
+          curve: Curves.easeOutCubic,
+          alignment: widget.value
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: AnimatedContainer(
+            duration: disableAnimations
+                ? Duration.zero
+                : const Duration(milliseconds: 110),
+            curve: Curves.easeOut,
+            width: activePressed ? 21 : 18,
+            height: 18,
+            decoration: BoxDecoration(
+              color: Colors.white,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x2B000000),
+                  blurRadius: 3,
+                  offset: Offset(0, 1),
+                ),
+              ],
+            ),
+          ),
+        ),
       ),
-      child: AnimatedAlign(
-        duration: const Duration(milliseconds: 170),
-        curve: Curves.easeOutCubic,
-        alignment: widget.value ? Alignment.centerRight : Alignment.centerLeft,
+    );
+
+    if (enabled) {
+      track = FocusableActionDetector(
+        enabled: enabled,
+        mouseCursor: SystemMouseCursors.click,
+        shortcuts: const <ShortcutActivator, Intent>{
+          SingleActivator(LogicalKeyboardKey.space): ActivateIntent(),
+          SingleActivator(LogicalKeyboardKey.enter): ActivateIntent(),
+        },
+        actions: <Type, Action<Intent>>{
+          ActivateIntent: CallbackAction<ActivateIntent>(
+            onInvoke: (_) {
+              _toggle();
+              return null;
+            },
+          ),
+          ButtonActivateIntent: CallbackAction<ButtonActivateIntent>(
+            onInvoke: (_) {
+              _toggle();
+              return null;
+            },
+          ),
+        },
+        onShowHoverHighlight: (h) {
+          if (_hovered != h) setState(() => _hovered = h);
+        },
+        onShowFocusHighlight: (f) {
+          if (_focused != f) setState(() => _focused = f);
+        },
+        child: GestureDetector(
+          behavior: HitTestBehavior.opaque,
+          onTapDown: (_) => setState(() => _localPressed = true),
+          onTapUp: (_) => setState(() => _localPressed = false),
+          onTapCancel: () => setState(() => _localPressed = false),
+          onTap: _toggle,
+          child: track,
+        ),
+      );
+    }
+
+    return Semantics(
+      toggled: widget.value,
+      enabled: enabled,
+      label: widget.semanticLabel,
+      child: track,
+    );
+  }
+}
+
+/// Standardized 36px search input field with leading search icon, focus ring,
+/// and 32px clear icon button when non-empty.
+class AppSearchField extends StatefulWidget {
+  const AppSearchField({
+    super.key,
+    this.controller,
+    this.focusNode,
+    this.hintText = '搜索…',
+    this.onChanged,
+    this.onSubmitted,
+    this.onClear,
+    this.enabled = true,
+    this.autofocus = false,
+    this.clearTooltip = '清除搜索',
+    this.semanticLabel,
+    this.height = AppControlSizes.button,
+    this.backgroundColor,
+    this.borderColor,
+    this.focusRingColor,
+    this.textColor,
+    this.hintColor,
+  });
+
+  final TextEditingController? controller;
+  final FocusNode? focusNode;
+  final String hintText;
+  final ValueChanged<String>? onChanged;
+  final ValueChanged<String>? onSubmitted;
+  final VoidCallback? onClear;
+  final bool enabled;
+  final bool autofocus;
+  final String clearTooltip;
+  final String? semanticLabel;
+  final double height;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final Color? focusRingColor;
+  final Color? textColor;
+  final Color? hintColor;
+
+  @override
+  State<AppSearchField> createState() => _AppSearchFieldState();
+}
+
+class _AppSearchFieldState extends State<AppSearchField> {
+  TextEditingController? _internalController;
+  FocusNode? _internalFocusNode;
+  bool _hovered = false;
+  bool _focused = false;
+  bool _hasText = false;
+
+  TextEditingController get _controller =>
+      widget.controller ?? _internalController!;
+
+  FocusNode get _focusNode => widget.focusNode ?? _internalFocusNode!;
+
+  @override
+  void initState() {
+    super.initState();
+    if (widget.controller == null) {
+      _internalController = TextEditingController();
+    }
+    if (widget.focusNode == null) {
+      _internalFocusNode = FocusNode();
+    }
+    _hasText = _controller.text.isNotEmpty;
+    _focused = _focusNode.hasFocus;
+    _controller.addListener(_handleTextChanged);
+    _focusNode.addListener(_handleFocusChanged);
+  }
+
+  @override
+  void didUpdateWidget(covariant AppSearchField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.controller != widget.controller) {
+      (oldWidget.controller ?? _internalController)?.removeListener(
+        _handleTextChanged,
+      );
+      if (widget.controller == null && _internalController == null) {
+        _internalController = TextEditingController();
+      }
+      _controller.addListener(_handleTextChanged);
+      _hasText = _controller.text.isNotEmpty;
+    }
+    if (oldWidget.focusNode != widget.focusNode) {
+      (oldWidget.focusNode ?? _internalFocusNode)?.removeListener(
+        _handleFocusChanged,
+      );
+      if (widget.focusNode == null && _internalFocusNode == null) {
+        _internalFocusNode = FocusNode();
+      }
+      _focusNode.addListener(_handleFocusChanged);
+      _focused = _focusNode.hasFocus;
+    }
+  }
+
+  @override
+  void dispose() {
+    _controller.removeListener(_handleTextChanged);
+    _focusNode.removeListener(_handleFocusChanged);
+    _internalController?.dispose();
+    _internalFocusNode?.dispose();
+    super.dispose();
+  }
+
+  void _handleTextChanged() {
+    final next = _controller.text.isNotEmpty;
+    if (_hasText != next) {
+      setState(() => _hasText = next);
+    }
+  }
+
+  void _handleFocusChanged() {
+    final next = _focusNode.hasFocus;
+    if (_focused != next) {
+      setState(() => _focused = next);
+    }
+  }
+
+  void _clear() {
+    _controller.clear();
+    widget.onChanged?.call('');
+    widget.onClear?.call();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final bg = widget.backgroundColor ?? AppColors.panelTint;
+    final baseBorder = widget.borderColor ?? AppColors.border;
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final ink = widget.textColor ?? AppColors.ink;
+    final hint = widget.hintColor ?? AppColors.muted;
+
+    final Color borderColor;
+    final double borderWidth;
+    if (_focused && widget.enabled) {
+      borderColor = focusRing;
+      borderWidth = 2.0;
+    } else if (!widget.enabled) {
+      borderColor = baseBorder.withValues(alpha: 0.55);
+      borderWidth = 1.0;
+    } else if (_hovered) {
+      borderColor = widget.borderColor ?? AppColors.borderStrong;
+      borderWidth = 1.0;
+    } else {
+      borderColor = baseBorder;
+      borderWidth = 1.0;
+    }
+
+    Widget field = Opacity(
+      opacity: widget.enabled ? 1.0 : 0.55,
+      child: MouseRegion(
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
         child: AnimatedContainer(
-          duration: const Duration(milliseconds: 110),
-          curve: Curves.easeOut,
-          width: activePressed ? 21 : 18,
-          height: 18,
+          duration: disableAnimations
+              ? Duration.zero
+              : const Duration(milliseconds: 120),
+          height: widget.height,
           decoration: BoxDecoration(
-            color: Colors.white,
-            borderRadius: BorderRadius.circular(999),
-            boxShadow: const [
-              BoxShadow(
-                color: Color(0x2B000000),
-                blurRadius: 3,
-                offset: Offset(0, 1),
+            color: bg,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(color: borderColor, width: borderWidth),
+          ),
+          child: Row(
+            children: [
+              const SizedBox(width: 10),
+              Icon(Icons.search_rounded, size: 16, color: hint),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _controller,
+                  focusNode: _focusNode,
+                  enabled: widget.enabled,
+                  autofocus: widget.autofocus,
+                  onChanged: widget.onChanged,
+                  onSubmitted: widget.onSubmitted,
+                  textInputAction: TextInputAction.search,
+                  textAlignVertical: TextAlignVertical.center,
+                  style: TextStyle(
+                    fontFamily: AppTypography.fontFamily,
+                    fontSize: 13,
+                    height: 1.25,
+                    color: ink,
+                  ),
+                  decoration: InputDecoration(
+                    hintText: widget.hintText,
+                    hintStyle: TextStyle(
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 13,
+                      color: hint,
+                    ),
+                    border: InputBorder.none,
+                    enabledBorder: InputBorder.none,
+                    focusedBorder: InputBorder.none,
+                    disabledBorder: InputBorder.none,
+                    isCollapsed: true,
+                    contentPadding: EdgeInsets.zero,
+                  ),
+                ),
               ),
+              if (_hasText && widget.enabled)
+                Padding(
+                  padding: const EdgeInsets.only(right: 2),
+                  child: AppIconButton(
+                    icon: Icons.close_rounded,
+                    size: 32,
+                    iconSize: 15,
+                    tooltip: widget.clearTooltip,
+                    semanticLabel: widget.clearTooltip,
+                    iconColor: hint,
+                    focusRingColor: focusRing,
+                    onPressed: _clear,
+                  ),
+                )
+              else
+                const SizedBox(width: 10),
             ],
           ),
         ),
       ),
     );
 
-    if (widget.onChanged == null) return track;
+    if (widget.semanticLabel != null && widget.semanticLabel!.isNotEmpty) {
+      field = Semantics(
+        textField: true,
+        enabled: widget.enabled,
+        label: widget.semanticLabel,
+        child: field,
+      );
+    }
 
-    return MouseRegion(
-      cursor: SystemMouseCursors.click,
-      onEnter: (_) => setState(() => _hovered = true),
-      onExit: (_) => setState(() => _hovered = false),
-      child: GestureDetector(
-        behavior: HitTestBehavior.opaque,
-        onTapDown: (_) => setState(() => _localPressed = true),
-        onTapUp: (_) => setState(() => _localPressed = false),
-        onTapCancel: () => setState(() => _localPressed = false),
-        onTap: () => widget.onChanged!(!widget.value),
-        child: track,
+    return field;
+  }
+}
+
+/// Standardized 36px (34px compact) dropdown trigger button suitable for
+/// standalone use (`onTap != null`) or as a `PopupMenuButton.child` (`onTap == null`).
+class AppDropdownTrigger extends StatefulWidget {
+  const AppDropdownTrigger({
+    super.key,
+    required this.label,
+    this.onTap,
+    this.icon,
+    this.trailingIcon = Icons.keyboard_arrow_down_rounded,
+    this.active = false,
+    this.compact = false,
+    this.enabled = true,
+    this.maxWidth,
+    this.tooltip,
+    this.semanticLabel,
+    this.backgroundColor,
+    this.borderColor,
+    this.foregroundColor,
+    this.focusRingColor,
+  });
+
+  final String label;
+  final VoidCallback? onTap;
+  final IconData? icon;
+  final IconData? trailingIcon;
+  final bool active;
+  final bool compact;
+  final bool enabled;
+  final double? maxWidth;
+  final String? tooltip;
+  final String? semanticLabel;
+  final Color? backgroundColor;
+  final Color? borderColor;
+  final Color? foregroundColor;
+  final Color? focusRingColor;
+
+  @override
+  State<AppDropdownTrigger> createState() => _AppDropdownTriggerState();
+}
+
+class _AppDropdownTriggerState extends State<AppDropdownTrigger> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final height = widget.compact
+        ? AppControlSizes.buttonCompact
+        : AppControlSizes.button;
+    final fontSize = widget.compact ? 12.5 : 13.0;
+
+    final Color bg;
+    if (!widget.enabled) {
+      bg = (widget.backgroundColor ?? AppColors.panelTint).withValues(
+        alpha: 0.5,
+      );
+    } else if (widget.active) {
+      bg = _pressed
+          ? AppColors.hover
+          : (widget.backgroundColor ?? AppColors.greenSoft);
+    } else if (_pressed) {
+      bg = AppColors.hover;
+    } else if (_hovered) {
+      bg = AppColors.hover.withValues(alpha: 0.85);
+    } else {
+      bg = widget.backgroundColor ?? AppColors.panelTint;
+    }
+
+    final Color fg;
+    if (!widget.enabled) {
+      fg = AppColors.muted.withValues(alpha: 0.55);
+    } else if (widget.active) {
+      fg = widget.foregroundColor ?? AppColors.greenDeep;
+    } else if (_hovered || _pressed) {
+      fg = widget.foregroundColor ?? AppColors.ink;
+    } else {
+      fg = widget.foregroundColor ?? AppColors.inkSoft;
+    }
+
+    final Color border;
+    if (_focused && widget.enabled) {
+      border = focusRing;
+    } else if (!widget.enabled) {
+      border = (widget.borderColor ?? AppColors.border).withValues(alpha: 0.55);
+    } else if (widget.active) {
+      border = widget.borderColor ?? AppColors.greenBorder;
+    } else if (_hovered || _pressed) {
+      border = widget.borderColor ?? AppColors.borderStrong;
+    } else {
+      border = widget.borderColor ?? AppColors.border;
+    }
+
+    Widget box = AnimatedContainer(
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 120),
+      height: height,
+      constraints: widget.maxWidth != null
+          ? BoxConstraints(maxWidth: widget.maxWidth!)
+          : null,
+      padding: EdgeInsets.symmetric(horizontal: widget.compact ? 10 : 12),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        border: Border.all(
+          color: border,
+          width: (_focused && widget.enabled) ? 2.0 : 1.0,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          if (widget.icon != null) ...[
+            Icon(widget.icon, size: 15, color: fg),
+            const SizedBox(width: 6),
+          ],
+          Flexible(
+            child: Text(
+              widget.label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontFamily: AppTypography.fontFamily,
+                fontSize: fontSize,
+                fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                height: 1.2,
+                color: fg,
+              ),
+            ),
+          ),
+          if (widget.trailingIcon != null) ...[
+            const SizedBox(width: 4),
+            Icon(widget.trailingIcon, size: 16, color: fg),
+          ],
+        ],
       ),
     );
+
+    if (widget.onTap != null) {
+      box = TactilePress(
+        enabled: widget.enabled,
+        pressedScale: 0.97,
+        child: Material(
+          color: Colors.transparent,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          child: InkWell(
+            onTap: widget.enabled ? widget.onTap : null,
+            canRequestFocus: widget.enabled,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: Colors.transparent,
+            highlightColor: Colors.transparent,
+            mouseCursor: widget.enabled
+                ? SystemMouseCursors.click
+                : SystemMouseCursors.basic,
+            onHover: (h) {
+              if (_hovered != h) setState(() => _hovered = h);
+            },
+            onHighlightChanged: (p) {
+              if (_pressed != p) setState(() => _pressed = p);
+            },
+            onFocusChange: (f) {
+              if (_focused != f) setState(() => _focused = f);
+            },
+            child: box,
+          ),
+        ),
+      );
+    } else {
+      box = MouseRegion(
+        cursor: widget.enabled
+            ? SystemMouseCursors.click
+            : SystemMouseCursors.basic,
+        onEnter: (_) => setState(() => _hovered = true),
+        onExit: (_) => setState(() => _hovered = false),
+        child: box,
+      );
+    }
+
+    box = Semantics(
+      button: true,
+      enabled: widget.enabled,
+      label: (widget.semanticLabel != null && widget.semanticLabel!.isNotEmpty)
+          ? widget.semanticLabel
+          : widget.label,
+      child: box,
+    );
+
+    if (widget.tooltip != null && widget.tooltip!.isNotEmpty) {
+      box = Tooltip(message: widget.tooltip!, child: box);
+    }
+
+    return box;
+  }
+}
+
+/// Reusable desktop confirmation dialog supporting normal and destructive actions.
+class AppConfirmDialog extends StatelessWidget {
+  const AppConfirmDialog({
+    super.key,
+    required this.title,
+    this.message,
+    this.content,
+    this.confirmLabel = '确定',
+    this.cancelLabel = '取消',
+    this.danger = false,
+    this.icon,
+  });
+
+  final String title;
+  final String? message;
+  final Widget? content;
+  final String confirmLabel;
+  final String cancelLabel;
+  final bool danger;
+  final IconData? icon;
+
+  @override
+  Widget build(BuildContext context) {
+    return Dialog(
+      backgroundColor: AppColors.panel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
+        side: BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                crossAxisAlignment: CrossAxisAlignment.center,
+                children: [
+                  if (icon != null) ...[
+                    Container(
+                      width: 34,
+                      height: 34,
+                      decoration: BoxDecoration(
+                        color: danger
+                            ? AppColors.dangerSoft
+                            : AppColors.greenSoft,
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                        border: Border.all(
+                          color: danger
+                              ? AppColors.dangerBorder
+                              : AppColors.greenBorder,
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Icon(
+                        icon,
+                        size: 18,
+                        color: danger ? AppColors.danger : AppColors.greenDeep,
+                      ),
+                    ),
+                    const SizedBox(width: AppSpacing.md),
+                  ],
+                  Expanded(
+                    child: Semantics(
+                      header: true,
+                      child: Text(title, style: AppTypography.sectionTitle),
+                    ),
+                  ),
+                ],
+              ),
+              if (message != null && message!.isNotEmpty) ...[
+                const SizedBox(height: AppSpacing.md),
+                Text(
+                  message!,
+                  style: AppTypography.body.copyWith(color: AppColors.inkSoft),
+                ),
+              ],
+              if (content != null) ...[
+                const SizedBox(height: AppSpacing.md),
+                content!,
+              ],
+              const SizedBox(height: AppSpacing.xl),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  AppButton(
+                    label: cancelLabel,
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => Navigator.of(context).pop(false),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AppButton(
+                    label: confirmLabel,
+                    variant: danger
+                        ? AppButtonVariant.danger
+                        : AppButtonVariant.primary,
+                    onPressed: () => Navigator.of(context).pop(true),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Shows an [AppConfirmDialog] and returns `true` if confirmed, `false` if cancelled,
+/// or `null` if dismissed via barrier or Escape.
+Future<bool?> showAppConfirmDialog(
+  BuildContext context, {
+  required String title,
+  String? message,
+  Widget? content,
+  String confirmLabel = '确定',
+  String cancelLabel = '取消',
+  bool danger = false,
+  IconData? icon,
+  bool barrierDismissible = true,
+}) {
+  return showDialog<bool>(
+    context: context,
+    barrierDismissible: barrierDismissible,
+    barrierColor: AppColors.dialogBarrier,
+    builder: (context) => AppConfirmDialog(
+      title: title,
+      message: message,
+      content: content,
+      confirmLabel: confirmLabel,
+      cancelLabel: cancelLabel,
+      danger: danger,
+      icon: icon,
+    ),
+  );
+}
+
+/// Ellipsized text wrapped in a desktop hover [Tooltip] showing the full text.
+class TruncatedTooltipText extends StatelessWidget {
+  const TruncatedTooltipText(
+    this.text, {
+    super.key,
+    this.style,
+    this.tooltip,
+    this.maxLines = 1,
+    this.textAlign,
+    this.softWrap,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final String? tooltip;
+  final int maxLines;
+  final TextAlign? textAlign;
+  final bool? softWrap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textWidget = Text(
+      text,
+      style: style,
+      maxLines: maxLines,
+      overflow: TextOverflow.ellipsis,
+      textAlign: textAlign,
+      softWrap: softWrap,
+    );
+    final effectiveTooltip = tooltip ?? text;
+    if (effectiveTooltip.isEmpty) return textWidget;
+    return Tooltip(message: effectiveTooltip, child: textWidget);
   }
 }
 
@@ -642,7 +1848,7 @@ class AppKeyCap extends StatelessWidget {
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
         color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(6),
+        borderRadius: BorderRadius.circular(AppRadii.xs),
         border: Border(
           top: BorderSide(color: AppColors.borderStrong, width: 1),
           left: BorderSide(color: AppColors.borderStrong, width: 1),

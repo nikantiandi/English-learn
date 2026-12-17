@@ -11,6 +11,7 @@ import 'package:bilisub_studio/screens/settings_view.dart';
 import 'package:bilisub_studio/services/download_settings_store.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
+import 'package:bilisub_studio/widgets/ui_primitives.dart';
 import 'package:drift/native.dart';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
@@ -620,10 +621,10 @@ void main() {
 
     expect(find.text('未设置'), findsOneWidget);
     expect(find.text('目录不存在'), findsNothing);
-    final openDirBtn = tester.widget<OutlinedButton>(
+    final openDirBtn = tester.widget<AppButton>(
       find.ancestor(
         of: find.text('打开真题目录'),
-        matching: find.byType(OutlinedButton),
+        matching: find.byType(AppButton),
       ),
     );
     expect(openDirBtn.onPressed, isNull);

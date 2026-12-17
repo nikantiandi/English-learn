@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/overlay_guard_service.dart';
 import '../theme.dart';
+import 'ui_primitives.dart';
 
 /// 检测到游戏加加等第三方游戏覆层注入时展示的一次性顶部引导条。
 class OverlayWarningBanner extends StatefulWidget {
@@ -58,74 +59,95 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
   @override
   Widget build(BuildContext context) {
     final names = OverlayGuardService.formatOverlayNames(widget.overlays);
+    final messageText = Text(
+      '检测到「$names」正在接管本软件画面，可能导致明显卡顿。建议在对应软件的黑名单/排除列表中忽略 ${OverlayGuardService.executableName} 并关闭对其加速。',
+      style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.ink),
+    );
+    final actionsWrap = Wrap(
+      spacing: AppSpacing.sm,
+      runSpacing: AppSpacing.sm,
+      crossAxisAlignment: WrapCrossAlignment.center,
+      children: [
+        AppButton(
+          key: const Key('overlay-warning-copy-button'),
+          onPressed: _copyExecutableName,
+          icon: _copied ? Icons.check_rounded : Icons.copy_rounded,
+          label: _copied ? '已复制' : '复制进程名',
+          variant: AppButtonVariant.secondary,
+          size: AppButtonSize.compact,
+          foregroundColor: AppColors.ink,
+          backgroundColor: AppColors.panel,
+          borderColor: AppColors.highlightBorder,
+        ),
+        AppButton(
+          key: const Key('overlay-warning-dismiss-button'),
+          onPressed: widget.onDismiss,
+          label: '知道了',
+          variant: AppButtonVariant.ghost,
+          size: AppButtonSize.compact,
+          foregroundColor: AppColors.inkSoft,
+        ),
+      ],
+    );
+
     return Container(
       key: const Key('overlay-warning-banner'),
       width: double.infinity,
-      padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+      padding: const EdgeInsets.symmetric(
+        horizontal: AppSpacing.lg,
+        vertical: 10,
+      ),
       decoration: BoxDecoration(
         color: AppColors.highlight,
         border: Border(
           bottom: BorderSide(color: AppColors.highlightBorder),
         ),
       ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.warning_amber_rounded,
-            size: 18,
-            color: AppColors.starActive,
-          ),
-          const SizedBox(width: 10),
-          Expanded(
-            child: Text(
-              '检测到「$names」正在接管本软件画面，可能导致明显卡顿。建议在对应软件的黑名单/排除列表中忽略 ${OverlayGuardService.executableName} 并关闭对其加速。',
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.45,
-                color: AppColors.ink,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final narrow = constraints.maxWidth < 720;
+          if (narrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1),
+                      child: Icon(
+                        Icons.warning_amber_rounded,
+                        size: 18,
+                        color: AppColors.starActive,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(child: messageText),
+                  ],
+                ),
+                const SizedBox(height: AppSpacing.sm),
+                Padding(
+                  padding: const EdgeInsets.only(left: 28),
+                  child: actionsWrap,
+                ),
+              ],
+            );
+          }
+
+          return Row(
+            children: [
+              Icon(
+                Icons.warning_amber_rounded,
+                size: 18,
+                color: AppColors.starActive,
               ),
-            ),
-          ),
-          const SizedBox(width: 12),
-          OutlinedButton.icon(
-            key: const Key('overlay-warning-copy-button'),
-            onPressed: _copyExecutableName,
-            icon: Icon(
-              _copied ? Icons.check_rounded : Icons.copy_rounded,
-              size: 14,
-            ),
-            label: Text(_copied ? '已复制' : '复制进程名'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.ink,
-              backgroundColor: AppColors.panel,
-              side: BorderSide(color: AppColors.highlightBorder),
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 30),
-              textStyle: const TextStyle(
-                fontSize: 12,
-                fontWeight: FontWeight.w500,
-              ),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-          ),
-          const SizedBox(width: 8),
-          TextButton(
-            key: const Key('overlay-warning-dismiss-button'),
-            onPressed: widget.onDismiss,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.inkSoft,
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-              minimumSize: const Size(0, 30),
-              textStyle: const TextStyle(fontSize: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text('知道了'),
-          ),
-        ],
+              const SizedBox(width: 10),
+              Expanded(child: messageText),
+              const SizedBox(width: AppSpacing.md),
+              actionsWrap,
+            ],
+          );
+        },
       ),
     );
   }

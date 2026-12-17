@@ -62,6 +62,63 @@ void main() {
     }
   });
 
+  test('四套全局主题与三套阅读器主题的文字、危险色及焦点环对比度均满足 WCAG AA', () {
+    for (final style in AppThemeStyle.values) {
+      AppColors.apply(style);
+
+      expect(
+        _contrastRatio(AppColors.ink, AppColors.panel),
+        greaterThanOrEqualTo(7.0),
+        reason: '$style ink/panel contrast',
+      );
+      expect(
+        _contrastRatio(AppColors.inkSoft, AppColors.panel),
+        greaterThanOrEqualTo(4.5),
+        reason: '$style inkSoft/panel contrast',
+      );
+      expect(
+        _contrastRatio(AppColors.danger, AppColors.panel),
+        greaterThanOrEqualTo(4.5),
+        reason: '$style danger/panel contrast',
+      );
+      expect(
+        _contrastRatio(AppColors.onDanger, AppColors.danger),
+        greaterThanOrEqualTo(4.5),
+        reason: '$style onDanger/danger contrast',
+      );
+
+      expect(
+        _contrastRatio(AppColors.focusRing, AppColors.panel),
+        greaterThanOrEqualTo(3.0),
+        reason: '$style focusRing/panel contrast',
+      );
+      expect(
+        _contrastRatio(AppColors.focusRing, AppColors.bg),
+        greaterThanOrEqualTo(3.0),
+        reason: '$style focusRing/bg contrast',
+      );
+      expect(
+        _contrastRatio(AppColors.focusRing, AppColors.panelTint),
+        greaterThanOrEqualTo(3.0),
+        reason: '$style focusRing/panelTint contrast',
+      );
+
+      for (final readingTheme in ReadingPageTheme.values) {
+        final readerColors = ReaderColors.fromTheme(readingTheme);
+        expect(
+          _contrastRatio(readerColors.focusRing, readerColors.panel),
+          greaterThanOrEqualTo(3.0),
+          reason: '$style + $readingTheme ReaderColors.focusRing/panel',
+        );
+        expect(
+          _contrastRatio(readerColors.focusRing, readerColors.background),
+          greaterThanOrEqualTo(3.0),
+          reason: '$style + $readingTheme ReaderColors.focusRing/background',
+        );
+      }
+    }
+  });
+
   test('暗色模式下 SkyPalette 具备值相等性，避免静态天空每帧重绘', () {
     AppColors.apply(AppThemeStyle.graphiteDark);
     final a = skyPaletteOf(DayPhase.evening, dark: true);

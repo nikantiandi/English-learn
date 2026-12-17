@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../theme.dart';
 import '../../widgets/lazy_page_stack.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import 'history_tab.dart';
 import 'paper_list_tab.dart';
@@ -98,42 +99,18 @@ class _PracticeHeader extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Container(
-            padding: const EdgeInsets.all(3),
-            decoration: BoxDecoration(
-              color: AppColors.panelTint,
-              borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.border),
-            ),
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                _HeaderTabButton(
-                  label: '套卷',
-                  selected: tab == 0,
-                  onTap: () => onTabChanged(0),
-                ),
-                const SizedBox(width: 2),
-                _HeaderTabButton(
-                  label: '专项',
-                  selected: tab == 1,
-                  onTap: () => onTabChanged(1),
-                ),
-                const SizedBox(width: 2),
-                _HeaderTabButton(
-                  label: '错题本',
-                  selected: tab == 2,
-                  onTap: () => onTabChanged(2),
-                ),
-                const SizedBox(width: 2),
-                _HeaderTabButton(
-                  label: '记录',
-                  selected: tab == 3,
-                  onTap: () => onTabChanged(3),
-                ),
-              ],
-            ),
+          SlidingSegmentedControl<int>(
+            value: tab,
+            onChanged: onTabChanged,
+            focusRingColor: AppColors.focusRing,
+            options: const [
+              SegmentedOption(value: 0, label: '套卷'),
+              SegmentedOption(value: 1, label: '专项'),
+              SegmentedOption(value: 2, label: '错题本'),
+              SegmentedOption(value: 3, label: '记录'),
+            ],
           ),
+          const SizedBox(width: AppSpacing.md),
           const Spacer(),
           Flexible(
             child: Semantics(
@@ -145,7 +122,7 @@ class _PracticeHeader extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.panelTint,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
@@ -158,12 +135,10 @@ class _PracticeHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 7),
                     Flexible(
-                      child: Text(
+                      child: TruncatedTooltipText(
                         '题目练习 · 考研真题',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.inkSoft,
                         ),
@@ -191,54 +166,30 @@ class _PracticeHeader extends StatelessWidget {
   }
 }
 
-class _HeaderTabButton extends StatelessWidget {
-  const _HeaderTabButton({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: selected ? AppColors.panel : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
-        elevation: selected ? 0.5 : 0,
-        shadowColor: const Color(0x18000000),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.ink : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _PracticeErrorState extends StatelessWidget {
+class _PracticeErrorState extends StatefulWidget {
   const _PracticeErrorState({required this.message, required this.onRetry});
 
   final String message;
   final Future<void> Function() onRetry;
+
+  @override
+  State<_PracticeErrorState> createState() => _PracticeErrorStateState();
+}
+
+class _PracticeErrorStateState extends State<_PracticeErrorState> {
+  bool _retrying = false;
+
+  Future<void> _handleRetry() async {
+    if (_retrying) return;
+    setState(() => _retrying = true);
+    try {
+      await widget.onRetry();
+    } finally {
+      if (mounted) {
+        setState(() => _retrying = false);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -251,12 +202,17 @@ class _PracticeErrorState extends StatelessWidget {
             Icon(Icons.error_outline, size: 34, color: AppColors.danger),
             const SizedBox(height: 10),
             Text(
-              message,
+              widget.message,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+              style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
             ),
             const SizedBox(height: 12),
-            FilledButton(onPressed: onRetry, child: const Text('重试')),
+            AppButton(
+              label: '重试',
+              variant: AppButtonVariant.primary,
+              loading: _retrying,
+              onPressed: _retrying ? null : _handleRetry,
+            ),
           ],
         ),
       ),

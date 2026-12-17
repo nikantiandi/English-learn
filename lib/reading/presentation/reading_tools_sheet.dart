@@ -3,6 +3,8 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/reading_ai_coordinator.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
@@ -288,75 +290,87 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReadingController>();
-    return Material(
-      color: widget.colors.panel,
-      child: Container(
-        decoration: BoxDecoration(
-          border: Border(left: BorderSide(color: widget.colors.border)),
-        ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Container(
-              height: 56,
-              padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
-              decoration: BoxDecoration(
-                border: Border(bottom: BorderSide(color: widget.colors.border)),
-              ),
-              child: Row(
-                children: [
-                  Icon(
-                    Icons.auto_awesome_outlined,
-                    size: 17,
-                    color: widget.colors.accent,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Text(
-                      '精读工作台',
-                      style: TextStyle(
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w600,
-                        color: widget.colors.text,
+    return Theme(
+      data: readingDialogTheme(widget.colors),
+      child: Material(
+        color: widget.colors.panel,
+        child: Container(
+          decoration: BoxDecoration(
+            border: Border(left: BorderSide(color: widget.colors.border)),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Container(
+                height: 56,
+                padding: const EdgeInsets.fromLTRB(16, 0, 8, 0),
+                decoration: BoxDecoration(
+                  border: Border(bottom: BorderSide(color: widget.colors.border)),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.auto_awesome_outlined,
+                      size: 17,
+                      color: widget.colors.accent,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '精读工作台',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w600,
+                          color: widget.colors.text,
+                        ),
                       ),
                     ),
-                  ),
-                  IconButton(
-                    key: const ValueKey('reading-tools-close'),
-                    tooltip: '折叠精读栏',
-                    onPressed: widget.onClose,
-                    icon: Icon(
-                      Icons.close,
-                      size: 18,
+                    AppIconButton(
+                      key: const ValueKey('reading-tools-close'),
+                      tooltip: '折叠精读栏',
+                      onPressed: widget.onClose,
+                      icon: Icons.close,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 17,
                       color: widget.colors.secondary,
+                      focusRingColor: widget.colors.focusRing,
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
-            ),
-            TabBar(
-              controller: _tabController,
-              isScrollable: true,
-              labelColor: widget.colors.accent,
-              unselectedLabelColor: widget.colors.muted,
-              indicatorColor: widget.colors.accent,
-              tabs: const [
-                Tab(text: '精读分析'),
-                Tab(text: '导读 & 自测'),
-                Tab(text: '本篇积累'),
-              ],
-            ),
-            Expanded(
-              child: TabBarView(
+              TabBar(
                 controller: _tabController,
-                children: [
-                  _buildAnalysisTab(controller),
-                  _buildGuideTab(controller),
-                  _buildCollectionTab(controller),
+                isScrollable: true,
+                labelColor: widget.colors.accent,
+                unselectedLabelColor: widget.colors.muted,
+                indicatorColor: widget.colors.accent,
+                dividerColor: widget.colors.border,
+                labelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+                unselectedLabelStyle: const TextStyle(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w500,
+                ),
+                tabs: const [
+                  Tab(text: '精读分析'),
+                  Tab(text: '导读 & 自测'),
+                  Tab(text: '本篇积累'),
                 ],
               ),
-            ),
-          ],
+              Expanded(
+                child: TabBarView(
+                  controller: _tabController,
+                  children: [
+                    _buildAnalysisTab(controller),
+                    _buildGuideTab(controller),
+                    _buildCollectionTab(controller),
+                  ],
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -399,19 +413,23 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             child: Text(
               '第 ${paragraphIndex + 1} 段 · 逐句精读',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 color: widget.colors.text,
               ),
             ),
           ),
           if (widget.selectedParagraphs.isNotEmpty)
-            IconButton(
+            AppIconButton(
               tooltip: '移出精读',
               onPressed: () => widget.onRemoveParagraph(paragraphIndex),
-              icon: Icon(Icons.close, size: 16, color: widget.colors.secondary),
+              icon: Icons.close,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 16,
+              color: widget.colors.secondary,
+              focusRingColor: widget.colors.focusRing,
             ),
-          IconButton(
+          AppIconButton(
             tooltip: '朗读段落',
             onPressed: () {
               final playParagraph = widget.onPlayParagraph;
@@ -421,13 +439,13 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 widget.onSpeak(widget.paragraphs[paragraphIndex]);
               }
             },
-            icon: Icon(
-              Icons.volume_up_outlined,
-              size: 16,
-              color: widget.colors.secondary,
-            ),
+            icon: Icons.volume_up_outlined,
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 16,
+            color: widget.colors.secondary,
+            focusRingColor: widget.colors.focusRing,
           ),
-          IconButton(
+          AppIconButton(
             tooltip: paragraphTranslation != null ? '重新翻译段落' : '翻译段落',
             onPressed: paragraphLoading
                 ? null
@@ -435,22 +453,14 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                     paragraphIndex,
                     forceRefresh: paragraphTranslation != null,
                   ),
-            icon: paragraphLoading
-                ? SizedBox(
-                    width: 14,
-                    height: 14,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
-                      color: widget.colors.accent,
-                    ),
-                  )
-                : Icon(
-                    paragraphTranslation != null
-                        ? Icons.refresh
-                        : Icons.translate,
-                    size: 16,
-                    color: widget.colors.secondary,
-                  ),
+            icon: paragraphTranslation != null
+                ? Icons.refresh
+                : Icons.translate,
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 16,
+            loading: paragraphLoading,
+            color: widget.colors.secondary,
+            focusRingColor: widget.colors.focusRing,
           ),
         ],
       ),
@@ -516,6 +526,15 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
       paragraphIndex,
       sentence,
     );
+    final actionButtonStyle = TextButton.styleFrom(
+      minimumSize: const Size(0, AppControlSizes.buttonCompact),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+      textStyle: const TextStyle(
+        fontFamily: AppTypography.fontFamily,
+        fontSize: 12.5,
+        fontWeight: FontWeight.w500,
+      ),
+    );
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
@@ -530,7 +549,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           InteractiveSentenceText(
             text: sentence,
             style: TextStyle(
-              fontSize: 13,
+              fontSize: 13.5,
               height: 1.65,
               color: widget.colors.text,
             ),
@@ -551,30 +570,34 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             runSpacing: 4,
             children: [
               TextButton.icon(
+                style: actionButtonStyle,
                 onPressed: () => widget.onSpeak(sentence),
-                icon: const Icon(Icons.volume_up_outlined, size: 14),
+                icon: const Icon(Icons.volume_up_outlined, size: 15),
                 label: const Text('朗读'),
               ),
               TextButton.icon(
+                style: actionButtonStyle,
                 onPressed: translationLoading ? null : translate,
-                icon: const Icon(Icons.translate, size: 14),
+                icon: const Icon(Icons.translate, size: 15),
                 label: Text(translationLoading ? '翻译中…' : '翻译句子'),
               ),
               TextButton.icon(
+                style: actionButtonStyle,
                 onPressed: analysisLoading
                     ? null
                     : () => _analyzeSentence(sentence),
-                icon: const Icon(Icons.account_tree_outlined, size: 14),
+                icon: const Icon(Icons.account_tree_outlined, size: 15),
                 label: Text(analysisLoading ? '分析中…' : '难句分析'),
               ),
               TextButton.icon(
+                style: actionButtonStyle,
                 onPressed: () =>
                     _toggleSentence(paragraphIndex, sentence, saved),
                 icon: Icon(
                   saved != null
                       ? Icons.bookmark_remove_outlined
                       : Icons.bookmark_add_outlined,
-                  size: 14,
+                  size: 15,
                 ),
                 label: Text(saved != null ? '取消收藏' : '收藏句子'),
               ),
@@ -654,7 +677,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   '包含文章结构与段落主旨、高频地道表达，以及 2–3 道带解析的理解题。结果会持久化缓存。',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     height: 1.6,
                     color: widget.colors.muted,
                   ),
@@ -669,7 +692,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 1.6,
-                            color: Theme.of(context).colorScheme.onPrimary,
+                            color: widget.colors.onAction,
                           ),
                         )
                       : const Icon(Icons.auto_awesome_outlined, size: 15),
@@ -691,28 +714,18 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               Expanded(
                 child: _PanelSectionTitle('文章结构与段落主旨', colors: widget.colors),
               ),
-              IconButton(
+              AppIconButton(
                 key: const ValueKey('reading-refresh-guide'),
                 tooltip: '重新生成导读',
                 onPressed: controller.guideLoading
                     ? null
                     : () => _generateGuide(forceRefresh: true),
-                constraints: const BoxConstraints.tightFor(
-                  width: 28,
-                  height: 28,
-                ),
-                padding: EdgeInsets.zero,
-                visualDensity: VisualDensity.compact,
-                icon: controller.guideLoading
-                    ? SizedBox(
-                        width: 13,
-                        height: 13,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.5,
-                          color: widget.colors.accent,
-                        ),
-                      )
-                    : Icon(Icons.refresh, size: 15, color: widget.colors.muted),
+                icon: Icons.refresh,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 16,
+                loading: controller.guideLoading,
+                color: widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
               ),
             ],
           ),
@@ -730,14 +743,14 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   '第 ${summary.paragraphIndex + 1} 段'
                   '${summary.structureRole == null ? '' : ' · ${summary.structureRole}'}',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: widget.colors.accent,
                   ),
                 ),
                 subtitle: Text(
                   summary.mainIdea,
-                  style: TextStyle(fontSize: 12, color: widget.colors.text),
+                  style: TextStyle(fontSize: 13, color: widget.colors.text),
                 ),
                 onTap: () => widget.onJump(summary.paragraphIndex),
               ),
@@ -759,7 +772,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   Text(
                     item.phrase,
                     style: TextStyle(
-                      fontSize: 13,
+                      fontSize: 13.5,
                       fontWeight: FontWeight.w700,
                       color: widget.colors.text,
                     ),
@@ -768,7 +781,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   Text(
                     item.meaning,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 13,
                       color: widget.colors.secondary,
                     ),
                   ),
@@ -777,7 +790,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                     Text(
                       item.example!,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12.5,
                         height: 1.5,
                         color: widget.colors.muted,
                       ),
@@ -812,7 +825,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           Text(
             '${index + 1}. ${question.question}',
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 13,
               height: 1.55,
               fontWeight: FontWeight.w600,
               color: widget.colors.text,
@@ -837,7 +850,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                       title: Text(
                         question.options[i],
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 12.5,
                           color: widget.colors.text,
                         ),
                       ),
@@ -861,7 +874,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             Text(
               '正确答案：${question.answer}',
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 12.5,
                 fontWeight: FontWeight.w600,
                 color: widget.colors.accent,
               ),
@@ -870,7 +883,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             Text(
               question.explanation,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12.5,
                 height: 1.6,
                 color: widget.colors.secondary,
               ),
@@ -911,31 +924,35 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                       : annotation.selectedText ?? '段落书签',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
-                  style: TextStyle(fontSize: 12, color: widget.colors.text),
+                  style: TextStyle(fontSize: 13, color: widget.colors.text),
                 ),
-                subtitle: Text('第 ${annotation.paragraphIndex + 1} 段'),
+                subtitle: Text(
+                  '第 ${annotation.paragraphIndex + 1} 段',
+                  style: TextStyle(fontSize: 12, color: widget.colors.muted),
+                ),
                 onTap: () => widget.onJump(annotation.paragraphIndex),
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
+                    AppIconButton(
                       tooltip: '编辑',
                       onPressed: () => widget.onEditAnnotation(annotation),
-                      icon: Icon(
-                        Icons.edit_outlined,
-                        size: 15,
-                        color: widget.colors.muted,
-                      ),
+                      icon: Icons.edit_outlined,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 16,
+                      color: widget.colors.muted,
+                      focusRingColor: widget.colors.focusRing,
                     ),
-                    IconButton(
+                    AppIconButton(
                       tooltip: '删除',
                       onPressed: () =>
                           controller.deleteAnnotation(annotation.id),
-                      icon: Icon(
-                        Icons.delete_outline,
-                        size: 15,
-                        color: widget.colors.muted,
-                      ),
+                      icon: Icons.delete_outline,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 16,
+                      danger: true,
+                      iconColor: widget.colors.danger,
+                      focusRingColor: widget.colors.focusRing,
                     ),
                   ],
                 ),
@@ -959,7 +976,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 title: Text(
                   word.lemma,
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     fontWeight: FontWeight.w700,
                     color: widget.colors.text,
                   ),
@@ -969,7 +986,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12.5,
                     height: 1.45,
                     color: widget.colors.secondary,
                   ),
@@ -978,23 +995,24 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 trailing: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
-                    IconButton(
+                    AppIconButton(
                       tooltip: '编辑笔记',
                       onPressed: () => widget.onEditWord(word),
-                      icon: Icon(
-                        Icons.edit_outlined,
-                        size: 15,
-                        color: widget.colors.muted,
-                      ),
+                      icon: Icons.edit_outlined,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 16,
+                      color: widget.colors.muted,
+                      focusRingColor: widget.colors.focusRing,
                     ),
-                    IconButton(
+                    AppIconButton(
                       tooltip: '删除收藏',
                       onPressed: () => controller.deleteSavedWord(word.id),
-                      icon: Icon(
-                        Icons.delete_outline,
-                        size: 15,
-                        color: widget.colors.muted,
-                      ),
+                      icon: Icons.delete_outline,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 16,
+                      danger: true,
+                      iconColor: widget.colors.danger,
+                      focusRingColor: widget.colors.focusRing,
                     ),
                   ],
                 ),
@@ -1015,14 +1033,14 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                 Text(
                   '本篇还没有积累',
                   style: TextStyle(
-                    fontSize: 13,
+                    fontSize: 13.5,
                     color: widget.colors.secondary,
                   ),
                 ),
                 const SizedBox(height: 5),
                 Text(
                   '划词收藏、添加笔记或保存语境生词后会显示在这里',
-                  style: TextStyle(fontSize: 11, color: widget.colors.muted),
+                  style: TextStyle(fontSize: 12.5, color: widget.colors.muted),
                 ),
               ],
             ),
@@ -1059,20 +1077,21 @@ class _TranslationCard extends StatelessWidget {
             child: Text(
               text,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.65,
                 color: colors.accent,
               ),
             ),
           ),
           if (onRefresh != null)
-            IconButton(
+            AppIconButton(
               tooltip: '重新生成',
               onPressed: onRefresh,
-              constraints: const BoxConstraints.tightFor(width: 24, height: 24),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.refresh, size: 13.5, color: colors.muted),
+              icon: Icons.refresh,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 15,
+              color: colors.muted,
+              focusRingColor: colors.focusRing,
             ),
         ],
       ),
@@ -1107,20 +1126,21 @@ class _AnalysisCard extends StatelessWidget {
             child: SelectableText(
               text,
               style: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13,
                 height: 1.65,
                 color: colors.text,
               ),
             ),
           ),
           if (onRefresh != null)
-            IconButton(
+            AppIconButton(
               tooltip: '重新生成',
               onPressed: onRefresh,
-              constraints: const BoxConstraints.tightFor(width: 24, height: 24),
-              padding: EdgeInsets.zero,
-              visualDensity: VisualDensity.compact,
-              icon: Icon(Icons.refresh, size: 13.5, color: colors.muted),
+              icon: Icons.refresh,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 15,
+              color: colors.muted,
+              focusRingColor: colors.focusRing,
             ),
         ],
       ),
@@ -1138,7 +1158,7 @@ class _ErrorText extends StatelessWidget {
   Widget build(BuildContext context) {
     return Text(
       message,
-      style: TextStyle(fontSize: 11.5, color: colors.danger),
+      style: TextStyle(fontSize: 12.5, color: colors.danger),
     );
   }
 }
@@ -1156,7 +1176,7 @@ class _PanelSectionTitle extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 11,
+          fontSize: 12.5,
           fontWeight: FontWeight.w600,
           color: colors.muted,
         ),

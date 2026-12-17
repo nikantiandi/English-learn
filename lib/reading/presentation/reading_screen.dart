@@ -491,9 +491,13 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _openSettings() async {
+    final colors = ReaderColors.fromTheme(_controller.settings.pageTheme);
+    final isDark =
+        ThemeData.estimateBrightnessForColor(colors.background) ==
+        Brightness.dark;
     await showDialog<void>(
       context: context,
-      barrierColor: Colors.black12,
+      barrierColor: isDark ? Colors.black54 : Colors.black26,
       builder: (_) => ReaderSettingsDialog(
         settings: _controller.settings,
         onChanged: _applySettings,

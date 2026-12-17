@@ -1,7 +1,20 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../../widgets/ui_primitives.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
+
+Color _readerBarrierColor(ReaderColors colors) {
+  final isDark =
+      ThemeData.estimateBrightnessForColor(colors.background) ==
+      Brightness.dark;
+  return isDark ? Colors.black54 : Colors.black26;
+}
+
+double _dialogContentWidth(BuildContext context) =>
+    math.min(420.0, math.max(240.0, MediaQuery.sizeOf(context).width - 80.0));
 
 Future<({String note, bool delete})?> showReaderAnnotationDialog(
   BuildContext context,
@@ -9,49 +22,74 @@ Future<({String note, bool delete})?> showReaderAnnotationDialog(
   ReaderColors colors,
 ) {
   final noteController = TextEditingController(text: annotation.note ?? '');
+  final isDark =
+      ThemeData.estimateBrightnessForColor(colors.background) ==
+      Brightness.dark;
   return showDialog<({String note, bool delete})>(
     context: context,
+    barrierColor: _readerBarrierColor(colors),
     builder: (dialogContext) => Theme(
       data: readingDialogTheme(colors),
       child: Builder(
         builder: (context) => AlertDialog(
           title: const Text('编辑批注'),
-          content: SizedBox(
-            width: 420,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                if (annotation.selectedText?.isNotEmpty == true) ...[
-                  Text(
-                    annotation.selectedText!,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: colors.secondary,
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SizedBox(
+              width: _dialogContentWidth(context),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (annotation.selectedText?.isNotEmpty == true) ...[
+                    Text(
+                      annotation.selectedText!,
+                      maxLines: 3,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.5,
+                        color: colors.secondary,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  TextField(
+                    controller: noteController,
+                    minLines: 3,
+                    maxLines: 6,
+                    decoration: const InputDecoration(
+                      hintText: '添加批注、理解或提醒…',
+                      border: OutlineInputBorder(),
                     ),
                   ),
-                  const SizedBox(height: 12),
                 ],
-                TextField(
-                  controller: noteController,
-                  minLines: 3,
-                  maxLines: 6,
-                  decoration: const InputDecoration(
-                    hintText: '添加批注、理解或提醒…',
-                    border: OutlineInputBorder(),
-                  ),
-                ),
-              ],
+              ),
             ),
           ),
           actions: [
-            TextButton(
-              onPressed: () =>
-                  Navigator.of(dialogContext).pop((note: '', delete: true)),
-              child: const Text('删除'),
+            AppButton(
+              label: '删除',
+              variant: AppButtonVariant.danger,
+              foregroundColor: colors.danger,
+              backgroundColor: colors.danger.withValues(
+                alpha: isDark ? 0.14 : 0.1,
+              ),
+              borderColor: colors.danger.withValues(alpha: 0.45),
+              focusRingColor: colors.focusRing,
+              onPressed: () async {
+                final confirmed = await showAppConfirmDialog(
+                  context,
+                  title: '删除这条批注？',
+                  message: '删除后无法恢复。',
+                  confirmLabel: '确认删除',
+                  danger: true,
+                  icon: Icons.delete_outline_rounded,
+                );
+                if (confirmed == true && dialogContext.mounted) {
+                  Navigator.of(dialogContext).pop((note: '', delete: true));
+                }
+              },
             ),
             TextButton(
               onPressed: () => Navigator.of(dialogContext).pop(),
@@ -78,6 +116,7 @@ Future<String?> showReaderNoteDialog(
 ) {
   return showDialog<String>(
     context: context,
+    barrierColor: _readerBarrierColor(colors),
     builder: (_) => Theme(
       data: readingDialogTheme(colors),
       child: _ParagraphNoteDialog(existingNote: existingNote),
@@ -138,14 +177,20 @@ class _ParagraphNoteDialogState extends State<_ParagraphNoteDialog> {
     final editing = widget.existingNote != null;
     return AlertDialog(
       title: Text(editing ? '编辑段落笔记' : '添加段落笔记'),
-      content: TextField(
-        controller: _controller,
-        minLines: 4,
-        maxLines: 8,
-        autofocus: true,
-        decoration: const InputDecoration(
-          hintText: '记录理解、疑问或值得复盘的表达…',
-          border: OutlineInputBorder(),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 420),
+        child: SizedBox(
+          width: _dialogContentWidth(context),
+          child: TextField(
+            controller: _controller,
+            minLines: 4,
+            maxLines: 8,
+            autofocus: true,
+            decoration: const InputDecoration(
+              hintText: '记录理解、疑问或值得复盘的表达…',
+              border: OutlineInputBorder(),
+            ),
+          ),
         ),
       ),
       actions: [
@@ -184,30 +229,39 @@ Future<String?> showReaderWordDialog(
   final noteController = TextEditingController(text: word.note ?? '');
   return showDialog<String>(
     context: context,
+    barrierColor: _readerBarrierColor(colors),
     builder: (dialogContext) => Theme(
       data: readingDialogTheme(colors),
-      child: AlertDialog(
-        title: Text('编辑 ${word.lemma} 的语境笔记'),
-        content: TextField(
-          controller: noteController,
-          minLines: 3,
-          maxLines: 6,
-          decoration: const InputDecoration(
-            hintText: '记录这个词在本文中的理解…',
-            border: OutlineInputBorder(),
+      child: Builder(
+        builder: (context) => AlertDialog(
+          title: Text('编辑 ${word.lemma} 的语境笔记'),
+          content: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 420),
+            child: SizedBox(
+              width: _dialogContentWidth(context),
+              child: TextField(
+                controller: noteController,
+                minLines: 3,
+                maxLines: 6,
+                decoration: const InputDecoration(
+                  hintText: '记录这个词在本文中的理解…',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ),
           ),
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.of(dialogContext).pop(),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () =>
+                  Navigator.of(dialogContext).pop(noteController.text),
+              child: const Text('保存'),
+            ),
+          ],
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () =>
-                Navigator.of(dialogContext).pop(noteController.text),
-            child: const Text('保存'),
-          ),
-        ],
       ),
     ),
   ).whenComplete(noteController.dispose);

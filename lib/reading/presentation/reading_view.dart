@@ -10,6 +10,7 @@ import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../../theme.dart';
 import '../../widgets/lazy_page_stack.dart';
+import '../../widgets/ui_primitives.dart';
 import 'article_discover_view.dart';
 import 'article_library_view.dart';
 import 'reading_composer.dart';
@@ -160,128 +161,159 @@ class _ReadingHeader extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      height: 56,
-      decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
+    final tabs = SlidingSegmentedControl<int>(
+      value: tab,
+      onChanged: onTabChanged,
+      trackColor: AppColors.panelTint,
+      borderColor: AppColors.border,
+      thumbColor: AppColors.panel,
+      selectedTextColor: AppColors.ink,
+      unselectedTextColor: AppColors.inkSoft,
+      hoverTextColor: AppColors.ink,
+      hoverFillColor: AppColors.hover,
+      focusRingColor: AppColors.focusRing,
+      options: const [
+        SegmentedOption(
+          value: 0,
+          label: '文章库',
+          key: ValueKey('reading-tab-library'),
+        ),
+        SegmentedOption(
+          value: 1,
+          label: '发现文章',
+          key: ValueKey('reading-tab-discover'),
+        ),
+        SegmentedOption(
+          value: 2,
+          label: '链接 / 本地导入',
+          key: ValueKey('reading-tab-import'),
+        ),
+        SegmentedOption(
+          value: 3,
+          label: '积累本',
+          key: ValueKey('reading-tab-saved-words'),
+        ),
+      ],
+    );
+
+    final statusPill = Semantics(
+      header: true,
+      child: Container(
+        height: AppControlSizes.button,
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        decoration: BoxDecoration(
+          color: AppColors.panelTint,
+          borderRadius: BorderRadius.circular(AppRadii.pill),
+          border: Border.all(color: AppColors.border),
+        ),
         child: Row(
+          mainAxisSize: MainAxisSize.min,
           children: [
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: AppColors.panelTint,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _TabChip(
-                    key: const ValueKey('reading-tab-library'),
-                    label: '文章库',
-                    selected: tab == 0,
-                    onTap: () => onTabChanged(0),
-                  ),
-                  const SizedBox(width: 2),
-                  _TabChip(
-                    key: const ValueKey('reading-tab-discover'),
-                    label: '发现文章',
-                    selected: tab == 1,
-                    onTap: () => onTabChanged(1),
-                  ),
-                  const SizedBox(width: 2),
-                  _TabChip(
-                    key: const ValueKey('reading-tab-import'),
-                    label: '链接 / 本地导入',
-                    selected: tab == 2,
-                    onTap: () => onTabChanged(2),
-                  ),
-                  const SizedBox(width: 2),
-                  _TabChip(
-                    key: const ValueKey('reading-tab-saved-words'),
-                    label: '积累本',
-                    selected: tab == 3,
-                    onTap: () => onTabChanged(3),
-                  ),
-                ],
-              ),
+            Icon(
+              switch (tab) {
+                0 => Icons.menu_book_outlined,
+                1 => Icons.rss_feed,
+                2 => Icons.link,
+                _ => Icons.bookmark_border,
+              },
+              size: 15,
+              color: AppColors.inkSoft,
             ),
-            if (tab == 1 || tab == 2)
-              const Expanded(child: _WebOrganizationToggle())
-            else
-              const Spacer(),
+            const SizedBox(width: 7),
             Flexible(
-              child: Semantics(
-                header: true,
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: AppColors.panelTint,
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(color: AppColors.border),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        switch (tab) {
-                          0 => Icons.menu_book_outlined,
-                          1 => Icons.rss_feed,
-                          2 => Icons.link,
-                          _ => Icons.bookmark_border,
-                        },
-                        size: 14,
-                        color: AppColors.inkSoft,
-                      ),
-                      const SizedBox(width: 7),
-                      Flexible(
-                        child: Text(
-                          switch (tab) {
-                            0 => '文本阅读 · 文章库',
-                            1 => '文本阅读 · 文章发现',
-                            2 => '文本阅读 · 在线导入',
-                            _ => '文本阅读 · 积累本',
-                          },
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w500,
-                            color: AppColors.inkSoft,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 7),
-                      ExcludeSemantics(
-                        child: Container(
-                          width: 6,
-                          height: 6,
-                          decoration: BoxDecoration(
-                            color: AppColors.green,
-                            shape: BoxShape.circle,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
+              child: Text(
+                switch (tab) {
+                  0 => '文本阅读 · 文章库',
+                  1 => '文本阅读 · 文章发现',
+                  2 => '文本阅读 · 在线导入',
+                  _ => '文本阅读 · 积累本',
+                },
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w500,
+                  color: AppColors.inkSoft,
                 ),
               ),
             ),
-            const SizedBox(width: 8),
-            _HeaderIconButton(
-              icon: Icons.refresh,
-              tooltip: '刷新最近阅读',
-              onTap: onRefresh,
+            const SizedBox(width: 7),
+            ExcludeSemantics(
+              child: Container(
+                width: 6,
+                height: 6,
+                decoration: BoxDecoration(
+                  color: AppColors.green,
+                  shape: BoxShape.circle,
+                ),
+              ),
             ),
           ],
         ),
       ),
+    );
+
+    final refreshButton = AppIconButton(
+      icon: Icons.refresh,
+      size: AppControlSizes.iconButton,
+      iconSize: 17,
+      tooltip: '刷新最近阅读',
+      onPressed: () => unawaited(onRefresh()),
+    );
+
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final isCompact = constraints.maxWidth < 720;
+        final hPad = isCompact ? 16.0 : 24.0;
+        return Container(
+          constraints: const BoxConstraints(minHeight: 56),
+          decoration: BoxDecoration(
+            border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+          ),
+          padding: EdgeInsets.fromLTRB(hPad, 10, 12, 10),
+          child: isCompact
+              ? Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SingleChildScrollView(
+                      scrollDirection: Axis.horizontal,
+                      child: tabs,
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      alignment: WrapAlignment.spaceBetween,
+                      children: [
+                        if (tab == 1 || tab == 2) const _WebOrganizationToggle(),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Flexible(child: statusPill),
+                            const SizedBox(width: 8),
+                            refreshButton,
+                          ],
+                        ),
+                      ],
+                    ),
+                  ],
+                )
+              : Row(
+                  children: [
+                    tabs,
+                    if (tab == 1 || tab == 2)
+                      const Expanded(child: _WebOrganizationToggle())
+                    else
+                      const Spacer(),
+                    Flexible(child: statusPill),
+                    const SizedBox(width: 8),
+                    refreshButton,
+                  ],
+                ),
+        );
+      },
     );
   }
 }
@@ -294,95 +326,15 @@ class _WebOrganizationToggle extends StatelessWidget {
     final reading = context.watch<ReadingController>();
     final enabled = reading.settings.autoOrganizeWeb;
     return Center(
-      child: Tooltip(
-        message: '仅将疑似碎片化的网页正文发给 AI，可能消耗额度。超过 1,500 词或 10,000 字符不自动发送。',
-        child: TextButton.icon(
-          onPressed: () => reading.updateSettings(
-            reading.settings.copyWith(autoOrganizeWeb: !enabled),
-          ),
-          icon: Icon(
-            enabled ? Icons.check_box : Icons.check_box_outline_blank,
-            size: 16,
-          ),
-          label: const Text(
-            'AI 自动整理网页',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(fontSize: 12),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: selected ? AppColors.panel : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
-        elevation: selected ? 0.5 : 0,
-        shadowColor: const Color(0x18000000),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.ink : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HeaderIconButton extends StatelessWidget {
-  const _HeaderIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: IconButton(
-        onPressed: onTap,
-        icon: Icon(icon, size: 17, color: AppColors.inkSoft),
-        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-        padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          hoverColor: AppColors.hover,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+      child: AppButton(
+        label: 'AI 自动整理网页',
+        icon: enabled ? Icons.check_box : Icons.check_box_outline_blank,
+        variant: AppButtonVariant.ghost,
+        size: AppButtonSize.regular,
+        foregroundColor: enabled ? AppColors.greenDeep : AppColors.inkSoft,
+        tooltip: '仅将疑似碎片化的网页正文发给 AI，可能消耗额度。超过 1,500 词或 10,000 字符不自动发送。',
+        onPressed: () => reading.updateSettings(
+          reading.settings.copyWith(autoOrganizeWeb: !enabled),
         ),
       ),
     );
@@ -456,7 +408,7 @@ class _ImportTabBody extends StatelessWidget {
                           child: Text(
                             '按 Ctrl+V 粘贴链接或英文正文，或点左下角「+」导入本地文档，然后点击「开始导入」。',
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12.5,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -559,7 +511,7 @@ class _FlowStep extends StatelessWidget {
             Text(
               number,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 12,
                 letterSpacing: 0.6,
                 color: AppColors.muted,
               ),
@@ -570,7 +522,7 @@ class _FlowStep extends StatelessWidget {
         Text(
           title,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
@@ -579,7 +531,7 @@ class _FlowStep extends StatelessWidget {
         Text(
           caption,
           style: TextStyle(
-            fontSize: 10.5,
+            fontSize: 12,
             height: 1.55,
             color: AppColors.muted,
           ),
@@ -629,7 +581,11 @@ class _ErrorState extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 14),
-              FilledButton(onPressed: onRetry, child: const Text('重试')),
+              AppButton(
+                label: '重试',
+                variant: AppButtonVariant.primary,
+                onPressed: () => unawaited(onRetry()),
+              ),
             ],
           ),
         ),

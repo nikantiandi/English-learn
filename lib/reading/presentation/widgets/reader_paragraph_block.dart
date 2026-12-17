@@ -3,6 +3,8 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart' show SelectedContent;
 
+import '../../../theme.dart';
+import '../../../widgets/ui_primitives.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
 import '../reading_markdown_text.dart';
@@ -140,7 +142,7 @@ class ReaderColumnLayout {
     required this.actionsLeft,
   });
 
-  static const double actionsWidth = 128.0;
+  static const double actionsWidth = 136.0;
   static const double actionsGap = 8.0;
   static const double actionsTrack = actionsWidth + actionsGap;
   static const double minContentWidth = 240.0;
@@ -344,7 +346,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     required ReadingAnnotation? note,
   }) {
     final hasMarks = bookmark || note != null;
-    final restingOpacity = hasMarks ? 0.88 : 0.16;
+    final restingOpacity = hasMarks ? 0.88 : 0.35;
     return AnimatedOpacity(
       duration: const Duration(milliseconds: 140),
       opacity: _actionsVisible ? 1.0 : restingOpacity,
@@ -386,17 +388,14 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
     required IconData icon,
     required Color color,
   }) {
-    return IconButton(
+    return AppIconButton(
       tooltip: tooltip,
       onPressed: onPressed,
-      constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-      padding: EdgeInsets.zero,
-      style: IconButton.styleFrom(
-        hoverColor: widget.colors.hover,
-        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      icon: Icon(icon, size: 15.5, color: color),
+      icon: icon,
+      size: AppControlSizes.iconButtonCompact,
+      iconSize: 16,
+      color: color,
+      focusRingColor: widget.colors.focusRing,
     );
   }
 
@@ -440,139 +439,136 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
           ),
           if (widget.bilingualMode) ...[
             const SizedBox(height: 8),
-            Container(
-              key: ValueKey('reading-paragraph-translation-${widget.index}'),
-              width: double.infinity,
-              clipBehavior: Clip.antiAlias,
-              decoration: BoxDecoration(
-                color: widget.colors.panelTint,
-                borderRadius: BorderRadius.circular(8),
-                border: Border.all(color: widget.colors.cardBorder),
-              ),
+            Theme(
+              data: readingDialogTheme(widget.colors),
               child: Container(
-                padding: const EdgeInsets.fromLTRB(12, 10, 13, 10),
+                key: ValueKey('reading-paragraph-translation-${widget.index}'),
+                width: double.infinity,
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
-                  border: Border(
-                    left: BorderSide(color: widget.colors.accent, width: 2.5),
-                  ),
+                  color: widget.colors.panelTint,
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  border: Border.all(color: widget.colors.cardBorder),
                 ),
-                child: widget.translationLoading
-                    ? widget.streamingTranslation?.trim().isNotEmpty == true
-                          ? Column(
-                              crossAxisAlignment: CrossAxisAlignment.stretch,
-                              children: [
-                                Row(
-                                  children: [
-                                    SizedBox(
-                                      width: 11,
-                                      height: 11,
-                                      child: CircularProgressIndicator(
-                                        strokeWidth: 1.5,
-                                        color: widget.colors.accent,
+                child: Container(
+                  padding: const EdgeInsets.fromLTRB(12, 10, 13, 10),
+                  decoration: BoxDecoration(
+                    border: Border(
+                      left: BorderSide(color: widget.colors.accent, width: 2.5),
+                    ),
+                  ),
+                  child: widget.translationLoading
+                      ? widget.streamingTranslation?.trim().isNotEmpty == true
+                            ? Column(
+                                crossAxisAlignment: CrossAxisAlignment.stretch,
+                                children: [
+                                  Row(
+                                    children: [
+                                      SizedBox(
+                                        width: 12,
+                                        height: 12,
+                                        child: CircularProgressIndicator(
+                                          strokeWidth: 1.5,
+                                          color: widget.colors.accent,
+                                        ),
                                       ),
-                                    ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      '正在生成本段译文…',
-                                      style: TextStyle(
-                                        fontSize: 11,
-                                        color: widget.colors.muted,
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        '正在生成本段译文…',
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: widget.colors.muted,
+                                        ),
                                       ),
+                                    ],
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    widget.streamingTranslation!,
+                                    style: TextStyle(
+                                      fontSize: 13.5,
+                                      height: 1.65,
+                                      color: widget.colors.secondary,
                                     ),
-                                  ],
-                                ),
-                                const SizedBox(height: 6),
-                                Text(
-                                  widget.streamingTranslation!,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    height: 1.65,
-                                    color: widget.colors.secondary,
                                   ),
-                                ),
-                              ],
-                            )
-                          : Row(
-                              children: [
-                                SizedBox(
-                                  width: 13,
-                                  height: 13,
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 1.5,
-                                    color: widget.colors.accent,
+                                ],
+                              )
+                            : Row(
+                                children: [
+                                  SizedBox(
+                                    width: 13,
+                                    height: 13,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 1.5,
+                                      color: widget.colors.accent,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(width: 7),
-                                Text(
-                                  '正在生成本段译文…',
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: widget.colors.muted,
+                                  const SizedBox(width: 7),
+                                  Text(
+                                    '正在生成本段译文…',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      color: widget.colors.muted,
+                                    ),
                                   ),
+                                ],
+                              )
+                      : widget.translationError != null
+                      ? Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.translationError!,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: widget.colors.danger,
                                 ),
-                              ],
-                            )
-                    : widget.translationError != null
-                    ? Row(
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.translationError!,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: widget.colors.danger,
                               ),
                             ),
-                          ),
-                          TextButton(
-                            onPressed: widget.onTranslate,
-                            child: const Text('重试'),
-                          ),
-                        ],
-                      )
-                    : widget.translation != null
-                    ? Row(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Expanded(
-                            child: Text(
-                              widget.translation!,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                height: 1.65,
-                                color: widget.colors.secondary,
+                            TextButton(
+                              onPressed: widget.onTranslate,
+                              child: const Text('重试'),
+                            ),
+                          ],
+                        )
+                      : widget.translation != null
+                      ? Row(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Expanded(
+                              child: Text(
+                                widget.translation!,
+                                style: TextStyle(
+                                  fontSize: 13.5,
+                                  height: 1.65,
+                                  color: widget.colors.secondary,
+                                ),
                               ),
                             ),
-                          ),
-                          if (widget.onRetranslate != null)
-                            IconButton(
-                              key: ValueKey(
-                                'reading-paragraph-retranslate-${widget.index}',
-                              ),
-                              tooltip: '重新翻译本段',
-                              onPressed: widget.onRetranslate,
-                              constraints: const BoxConstraints.tightFor(
-                                width: 26,
-                                height: 26,
-                              ),
-                              padding: EdgeInsets.zero,
-                              visualDensity: VisualDensity.compact,
-                              icon: Icon(
-                                Icons.refresh,
-                                size: 14,
+                            if (widget.onRetranslate != null)
+                              AppIconButton(
+                                key: ValueKey(
+                                  'reading-paragraph-retranslate-${widget.index}',
+                                ),
+                                tooltip: '重新翻译本段',
+                                onPressed: widget.onRetranslate,
+                                icon: Icons.refresh,
+                                size: AppControlSizes.iconButtonCompact,
+                                iconSize: 15,
                                 color: widget.colors.muted,
+                                focusRingColor: widget.colors.focusRing,
                               ),
-                            ),
-                        ],
-                      )
-                    : Align(
-                        alignment: Alignment.centerLeft,
-                        child: TextButton.icon(
-                          onPressed: widget.onTranslate,
-                          icon: const Icon(Icons.translate, size: 14),
-                          label: const Text('翻译本段'),
+                          ],
+                        )
+                      : Align(
+                          alignment: Alignment.centerLeft,
+                          child: TextButton.icon(
+                            onPressed: widget.onTranslate,
+                            icon: const Icon(Icons.translate, size: 15),
+                            label: const Text('翻译本段'),
+                          ),
                         ),
-                      ),
+                ),
               ),
             ),
           ],
@@ -582,7 +578,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
               padding: const EdgeInsets.fromLTRB(12, 9, 12, 9),
               decoration: BoxDecoration(
                 color: widget.colors.noteTint,
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(AppRadii.sm),
                 border: Border.all(color: widget.colors.cardBorder),
               ),
               child: Row(
@@ -590,7 +586,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                 children: [
                   Icon(
                     Icons.note_outlined,
-                    size: 14,
+                    size: 15,
                     color: widget.colors.accent,
                   ),
                   const SizedBox(width: 7),
@@ -598,7 +594,7 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                     child: Text(
                       note!.note!,
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 13,
                         height: 1.55,
                         color: widget.colors.secondary,
                       ),

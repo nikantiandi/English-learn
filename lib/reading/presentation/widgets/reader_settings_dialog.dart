@@ -1,5 +1,8 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
 
@@ -34,25 +37,37 @@ class _ReaderSettingsDialogState extends State<ReaderSettingsDialog> {
     widget.onChanged(next);
   }
 
-  Widget _label(String text, ReaderColors colors) =>
-      Text(text, style: TextStyle(fontSize: 12, color: colors.secondary));
+  Widget _label(String text, ReaderColors colors) => Text(
+    text,
+    style: TextStyle(
+      fontSize: 13,
+      fontWeight: FontWeight.w500,
+      color: colors.secondary,
+    ),
+  );
 
   @override
   Widget build(BuildContext context) {
     final colors = ReaderColors.fromTheme(_settings.pageTheme);
+    final dialogWidth = math.min(
+      420.0,
+      math.max(240.0, MediaQuery.sizeOf(context).width - 80.0),
+    );
     return Theme(
       data: readingDialogTheme(colors),
       child: AlertDialog(
         alignment: Alignment.centerRight,
         backgroundColor: colors.panel,
         shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
+          borderRadius: BorderRadius.circular(AppRadii.dialog),
           side: BorderSide(color: colors.border),
         ),
         title: const Text('页面阅读设置'),
-        content: SizedBox(
-          width: 420,
-          child: SingleChildScrollView(
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: SizedBox(
+            width: dialogWidth,
+            child: SingleChildScrollView(
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -178,6 +193,7 @@ class _ReaderSettingsDialogState extends State<ReaderSettingsDialog> {
               ],
             ),
           ),
+        ),
         ),
         actions: [
           FilledButton(

@@ -10,6 +10,7 @@ import '../../../services/pronunciation_service.dart';
 import '../../../services/word_lookup_service.dart';
 import '../../../theme.dart';
 import '../../../widgets/study_word_popover.dart';
+import '../../../widgets/ui_primitives.dart';
 import '../../application/practice_controller.dart';
 import '../../domain/attempt_state.dart';
 import '../../domain/models.dart';
@@ -225,92 +226,76 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
             SingleChildScrollView(
               controller: _scrollController,
               padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
-                  children: [
-                    Row(
-                      children: [
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          decoration: BoxDecoration(
-                            color: AppColors.greenSoft,
-                            borderRadius: BorderRadius.circular(6),
-                          ),
-                          child: Text(
-                            '${paper.year} ${paper.examType.displayName} · ${unit.title}',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.greenDeep,
+              child: Center(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(maxWidth: 780),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        children: [
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
                             ),
-                          ),
-                        ),
-                        const SizedBox(width: 8),
-                        if (summary.sourceQuality == 'ocr_cleaned')
-                          Tooltip(
-                            message: summary.qualityNote,
-                            child: InkWell(
-                              onTap: widget.onOpenSourcePdf,
+                            decoration: BoxDecoration(
+                              color: AppColors.greenSoft,
                               borderRadius: BorderRadius.circular(6),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 8,
-                                  vertical: 4,
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.highlight,
-                                  borderRadius: BorderRadius.circular(6),
-                                  border: Border.all(
-                                    color: AppColors.highlightBorder,
-                                  ),
-                                ),
-                                child: Text(
-                                  'OCR 清洗版 · 对照原卷',
-                                  style: TextStyle(
-                                    fontSize: 11,
-                                    color: AppColors.starActive,
-                                  ),
-                                ),
+                            ),
+                            child: Text(
+                              '${paper.year} ${paper.examType.displayName} · ${unit.title}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: AppColors.greenDeep,
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                    if (unit.directions.trim().isNotEmpty) ...[
-                      const SizedBox(height: 12),
-                      Container(
-                        padding: const EdgeInsets.all(12),
-                        decoration: BoxDecoration(
-                          color: AppColors.panelTint,
-                          borderRadius: BorderRadius.circular(10),
-                          border: Border.all(color: AppColors.cardBorder),
-                        ),
-                        child: Text(
-                          unit.directions,
-                          style: TextStyle(
-                            fontSize: (widget.fontSize - 1.5).clamp(12.5, 16.0),
-                            height: 1.55,
-                            color: AppColors.inkSoft,
+                          if (summary.sourceQuality == 'ocr_cleaned')
+                            _OcrBadgeButton(
+                              tooltip: summary.qualityNote,
+                              onTap: widget.onOpenSourcePdf,
+                            ),
+                        ],
+                      ),
+                      if (unit.directions.trim().isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(12),
+                          decoration: BoxDecoration(
+                            color: AppColors.panelTint,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: Text(
+                            unit.directions,
+                            style: TextStyle(
+                              fontSize: (widget.fontSize - 1.5).clamp(12.5, 16.0),
+                              height: 1.55,
+                              color: AppColors.inkSoft,
+                            ),
                           ),
                         ),
-                      ),
-                    ],
-                    const SizedBox(height: 16),
-                    if (unit.sectionKind == SectionKind.partB &&
-                        unit.partBSubtype == PartBSubtype.paragraphOrdering)
-                      _buildOrderingPane(unit, paper.paperId)
-                    else
-                      ..._buildParagraphWidgets(unit, paper),
-                    for (final item in widget.slice.visibleSubjectiveItems)
-                      if (item.imageAssetPath != null) ...[
-                        const SizedBox(height: 14),
-                        _buildWritingImage(context, item.imageAssetPath!),
                       ],
-                  ],
+                      const SizedBox(height: 16),
+                      if (unit.sectionKind == SectionKind.partB &&
+                          unit.partBSubtype == PartBSubtype.paragraphOrdering)
+                        _buildOrderingPane(unit, paper.paperId)
+                      else
+                        ..._buildParagraphWidgets(unit, paper),
+                      for (final item in widget.slice.visibleSubjectiveItems)
+                        if (item.imageAssetPath != null) ...[
+                          const SizedBox(height: 14),
+                          _buildWritingImage(context, item.imageAssetPath!),
+                        ],
+                    ],
+                  ),
                 ),
+              ),
             ),
             if (_lookupQuery != null && _lookupAnchorGlobal != null)
               _buildPositionedPopover(constraints),
@@ -403,24 +388,21 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         text: null,
         span: WidgetSpan(
           alignment: PlaceholderAlignment.middle,
-          child: GestureDetector(
-            onTap: () => widget.onTapBlank?.call(qNum),
-            child: Container(
-              margin: const EdgeInsets.symmetric(horizontal: 3),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 3),
+            child: _InteractivePassageChip(
+              label: chipLabel,
+              tooltip: '跳转到第 $qNum 题',
+              semanticLabel: '第 $qNum 题填空，${selected.isEmpty ? '未作答' : '已选 $selected'}',
+              backgroundColor: bg,
+              foregroundColor: fg,
+              borderColor: border,
+              isActive: isActive,
+              fontSize: (widget.fontSize - 1.5).clamp(12.0, 15.5),
               padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-              decoration: BoxDecoration(
-                color: bg,
-                borderRadius: BorderRadius.circular(6),
-                border: Border.all(color: border, width: isActive ? 1.5 : 1),
-              ),
-              child: Text(
-                chipLabel,
-                style: TextStyle(
-                  fontSize: (widget.fontSize - 1.5).clamp(12.0, 15.5),
-                  fontWeight: FontWeight.w600,
-                  color: fg,
-                ),
-              ),
+              onTap: widget.onTapBlank == null
+                  ? null
+                  : () => widget.onTapBlank!(qNum),
             ),
           ),
         ),
@@ -533,7 +515,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                         child: Text(
                           '已固定',
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 12,
                             fontWeight: FontWeight.w600,
                             color: AppColors.inkSoft,
                           ),
@@ -611,37 +593,33 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       border = ans.isCorrect! ? AppColors.green : AppColors.danger;
     }
 
-    return GestureDetector(
-      onTap: () => widget.onTapBlank?.call(qNum),
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(6),
-          border: Border.all(
-            color: border,
-            width: isActive ? 1.8 : 1.0,
-          ),
-        ),
-        child: Text(
-          selected.isNotEmpty ? '$qNum: $selected' : '$qNum',
-          style: TextStyle(
-            fontSize: 12,
-            fontWeight: FontWeight.w600,
-            color: fg,
-          ),
-        ),
-      ),
+    return _InteractivePassageChip(
+      label: selected.isNotEmpty ? '$qNum: $selected' : '$qNum',
+      tooltip: '跳转到第 $qNum 题',
+      semanticLabel: '排序题第 $qNum 题，${selected.isEmpty ? '未作答' : '已选 $selected'}',
+      backgroundColor: bg,
+      foregroundColor: fg,
+      borderColor: border,
+      isActive: isActive,
+      fontSize: 12.5,
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      onTap: widget.onTapBlank == null ? null : () => widget.onTapBlank!(qNum),
     );
   }
 
   Widget _buildWritingImage(BuildContext context, String assetPath) {
-    return GestureDetector(
+    return _WritingImageCard(
+      assetPath: assetPath,
       onTap: () {
         showDialog<void>(
           context: context,
+          barrierColor: AppColors.dialogBarrier,
           builder: (dialogContext) => Dialog(
             backgroundColor: AppColors.panel,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(AppRadii.dialog),
+              side: BorderSide(color: AppColors.border),
+            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Column(
@@ -652,10 +630,11 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                       child: Image.asset(assetPath, fit: BoxFit.contain),
                     ),
                   ),
-                  const SizedBox(height: 8),
-                  TextButton(
+                  const SizedBox(height: 12),
+                  AppButton(
+                    label: '关闭',
+                    variant: AppButtonVariant.secondary,
                     onPressed: () => Navigator.of(dialogContext).pop(),
-                    child: const Text('关闭'),
                   ),
                 ],
               ),
@@ -663,41 +642,6 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
           ),
         );
       },
-      child: Container(
-        padding: const EdgeInsets.all(10),
-        decoration: BoxDecoration(
-          color: AppColors.panel,
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: AppColors.cardBorder),
-        ),
-        child: Column(
-          children: [
-            ConstrainedBox(
-              constraints: const BoxConstraints(maxHeight: 340),
-              child: Image.asset(
-                assetPath,
-                fit: BoxFit.contain,
-                errorBuilder: (_, _, _) => const Padding(
-                  padding: EdgeInsets.all(20),
-                  child: Text('配图加载失败，请点击打开原卷 PDF 查看。'),
-                ),
-              ),
-            ),
-            const SizedBox(height: 6),
-            Row(
-              mainAxisAlignment: MainAxisAlignment.center,
-              children: [
-                Icon(Icons.zoom_in, size: 14, color: AppColors.muted),
-                SizedBox(width: 4),
-                Text(
-                  '点击图片可放大查看',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
-                ),
-              ],
-            ),
-          ],
-        ),
-      ),
     );
   }
 
@@ -884,5 +828,257 @@ class _InteractiveRichParagraphState extends State<_InteractiveRichParagraph> {
       }
     }
     return Text.rich(TextSpan(style: widget.style, children: children));
+  }
+}
+
+class _OcrBadgeButton extends StatefulWidget {
+  const _OcrBadgeButton({required this.tooltip, required this.onTap});
+
+  final String tooltip;
+  final VoidCallback? onTap;
+
+  @override
+  State<_OcrBadgeButton> createState() => _OcrBadgeButtonState();
+}
+
+class _OcrBadgeButtonState extends State<_OcrBadgeButton> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    final effectiveTooltip = widget.tooltip.trim().isNotEmpty
+        ? widget.tooltip
+        : '打开原卷 PDF 对照查看';
+
+    return Semantics(
+      button: true,
+      enabled: enabled,
+      label: 'OCR 清洗版，对照原卷 PDF',
+      child: Tooltip(
+        message: effectiveTooltip,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          child: Material(
+            color: _hovered && enabled
+                ? AppColors.hover
+                : AppColors.highlight,
+            borderRadius: BorderRadius.circular(6),
+            child: InkWell(
+              onTap: widget.onTap,
+              canRequestFocus: enabled,
+              borderRadius: BorderRadius.circular(6),
+              onHover: (h) {
+                if (_hovered != h) setState(() => _hovered = h);
+              },
+              onFocusChange: (f) {
+                if (_focused != f) setState(() => _focused = f);
+              },
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: _focused && enabled
+                        ? AppColors.focusRing
+                        : (_hovered && enabled
+                              ? AppColors.starActive
+                              : AppColors.highlightBorder),
+                    width: _focused && enabled ? 2.0 : 1.0,
+                  ),
+                ),
+                child: Text(
+                  'OCR 清洗版 · 对照原卷',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.starActive,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InteractivePassageChip extends StatefulWidget {
+  const _InteractivePassageChip({
+    required this.label,
+    required this.tooltip,
+    required this.semanticLabel,
+    required this.backgroundColor,
+    required this.foregroundColor,
+    required this.borderColor,
+    required this.isActive,
+    required this.fontSize,
+    required this.padding,
+    required this.onTap,
+  });
+
+  final String label;
+  final String tooltip;
+  final String semanticLabel;
+  final Color backgroundColor;
+  final Color foregroundColor;
+  final Color borderColor;
+  final bool isActive;
+  final double fontSize;
+  final EdgeInsetsGeometry padding;
+  final VoidCallback? onTap;
+
+  @override
+  State<_InteractivePassageChip> createState() =>
+      _InteractivePassageChipState();
+}
+
+class _InteractivePassageChipState extends State<_InteractivePassageChip> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.onTap != null;
+    final effectiveBorder = _focused && enabled
+        ? AppColors.focusRing
+        : (_hovered && enabled ? AppColors.borderStrong : widget.borderColor);
+
+    return Semantics(
+      button: true,
+      selected: widget.isActive,
+      enabled: enabled,
+      label: widget.semanticLabel,
+      child: Tooltip(
+        message: widget.tooltip,
+        child: MouseRegion(
+          cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
+          child: Material(
+            color: _hovered && enabled
+                ? Color.lerp(widget.backgroundColor, AppColors.hover, 0.35)!
+                : widget.backgroundColor,
+            borderRadius: BorderRadius.circular(6),
+            child: InkWell(
+              onTap: widget.onTap,
+              canRequestFocus: enabled,
+              borderRadius: BorderRadius.circular(6),
+              onHover: (h) {
+                if (_hovered != h) setState(() => _hovered = h);
+              },
+              onFocusChange: (f) {
+                if (_focused != f) setState(() => _focused = f);
+              },
+              child: Container(
+                padding: widget.padding,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(6),
+                  border: Border.all(
+                    color: effectiveBorder,
+                    width: _focused && enabled
+                        ? 2.0
+                        : (widget.isActive ? 1.5 : 1.0),
+                  ),
+                ),
+                child: Text(
+                  widget.label,
+                  style: TextStyle(
+                    fontSize: widget.fontSize,
+                    fontWeight: FontWeight.w600,
+                    color: widget.foregroundColor,
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _WritingImageCard extends StatefulWidget {
+  const _WritingImageCard({required this.assetPath, required this.onTap});
+
+  final String assetPath;
+  final VoidCallback onTap;
+
+  @override
+  State<_WritingImageCard> createState() => _WritingImageCardState();
+}
+
+class _WritingImageCardState extends State<_WritingImageCard> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveBorder = _focused
+        ? AppColors.focusRing
+        : (_hovered ? AppColors.borderStrong : AppColors.cardBorder);
+
+    return Semantics(
+      button: true,
+      label: '写作配图，点击放大查看',
+      child: Tooltip(
+        message: '点击放大查看写作配图',
+        child: MouseRegion(
+          cursor: SystemMouseCursors.click,
+          child: Material(
+            color: AppColors.panel,
+            borderRadius: BorderRadius.circular(10),
+            child: InkWell(
+              onTap: widget.onTap,
+              canRequestFocus: true,
+              borderRadius: BorderRadius.circular(10),
+              onHover: (h) {
+                if (_hovered != h) setState(() => _hovered = h);
+              },
+              onFocusChange: (f) {
+                if (_focused != f) setState(() => _focused = f);
+              },
+              child: Container(
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: effectiveBorder,
+                    width: _focused ? 2.0 : 1.0,
+                  ),
+                ),
+                child: Column(
+                  children: [
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 340),
+                      child: Image.asset(
+                        widget.assetPath,
+                        fit: BoxFit.contain,
+                        errorBuilder: (_, _, _) => const Padding(
+                          padding: EdgeInsets.all(20),
+                          child: Text('配图加载失败，请点击打开原卷 PDF 查看。'),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Icon(Icons.zoom_in, size: 14, color: AppColors.muted),
+                        const SizedBox(width: 4),
+                        Text(
+                          '点击图片可放大查看',
+                          style: TextStyle(fontSize: 12, color: AppColors.muted),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }

@@ -6,6 +6,7 @@ import '../domain/article_source.dart';
 import '../domain/models.dart';
 import '../services/article_fetch_service.dart';
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import 'article_import_preview_dialog.dart';
 
 enum _SourceAccessFilter { all, free, subscription }
@@ -19,6 +20,8 @@ class ArticleDiscoverView extends StatefulWidget {
 
 class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
   final _feedController = TextEditingController();
+  final _feedFocusNode = FocusNode();
+  bool _feedFocused = false;
   FetchedFeed? _feed;
   bool _loading = false;
   String? _error;
@@ -27,7 +30,22 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
   _SourceAccessFilter _accessFilter = _SourceAccessFilter.all;
 
   @override
+  void initState() {
+    super.initState();
+    _feedFocusNode.addListener(_onFeedFocusChanged);
+  }
+
+  void _onFeedFocusChanged() {
+    if (_feedFocused != _feedFocusNode.hasFocus) {
+      setState(() => _feedFocused = _feedFocusNode.hasFocus);
+    }
+  }
+
+  @override
   void dispose() {
+    _feedFocusNode
+      ..removeListener(_onFeedFocusChanged)
+      ..dispose();
     _feedController.dispose();
     super.dispose();
   }
@@ -136,48 +154,73 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
     var category = feed?.category ?? ArticleCategory.society;
     final saved = await showDialog<bool>(
       context: context,
+      barrierColor: AppColors.dialogBarrier,
       builder: (dialogContext) => StatefulBuilder(
-        builder: (context, setDialogState) => AlertDialog(
-          title: Text(feed == null ? '添加自定义订阅' : '编辑订阅源'),
-          content: SizedBox(
-            width: 460,
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                TextField(
-                  controller: titleController,
-                  decoration: const InputDecoration(labelText: '显示名称'),
-                ),
-                const SizedBox(height: 10),
-                TextField(
-                  controller: urlController,
-                  decoration: const InputDecoration(labelText: 'RSS / Atom 地址'),
-                ),
-                const SizedBox(height: 10),
-                DropdownButton<ArticleCategory>(
-                  value: category,
-                  isExpanded: true,
-                  items: [
-                    for (final item in ArticleCategory.values)
-                      DropdownMenuItem(value: item, child: Text(item.label)),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setDialogState(() => category = value);
-                  },
-                ),
-              ],
+        builder: (context, setDialogState) => Dialog(
+          backgroundColor: AppColors.panel,
+          surfaceTintColor: Colors.transparent,
+          shape: RoundedRectangleBorder(
+            borderRadius: BorderRadius.circular(AppRadii.dialog),
+            side: BorderSide(color: AppColors.border),
+          ),
+          child: ConstrainedBox(
+            constraints: const BoxConstraints(maxWidth: 460),
+            child: Padding(
+              padding: const EdgeInsets.all(AppSpacing.xl),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      feed == null ? '添加自定义订阅' : '编辑订阅源',
+                      style: AppTypography.sectionTitle,
+                    ),
+                  ),
+                  const SizedBox(height: AppSpacing.lg),
+                  TextField(
+                    controller: titleController,
+                    decoration: const InputDecoration(labelText: '显示名称'),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  TextField(
+                    controller: urlController,
+                    decoration: const InputDecoration(labelText: 'RSS / Atom 地址'),
+                  ),
+                  const SizedBox(height: AppSpacing.md),
+                  DropdownButton<ArticleCategory>(
+                    value: category,
+                    isExpanded: true,
+                    items: [
+                      for (final item in ArticleCategory.values)
+                        DropdownMenuItem(value: item, child: Text(item.label)),
+                    ],
+                    onChanged: (value) {
+                      if (value != null) setDialogState(() => category = value);
+                    },
+                  ),
+                  const SizedBox(height: AppSpacing.xl),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.end,
+                    children: [
+                      AppButton(
+                        label: '取消',
+                        variant: AppButtonVariant.secondary,
+                        onPressed: () => Navigator.of(dialogContext).pop(false),
+                      ),
+                      const SizedBox(width: AppSpacing.sm),
+                      AppButton(
+                        label: '保存',
+                        variant: AppButtonVariant.primary,
+                        onPressed: () => Navigator.of(dialogContext).pop(true),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              child: const Text('保存'),
-            ),
-          ],
         ),
       ),
     );
@@ -205,22 +248,14 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
   }
 
   Future<void> _deleteCustomFeed(ReadingCustomFeed feed) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('删除订阅源？'),
-        content: Text('「${feed.title}」将从长期订阅列表中移除，不影响已导入文章。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('删除'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '删除订阅源？',
+      message: '「${feed.title}」将从长期订阅列表中移除，不影响已导入文章。',
+      confirmLabel: '删除',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.delete_outline,
     );
     if (confirmed == true && mounted) {
       await context.read<ReadingController>().deleteCustomFeed(feed.id);
@@ -264,12 +299,18 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                 ),
               ),
               const SizedBox(height: 20),
-              Container(
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 120),
                 padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
                 decoration: BoxDecoration(
                   color: AppColors.panel,
-                  borderRadius: BorderRadius.circular(13),
-                  border: Border.all(color: AppColors.border),
+                  borderRadius: BorderRadius.circular(AppRadii.lg),
+                  border: Border.all(
+                    color: _feedFocused
+                        ? AppColors.focusRing
+                        : AppColors.border,
+                    width: _feedFocused ? 2.0 : 1.0,
+                  ),
                 ),
                 child: Row(
                   children: [
@@ -283,6 +324,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                     Expanded(
                       child: TextField(
                         key: const ValueKey('reading-feed-field'),
+                        focusNode: _feedFocusNode,
                         controller: _feedController,
                         onChanged: (_) => setState(() {}),
                         onSubmitted: (_) => _loadFeed(),
@@ -293,6 +335,8 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         decoration: InputDecoration(
                           isDense: true,
                           border: InputBorder.none,
+                          enabledBorder: InputBorder.none,
+                          focusedBorder: InputBorder.none,
                           hintText: '粘贴 RSS / Atom 订阅地址，例如 https://example.com/feed.xml',
                           hintStyle: TextStyle(
                             fontSize: 13,
@@ -302,40 +346,21 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                       ),
                     ),
                     if (_feedController.text.trim().isNotEmpty)
-                      IconButton(
+                      AppIconButton(
                         tooltip: '清除',
                         onPressed: _reset,
-                        icon: const Icon(Icons.close, size: 15),
-                        color: AppColors.muted,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 28,
-                          height: 28,
-                        ),
-                        padding: EdgeInsets.zero,
+                        icon: Icons.close,
+                        size: AppControlSizes.iconButtonCompact,
+                        iconSize: 15,
+                        iconColor: AppColors.muted,
                       ),
                     const SizedBox(width: 4),
-                    FilledButton(
+                    AppButton(
                       key: const ValueKey('reading-feed-submit'),
+                      label: _loading ? '读取中…' : '读取订阅',
+                      variant: AppButtonVariant.primary,
+                      loading: _loading,
                       onPressed: _loading ? null : _loadFeed,
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: AppColors.onAccent,
-                        minimumSize: const Size(0, 34),
-                        padding: const EdgeInsets.symmetric(horizontal: 15),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
-                      child: _loading
-                          ? SizedBox(
-                              width: 13,
-                              height: 13,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 1.8,
-                                color: AppColors.onAccent,
-                              ),
-                            )
-                          : const Text('读取订阅'),
                     ),
                   ],
                 ),
@@ -353,7 +378,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                     children: [
                       Icon(
                         Icons.error_outline,
-                        size: 15,
+                        size: 16,
                         color: AppColors.danger,
                       ),
                       const SizedBox(width: 7),
@@ -361,7 +386,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         child: Text(
                           _error!,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12.5,
                             color: AppColors.danger,
                           ),
                         ),
@@ -374,47 +399,52 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
               if (feed != null) ...[
                 Align(
                   alignment: Alignment.centerLeft,
-                  child: TextButton.icon(
+                  child: AppButton(
                     key: const ValueKey('reading-feed-back'),
+                    label: '返回精选来源',
+                    icon: Icons.arrow_back,
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
                     onPressed: _reset,
-                    icon: const Icon(Icons.arrow_back, size: 14),
-                    label: const Text('返回精选来源'),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
-                      minimumSize: const Size(0, 30),
-                      padding: const EdgeInsets.symmetric(horizontal: 8),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
                   ),
                 ),
-                Row(
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
                   children: [
-                    Expanded(
-                      child: Text(
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 620),
+                      child: TruncatedTooltipText(
                         feed.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 15,
+                          fontSize: 15.5,
                           fontWeight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 10),
-                    Text(
-                      '${feed.items.length} 篇',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      key: const ValueKey('reading-save-custom-feed'),
-                      onPressed: _saveCurrentFeed,
-                      icon: const Icon(Icons.bookmark_add_outlined, size: 14),
-                      label: const Text('保存订阅'),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${feed.items.length} 篇',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        AppButton(
+                          key: const ValueKey('reading-save-custom-feed'),
+                          label: '保存订阅',
+                          icon: Icons.bookmark_add_outlined,
+                          size: AppButtonSize.compact,
+                          onPressed: _saveCurrentFeed,
+                        ),
+                      ],
                     ),
                   ],
                 ),
@@ -461,7 +491,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
             const Spacer(),
             Text(
               '${sources.length} 个来源',
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ],
         ),
@@ -471,7 +501,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
           runSpacing: 6,
           children: [
             for (final category in ArticleCategory.values)
-              _CategoryPill(
+              AppChoiceChip(
                 key: ValueKey('reading-category-${category.name}'),
                 label: category.label,
                 selected: controller.articleCategory == category,
@@ -489,7 +519,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
               (_SourceAccessFilter.free, '免费公开源'),
               (_SourceAccessFilter.subscription, '部分需订阅'),
             ])
-              _CategoryPill(
+              AppChoiceChip(
                 key: ValueKey('reading-access-${entry.$1.name}'),
                 label: entry.$2,
                 selected: _accessFilter == entry.$1,
@@ -503,7 +533,9 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
         else
           LayoutBuilder(
             builder: (context, constraints) {
-              final columns = constraints.maxWidth >= 720 ? 3 : 2;
+              final columns = constraints.maxWidth >= 720
+                  ? 3
+                  : (constraints.maxWidth >= 480 ? 2 : 1);
               return GridView.builder(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
@@ -511,7 +543,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   crossAxisCount: columns,
                   crossAxisSpacing: 12,
                   mainAxisSpacing: 12,
-                  mainAxisExtent: 188,
+                  mainAxisExtent: columns == 1 ? 216 : 226,
                 ),
                 itemCount: sources.length,
                 itemBuilder: (context, index) {
@@ -526,27 +558,37 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
             },
           ),
         const SizedBox(height: 24),
-        Row(
+        Wrap(
+          spacing: 8,
+          runSpacing: 6,
+          crossAxisAlignment: WrapCrossAlignment.center,
+          alignment: WrapAlignment.spaceBetween,
           children: [
-            Text(
-              '我的长期订阅',
-              style: TextStyle(
-                fontSize: 15,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
-              ),
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '我的长期订阅',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Text(
+                  '${controller.customFeeds.length} 个',
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                ),
+              ],
             ),
-            const SizedBox(width: 8),
-            Text(
-              '${controller.customFeeds.length} 个',
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
-            ),
-            const Spacer(),
-            TextButton.icon(
+            AppButton(
               key: const ValueKey('reading-add-custom-feed'),
+              label: '添加订阅',
+              icon: Icons.add,
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
               onPressed: () => _editCustomFeed(null),
-              icon: const Icon(Icons.add, size: 15),
-              label: const Text('添加订阅'),
             ),
           ],
         ),
@@ -561,7 +603,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
             ),
             child: Text(
               '读取自定义 RSS 后可点「保存订阅」，或在这里手动添加。',
-              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
             ),
           )
         else
@@ -598,34 +640,28 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
               children: [
                 Row(
                   children: [
-                    TextButton.icon(
+                    AppButton(
                       key: const ValueKey('reading-source-back'),
+                      label: '返回发现',
+                      icon: Icons.arrow_back,
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
                       onPressed: controller.closeArticleSource,
-                      icon: const Icon(Icons.arrow_back, size: 15),
-                      label: const Text('返回发现'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.inkSoft,
-                        minimumSize: const Size(0, 30),
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
                     ),
                     const Spacer(),
-                    IconButton(
+                    AppIconButton(
                       key: const ValueKey('reading-source-refresh'),
                       tooltip: '刷新最新文章',
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 17,
+                      loading: controller.articleFeedLoading,
                       onPressed: controller.articleFeedLoading
                           ? null
                           : () => controller.openArticleSource(
                               source,
                               forceRefresh: true,
                             ),
-                      icon: const Icon(Icons.refresh, size: 17),
-                      color: AppColors.inkSoft,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 32,
-                        height: 32,
-                      ),
+                      icon: Icons.refresh,
                     ),
                   ],
                 ),
@@ -645,13 +681,13 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                     source.readingTag,
                     if (feed != null) '已加载 ${feed.items.length} 篇',
                   ].join(' · '),
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12.5, color: AppColors.muted),
                 ),
                 const SizedBox(height: 10),
                 Text(
                   source.description,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13,
                     height: 1.65,
                     color: AppColors.inkSoft,
                   ),
@@ -661,7 +697,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   Text(
                     source.accessNote,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
@@ -716,13 +752,14 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                           ),
                         ),
                         const SizedBox(height: 12),
-                        OutlinedButton.icon(
+                        AppButton(
+                          label: '重试',
+                          icon: Icons.refresh,
+                          size: AppButtonSize.compact,
                           onPressed: () => controller.openArticleSource(
                             source,
                             forceRefresh: true,
                           ),
-                          icon: const Icon(Icons.refresh, size: 14),
-                          label: const Text('重试'),
                         ),
                       ],
                     ),
@@ -754,49 +791,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
   }
 }
 
-class _CategoryPill extends StatelessWidget {
-  const _CategoryPill({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.greenSoft : AppColors.panelTint,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected ? AppColors.greenBorder : AppColors.cardBorder,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? AppColors.greenDeep : AppColors.inkSoft,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _ArticleSourceCard extends StatelessWidget {
+class _ArticleSourceCard extends StatefulWidget {
   const _ArticleSourceCard({
     super.key,
     required this.source,
@@ -807,19 +802,33 @@ class _ArticleSourceCard extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ArticleSourceCard> createState() => _ArticleSourceCardState();
+}
+
+class _ArticleSourceCardState extends State<_ArticleSourceCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final source = widget.source;
     return Material(
       color: AppColors.panel,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         hoverColor: AppColors.hover,
-        onTap: onTap,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        onTap: widget.onTap,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.cardBorder),
+            border: Border.all(
+              color: _focused ? AppColors.focusRing : AppColors.cardBorder,
+              width: _focused ? 2.0 : 1.0,
+            ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -845,23 +854,19 @@ class _ArticleSourceCard extends StatelessWidget {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        TruncatedTooltipText(
                           source.displayTitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 13.5,
+                            fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
                         ),
                         const SizedBox(height: 3),
-                        Text(
+                        TruncatedTooltipText(
                           source.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
@@ -871,12 +876,11 @@ class _ArticleSourceCard extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 8),
-              Text(
+              TruncatedTooltipText(
                 source.readingTag,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 10.5,
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
                 ),
               ),
@@ -887,7 +891,7 @@ class _ArticleSourceCard extends StatelessWidget {
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12.5,
                     height: 1.45,
                     color: AppColors.inkSoft,
                   ),
@@ -900,17 +904,15 @@ class _ArticleSourceCard extends StatelessWidget {
                     source.accessNote.isEmpty
                         ? Icons.public
                         : Icons.lock_outline,
-                    size: 12,
+                    size: 13,
                     color: AppColors.muted,
                   ),
                   const SizedBox(width: 4),
                   Expanded(
-                    child: Text(
+                    child: TruncatedTooltipText(
                       source.accessNote.isEmpty ? '公开文章' : '部分需订阅',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 10,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -918,14 +920,14 @@ class _ArticleSourceCard extends StatelessWidget {
                   Text(
                     '读取文章',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.greenDeep,
                     ),
                   ),
                   Icon(
                     Icons.chevron_right,
-                    size: 14,
+                    size: 15,
                     color: AppColors.greenDeep,
                   ),
                 ],
@@ -966,48 +968,45 @@ class _CustomFeedCard extends StatelessWidget {
       child: ListTile(
         dense: true,
         leading: Icon(Icons.rss_feed, color: AppColors.greenDeep),
-        title: Text(
+        title: TruncatedTooltipText(
           feed.title,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
-        subtitle: Text(
+        subtitle: TruncatedTooltipText(
           feed.feedUrl,
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-          style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
         ),
         onTap: onOpen,
         trailing: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
+            AppIconButton(
               tooltip: '刷新',
               onPressed: onRefresh,
-              icon: Icon(Icons.refresh, size: 15, color: AppColors.muted),
+              icon: Icons.refresh,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 16,
+              iconColor: AppColors.muted,
             ),
-            IconButton(
+            AppIconButton(
               tooltip: '编辑',
               onPressed: onEdit,
-              icon: Icon(
-                Icons.edit_outlined,
-                size: 15,
-                color: AppColors.muted,
-              ),
+              icon: Icons.edit_outlined,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 16,
+              iconColor: AppColors.muted,
             ),
-            IconButton(
+            AppIconButton(
               tooltip: '删除',
               onPressed: onDelete,
-              icon: Icon(
-                Icons.delete_outline,
-                size: 15,
-                color: AppColors.muted,
-              ),
+              icon: Icons.delete_outline,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 16,
+              danger: true,
             ),
           ],
         ),
@@ -1032,12 +1031,12 @@ class _SourceErrorBanner extends StatelessWidget {
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 15, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 16, color: AppColors.danger),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 11.5, color: AppColors.danger),
+              style: TextStyle(fontSize: 12.5, color: AppColors.danger),
             ),
           ),
         ],
@@ -1074,10 +1073,11 @@ class _FeedArticleCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                TruncatedTooltipText(
                   item.title,
+                  maxLines: 2,
                   style: TextStyle(
-                    fontSize: 14,
+                    fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                     height: 1.45,
                     color: AppColors.ink,
@@ -1090,21 +1090,19 @@ class _FeedArticleCard extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       height: 1.55,
                       color: AppColors.inkSoft,
                     ),
                   ),
                 ],
                 const SizedBox(height: 6),
-                Text(
+                TruncatedTooltipText(
                   item.publishedAt.isEmpty
                       ? _host(item.link)
                       : '${_host(item.link)} · ${item.publishedAt}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),
@@ -1112,16 +1110,13 @@ class _FeedArticleCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          FilledButton.tonalIcon(
+          AppButton(
+            label: importing ? '导入中' : '导入阅读',
+            icon: Icons.download_outlined,
+            loading: importing,
+            variant: AppButtonVariant.secondary,
+            size: AppButtonSize.compact,
             onPressed: importing ? null : onImport,
-            icon: importing
-                ? const SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(strokeWidth: 1.8),
-                  )
-                : const Icon(Icons.download_outlined, size: 14),
-            label: Text(importing ? '导入中' : '导入阅读'),
           ),
         ],
       ),
@@ -1217,7 +1212,7 @@ class _FeatureChip extends StatelessWidget {
           const SizedBox(width: 6),
           Text(
             label,
-            style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
           ),
         ],
       ),

@@ -10,6 +10,7 @@ import '../data/reading_backup.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import 'widgets/article_action_dialogs.dart';
 
 enum _ArticleFilter {
@@ -143,48 +144,25 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
         children: [
           _TodayReadingCard(stats: controller.todayReadingStats),
           const SizedBox(height: 12),
-          Row(
-            children: [
-              Expanded(
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  decoration: InputDecoration(
-                    hintText: '搜索标题或正文',
-                    prefixIcon: const Icon(Icons.search, size: 18),
-                    suffixIcon: _searchController.text.isNotEmpty
-                        ? IconButton(
-                            tooltip: '清除搜索',
-                            onPressed: () {
-                              _searchController.clear();
-                              setState(() {});
-                            },
-                            icon: const Icon(Icons.close, size: 16),
-                          )
-                        : null,
-                    border: const OutlineInputBorder(),
-                    isDense: true,
-                    contentPadding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 10,
-                    ),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 10),
-              OutlinedButton.icon(
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final searchField = AppSearchField(
+                controller: _searchController,
+                hintText: '搜索标题或正文',
+                onChanged: (_) => setState(() {}),
+                focusRingColor: AppColors.focusRing,
+              );
+              final batchButton = AppButton(
                 key: const ValueKey('reading-batch-mode'),
+                label: _batchMode ? '完成批量' : '批量管理',
+                icon: _batchMode ? Icons.check : Icons.checklist,
+                variant: _batchMode
+                    ? AppButtonVariant.primary
+                    : AppButtonVariant.secondary,
                 onPressed: _toggleBatchMode,
-                icon: Icon(
-                  _batchMode ? Icons.check : Icons.checklist,
-                  size: 16,
-                ),
-                label: Text(_batchMode ? '完成批量' : '批量管理'),
-              ),
-              const SizedBox(width: 6),
-              PopupMenuButton<_DataAction>(
+              );
+              final dataMenu = PopupMenuButton<_DataAction>(
                 tooltip: '数据管理',
-                icon: const Icon(Icons.dataset_outlined, size: 19),
                 onOpened: () => unawaited(
                   context.read<ReadingController>().refreshAiCacheStats(),
                 ),
@@ -207,20 +185,59 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                     child: Text('打开数据目录'),
                   ),
                 ],
-              ),
-              const SizedBox(width: 6),
-              OutlinedButton.icon(
+                child: const AppDropdownTrigger(
+                  label: '数据',
+                  icon: Icons.dataset_outlined,
+                  tooltip: '数据管理',
+                ),
+              );
+              final recycleButton = AppButton(
+                label: '回收站',
+                icon: Icons.delete_outline,
                 onPressed: _openRecycleBin,
-                icon: const Icon(Icons.delete_outline, size: 16),
-                label: const Text('回收站'),
-              ),
-              const SizedBox(width: 8),
-              FilledButton.icon(
+              );
+              final importButton = AppButton(
+                label: '导入文章',
+                icon: Icons.add,
+                variant: AppButtonVariant.primary,
                 onPressed: widget.onImport,
-                icon: const Icon(Icons.add, size: 16),
-                label: const Text('导入文章'),
-              ),
-            ],
+              );
+
+              if (constraints.maxWidth < 680) {
+                return Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    searchField,
+                    const SizedBox(height: 10),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      children: [
+                        batchButton,
+                        dataMenu,
+                        recycleButton,
+                        importButton,
+                      ],
+                    ),
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  Expanded(child: searchField),
+                  const SizedBox(width: 10),
+                  batchButton,
+                  const SizedBox(width: 8),
+                  dataMenu,
+                  const SizedBox(width: 8),
+                  recycleButton,
+                  const SizedBox(width: 8),
+                  importButton,
+                ],
+              );
+            },
           ),
           const SizedBox(height: 10),
           Wrap(
@@ -229,21 +246,29 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               for (final filter in _ArticleFilter.values)
-                ChoiceChip(
-                  label: Text(filter.label),
+                AppChoiceChip(
+                  label: filter.label,
                   selected: _filter == filter,
-                  visualDensity: VisualDensity.compact,
-                  onSelected: (_) => setState(() => _filter = filter),
+                  onTap: () => setState(() => _filter = filter),
                 ),
               _FilterDropdownPill(
+                active: _difficulty != null,
                 child: DropdownButton<ArticleDifficulty?>(
                   value: _difficulty,
                   hint: const Text('全部难度'),
                   isDense: true,
                   underline: const SizedBox.shrink(),
+                  iconSize: 18,
+                  iconEnabledColor: AppColors.inkSoft,
                   style: TextStyle(
-                    fontSize: 12,
-                    color: AppColors.inkSoft,
+                    fontFamily: AppTypography.fontFamily,
+                    fontSize: 12.5,
+                    color: _difficulty != null
+                        ? AppColors.greenDeep
+                        : AppColors.inkSoft,
+                    fontWeight: _difficulty != null
+                        ? FontWeight.w600
+                        : FontWeight.w500,
                   ),
                   items: [
                     const DropdownMenuItem<ArticleDifficulty?>(
@@ -264,8 +289,12 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   value: _sort,
                   isDense: true,
                   underline: const SizedBox.shrink(),
+                  iconSize: 18,
+                  iconEnabledColor: AppColors.inkSoft,
                   style: TextStyle(
-                    fontSize: 12,
+                    fontFamily: AppTypography.fontFamily,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
                     color: AppColors.inkSoft,
                   ),
                   items: [
@@ -279,14 +308,23 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
               ),
               if (folders.isNotEmpty || effectiveFolder != null)
                 _FilterDropdownPill(
+                  active: effectiveFolder != null,
                   child: DropdownButton<String?>(
                     value: effectiveFolder,
                     hint: const Text('全部文件夹'),
                     isDense: true,
                     underline: const SizedBox.shrink(),
+                    iconSize: 18,
+                    iconEnabledColor: AppColors.inkSoft,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.inkSoft,
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 12.5,
+                      color: effectiveFolder != null
+                          ? AppColors.greenDeep
+                          : AppColors.inkSoft,
+                      fontWeight: effectiveFolder != null
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                     ),
                     items: [
                       const DropdownMenuItem<String?>(
@@ -301,14 +339,23 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                 ),
               if (tags.isNotEmpty || effectiveTag != null)
                 _FilterDropdownPill(
+                  active: effectiveTag != null,
                   child: DropdownButton<String?>(
                     value: effectiveTag,
                     hint: const Text('全部标签'),
                     isDense: true,
                     underline: const SizedBox.shrink(),
+                    iconSize: 18,
+                    iconEnabledColor: AppColors.inkSoft,
                     style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.inkSoft,
+                      fontFamily: AppTypography.fontFamily,
+                      fontSize: 12.5,
+                      color: effectiveTag != null
+                          ? AppColors.greenDeep
+                          : AppColors.inkSoft,
+                      fontWeight: effectiveTag != null
+                          ? FontWeight.w600
+                          : FontWeight.w500,
                     ),
                     items: [
                       const DropdownMenuItem<String?>(
@@ -322,7 +369,12 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   ),
                 ),
               if (hasActiveFilters)
-                TextButton.icon(
+                AppButton(
+                  label: '重置筛选',
+                  icon: Icons.filter_alt_off_outlined,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  foregroundColor: AppColors.greenDeep,
                   onPressed: () {
                     _searchController.clear();
                     setState(() {
@@ -332,69 +384,74 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                       _tagFilter = null;
                     });
                   },
-                  icon: const Icon(Icons.filter_alt_off_outlined, size: 14),
-                  label: const Text('重置筛选'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.greenDeep,
-                    minimumSize: const Size(0, 30),
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    textStyle: const TextStyle(fontSize: 11.5),
-                  ),
                 ),
             ],
           ),
           if (_batchMode) ...[
+            const SizedBox(height: 10),
             Container(
-              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
                 color: AppColors.panelTint,
                 borderRadius: BorderRadius.circular(10),
                 border: Border.all(color: AppColors.border),
               ),
               child: Wrap(
-                spacing: 6,
-                runSpacing: 4,
+                spacing: 8,
+                runSpacing: 6,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  Text('已选 ${_selectedArticleIds.length} 篇'),
-                  TextButton(
-                    onPressed: () => _toggleSelectAll(filtered),
-                    child: Text(
-                      filtered.isNotEmpty &&
-                              filtered.every(
-                                (item) => _selectedArticleIds.contains(
-                                  item.article.id,
-                                ),
-                              )
-                          ? '取消全选'
-                          : '全选当前',
+                  Text(
+                    '已选 ${_selectedArticleIds.length} 篇',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                      color: AppColors.ink,
                     ),
                   ),
-                  TextButton.icon(
+                  AppButton(
+                    label: filtered.isNotEmpty &&
+                            filtered.every(
+                              (item) => _selectedArticleIds.contains(
+                                item.article.id,
+                              ),
+                            )
+                        ? '取消全选'
+                        : '全选当前',
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
+                    onPressed: () => _toggleSelectAll(filtered),
+                  ),
+                  AppButton(
+                    label: '移动文件夹',
+                    icon: Icons.drive_file_move_outline,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
                     onPressed: _selectedArticleIds.isEmpty
                         ? null
                         : _batchMoveFolder,
-                    icon: const Icon(Icons.drive_file_move_outline, size: 16),
-                    label: const Text('移动文件夹'),
                   ),
-                  TextButton.icon(
+                  AppButton(
+                    label: '添加标签',
+                    icon: Icons.label_outline,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
                     onPressed: _selectedArticleIds.isEmpty
                         ? null
                         : _batchAddTags,
-                    icon: const Icon(Icons.label_outline, size: 16),
-                    label: const Text('添加标签'),
                   ),
-                  TextButton.icon(
+                  AppButton(
+                    label: '批量删除',
+                    icon: Icons.delete_outline,
+                    variant: AppButtonVariant.danger,
+                    size: AppButtonSize.compact,
                     onPressed: _selectedArticleIds.isEmpty
                         ? null
                         : _batchDelete,
-                    icon: const Icon(Icons.delete_outline, size: 16),
-                    label: const Text('批量删除'),
                   ),
                 ],
               ),
             ),
-            const SizedBox(height: 12),
           ],
           const SizedBox(height: 12),
           if (continueItem != null &&
@@ -487,7 +544,10 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: AppColors.onDanger,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('删除到回收站'),
           ),
@@ -798,7 +858,10 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
             child: const Text('取消'),
           ),
           FilledButton(
-            style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: AppColors.onDanger,
+            ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('彻底清除'),
           ),
@@ -824,74 +887,123 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
   @override
   Widget build(BuildContext context) {
     final articles = widget.controller.deletedArticles;
+    final dialogWidth = (MediaQuery.sizeOf(context).width - 96).clamp(
+      280.0,
+      620.0,
+    );
     return AlertDialog(
       title: const Text('回收站'),
-      content: SizedBox(
-        width: 620,
-        height: 420,
-        child: articles.isEmpty
-            ? const Center(child: Text('回收站为空'))
-            : ListView.separated(
-                itemCount: articles.length,
-                separatorBuilder: (_, _) => const Divider(height: 1),
-                itemBuilder: (context, index) {
-                  final item = articles[index];
-                  final deletedAt = item.article.deletedAt;
-                  return ListTile(
-                    contentPadding: EdgeInsets.zero,
-                    title: Text(
-                      item.article.title,
-                      maxLines: 2,
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                    subtitle: Text(
-                      deletedAt == null
-                          ? '已删除'
-                          : '删除于 ${deletedAt.toLocal().toString().split('.').first}',
-                    ),
-                    trailing: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TextButton(
-                          onPressed: () => unawaited(_restore(item.article.id)),
-                          child: const Text('恢复'),
+      content: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 620, maxHeight: 420),
+        child: SizedBox(
+          width: dialogWidth,
+          height: 420,
+          child: articles.isEmpty
+              ? const Center(child: Text('回收站为空'))
+              : ListView.separated(
+                  itemCount: articles.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (context, index) {
+                    final item = articles[index];
+                    final deletedAt = item.article.deletedAt;
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      title: TruncatedTooltipText(
+                        item.article.title,
+                        maxLines: 2,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.ink,
                         ),
-                        IconButton(
-                          tooltip: '彻底清除',
-                          onPressed: () => unawaited(_permanentlyDelete(item)),
-                          icon: const Icon(Icons.delete_forever),
+                      ),
+                      subtitle: Text(
+                        deletedAt == null
+                            ? '已删除'
+                            : '删除于 ${deletedAt.toLocal().toString().split('.').first}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
                         ),
-                      ],
-                    ),
-                  );
-                },
-              ),
+                      ),
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          AppButton(
+                            label: '恢复',
+                            variant: AppButtonVariant.ghost,
+                            size: AppButtonSize.compact,
+                            onPressed: () =>
+                                unawaited(_restore(item.article.id)),
+                          ),
+                          const SizedBox(width: 4),
+                          AppIconButton(
+                            icon: Icons.delete_forever,
+                            size: AppControlSizes.iconButtonCompact,
+                            iconSize: 17,
+                            danger: true,
+                            tooltip: '彻底清除',
+                            onPressed: () =>
+                                unawaited(_permanentlyDelete(item)),
+                          ),
+                        ],
+                      ),
+                    );
+                  },
+                ),
+        ),
       ),
       actions: [
-        TextButton(
+        AppButton(
+          label: '关闭',
+          variant: AppButtonVariant.secondary,
           onPressed: () => Navigator.of(context).pop(),
-          child: const Text('关闭'),
         ),
       ],
     );
   }
 }
 
-class _FilterDropdownPill extends StatelessWidget {
-  const _FilterDropdownPill({required this.child});
+class _FilterDropdownPill extends StatefulWidget {
+  const _FilterDropdownPill({
+    required this.child,
+    this.active = false,
+  });
 
   final Widget child;
+  final bool active;
+
+  @override
+  State<_FilterDropdownPill> createState() => _FilterDropdownPillState();
+}
+
+class _FilterDropdownPillState extends State<_FilterDropdownPill> {
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
-      decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.border),
+    final borderColor = _focused
+        ? AppColors.focusRing
+        : (widget.active ? AppColors.greenBorder : AppColors.border);
+    return Focus(
+      skipTraversal: true,
+      onFocusChange: (focused) {
+        if (_focused != focused) setState(() => _focused = focused);
+      },
+      child: Container(
+        height: AppControlSizes.buttonCompact,
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        alignment: Alignment.center,
+        decoration: BoxDecoration(
+          color: widget.active ? AppColors.greenSoft : AppColors.panelTint,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(
+            color: borderColor,
+            width: _focused ? 2.0 : 1.0,
+          ),
+        ),
+        child: widget.child,
       ),
-      child: child,
     );
   }
 }
@@ -951,7 +1063,7 @@ class _TodayReadingCard extends StatelessWidget {
               Text(
                 checkedIn ? '已达成 10 分钟打卡' : '满 10 分钟自动打卡',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
                 ),
@@ -999,84 +1111,101 @@ class _ReadingMetric extends StatelessWidget {
         const SizedBox(width: 4),
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
+          style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
         ),
       ],
     );
   }
 }
 
-class _ContinueCard extends StatelessWidget {
+class _ContinueCard extends StatefulWidget {
   const _ContinueCard({required this.item, required this.onOpen});
 
   final ArticleListItem item;
   final VoidCallback onOpen;
 
   @override
+  State<_ContinueCard> createState() => _ContinueCardState();
+}
+
+class _ContinueCardState extends State<_ContinueCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.greenSoft,
-      borderRadius: BorderRadius.circular(14),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(14),
-        onTap: onOpen,
-        child: Padding(
-          padding: const EdgeInsets.all(16),
-          child: Row(
-            children: [
-              Container(
-                width: 42,
-                height: 42,
-                decoration: BoxDecoration(
-                  color: AppColors.panel,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: AppColors.greenBorder),
+    final item = widget.item;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        border: _focused
+            ? Border.all(color: AppColors.focusRing, width: 2.0)
+            : Border.all(color: AppColors.greenBorder),
+      ),
+      child: Material(
+        color: AppColors.greenSoft,
+        borderRadius: BorderRadius.circular(AppRadii.card),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.card),
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          onTap: widget.onOpen,
+          child: Padding(
+            padding: const EdgeInsets.all(16),
+            child: Row(
+              children: [
+                Container(
+                  width: 42,
+                  height: 42,
+                  decoration: BoxDecoration(
+                    color: AppColors.panel,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: AppColors.greenBorder),
+                  ),
+                  child: Icon(
+                    Icons.menu_book_outlined,
+                    color: AppColors.greenDeep,
+                  ),
                 ),
-                child: Icon(
-                  Icons.menu_book_outlined,
+                const SizedBox(width: 13),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        '继续阅读',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.greenDeep,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      TruncatedTooltipText(
+                        item.article.title,
+                        style: TextStyle(
+                          fontSize: 15,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        '已读 ${(item.percent * 100).round()}% · ${item.savedWordCount} 个语境生词',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.inkSoft,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                Icon(
+                  Icons.arrow_forward_rounded,
                   color: AppColors.greenDeep,
                 ),
-              ),
-              const SizedBox(width: 13),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      '继续阅读',
-                      style: TextStyle(
-                        fontSize: 11,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.greenDeep,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      item.article.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      '已读 ${(item.percent * 100).round()}% · ${item.savedWordCount} 个语境生词',
-                      style: TextStyle(
-                        fontSize: 11,
-                        color: AppColors.inkSoft,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Icon(
-                Icons.arrow_forward_rounded,
-                color: AppColors.greenDeep,
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -1084,7 +1213,7 @@ class _ContinueCard extends StatelessWidget {
   }
 }
 
-class _ArticleCard extends StatelessWidget {
+class _ArticleCard extends StatefulWidget {
   const _ArticleCard({
     required this.item,
     required this.onOpen,
@@ -1102,27 +1231,45 @@ class _ArticleCard extends StatelessWidget {
   final VoidCallback onToggleSelected;
 
   @override
+  State<_ArticleCard> createState() => _ArticleCardState();
+}
+
+class _ArticleCardState extends State<_ArticleCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final item = widget.item;
     final article = item.article;
+    final selected = widget.selected;
     return Material(
       color: selected ? AppColors.greenSoft : AppColors.panel,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: selectionMode ? onToggleSelected : onOpen,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        onTap: widget.selectionMode ? widget.onToggleSelected : widget.onOpen,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: selected ? AppColors.greenDeep : AppColors.border,
+              color: _focused
+                  ? AppColors.focusRing
+                  : (selected ? AppColors.greenDeep : AppColors.border),
+              width: _focused ? 2.0 : 1.0,
             ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (selectionMode)
-                Checkbox(value: selected, onChanged: (_) => onToggleSelected()),
+              if (widget.selectionMode)
+                Checkbox(
+                  value: selected,
+                  onChanged: (_) => widget.onToggleSelected(),
+                ),
               Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -1130,10 +1277,8 @@ class _ArticleCard extends StatelessWidget {
                     Row(
                       children: [
                         Flexible(
-                          child: Text(
+                          child: TruncatedTooltipText(
                             article.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
@@ -1158,7 +1303,7 @@ class _ArticleCard extends StatelessWidget {
                     Text(
                       '${article.wordCount} 词 · 约 ${estimateReadingMinutesForWords(article.wordCount)} 分钟 · ${article.difficulty.label} · ${article.difficulty.examLabel} · ${article.sourceType.label}',
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1197,7 +1342,7 @@ class _ArticleCard extends StatelessWidget {
                       Text(
                         '${item.annotationCount} 条笔记/书签 · ${item.savedWordCount} 个语境生词',
                         style: TextStyle(
-                          fontSize: 10.5,
+                          fontSize: 12,
                           color: AppColors.inkSoft,
                         ),
                       ),
@@ -1205,7 +1350,7 @@ class _ArticleCard extends StatelessWidget {
                   ],
                 ),
               ),
-              if (!selectionMode)
+              if (!widget.selectionMode)
                 PopupMenuButton<_ArticleAction>(
                   tooltip: '文章操作',
                   color: AppColors.panel,
@@ -1214,7 +1359,7 @@ class _ArticleCard extends StatelessWidget {
                     size: 19,
                     color: AppColors.muted,
                   ),
-                  onSelected: onAction,
+                  onSelected: widget.onAction,
                   itemBuilder: (context) => [
                     const PopupMenuItem(
                       value: _ArticleAction.rename,
@@ -1247,7 +1392,7 @@ class _Tag extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(9),
@@ -1255,7 +1400,7 @@ class _Tag extends StatelessWidget {
       child: Text(
         text,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11.5,
           fontWeight: FontWeight.w600,
           color: color,
         ),
@@ -1290,7 +1435,7 @@ class _EmptyState extends StatelessWidget {
           Text(
             hasArticles ? '没有符合条件的文章' : '还没有阅读文章',
             style: TextStyle(
-              fontSize: 15,
+              fontSize: 15.5,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
             ),
@@ -1298,7 +1443,7 @@ class _EmptyState extends StatelessWidget {
           const SizedBox(height: 6),
           Text(
             hasArticles ? '试试调整搜索词或筛选条件' : '导入一篇英文文章，开始沉浸式阅读',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
           ),
           if (!hasArticles) ...[
             const SizedBox(height: 14),
@@ -1307,15 +1452,16 @@ class _EmptyState extends StatelessWidget {
               runSpacing: 8,
               alignment: WrapAlignment.center,
               children: [
-                FilledButton.icon(
+                AppButton(
+                  label: '发现精选文章',
+                  icon: Icons.explore_outlined,
+                  variant: AppButtonVariant.primary,
                   onPressed: onDiscover,
-                  icon: const Icon(Icons.explore_outlined, size: 16),
-                  label: const Text('发现精选文章'),
                 ),
-                OutlinedButton.icon(
+                AppButton(
+                  label: '导入第一篇文章',
+                  icon: Icons.add,
                   onPressed: onImport,
-                  icon: const Icon(Icons.add, size: 16),
-                  label: const Text('导入第一篇文章'),
                 ),
               ],
             ),

@@ -4,8 +4,9 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../theme.dart';
-import '../../../utils.dart';
+import '../../theme.dart';
+import '../../utils.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import '../domain/attempt_state.dart';
 import '../domain/models.dart';
@@ -29,6 +30,8 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
   int? _lastSliceIndex;
   double? _fontSizeOverride;
   bool _showingTimeoutDialog = false;
+  bool _submitting = false;
+  int _narrowPaneIndex = 0;
 
   GlobalKey _keyForQuestion(String questionKey) =>
       _questionKeys.putIfAbsent(questionKey, GlobalKey.new);
@@ -189,61 +192,108 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
       focusNode: _focusNode,
       autofocus: true,
       onKeyEvent: _handleKeyEvent,
-      child: Column(
-        children: [
-          _buildTopToolbar(context, controller, session, fontSize),
-          if (session.slices.length > 1)
-            _buildUnitStrip(controller, session),
-          Divider(height: 1, color: AppColors.cardBorder),
-          Expanded(
-            child: Row(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: [
-                Expanded(
-                  flex: 11,
-                  child: RepaintBoundary(
-                    child: PracticePassagePane(
-                      slice: slice,
-                      answers: session.answers,
-                      activeQuestionKey: session.activeQuestionKey,
-                      fontSize: fontSize,
-                      lookupEnabled: session.lookupEnabled,
-                      isSubmitted: false,
-                      onTapBlank: (qNum) => controller.focusQuestion(
-                        buildQuestionKey(slice.paper.paperId, qNum),
-                      ),
-                      onOpenSourcePdf: () async {
-                        final res = await controller.openPaperPdf(
-                          slice.summary.sourcePdfRelPath,
-                        );
-                        if (!res.opened && context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            SnackBar(
-                              content: Text(res.errorMessage ?? '打开原卷 PDF 失败'),
-                              behavior: SnackBarBehavior.floating,
-                            ),
-                          );
-                        }
-                      },
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 840;
+          final passagePane = RepaintBoundary(
+            child: PracticePassagePane(
+              slice: slice,
+              answers: session.answers,
+              activeQuestionKey: session.activeQuestionKey,
+              fontSize: fontSize,
+              lookupEnabled: session.lookupEnabled,
+              isSubmitted: false,
+              onTapBlank: (qNum) {
+                if (isNarrow && _narrowPaneIndex != 1) {
+                  setState(() => _narrowPaneIndex = 1);
+                }
+                controller.focusQuestion(
+                  buildQuestionKey(slice.paper.paperId, qNum),
+                );
+              },
+              onOpenSourcePdf: () async {
+                final res = await controller.openPaperPdf(
+                  slice.summary.sourcePdfRelPath,
+                );
+                if (!res.opened && context.mounted) {
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    SnackBar(
+                      content: Text(res.errorMessage ?? '打开原卷 PDF 失败'),
+                      behavior: SnackBarBehavior.floating,
                     ),
-                  ),
-                ),
-                VerticalDivider(width: 1, color: AppColors.cardBorder),
-                Expanded(
-                  flex: 9,
-                  child: RepaintBoundary(
-                    child: _buildRightAnswerPane(
-                      context,
-                      controller,
-                      session,
-                      slice,
-                    ),
-                  ),
-                ),
-              ],
+                  );
+                }
+              },
             ),
-          ),
-        ],
+          );
+          final answerPane = RepaintBoundary(
+            child: _buildRightAnswerPane(
+              context,
+              controller,
+              session,
+              slice,
+            ),
+          );
+
+          return Column(
+            children: [
+              _buildTopToolbar(
+                context,
+                controller,
+                session,
+                fontSize,
+                isNarrow: isNarrow,
+              ),
+              if (session.slices.length > 1)
+                _buildUnitStrip(controller, session),
+              Divider(height: 1, color: AppColors.cardBorder),
+              if (isNarrow) ...[
+                Container(
+                  color: AppColors.panel,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 8,
+                  ),
+                  child: SlidingSegmentedControl<int>(
+                    value: _narrowPaneIndex,
+                    expand: true,
+                    compact: true,
+                    onChanged: (v) => setState(() => _narrowPaneIndex = v),
+                    options: const [
+                      SegmentedOption(
+                        value: 0,
+                        label: '文章材料',
+                        icon: Icons.article_outlined,
+                      ),
+                      SegmentedOption(
+                        value: 1,
+                        label: '作答区域',
+                        icon: Icons.edit_note_rounded,
+                      ),
+                    ],
+                  ),
+                ),
+                Divider(height: 1, color: AppColors.cardBorder),
+                Expanded(
+                  child: IndexedStack(
+                    index: _narrowPaneIndex,
+                    children: [passagePane, answerPane],
+                  ),
+                ),
+              ] else
+                Expanded(
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Expanded(flex: 11, child: passagePane),
+                      VerticalDivider(width: 1, color: AppColors.cardBorder),
+                      Expanded(flex: 9, child: answerPane),
+                    ],
+                  ),
+                ),
+            ],
+          );
+        },
       ),
     );
   }
@@ -252,35 +302,45 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     BuildContext context,
     PracticeController controller,
     ActivePracticeSession session,
-    double fontSize,
-  ) {
+    double fontSize, {
+    required bool isNarrow,
+  }) {
     final summary = controller.paperSummaryById(session.attempt.paperId);
     final title = session.attempt.mode == AttemptMode.wrongRetry
         ? '错题重练'
         : '${summary?.year ?? ''} ${summary?.examType.displayName ?? ''} · ${session.attempt.mode.displayName}';
+
+    void cycleFontSize(double next) {
+      setState(() => _fontSizeOverride = next);
+      unawaited(
+        controller.updateSettings(
+          controller.settings.copyWith(readingFontSize: next),
+        ),
+      );
+    }
+
+    final nextFontSize = fontSize < 15.0
+        ? 15.5
+        : fontSize < 16.5
+        ? 17.0
+        : 14.0;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
       color: AppColors.panelTint,
       child: Row(
         children: [
-          TextButton.icon(
-            onPressed: () => controller.exitActiveView(),
-            icon: const Icon(Icons.arrow_back, size: 16),
-            label: const Text('返回'),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.inkSoft,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              textStyle: const TextStyle(fontSize: 12),
-            ),
+          AppButton(
+            label: '返回',
+            icon: Icons.arrow_back,
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            onPressed: _submitting ? null : () => controller.exitActiveView(),
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(
+            child: TruncatedTooltipText(
               title,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
@@ -288,142 +348,92 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
               ),
             ),
           ),
-          if (session.attempt.timerMode != TimerMode.none)
-            Semantics(
-              button: true,
-              label: session.timerPaused ? '计时已暂停，点击继续计时' : '计时中，点击暂停计时',
-              child: Tooltip(
-                message: session.timerPaused ? '点击继续计时' : '点击暂停计时',
-                child: Material(
-                  color: session.timerPaused
-                      ? AppColors.highlight
-                      : AppColors.panel,
-                  borderRadius: BorderRadius.circular(8),
-                  child: InkWell(
-                    onTap: controller.toggleTimerPause,
-                    borderRadius: BorderRadius.circular(8),
-                    hoverColor: AppColors.hover,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 5,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(8),
-                        border: Border.all(
-                          color: session.timerPaused
-                              ? AppColors.highlightBorder
-                              : AppColors.border,
-                        ),
-                      ),
-                      child: Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            session.timerPaused
-                                ? Icons.play_arrow_outlined
-                                : Icons.timer_outlined,
-                            size: 14,
-                            color: session.timerPaused
-                                ? AppColors.starActive
-                                : AppColors.greenDeep,
-                          ),
-                          const SizedBox(width: 5),
-                          ValueListenableBuilder<int>(
-                            valueListenable: controller.sessionElapsedSeconds,
-                            builder: (context, elapsed, _) {
-                              final limit = session.attempt.timeLimitSeconds;
-                              final displaySeconds =
-                                  session.attempt.timerMode ==
-                                          TimerMode.countdown &&
-                                      limit != null
-                                  ? (limit - elapsed).clamp(0, limit)
-                                  : elapsed;
-                              return Text(
-                                '${formatClock(Duration(seconds: displaySeconds))}${session.timerPaused ? ' · 已暂停' : ''}',
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
-                                  fontFeatures: [FontFeature.tabularFigures()],
-                                ),
-                              );
-                            },
-                          ),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
           const SizedBox(width: 8),
-          _FontSizeButton(
-            fontSize: fontSize,
-            onChanged: (next) {
-              setState(() => _fontSizeOverride = next);
-              unawaited(
-                controller.updateSettings(
-                  controller.settings.copyWith(readingFontSize: next),
-                ),
-              );
-            },
-          ),
-          const SizedBox(width: 6),
-          Tooltip(
-            message: session.attempt.mode == AttemptMode.fullPaper
-                ? '模考默认关闭查词，可点击临时切换'
-                : '切换文章点击查词',
-            child: OutlinedButton(
-              onPressed: controller.toggleSessionLookup,
-              style: OutlinedButton.styleFrom(
-                foregroundColor:
-                    session.lookupEnabled ? AppColors.greenDeep : AppColors.muted,
-                backgroundColor:
-                    session.lookupEnabled ? AppColors.greenSoft : AppColors.panel,
-                side: BorderSide(
-                  color: session.lookupEnabled
-                      ? AppColors.green
-                      : AppColors.border,
-                ),
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                textStyle: const TextStyle(fontSize: 11.5),
-              ),
-              child: Text('查词: ${session.lookupEnabled ? '开' : '关'}'),
-            ),
-          ),
-          const SizedBox(width: 6),
-          OutlinedButton.icon(
-            onPressed: () => showPracticeAnswerSheet(
-              context: context,
+          if (session.attempt.timerMode != TimerMode.none) ...[
+            _TimerPill(
               session: session,
-              onSelectQuestion: controller.focusQuestion,
+              elapsedListenable: controller.sessionElapsedSeconds,
+              onToggle: controller.toggleTimerPause,
             ),
-            icon: const Icon(Icons.grid_view, size: 14),
-            label: const Text('答题卡'),
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.ink,
-              side: BorderSide(color: AppColors.border),
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-          ),
-          const SizedBox(width: 8),
-          FilledButton(
-            onPressed: () => _confirmSubmit(context, controller, session),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+            const SizedBox(width: 6),
+          ],
+          if (isNarrow) ...[
+            PopupMenuButton<String>(
+              tooltip: '字号、查词与答题卡',
+              onSelected: (action) {
+                switch (action) {
+                  case 'font':
+                    cycleFontSize(nextFontSize);
+                  case 'lookup':
+                    controller.toggleSessionLookup();
+                  case 'sheet':
+                    showPracticeAnswerSheet(
+                      context: context,
+                      session: session,
+                      onSelectQuestion: controller.focusQuestion,
+                    );
+                }
+              },
+              itemBuilder: (context) => [
+                PopupMenuItem(
+                  value: 'font',
+                  child: Text('切换字号（当前 ${fontSize.toStringAsFixed(1)}）'),
+                ),
+                PopupMenuItem(
+                  value: 'lookup',
+                  child: Text('点击查词：${session.lookupEnabled ? '开' : '关'}'),
+                ),
+                const PopupMenuItem(value: 'sheet', child: Text('打开答题卡')),
+              ],
+              child: const AppDropdownTrigger(
+                label: '工具',
+                icon: Icons.tune_rounded,
+                compact: true,
               ),
-              textStyle: const TextStyle(fontSize: 12),
             ),
-            child: const Text('交卷'),
+          ] else ...[
+            _FontSizeButton(fontSize: fontSize, onChanged: cycleFontSize),
+            const SizedBox(width: 6),
+            AppButton(
+              label: '查词: ${session.lookupEnabled ? '开' : '关'}',
+              variant: AppButtonVariant.secondary,
+              size: AppButtonSize.compact,
+              tooltip: session.attempt.mode == AttemptMode.fullPaper
+                  ? '模考默认关闭查词，可点击临时切换'
+                  : '切换文章点击查词',
+              foregroundColor: session.lookupEnabled
+                  ? AppColors.greenDeep
+                  : AppColors.muted,
+              backgroundColor: session.lookupEnabled
+                  ? AppColors.greenSoft
+                  : AppColors.panel,
+              borderColor: session.lookupEnabled
+                  ? AppColors.green
+                  : AppColors.border,
+              onPressed: controller.toggleSessionLookup,
+            ),
+            const SizedBox(width: 6),
+            AppButton(
+              label: '答题卡',
+              icon: Icons.grid_view,
+              variant: AppButtonVariant.secondary,
+              size: AppButtonSize.compact,
+              onPressed: () => showPracticeAnswerSheet(
+                context: context,
+                session: session,
+                onSelectQuestion: controller.focusQuestion,
+              ),
+            ),
+          ],
+          const SizedBox(width: 8),
+          AppButton(
+            label: '交卷',
+            variant: AppButtonVariant.primary,
+            size: AppButtonSize.compact,
+            loading: _submitting,
+            onPressed: _submitting
+                ? null
+                : () => _confirmSubmit(context, controller, session),
           ),
         ],
       ),
@@ -435,7 +445,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     ActivePracticeSession session,
   ) {
     return Container(
-      height: 42,
+      height: 44,
       color: AppColors.panel,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: ListView.separated(
@@ -447,18 +457,12 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
           final selected = index == session.currentSliceIndex;
           final shortLabel = _shortUnitLabel(slice);
           return Center(
-            child: ChoiceChip(
-              label: Text(shortLabel),
+            child: AppChoiceChip(
+              label: shortLabel,
               selected: selected,
-              onSelected: (_) => controller.selectSlice(index),
-              selectedColor: AppColors.navActive,
-              backgroundColor: AppColors.panelTint,
-              visualDensity: VisualDensity.compact,
-              labelStyle: TextStyle(
-                fontSize: 11.5,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.ink : AppColors.inkSoft,
-              ),
+              compact: true,
+              showDot: false,
+              onTap: () => controller.selectSlice(index),
             ),
           );
         },
@@ -584,85 +588,173 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     PracticeController controller,
     ActivePracticeSession session,
   ) async {
+    if (_submitting) return;
     var totalQuestions = 0;
     var answeredCount = 0;
     for (final slice in session.slices) {
       final pid = slice.paper.paperId;
       for (final q in slice.visibleQuestions) {
         totalQuestions++;
-        final ans = session.answers[buildQuestionKey(pid, q.number)]?.answerText ?? '';
+        final ans =
+            session.answers[buildQuestionKey(pid, q.number)]?.answerText ?? '';
         if (ans.trim().isNotEmpty) answeredCount++;
       }
       for (final s in slice.visibleSubjectiveItems) {
         totalQuestions++;
-        final ans = session.answers[buildQuestionKey(pid, s.number)]?.answerText ?? '';
+        final ans =
+            session.answers[buildQuestionKey(pid, s.number)]?.answerText ?? '';
         if (ans.trim().isNotEmpty) answeredCount++;
       }
     }
     final remaining = totalQuestions - answeredCount;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.panel,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text('确认交卷？', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        content: Text(
-          remaining > 0
-              ? '还有 $remaining 道题未填写内容，交卷后客观题将立即判分并进入复盘。'
-              : '全部题目已作答，交卷后客观题将立即判分并进入复盘。',
-          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('继续作答'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.accent),
-            child: const Text('确认交卷'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '确认交卷？',
+      message: remaining > 0
+          ? '还有 $remaining 道题未填写内容，交卷后客观题将立即判分并进入复盘。'
+          : '全部题目已作答，交卷后客观题将立即判分并进入复盘。',
+      confirmLabel: '确认交卷',
+      cancelLabel: '继续作答',
+      icon: Icons.task_alt_rounded,
     );
     if (confirmed == true && mounted) {
-      await controller.submitActiveAttempt();
+      setState(() => _submitting = true);
+      try {
+        await controller.submitActiveAttempt();
+      } finally {
+        if (mounted) {
+          setState(() => _submitting = false);
+        }
+      }
     }
   }
 
   Future<void> _showTimeoutDialog(PracticeController controller) async {
-    final submitNow = await showDialog<bool>(
-      context: context,
+    final submitNow = await showAppConfirmDialog(
+      context,
+      title: '模考倒计时已结束',
+      message: '180 分钟模考时间已到。所有已填写答案都已保留，你可以选择立即交卷或继续补完。',
+      confirmLabel: '立即交卷',
+      cancelLabel: '继续补完',
+      icon: Icons.timer_off_outlined,
       barrierDismissible: false,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.panel,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(14)),
-        title: const Text('模考倒计时已结束', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w600)),
-        content: Text(
-          '180 分钟模考时间已到。所有已填写答案都已保留，你可以选择立即交卷或继续补完。',
-          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('继续补完'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(backgroundColor: AppColors.accent),
-            child: const Text('立即交卷'),
-          ),
-        ],
-      ),
     );
     _showingTimeoutDialog = false;
     if (!mounted) return;
     if (submitNow == true) {
-      await controller.submitActiveAttempt();
+      setState(() => _submitting = true);
+      try {
+        await controller.submitActiveAttempt();
+      } finally {
+        if (mounted) {
+          setState(() => _submitting = false);
+        }
+      }
     } else {
       await controller.continueAfterTimeout();
     }
+  }
+}
+
+class _TimerPill extends StatefulWidget {
+  const _TimerPill({
+    required this.session,
+    required this.elapsedListenable,
+    required this.onToggle,
+  });
+
+  final ActivePracticeSession session;
+  final ValueNotifier<int> elapsedListenable;
+  final VoidCallback onToggle;
+
+  @override
+  State<_TimerPill> createState() => _TimerPillState();
+}
+
+class _TimerPillState extends State<_TimerPill> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final paused = widget.session.timerPaused;
+    final bg = paused
+        ? AppColors.highlight
+        : (_hovered ? AppColors.hover : AppColors.panel);
+    final borderColor = _focused
+        ? AppColors.focusRing
+        : (paused
+              ? AppColors.highlightBorder
+              : (_hovered ? AppColors.borderStrong : AppColors.border));
+
+    return Semantics(
+      button: true,
+      toggled: paused,
+      label: paused ? '计时已暂停，点击继续计时' : '计时中，点击暂停计时',
+      child: Tooltip(
+        message: paused ? '点击继续计时' : '点击暂停计时',
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          child: InkWell(
+            onTap: widget.onToggle,
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            hoverColor: Colors.transparent,
+            highlightColor: AppColors.hover,
+            onHover: (h) {
+              if (_hovered != h) setState(() => _hovered = h);
+            },
+            onFocusChange: (f) {
+              if (_focused != f) setState(() => _focused = f);
+            },
+            child: Container(
+              height: AppControlSizes.buttonCompact,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(
+                  color: borderColor,
+                  width: _focused ? 2.0 : 1.0,
+                ),
+              ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(
+                    paused ? Icons.play_arrow_outlined : Icons.timer_outlined,
+                    size: 15,
+                    color: paused ? AppColors.starActive : AppColors.greenDeep,
+                  ),
+                  const SizedBox(width: 5),
+                  ValueListenableBuilder<int>(
+                    valueListenable: widget.elapsedListenable,
+                    builder: (context, elapsed, _) {
+                      final limit = widget.session.attempt.timeLimitSeconds;
+                      final displaySeconds =
+                          widget.session.attempt.timerMode ==
+                                  TimerMode.countdown &&
+                              limit != null
+                          ? (limit - elapsed).clamp(0, limit)
+                          : elapsed;
+                      return Text(
+                        '${formatClock(Duration(seconds: displaySeconds))}${paused ? ' · 已暂停' : ''}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                        ),
+                      );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -684,22 +776,12 @@ class _FontSizeButton extends StatelessWidget {
         : fontSize < 16.5
         ? 'A'
         : 'A+';
-    return Tooltip(
-      message: '切换文章字号（当前 ${fontSize.toStringAsFixed(1)}）',
-      child: OutlinedButton(
-        onPressed: () => onChanged(next),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.inkSoft,
-          side: BorderSide(color: AppColors.border),
-          minimumSize: const Size(0, 32),
-          padding: const EdgeInsets.symmetric(horizontal: 10),
-          textStyle: const TextStyle(
-            fontSize: 11.5,
-            fontWeight: FontWeight.w600,
-          ),
-        ),
-        child: Text('字号 $label'),
-      ),
+    return AppButton(
+      label: '字号 $label',
+      variant: AppButtonVariant.secondary,
+      size: AppButtonSize.compact,
+      tooltip: '切换文章字号（当前 ${fontSize.toStringAsFixed(1)}）',
+      onPressed: () => onChanged(next),
     );
   }
 }
@@ -824,17 +906,16 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                   ),
                 ),
                 const Spacer(),
-                IconButton(
-                  tooltip: isFlagged ? '取消疑问标记' : '标记疑问 (F)',
+                AppIconButton(
+                  icon: isFlagged ? Icons.flag : Icons.outlined_flag,
+                  size: 34,
+                  iconSize: 16,
+                  active: isFlagged,
+                  activeColor: AppColors.starActive,
+                  backgroundColor: isFlagged ? AppColors.highlight : null,
+                  borderColor: isFlagged ? AppColors.highlightBorder : null,
+                  tooltip: isFlagged ? '取消疑问标记' : '标记疑问 (M)',
                   onPressed: onToggleFlag,
-                  icon: Icon(
-                    isFlagged ? Icons.flag : Icons.outlined_flag,
-                    size: 16,
-                    color: isFlagged
-                        ? AppColors.starActive
-                        : AppColors.muted,
-                  ),
-                  visualDensity: VisualDensity.compact,
                 ),
               ],
             ),
@@ -866,6 +947,11 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                       usedElsewhere: unit.partBSubtype != PartBSubtype.trueFalse &&
                           usedLetters[opt.label] != null &&
                           usedLetters[opt.label] != question.number,
+                      usedElsewhereQuestion:
+                          unit.partBSubtype != PartBSubtype.trueFalse &&
+                              usedLetters[opt.label] != question.number
+                          ? usedLetters[opt.label]
+                          : null,
                       onTap: () => onSelectOption(opt.label),
                     ),
                 ],
@@ -885,7 +971,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
   }
 }
 
-class _OptionRow extends StatelessWidget {
+class _OptionRow extends StatefulWidget {
   const _OptionRow({
     required this.label,
     required this.text,
@@ -899,56 +985,105 @@ class _OptionRow extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_OptionRow> createState() => _OptionRowState();
+}
+
+class _OptionRowState extends State<_OptionRow> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(8),
-      child: Container(
-        margin: const EdgeInsets.only(bottom: 6),
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? AppColors.greenSoft : AppColors.panelTint,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(
-            color: selected ? AppColors.green : AppColors.border,
-          ),
-        ),
-        child: Row(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Container(
-              width: 22,
-              height: 22,
-              alignment: Alignment.center,
+    final bg = widget.selected
+        ? AppColors.greenSoft
+        : (_pressed
+              ? AppColors.hover
+              : (_hovered ? AppColors.hover.withValues(alpha: 0.55) : AppColors.panelTint));
+    final borderColor = _focused
+        ? AppColors.focusRing
+        : (widget.selected
+              ? AppColors.green
+              : (_hovered ? AppColors.borderStrong : AppColors.border));
+
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 6),
+      child: Semantics(
+        button: true,
+        selected: widget.selected,
+        label: '选项 ${widget.label}，${widget.text}',
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          child: InkWell(
+            onTap: widget.onTap,
+            canRequestFocus: true,
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            hoverColor: AppColors.hover.withValues(alpha: 0.4),
+            splashColor: AppColors.green.withValues(alpha: 0.14),
+            highlightColor: AppColors.hover.withValues(alpha: 0.55),
+            onHover: (h) {
+              if (_hovered != h) setState(() => _hovered = h);
+            },
+            onHighlightChanged: (p) {
+              if (_pressed != p) setState(() => _pressed = p);
+            },
+            onFocusChange: (f) {
+              if (_focused != f) setState(() => _focused = f);
+            },
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
               decoration: BoxDecoration(
-                color: selected ? AppColors.accent : AppColors.panel,
-                shape: BoxShape.circle,
+                borderRadius: BorderRadius.circular(AppRadii.sm),
                 border: Border.all(
-                  color: selected ? AppColors.accent : AppColors.border,
+                  color: borderColor,
+                  width: _focused ? 2.0 : (widget.selected ? 1.4 : 1.0),
                 ),
               ),
-              child: Text(
-                label,
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w600,
-                  color: selected ? AppColors.onAccent : AppColors.inkSoft,
-                ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Container(
+                    width: 22,
+                    height: 22,
+                    alignment: Alignment.center,
+                    decoration: BoxDecoration(
+                      color: widget.selected ? AppColors.accent : AppColors.panel,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: widget.selected
+                            ? AppColors.accent
+                            : AppColors.border,
+                      ),
+                    ),
+                    child: Text(
+                      widget.label,
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: widget.selected
+                            ? AppColors.onAccent
+                            : AppColors.inkSoft,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Text(
+                      widget.text,
+                      style: TextStyle(
+                        fontSize: 13,
+                        height: 1.45,
+                        fontWeight:
+                            widget.selected ? FontWeight.w600 : FontWeight.w400,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
-            const SizedBox(width: 10),
-            Expanded(
-              child: Text(
-                text,
-                style: TextStyle(
-                  fontSize: 13,
-                  height: 1.45,
-                  fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                  color: AppColors.ink,
-                ),
-              ),
-            ),
-          ],
+          ),
         ),
       ),
     );
@@ -961,6 +1096,7 @@ class _CompactOptionButton extends StatelessWidget {
     this.subtitle,
     required this.selected,
     required this.usedElsewhere,
+    this.usedElsewhereQuestion,
     required this.onTap,
   });
 
@@ -968,35 +1104,71 @@ class _CompactOptionButton extends StatelessWidget {
   final String? subtitle;
   final bool selected;
   final bool usedElsewhere;
+  final int? usedElsewhereQuestion;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return OutlinedButton(
-      onPressed: onTap,
-      style: OutlinedButton.styleFrom(
-        foregroundColor: selected
-            ? AppColors.onAccent
-            : usedElsewhere
-            ? AppColors.muted
-            : AppColors.ink,
-        backgroundColor: selected
-            ? AppColors.accent
-            : usedElsewhere
-            ? AppColors.panelTint
-            : AppColors.panel,
-        side: BorderSide(
-          color: selected ? AppColors.accent : AppColors.border,
+    final textLabel = subtitle == null ? label : '$label ($subtitle)';
+    Widget button = Semantics(
+      button: true,
+      selected: selected,
+      label: subtitle == null ? '选项 $label' : '选项 $label ($subtitle)',
+      child: OutlinedButton(
+        onPressed: onTap,
+        style: ButtonStyle(
+          foregroundColor: WidgetStatePropertyAll(
+            selected
+                ? AppColors.onAccent
+                : usedElsewhere
+                ? AppColors.muted
+                : AppColors.ink,
+          ),
+          backgroundColor: WidgetStateProperty.resolveWith((states) {
+            if (selected) return AppColors.accent;
+            if (states.contains(WidgetState.pressed)) return AppColors.hover;
+            if (states.contains(WidgetState.hovered)) {
+              return AppColors.hover.withValues(alpha: 0.72);
+            }
+            return usedElsewhere ? AppColors.panelTint : AppColors.panel;
+          }),
+          side: WidgetStateProperty.resolveWith((states) {
+            if (states.contains(WidgetState.focused)) {
+              return BorderSide(color: AppColors.focusRing, width: 2.0);
+            }
+            if (selected) {
+              return BorderSide(color: AppColors.accent, width: 1.4);
+            }
+            if (states.contains(WidgetState.hovered)) {
+              return BorderSide(color: AppColors.borderStrong);
+            }
+            return BorderSide(color: AppColors.border);
+          }),
+          minimumSize: const WidgetStatePropertyAll(Size(44, 34)),
+          padding: const WidgetStatePropertyAll(
+            EdgeInsets.symmetric(horizontal: 12),
+          ),
+          shape: WidgetStatePropertyAll(
+            RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
+          ),
         ),
-        minimumSize: const Size(44, 34),
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      child: Text(
-        subtitle == null ? label : '$label ($subtitle)',
-        style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        child: Text(
+          textLabel,
+          style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w600),
+        ),
       ),
     );
+
+    if (usedElsewhere) {
+      button = Tooltip(
+        message: usedElsewhereQuestion != null
+            ? '已用于第 $usedElsewhereQuestion 题，点击可改选到此题'
+            : '该选项已用于其他题，点击可改选到此题',
+        child: button,
+      );
+    }
+
+    return button;
   }
 }
 
@@ -1052,16 +1224,16 @@ class _SubjectiveEditorCard extends StatelessWidget {
                 ),
               ),
               const Spacer(),
-              IconButton(
+              AppIconButton(
+                icon: isFlagged ? Icons.flag : Icons.outlined_flag,
+                size: 34,
+                iconSize: 16,
+                active: isFlagged,
+                activeColor: AppColors.starActive,
+                backgroundColor: isFlagged ? AppColors.highlight : null,
+                borderColor: isFlagged ? AppColors.highlightBorder : null,
                 tooltip: isFlagged ? '取消疑问标记' : '标记疑问',
                 onPressed: onToggleFlag,
-                icon: Icon(
-                  isFlagged ? Icons.flag : Icons.outlined_flag,
-                  size: 16,
-                  color:
-                      isFlagged ? AppColors.starActive : AppColors.muted,
-                ),
-                visualDensity: VisualDensity.compact,
               ),
             ],
           ),
@@ -1115,7 +1287,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                         '${item.wordTargetMin != null && item.wordTargetMax != null ? '（建议 ${item.wordTargetMin}–${item.wordTargetMax} 词）' : ''}';
               return Text(
                 countText,
-                style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
               );
             },
           ),

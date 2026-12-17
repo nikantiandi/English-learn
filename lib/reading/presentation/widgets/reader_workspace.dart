@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -411,7 +413,17 @@ class ReaderWorkspace extends StatelessWidget {
               )
             : readerStack;
         final panelWidth = toolsPanelWidth.clamp(300.0, 560.0).toDouble();
-        if (constraints.maxWidth < 1080) {
+        final overlayPanelWidth = math
+            .min(panelWidth, math.max(0.0, constraints.maxWidth - 24.0))
+            .toDouble();
+        const horizontalPadding = 56.0;
+        const resizerWidth = 8.0;
+        final reservedWidth =
+            panelWidth +
+            resizerWidth +
+            horizontalPadding +
+            ReaderColumnLayout.actionsTrack;
+        if (constraints.maxWidth - reservedWidth < 600.0) {
           return Stack(
             children: [
               Positioned.fill(child: reader),
@@ -420,7 +432,7 @@ class ReaderWorkspace extends StatelessWidget {
                   top: 0,
                   bottom: 0,
                   right: 0,
-                  width: panelWidth,
+                  width: overlayPanelWidth,
                   child: DecoratedBox(
                     decoration: const BoxDecoration(
                       boxShadow: [

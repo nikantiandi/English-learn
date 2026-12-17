@@ -28,7 +28,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
               padding: const EdgeInsets.all(16),
               child: Text(
                 '暂无可对比内容。',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
               ),
             )
           : ListView.separated(
@@ -64,7 +64,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
           Text(
             '未改动 · ${_indexRange(block.organizedIndices)}',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
               color: AppColors.muted,
             ),
@@ -75,7 +75,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             maxLines: 3,
             overflow: TextOverflow.ellipsis,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12.5,
               height: 1.5,
               color: AppColors.muted,
             ),
@@ -100,7 +100,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
           Text(
             '已移除 · 原${_indexRange(block.originalIndices)}',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: AppColors.danger,
             ),
@@ -109,7 +109,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
           Text(
             text,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12.5,
               height: 1.5,
               color: AppColors.inkSoft,
               decoration: TextDecoration.lineThrough,
@@ -141,7 +141,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             child: Text(
               '已合并 / 调整（原${_indexRange(block.originalIndices)} → 整理后${_indexRange(block.organizedIndices)}）',
               style: TextStyle(
-                fontSize: 10.5,
+                fontSize: 12,
                 fontWeight: FontWeight.w600,
                 color: AppColors.greenDeep,
               ),
@@ -155,7 +155,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                 Text(
                   '原稿',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.muted,
                   ),
@@ -164,7 +164,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                 Text(
                   block.originalParagraphs.join('\n'),
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.45,
                     color: AppColors.muted,
                   ),
@@ -173,7 +173,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                 Text(
                   '整理后',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 12,
                     fontWeight: FontWeight.w600,
                     color: AppColors.greenDeep,
                   ),
@@ -182,7 +182,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                 Text(
                   block.organizedParagraphs.join('\n\n'),
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     height: 1.5,
                     color: AppColors.ink,
                   ),
@@ -210,7 +210,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
           Text(
             '新增内容 · 整理后${_indexRange(block.organizedIndices)}',
             style: TextStyle(
-              fontSize: 10.5,
+              fontSize: 12,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
             ),
@@ -219,7 +219,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
           Text(
             text,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12.5,
               height: 1.5,
               color: AppColors.ink,
             ),

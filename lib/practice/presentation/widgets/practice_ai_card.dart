@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../../state/app_state.dart';
 import '../../../theme.dart';
+import '../../../widgets/ui_primitives.dart';
 import '../../domain/models.dart';
 
 class PracticeAiCard extends StatelessWidget {
@@ -69,7 +70,7 @@ class PracticeAiCard extends StatelessWidget {
                       ? 'AI 辅助解析（${record!.modelName}）'
                       : 'AI 辅助',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     fontWeight: FontWeight.w600,
                     color: AppColors.ink,
                   ),
@@ -82,38 +83,21 @@ class PracticeAiCard extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 2),
                 )
               else if (hasRecord)
-                TextButton.icon(
+                AppButton(
+                  label: '重新生成',
+                  icon: Icons.refresh,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  foregroundColor: AppColors.greenDeep,
                   onPressed: onRefresh,
-                  icon: const Icon(Icons.refresh, size: 14),
-                  label: const Text('重新生成'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.greenDeep,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 4,
-                    ),
-                    minimumSize: const Size(0, 28),
-                    textStyle: const TextStyle(fontSize: 11.5),
-                  ),
                 )
               else
-                FilledButton.icon(
+                AppButton(
+                  label: actionLabel,
+                  icon: Icons.auto_awesome,
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.compact,
                   onPressed: onRequest,
-                  icon: const Icon(Icons.auto_awesome, size: 14),
-                  label: Text(actionLabel),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: AppColors.onAccent,
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    minimumSize: const Size(0, 30),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    textStyle: const TextStyle(fontSize: 11.5),
-                  ),
                 ),
             ],
           ),
@@ -122,7 +106,7 @@ class PracticeAiCard extends StatelessWidget {
             Text(
               '注：当前以纯文本指令批改（未附原图视觉识别），如需对照原图立意可点击上方「打开逐年解析 PDF」。',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.5,
                 color: AppColors.muted,
               ),
@@ -142,7 +126,7 @@ class PracticeAiCard extends StatelessWidget {
                   Text(
                     error!.message,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       height: 1.5,
                       color: AppColors.danger,
                     ),
@@ -150,30 +134,26 @@ class PracticeAiCard extends StatelessWidget {
                   const SizedBox(height: 8),
                   Wrap(
                     spacing: 8,
+                    runSpacing: 8,
                     children: [
-                      TextButton(
-                        onPressed: hasRecord ? onRefresh : onRequest,
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.danger,
-                          minimumSize: const Size(0, 28),
-                          padding: const EdgeInsets.symmetric(horizontal: 10),
-                        ),
-                        child: const Text('重试', style: TextStyle(fontSize: 11.5)),
+                      AppButton(
+                        label: '重试',
+                        variant: AppButtonVariant.danger,
+                        size: AppButtonSize.compact,
+                        loading: isLoading,
+                        onPressed: isLoading
+                            ? null
+                            : (hasRecord ? onRefresh : onRequest),
                       ),
                       if (error!.isConfigMissing)
-                        FilledButton(
+                        AppButton(
+                          label: '前往模型设置',
+                          variant: AppButtonVariant.primary,
+                          size: AppButtonSize.compact,
                           onPressed: () {
                             final app = _tryReadAppState(context);
                             app?.openAiModelSettings(addProvider: true);
                           },
-                          style: FilledButton.styleFrom(
-                            backgroundColor: AppColors.accent,
-                            foregroundColor: AppColors.onAccent,
-                            minimumSize: const Size(0, 28),
-                            padding: const EdgeInsets.symmetric(horizontal: 10),
-                            textStyle: const TextStyle(fontSize: 11.5),
-                          ),
-                          child: const Text('前往模型设置'),
                         ),
                     ],
                   ),
@@ -186,7 +166,7 @@ class PracticeAiCard extends StatelessWidget {
             _PracticeMarkdownText(
               markdown: activeStream,
               baseStyle: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13.5,
                 height: 1.65,
                 color: AppColors.ink,
               ),
@@ -203,31 +183,28 @@ class PracticeAiCard extends StatelessWidget {
                   color: AppColors.greenSoft,
                   borderRadius: BorderRadius.circular(8),
                 ),
-                child: Row(
+                child: Wrap(
+                  spacing: 10,
+                  runSpacing: 8,
+                  alignment: WrapAlignment.spaceBetween,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       'AI 建议得分：${record!.suggestedScore!.toStringAsFixed(1)}'
                       '${maxScore != null ? ' / ${maxScore!.toStringAsFixed(0)}' : ''}',
                       style: TextStyle(
-                        fontSize: 12,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.greenDeep,
                       ),
                     ),
-                    const Spacer(),
-                    FilledButton(
+                    AppButton(
+                      label: '采纳建议分',
+                      variant: AppButtonVariant.primary,
+                      size: AppButtonSize.compact,
+                      backgroundColor: AppColors.green,
+                      foregroundColor: AppColors.onAccent,
                       onPressed: () => onAdoptScore!(record!.suggestedScore!),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.green,
-                        foregroundColor: AppColors.onAccent,
-                        minimumSize: const Size(0, 28),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(6),
-                        ),
-                        textStyle: const TextStyle(fontSize: 11.5),
-                      ),
-                      child: const Text('采纳建议分'),
                     ),
                   ],
                 ),
@@ -237,7 +214,7 @@ class PracticeAiCard extends StatelessWidget {
             _PracticeMarkdownText(
               markdown: record!.contentMarkdown,
               baseStyle: TextStyle(
-                fontSize: 12.5,
+                fontSize: 13.5,
                 height: 1.65,
                 color: AppColors.ink,
               ),
@@ -286,7 +263,7 @@ class _PracticeMarkdownText extends StatelessWidget {
         final level = headingMatch.group(1)!.length;
         final text = headingMatch.group(2)!.trim();
         final headingStyle = baseStyle.copyWith(
-          fontSize: (baseStyle.fontSize ?? 12.5) + (level <= 2 ? 1.5 : 0.5),
+          fontSize: (baseStyle.fontSize ?? 13.5) + (level <= 2 ? 1.5 : 0.5),
           fontWeight: FontWeight.w700,
           color: AppColors.greenDeep,
         );
@@ -343,7 +320,7 @@ class _PracticeMarkdownText extends StatelessWidget {
             text: code,
             style: style.copyWith(
               fontFamily: 'Consolas',
-              fontSize: (style.fontSize ?? 12.5) * 0.92,
+              fontSize: (style.fontSize ?? 13.5) * 0.92,
               backgroundColor: AppColors.panel,
             ),
           ),

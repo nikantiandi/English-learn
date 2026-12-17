@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme.dart';
+import '../../../widgets/ui_primitives.dart';
 import '../../application/reading_tts_controller.dart';
 import '../../services/reading_tts_service.dart';
 import '../reader_colors.dart';
@@ -29,182 +31,199 @@ class ReaderTtsBar extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final sentence = controller.currentSentenceText ?? '';
-    return Material(
-      color: colors.panel,
-      elevation: 8,
-      child: SafeArea(
-        top: false,
-        child: Container(
-          constraints: const BoxConstraints(minHeight: 64),
-          padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
-          decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: colors.border)),
-          ),
-          child: Row(
-            children: [
-              Tooltip(
-                message: controller.isPlaying ? '暂停朗读' : '继续朗读',
-                child: Material(
-                  color: colors.action,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    key: const ValueKey('reading-tts-play-pause'),
-                    customBorder: const CircleBorder(),
-                    onTap: onPlayPause,
-                    child: SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Icon(
-                        controller.isPlaying
-                            ? Icons.pause_rounded
-                            : Icons.play_arrow_rounded,
-                        size: 20,
-                        color: colors.onAction,
-                      ),
-                    ),
-                  ),
+    return Theme(
+      data: readingDialogTheme(colors),
+      child: Material(
+        color: colors.panel,
+        elevation: 8,
+        child: SafeArea(
+          top: false,
+          child: Container(
+            constraints: const BoxConstraints(minHeight: 64),
+            padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+            decoration: BoxDecoration(
+              border: Border(top: BorderSide(color: colors.border)),
+            ),
+            child: Row(
+              children: [
+                _TtsPlayPauseButton(
+                  key: const ValueKey('reading-tts-play-pause'),
+                  isPlaying: controller.isPlaying,
+                  colors: colors,
+                  onTap: onPlayPause,
                 ),
-              ),
-              const SizedBox(width: 6),
-              IconButton(
-                key: const ValueKey('reading-tts-stop'),
-                tooltip: '停止朗读',
-                onPressed: onStop,
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
-                ),
-                padding: EdgeInsets.zero,
-                icon: Icon(
-                  Icons.stop_rounded,
-                  size: 19,
+                const SizedBox(width: 6),
+                AppIconButton(
+                  key: const ValueKey('reading-tts-stop'),
+                  tooltip: '停止朗读',
+                  onPressed: onStop,
+                  icon: Icons.stop_rounded,
+                  size: AppControlSizes.iconButton,
+                  iconSize: 19,
                   color: colors.secondary,
+                  focusRingColor: colors.focusRing,
                 ),
-              ),
-              IconButton(
-                key: const ValueKey('reading-tts-previous'),
-                tooltip: '上一句',
-                onPressed: onPrevious,
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
-                ),
-                padding: EdgeInsets.zero,
-                icon: Icon(
-                  Icons.skip_previous_rounded,
-                  size: 19,
+                AppIconButton(
+                  key: const ValueKey('reading-tts-previous'),
+                  tooltip: '上一句',
+                  onPressed: onPrevious,
+                  icon: Icons.skip_previous_rounded,
+                  size: AppControlSizes.iconButton,
+                  iconSize: 19,
                   color: colors.secondary,
+                  focusRingColor: colors.focusRing,
                 ),
-              ),
-              IconButton(
-                key: const ValueKey('reading-tts-next'),
-                tooltip: '下一句',
-                onPressed: onNext,
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
-                ),
-                padding: EdgeInsets.zero,
-                icon: Icon(
-                  Icons.skip_next_rounded,
-                  size: 19,
+                AppIconButton(
+                  key: const ValueKey('reading-tts-next'),
+                  tooltip: '下一句',
+                  onPressed: onNext,
+                  icon: Icons.skip_next_rounded,
+                  size: AppControlSizes.iconButton,
+                  iconSize: 19,
                   color: colors.secondary,
+                  focusRingColor: colors.focusRing,
                 ),
-              ),
-              Container(
-                width: 1,
-                height: 22,
-                margin: const EdgeInsets.symmetric(horizontal: 10),
-                color: colors.cardBorder,
-              ),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    Text(
-                      '第 ${controller.currentParagraphIndex + 1} 段 · '
-                      '第 ${controller.currentSentenceIndex + 1} 句',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: colors.muted,
-                        fontFeatures: const [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      sentence,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(fontSize: 12.5, color: colors.text),
-                    ),
-                  ],
+                Container(
+                  width: 1,
+                  height: 22,
+                  margin: const EdgeInsets.symmetric(horizontal: 10),
+                  color: colors.cardBorder,
                 ),
-              ),
-              const SizedBox(width: 10),
-              PopupMenuButton<double>(
-                key: const ValueKey('reading-tts-rate'),
-                tooltip: '朗读语速',
-                color: colors.panel,
-                onSelected: onRateChanged,
-                itemBuilder: (context) => [
-                  for (final rate in readingTtsRates)
-                    PopupMenuItem(
-                      value: rate,
-                      child: Text(
-                        '${rate}x',
-                        style: TextStyle(
-                          color: controller.rate == rate
-                              ? colors.accent
-                              : colors.text,
-                          fontWeight: controller.rate == rate
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ),
-                ],
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: colors.panelTint,
-                    borderRadius: BorderRadius.circular(7),
-                    border: Border.all(color: colors.cardBorder),
-                  ),
-                  child: Row(
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      Icon(Icons.speed, size: 15, color: colors.secondary),
-                      const SizedBox(width: 4),
                       Text(
-                        '${controller.rate}x',
+                        '第 ${controller.currentParagraphIndex + 1} 段 · '
+                        '第 ${controller.currentSentenceIndex + 1} 句',
                         style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w500,
-                          color: colors.secondary,
+                          fontSize: 12,
+                          color: colors.muted,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
+                      ),
+                      const SizedBox(height: 2),
+                      TruncatedTooltipText(
+                        sentence,
+                        style: TextStyle(fontSize: 13, color: colors.text),
                       ),
                     ],
                   ),
                 ),
-              ),
-              const SizedBox(width: 4),
-              IconButton(
-                key: const ValueKey('reading-tts-close'),
-                tooltip: '关闭朗读控制条',
-                onPressed: onClose,
-                constraints: const BoxConstraints.tightFor(
-                  width: 32,
-                  height: 32,
+                const SizedBox(width: 10),
+                Semantics(
+                  button: true,
+                  label: '朗读语速 ${controller.rate}x',
+                  child: PopupMenuButton<double>(
+                    key: const ValueKey('reading-tts-rate'),
+                    tooltip: '朗读语速',
+                    color: colors.panel,
+                    onSelected: onRateChanged,
+                    itemBuilder: (context) => [
+                      for (final rate in readingTtsRates)
+                        PopupMenuItem(
+                          value: rate,
+                          child: Text(
+                            '${rate}x',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: controller.rate == rate
+                                  ? colors.accent
+                                  : colors.text,
+                              fontWeight: controller.rate == rate
+                                  ? FontWeight.w700
+                                  : FontWeight.w400,
+                            ),
+                          ),
+                        ),
+                    ],
+                    child: AppDropdownTrigger(
+                      label: '${controller.rate}x',
+                      icon: Icons.speed,
+                      compact: true,
+                      backgroundColor: colors.panelTint,
+                      borderColor: colors.cardBorder,
+                      foregroundColor: colors.secondary,
+                      focusRingColor: colors.focusRing,
+                    ),
+                  ),
                 ),
-                padding: EdgeInsets.zero,
-                icon: Icon(Icons.close, size: 17, color: colors.secondary),
+                const SizedBox(width: 4),
+                AppIconButton(
+                  key: const ValueKey('reading-tts-close'),
+                  tooltip: '关闭朗读控制条',
+                  onPressed: onClose,
+                  icon: Icons.close,
+                  size: AppControlSizes.iconButton,
+                  iconSize: 17,
+                  color: colors.secondary,
+                  focusRingColor: colors.focusRing,
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _TtsPlayPauseButton extends StatefulWidget {
+  const _TtsPlayPauseButton({
+    super.key,
+    required this.isPlaying,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final bool isPlaying;
+  final ReaderColors colors;
+  final VoidCallback onTap;
+
+  @override
+  State<_TtsPlayPauseButton> createState() => _TtsPlayPauseButtonState();
+}
+
+class _TtsPlayPauseButtonState extends State<_TtsPlayPauseButton> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final label = widget.isPlaying ? '暂停朗读' : '继续朗读';
+    return Semantics(
+      button: true,
+      label: label,
+      child: Tooltip(
+        message: label,
+        child: TactilePress(
+          pressedScale: 0.95,
+          child: Material(
+            color: widget.colors.action,
+            shape: CircleBorder(
+              side: _focused
+                  ? BorderSide(color: widget.colors.focusRing, width: 2.0)
+                  : BorderSide.none,
+            ),
+            child: InkWell(
+              customBorder: const CircleBorder(),
+              splashFactory: NoSplash.splashFactory,
+              onFocusChange: (focused) {
+                if (_focused != focused) setState(() => _focused = focused);
+              },
+              onTap: widget.onTap,
+              child: SizedBox(
+                width: AppControlSizes.iconButtonLarge,
+                height: AppControlSizes.iconButtonLarge,
+                child: Icon(
+                  widget.isPlaying
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                  size: 21,
+                  color: widget.colors.onAction,
+                ),
               ),
-            ],
+            ),
           ),
         ),
       ),

@@ -8,6 +8,7 @@ import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../services/reading_markdown_exporter.dart';
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 
 enum _NotebookSort { recent, occurrence }
 
@@ -52,36 +53,61 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     final saved = await showDialog<bool>(
       context: context,
       barrierColor: AppColors.dialogBarrier,
-      builder: (dialogContext) => AlertDialog(
+      builder: (dialogContext) => Dialog(
         backgroundColor: AppColors.panel,
-        title: Text(
-          '编辑笔记 · ${word.lemma}',
-          style: TextStyle(fontSize: 15, color: AppColors.ink),
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.dialog),
+          side: BorderSide(color: AppColors.border),
         ),
-        content: SizedBox(
-          width: 420,
-          child: TextField(
-            controller: textController,
-            autofocus: true,
-            maxLines: 4,
-            minLines: 2,
-            style: TextStyle(fontSize: 13, color: AppColors.ink),
-            decoration: const InputDecoration(
-              hintText: '记录记忆技巧、搭配或易错点…',
-              border: OutlineInputBorder(),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 420),
+          child: Padding(
+            padding: const EdgeInsets.all(AppSpacing.xl),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Semantics(
+                  header: true,
+                  child: Text(
+                    '编辑笔记 · ${word.lemma}',
+                    style: AppTypography.sectionTitle,
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.md),
+                TextField(
+                  controller: textController,
+                  autofocus: true,
+                  maxLines: 4,
+                  minLines: 2,
+                  style: TextStyle(fontSize: 13.5, color: AppColors.ink),
+                  decoration: const InputDecoration(
+                    hintText: '记录记忆技巧、搭配或易错点…',
+                    border: OutlineInputBorder(),
+                  ),
+                ),
+                const SizedBox(height: AppSpacing.xl),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.end,
+                  children: [
+                    AppButton(
+                      label: '取消',
+                      variant: AppButtonVariant.secondary,
+                      onPressed: () => Navigator.of(dialogContext).pop(false),
+                    ),
+                    const SizedBox(width: AppSpacing.sm),
+                    AppButton(
+                      label: '保存',
+                      variant: AppButtonVariant.primary,
+                      onPressed: () => Navigator.of(dialogContext).pop(true),
+                    ),
+                  ],
+                ),
+              ],
             ),
           ),
         ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('保存'),
-          ),
-        ],
       ),
     );
     final note = textController.text;
@@ -154,25 +180,38 @@ class _SavedWordsViewState extends State<SavedWordsView> {
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
-            Row(
+            Wrap(
+              spacing: 12,
+              runSpacing: 10,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              alignment: WrapAlignment.spaceBetween,
               children: [
-                _SummaryMetric(
-                  value: '${controller.savedWords.length}',
-                  label: '生词',
+                Wrap(
+                  spacing: 18,
+                  runSpacing: 8,
+                  children: [
+                    _SummaryMetric(
+                      value: '${controller.savedWords.length}',
+                      label: '生词',
+                    ),
+                    _SummaryMetric(
+                      value:
+                          '${controller.savedAnnotations.where((entry) => entry.annotation.kind == ReadingAnnotationKind.phrase).length}',
+                      label: '短语与好句',
+                    ),
+                    _SummaryMetric(
+                      value:
+                          '${controller.savedAnnotations.where((entry) => entry.annotation.kind == ReadingAnnotationKind.note).length}',
+                      label: '段落笔记',
+                    ),
+                  ],
                 ),
-                _SummaryMetric(
-                  value:
-                      '${controller.savedAnnotations.where((entry) => entry.annotation.kind == ReadingAnnotationKind.phrase).length}',
-                  label: '短语与好句',
-                ),
-                _SummaryMetric(
-                  value:
-                      '${controller.savedAnnotations.where((entry) => entry.annotation.kind == ReadingAnnotationKind.note).length}',
-                  label: '段落笔记',
-                ),
-                const Spacer(),
-                FilledButton.tonalIcon(
+                AppButton(
                   key: const ValueKey('reading-export-markdown'),
+                  label: _exporting ? '正在导出…' : '导出 Markdown',
+                  icon: Icons.download_outlined,
+                  loading: _exporting,
+                  variant: AppButtonVariant.secondary,
                   onPressed:
                       _exporting ||
                           controller.savedWords.isEmpty &&
@@ -184,37 +223,15 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                           articles[effectiveArticleId],
                           _tabIndex == 0 ? _sourceFilter : null,
                         ),
-                  icon: _exporting
-                      ? const SizedBox(
-                          width: 14,
-                          height: 14,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : const Icon(Icons.download_outlined, size: 15),
-                  label: Text(_exporting ? '正在导出…' : '导出 Markdown'),
                 ),
               ],
             ),
             const SizedBox(height: 12),
-            TextField(
+            AppSearchField(
               controller: _searchController,
+              hintText: '搜索单词、释义、原句、笔记或文章',
               onChanged: (_) => setState(() {}),
-              decoration: InputDecoration(
-                hintText: '搜索单词、释义、原句、笔记或文章',
-                prefixIcon: const Icon(Icons.search, size: 18),
-                suffixIcon: _searchController.text.isNotEmpty
-                    ? IconButton(
-                        tooltip: '清除搜索',
-                        onPressed: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                        icon: const Icon(Icons.close, size: 16),
-                      )
-                    : null,
-                border: const OutlineInputBorder(),
-                isDense: true,
-              ),
+              focusRingColor: AppColors.focusRing,
             ),
             const SizedBox(height: 10),
             TabBar(
@@ -236,20 +253,18 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                 spacing: 6,
                 runSpacing: 6,
                 children: [
-                  ChoiceChip(
+                  AppChoiceChip(
                     key: const ValueKey('saved-words-source-all'),
-                    label: const Text('全部来源'),
+                    label: '全部来源',
                     selected: _sourceFilter == null,
-                    visualDensity: VisualDensity.compact,
-                    onSelected: (_) => setState(() => _sourceFilter = null),
+                    onTap: () => setState(() => _sourceFilter = null),
                   ),
                   for (final source in SavedWordSourceType.values)
-                    ChoiceChip(
+                    AppChoiceChip(
                       key: ValueKey('saved-words-source-${source.code}'),
-                      label: Text(source.label),
+                      label: source.label,
                       selected: _sourceFilter == source,
-                      visualDensity: VisualDensity.compact,
-                      onSelected: (_) => setState(() {
+                      onTap: () => setState(() {
                         _sourceFilter = source;
                         if (source != SavedWordSourceType.reading) {
                           _articleId = null;
@@ -260,71 +275,88 @@ class _SavedWordsViewState extends State<SavedWordsView> {
               ),
               const SizedBox(height: 8),
             ],
-            Row(
-              children: [
-                Expanded(
-                  child: DropdownButtonFormField<String?>(
-                    initialValue: effectiveArticleId,
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final articleDropdown = DropdownButtonFormField<String?>(
+                  initialValue: effectiveArticleId,
+                  isDense: true,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: '文章范围',
+                    border: OutlineInputBorder(),
                     isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: '文章范围',
-                      border: OutlineInputBorder(),
-                      isDense: true,
+                  ),
+                  items: [
+                    const DropdownMenuItem<String?>(
+                      value: null,
+                      child: Text('全部文章'),
                     ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('全部文章'),
-                      ),
-                      for (final entry in articles.entries)
-                        DropdownMenuItem<String?>(
-                          value: entry.key,
-                          child: SizedBox(
-                            width: 260,
-                            child: Text(
-                              entry.value,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
+                    for (final entry in articles.entries)
+                      DropdownMenuItem<String?>(
+                        value: entry.key,
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: TruncatedTooltipText(
+                                entry.value,
+                                maxLines: 1,
+                              ),
                             ),
-                          ),
+                          ],
                         ),
-                    ],
-                    onChanged:
-                        _tabIndex == 0 &&
-                            _sourceFilter != null &&
-                            _sourceFilter != SavedWordSourceType.reading
-                        ? null
-                        : (value) => setState(() => _articleId = value),
-                  ),
-                ),
-                const SizedBox(width: 10),
-                SizedBox(
-                  width: 170,
-                  child: DropdownButtonFormField<_NotebookSort>(
-                    initialValue: _tabIndex == 0 ? _sort : _NotebookSort.recent,
-                    isDense: true,
-                    decoration: const InputDecoration(
-                      labelText: '排序',
-                      border: OutlineInputBorder(),
-                      isDense: true,
-                    ),
-                    items: [
-                      const DropdownMenuItem(
-                        value: _NotebookSort.recent,
-                        child: Text('收藏时间'),
                       ),
-                      if (_tabIndex == 0)
-                        const DropdownMenuItem(
-                          value: _NotebookSort.occurrence,
-                          child: Text('累计出现频次'),
-                        ),
-                    ],
-                    onChanged: (value) {
-                      if (value != null) setState(() => _sort = value);
-                    },
+                  ],
+                  onChanged:
+                      _tabIndex == 0 &&
+                          _sourceFilter != null &&
+                          _sourceFilter != SavedWordSourceType.reading
+                      ? null
+                      : (value) => setState(() => _articleId = value),
+                );
+                final sortDropdown = DropdownButtonFormField<_NotebookSort>(
+                  initialValue: _tabIndex == 0 ? _sort : _NotebookSort.recent,
+                  isDense: true,
+                  isExpanded: true,
+                  decoration: const InputDecoration(
+                    labelText: '排序',
+                    border: OutlineInputBorder(),
+                    isDense: true,
                   ),
-                ),
-              ],
+                  items: [
+                    const DropdownMenuItem(
+                      value: _NotebookSort.recent,
+                      child: Text('收藏时间'),
+                    ),
+                    if (_tabIndex == 0)
+                      const DropdownMenuItem(
+                        value: _NotebookSort.occurrence,
+                        child: Text('累计出现频次'),
+                      ),
+                  ],
+                  onChanged: (value) {
+                    if (value != null) setState(() => _sort = value);
+                  },
+                );
+
+                if (constraints.maxWidth < 520) {
+                  return Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      articleDropdown,
+                      const SizedBox(height: 8),
+                      sortDropdown,
+                    ],
+                  );
+                }
+
+                return Row(
+                  children: [
+                    Expanded(child: articleDropdown),
+                    const SizedBox(width: 10),
+                    SizedBox(width: 170, child: sortDropdown),
+                  ],
+                );
+              },
             ),
             const SizedBox(height: 12),
             Expanded(
@@ -535,7 +567,7 @@ class _EntryList extends StatelessWidget {
             Text(
               emptyHint,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
             ),
           ],
         ),
@@ -557,31 +589,28 @@ class _SummaryMetric extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(right: 18),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Text(
-            value,
-            style: TextStyle(
-              fontSize: 18,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 18,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
           ),
-          const SizedBox(height: 2),
-          Text(
-            label,
-            style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-          ),
-        ],
-      ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(fontSize: 12, color: AppColors.muted),
+        ),
+      ],
     );
   }
 }
 
-class _SavedWordCard extends StatelessWidget {
+class _SavedWordCard extends StatefulWidget {
   const _SavedWordCard({
     required this.entry,
     required this.onOpen,
@@ -597,19 +626,33 @@ class _SavedWordCard extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
+  State<_SavedWordCard> createState() => _SavedWordCardState();
+}
+
+class _SavedWordCardState extends State<_SavedWordCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final entry = widget.entry;
     final word = entry.word;
     return Material(
       color: AppColors.panel,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: onOpen,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        onTap: widget.onOpen,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(
+              color: _focused ? AppColors.focusRing : AppColors.border,
+              width: _focused ? 2.0 : 1.0,
+            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -635,7 +678,7 @@ class _SavedWordCard extends StatelessWidget {
                           Text(
                             word.pronunciation!,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12.5,
                               color: AppColors.muted,
                               fontFamily: 'Consolas',
                             ),
@@ -649,7 +692,7 @@ class _SavedWordCard extends StatelessWidget {
                     Text(
                       word.definition,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 13,
                         height: 1.5,
                         color: AppColors.inkSoft,
                       ),
@@ -659,7 +702,7 @@ class _SavedWordCard extends StatelessWidget {
                       Text(
                         '语境义：${word.contextMeaning}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           color: AppColors.greenDeep,
                         ),
                       ),
@@ -668,7 +711,7 @@ class _SavedWordCard extends StatelessWidget {
                       const SizedBox(height: 7),
                       Container(
                         width: double.infinity,
-                        padding: const EdgeInsets.all(9),
+                        padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
                           color: AppColors.panelTint,
                           borderRadius: BorderRadius.circular(8),
@@ -679,18 +722,18 @@ class _SavedWordCard extends StatelessWidget {
                             Text(
                               word.sentence,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 13,
                                 height: 1.55,
                                 color: AppColors.inkSoft,
                               ),
                             ),
                             if (word.sentenceTranslation?.trim().isNotEmpty ==
                                 true) ...[
-                              const SizedBox(height: 3),
+                              const SizedBox(height: 4),
                               Text(
                                 word.sentenceTranslation!,
                                 style: TextStyle(
-                                  fontSize: 11,
+                                  fontSize: 12.5,
                                   height: 1.45,
                                   color: AppColors.muted,
                                 ),
@@ -701,72 +744,53 @@ class _SavedWordCard extends StatelessWidget {
                       ),
                     ],
                     if (word.note?.trim().isNotEmpty == true) ...[
-                      const SizedBox(height: 5),
+                      const SizedBox(height: 6),
                       Text(
                         '笔记：${word.note}',
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12.5,
                           color: AppColors.muted,
                         ),
                       ),
                     ],
                     const SizedBox(height: 6),
-                    Text(
+                    TruncatedTooltipText(
                       _sourceFooter(entry),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
                   ],
                 ),
               ),
+              const SizedBox(width: 6),
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  IconButton(
+                  AppIconButton(
                     tooltip: '朗读单词',
-                    onPressed: onSpeak,
-                    icon: Icon(
-                      Icons.volume_up_outlined,
-                      size: 17,
-                      color: AppColors.inkSoft,
-                    ),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
-                    ),
-                    padding: EdgeInsets.zero,
+                    onPressed: widget.onSpeak,
+                    icon: Icons.volume_up_outlined,
+                    size: AppControlSizes.iconButtonCompact,
+                    iconSize: 17,
+                    iconColor: AppColors.inkSoft,
                   ),
-                  IconButton(
+                  AppIconButton(
                     tooltip: '编辑笔记',
-                    onPressed: onEditNote,
-                    icon: Icon(
-                      Icons.edit_note_outlined,
-                      size: 18,
-                      color: AppColors.inkSoft,
-                    ),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
-                    ),
-                    padding: EdgeInsets.zero,
+                    onPressed: widget.onEditNote,
+                    icon: Icons.edit_note_outlined,
+                    size: AppControlSizes.iconButtonCompact,
+                    iconSize: 18,
+                    iconColor: AppColors.inkSoft,
                   ),
-                  IconButton(
+                  AppIconButton(
                     tooltip: '删除收藏',
-                    onPressed: onDelete,
-                    icon: Icon(
-                      Icons.delete_outline,
-                      size: 17,
-                      color: AppColors.muted,
-                    ),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 32,
-                      height: 32,
-                    ),
-                    padding: EdgeInsets.zero,
+                    onPressed: widget.onDelete,
+                    icon: Icons.delete_outline,
+                    size: AppControlSizes.iconButtonCompact,
+                    iconSize: 17,
+                    danger: true,
                   ),
                 ],
               ),
@@ -778,7 +802,7 @@ class _SavedWordCard extends StatelessWidget {
   }
 }
 
-class _SavedAnnotationCard extends StatelessWidget {
+class _SavedAnnotationCard extends StatefulWidget {
   const _SavedAnnotationCard({
     required this.entry,
     required this.onOpen,
@@ -790,7 +814,15 @@ class _SavedAnnotationCard extends StatelessWidget {
   final VoidCallback onDelete;
 
   @override
+  State<_SavedAnnotationCard> createState() => _SavedAnnotationCardState();
+}
+
+class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
+    final entry = widget.entry;
     final annotation = entry.annotation;
     final isPhrase = annotation.kind == ReadingAnnotationKind.phrase;
     final title = isPhrase
@@ -801,12 +833,18 @@ class _SavedAnnotationCard extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
-        onTap: onOpen,
+        onFocusChange: (focused) {
+          if (_focused != focused) setState(() => _focused = focused);
+        },
+        onTap: widget.onOpen,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
-            border: Border.all(color: AppColors.border),
+            border: Border.all(
+              color: _focused ? AppColors.focusRing : AppColors.border,
+              width: _focused ? 2.0 : 1.0,
+            ),
           ),
           child: Row(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -824,7 +862,7 @@ class _SavedAnnotationCard extends StatelessWidget {
                     Text(
                       title,
                       style: TextStyle(
-                        fontSize: isPhrase ? 14 : 12.5,
+                        fontSize: isPhrase ? 14 : 13,
                         height: 1.5,
                         fontWeight: isPhrase
                             ? FontWeight.w600
@@ -837,7 +875,7 @@ class _SavedAnnotationCard extends StatelessWidget {
                       Text(
                         '释义：${annotation.meaning}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           color: AppColors.greenDeep,
                         ),
                       ),
@@ -848,7 +886,7 @@ class _SavedAnnotationCard extends StatelessWidget {
                       Text(
                         '批注：${annotation.note!.trim()}',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           height: 1.5,
                           color: AppColors.inkSoft,
                         ),
@@ -862,33 +900,31 @@ class _SavedAnnotationCard extends StatelessWidget {
                         maxLines: 3,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           height: 1.5,
                           color: AppColors.inkSoft,
                         ),
                       ),
                     ],
                     const SizedBox(height: 6),
-                    Text(
+                    TruncatedTooltipText(
                       '${entry.article.article.title} · 第 ${annotation.paragraphIndex + 1} 段 · ${_formatDate(annotation.createdAt)}',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
                   ],
                 ),
               ),
-              IconButton(
+              const SizedBox(width: 6),
+              AppIconButton(
                 tooltip: '删除',
-                onPressed: onDelete,
-                icon: Icon(
-                  Icons.delete_outline,
-                  size: 17,
-                  color: AppColors.muted,
-                ),
+                onPressed: widget.onDelete,
+                icon: Icons.delete_outline,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 17,
+                danger: true,
               ),
             ],
           ),
@@ -906,7 +942,7 @@ class _MetaText extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(9),
@@ -914,7 +950,7 @@ class _MetaText extends StatelessWidget {
       child: Text(
         label,
         style: TextStyle(
-          fontSize: 10,
+          fontSize: 11.5,
           fontWeight: FontWeight.w600,
           color: AppColors.greenDeep,
         ),

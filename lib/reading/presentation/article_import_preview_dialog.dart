@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../practice/services/practice_ai_service.dart';
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/reading_controller.dart';
 import '../domain/article_difficulty.dart';
 import '../domain/article_organization.dart';
@@ -22,6 +23,7 @@ Future<ArticleImportResult> showArticleImportPreviewDialog(
 }) async {
   final result = await showDialog<ArticleImportResult>(
     context: context,
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => _ArticleImportPreviewDialog(
       preview: preview,
       reading: reading,
@@ -332,33 +334,19 @@ class _ArticleImportPreviewDialogState
   }
 
   Widget _organizationControls() {
-    final organizeButton = OutlinedButton.icon(
+    final organizeButton = AppButton(
       key: const ValueKey('reading-import-ai-organize'),
+      label: _busy
+          ? 'AI 正在整理…'
+          : (_organized != null ? '重新用 AI 整理' : '用 AI 整理该文章'),
+      icon: Icons.auto_awesome_outlined,
+      loading: _busy,
+      variant: AppButtonVariant.secondary,
+      size: AppButtonSize.regular,
+      backgroundColor: AppColors.greenSoft,
+      borderColor: AppColors.greenBorder,
+      foregroundColor: AppColors.greenDeep,
       onPressed: _busy ? null : _confirmAndOrganize,
-      icon: _busy
-          ? SizedBox(
-              width: 13,
-              height: 13,
-              child: CircularProgressIndicator(
-                strokeWidth: 1.8,
-                color: AppColors.greenDeep,
-              ),
-            )
-          : const Icon(Icons.auto_awesome_outlined, size: 15),
-      label: Text(
-        _busy
-            ? 'AI 正在整理…'
-            : (_organized != null ? '重新用 AI 整理' : '用 AI 整理该文章'),
-      ),
-      style: OutlinedButton.styleFrom(
-        foregroundColor: AppColors.greenDeep,
-        side: BorderSide(color: AppColors.greenBorder),
-        backgroundColor: AppColors.greenSoft,
-        minimumSize: const Size(0, 32),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-        textStyle: const TextStyle(fontSize: 12, fontWeight: FontWeight.w500),
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
     );
 
     if (_busy) {
@@ -380,19 +368,15 @@ class _ArticleImportPreviewDialogState
               organizeButton,
               Text(
                 progressText,
-                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
               ),
-              TextButton.icon(
+              AppButton(
                 key: const ValueKey('reading-import-ai-cancel'),
+                label: '取消整理',
+                icon: Icons.close,
+                variant: AppButtonVariant.danger,
+                size: AppButtonSize.compact,
                 onPressed: _cancelActiveOrganization,
-                icon: const Icon(Icons.close, size: 14),
-                label: const Text('取消整理'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  minimumSize: const Size(0, 30),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  textStyle: const TextStyle(fontSize: 12),
-                ),
               ),
             ],
           ),
@@ -427,20 +411,20 @@ class _ArticleImportPreviewDialogState
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               organizeButton,
-              ChoiceChip(
-                label: const Text('原始文稿'),
+              AppChoiceChip(
+                label: '原始文稿',
                 selected: _tab == _PreviewTab.original,
-                onSelected: (_) => _selectTab(_PreviewTab.original),
+                onTap: () => _selectTab(_PreviewTab.original),
               ),
-              ChoiceChip(
-                label: const Text('AI 整理稿'),
+              AppChoiceChip(
+                label: 'AI 整理稿',
                 selected: _tab == _PreviewTab.organized,
-                onSelected: (_) => _selectTab(_PreviewTab.organized),
+                onTap: () => _selectTab(_PreviewTab.organized),
               ),
-              ChoiceChip(
-                label: const Text('变更对比'),
+              AppChoiceChip(
+                label: '变更对比',
                 selected: _tab == _PreviewTab.diff,
-                onSelected: (_) => _selectTab(_PreviewTab.diff),
+                onTap: () => _selectTab(_PreviewTab.diff),
               ),
               if (validation != null)
                 _ValidationBadge(status: validation.status),
@@ -449,7 +433,7 @@ class _ArticleImportPreviewDialogState
           const SizedBox(height: 6),
           Text(
             summaryParts.join(' · '),
-            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
           ),
           if (validation != null && validation.needsReview) ...[
             const SizedBox(height: 8),
@@ -467,7 +451,7 @@ class _ArticleImportPreviewDialogState
                     children: [
                       Icon(
                         Icons.info_outline,
-                        size: 15,
+                        size: 16,
                         color: AppColors.ink,
                       ),
                       const SizedBox(width: 6),
@@ -477,7 +461,7 @@ class _ArticleImportPreviewDialogState
                               ? '请复核变更（已暂留原始文稿，可切至「变更对比」或「AI 整理稿」验收后采用）'
                               : '请复核变更（建议在「变更对比」中确认未误删正文，或随时切回「原始文稿」）',
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
@@ -491,7 +475,7 @@ class _ArticleImportPreviewDialogState
                       Text(
                         '• $reason',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12.5,
                           height: 1.45,
                           color: AppColors.inkSoft,
                         ),
@@ -506,7 +490,7 @@ class _ArticleImportPreviewDialogState
             Text(
               _notice!,
               style: TextStyle(
-                fontSize: 12,
+                fontSize: 12.5,
                 color: _noticeIsError ? AppColors.danger : AppColors.inkSoft,
               ),
             ),
@@ -536,7 +520,7 @@ class _ArticleImportPreviewDialogState
           Text(
             message,
             style: TextStyle(
-              fontSize: 12,
+              fontSize: 12.5,
               color: _noticeIsError ? AppColors.danger : AppColors.inkSoft,
             ),
           ),
@@ -564,249 +548,293 @@ class _ArticleImportPreviewDialogState
         ? preview.difficulty
         : assessArticleDifficulty(content).difficulty;
     final draft = _current;
-    return AlertDialog(
+    return Dialog(
       backgroundColor: AppColors.panel,
+      surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
         side: BorderSide(color: AppColors.border),
       ),
-      title: const Text('确认导入文章'),
-      content: SizedBox(
-        width: 720,
-        child: SingleChildScrollView(
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 740),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              TextField(
-                key: const ValueKey('reading-import-title'),
-                controller: _titleController,
-                decoration: const InputDecoration(
-                  labelText: '文章标题',
-                  border: OutlineInputBorder(),
-                ),
+              Semantics(
+                header: true,
+                child: Text('确认导入文章', style: AppTypography.sectionTitle),
               ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 6,
-                children: [
-                  _MetaPill(text: '$wordCount 词'),
-                  _MetaPill(text: difficulty.label),
-                  _MetaPill(text: difficulty.examLabel),
-                  if (preview.siteName?.trim().isNotEmpty == true)
-                    _MetaPill(text: preview.siteName!.trim()),
-                  if (preview.author?.trim().isNotEmpty == true)
-                    _MetaPill(text: preview.author!.trim()),
-                  if (preview.publishedAt != null)
-                    _MetaPill(
-                      text:
-                          '${preview.publishedAt!.year}-'
-                          '${preview.publishedAt!.month.toString().padLeft(2, '0')}-'
-                          '${preview.publishedAt!.day.toString().padLeft(2, '0')}',
-                    ),
-                ],
-              ),
-              if (preview.warnings.isNotEmpty) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.highlight,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: AppColors.highlightBorder),
-                  ),
+              const SizedBox(height: AppSpacing.md),
+              Flexible(
+                child: SingleChildScrollView(
                   child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
-                      Row(
+                      TextField(
+                        key: const ValueKey('reading-import-title'),
+                        controller: _titleController,
+                        decoration: const InputDecoration(
+                          labelText: '文章标题',
+                          border: OutlineInputBorder(),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
                         children: [
-                          Icon(
-                            Icons.warning_amber_rounded,
-                            size: 15,
-                            color: AppColors.danger,
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '导入前请检查',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: AppColors.danger,
+                          _MetaPill(text: '$wordCount 词'),
+                          _MetaPill(text: difficulty.label),
+                          _MetaPill(text: difficulty.examLabel),
+                          if (preview.siteName?.trim().isNotEmpty == true)
+                            _MetaPill(text: preview.siteName!.trim()),
+                          if (preview.author?.trim().isNotEmpty == true)
+                            _MetaPill(text: preview.author!.trim()),
+                          if (preview.publishedAt != null)
+                            _MetaPill(
+                              text:
+                                  '${preview.publishedAt!.year}-'
+                                  '${preview.publishedAt!.month.toString().padLeft(2, '0')}-'
+                                  '${preview.publishedAt!.day.toString().padLeft(2, '0')}',
                             ),
+                        ],
+                      ),
+                      if (preview.warnings.isNotEmpty) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.highlight,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: AppColors.highlightBorder),
+                          ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Row(
+                                children: [
+                                  Icon(
+                                    Icons.warning_amber_rounded,
+                                    size: 16,
+                                    color: AppColors.danger,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    '导入前请检查',
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 6),
+                              for (final warning in preview.warnings)
+                                Text(
+                                  '• $warning',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    height: 1.5,
+                                    color: AppColors.inkSoft,
+                                  ),
+                                ),
+                            ],
+                          ),
+                        ),
+                      ],
+                      if (duplicate != null) ...[
+                        const SizedBox(height: 12),
+                        Container(
+                          padding: const EdgeInsets.all(10),
+                          decoration: BoxDecoration(
+                            color: AppColors.greenSoft,
+                            borderRadius: BorderRadius.circular(9),
+                            border: Border.all(color: AppColors.greenBorder),
+                          ),
+                          child: Text(
+                            '这篇文章已经导入过：「${duplicate.title}」。可以直接打开已有文章，避免重复收藏。',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              height: 1.55,
+                              color: AppColors.greenDeep,
+                            ),
+                          ),
+                        ),
+                      ],
+                      const SizedBox(height: 10),
+                      _organizationControls(),
+                      const SizedBox(height: 8),
+                      Wrap(
+                        spacing: 8,
+                        runSpacing: 6,
+                        crossAxisAlignment: WrapCrossAlignment.center,
+                        alignment: WrapAlignment.spaceBetween,
+                        children: [
+                          Text(
+                            _tab == _PreviewTab.diff
+                                ? '段落变更对比（导入时将采用 AI 整理稿）'
+                                : '正文段落',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 4,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              if (_tab != _PreviewTab.diff && !_editing)
+                                Text(
+                                  '取消勾选可去除无关段落',
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: AppColors.muted,
+                                  ),
+                                ),
+                              if (_tab != _PreviewTab.diff)
+                                AppButton(
+                                  label: _editing ? '完成编辑' : '编辑正文',
+                                  variant: AppButtonVariant.ghost,
+                                  size: AppButtonSize.compact,
+                                  onPressed: _busy
+                                      ? null
+                                      : () => setState(_toggleEditor),
+                                ),
+                            ],
                           ),
                         ],
                       ),
                       const SizedBox(height: 6),
-                      for (final warning in preview.warnings)
-                        Text(
-                          '• $warning',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            height: 1.5,
-                            color: AppColors.inkSoft,
+                      if (_tab == _PreviewTab.diff && _diffSummary != null)
+                        ArticleOrganizationDiffView(summary: _diffSummary!)
+                      else if (_editing)
+                        TextField(
+                          key: const ValueKey('reading-import-body'),
+                          controller: _body,
+                          minLines: 4,
+                          maxLines: 10,
+                          decoration: const InputDecoration(
+                            border: OutlineInputBorder(),
+                          ),
+                          onChanged: (_) => setState(() {}),
+                        )
+                      else
+                        Container(
+                          constraints: const BoxConstraints(maxHeight: 300),
+                          decoration: BoxDecoration(
+                            color: AppColors.panelTint,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: AppColors.cardBorder),
+                          ),
+                          child: Material(
+                            type: MaterialType.transparency,
+                            child: ListView.builder(
+                              shrinkWrap: true,
+                              itemCount: draft.paragraphs.length,
+                              itemBuilder: (context, index) {
+                                final removed = draft.removed.contains(index);
+                                final paragraph = draft.paragraphs[index];
+                                return CheckboxListTile(
+                                  key: ValueKey('reading-import-paragraph-$index'),
+                                  value: !removed,
+                                  onChanged: _busy
+                                      ? null
+                                      : (value) => setState(() {
+                                          if (removed) {
+                                            draft.removed.remove(index);
+                                          } else {
+                                            draft.removed.add(index);
+                                          }
+                                        }),
+                                  controlAffinity:
+                                      ListTileControlAffinity.leading,
+                                  dense: true,
+                                  title: Text(
+                                    '第 ${index + 1} 段',
+                                    style: TextStyle(
+                                      fontSize: 12,
+                                      color: AppColors.muted,
+                                    ),
+                                  ),
+                                  subtitle: Text(
+                                    paragraph.length > 20000
+                                        ? '${paragraph.substring(0, 500)}…（编辑正文可查看全文）'
+                                        : paragraph,
+                                    style: TextStyle(
+                                      fontSize: 12.5,
+                                      height: 1.5,
+                                      color: removed
+                                          ? AppColors.muted
+                                          : AppColors.inkSoft,
+                                      decoration: removed
+                                          ? TextDecoration.lineThrough
+                                          : null,
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
                         ),
+                      if (content.trim().isEmpty) ...[
+                        const SizedBox(height: 8),
+                        Text(
+                          '至少保留一个正文段落。',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: AppColors.danger,
+                          ),
+                        ),
+                      ],
                     ],
                   ),
                 ),
-              ],
-              if (duplicate != null) ...[
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.greenSoft,
-                    borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: AppColors.greenBorder),
-                  ),
-                  child: Text(
-                    '这篇文章已经导入过：「${duplicate.title}」。可以直接打开已有文章，避免重复收藏。',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      height: 1.55,
-                      color: AppColors.greenDeep,
-                    ),
-                  ),
-                ),
-              ],
-              const SizedBox(height: 10),
-              _organizationControls(),
-              const SizedBox(height: 8),
-              Row(
+              ),
+              const SizedBox(height: AppSpacing.lg),
+              Wrap(
+                spacing: AppSpacing.sm,
+                runSpacing: AppSpacing.sm,
+                alignment: WrapAlignment.end,
                 children: [
-                  Text(
-                    _tab == _PreviewTab.diff ? '段落变更对比（导入时将采用 AI 整理稿）' : '正文段落',
-                    style: TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.inkSoft,
-                    ),
+                  AppButton(
+                    label: '取消',
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => _pop(ArticleImportAction.cancel),
                   ),
-                  const Spacer(),
-                  if (_tab != _PreviewTab.diff && !_editing)
-                    Flexible(
-                      child: Text(
-                        '取消勾选可去除无关段落',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.muted,
-                        ),
-                      ),
+                  if (duplicate != null) ...[
+                    AppButton(
+                      label: '仍然导入',
+                      variant: AppButtonVariant.secondary,
+                      onPressed: _busy || content.trim().isEmpty
+                          ? null
+                          : () => _pop(ArticleImportAction.import),
                     ),
-                  if (_tab != _PreviewTab.diff)
-                    TextButton(
-                      onPressed: _busy ? null : () => setState(_toggleEditor),
-                      child: Text(_editing ? '完成编辑' : '编辑正文'),
+                    AppButton(
+                      label: '打开已有文章',
+                      variant: AppButtonVariant.primary,
+                      onPressed: () => _pop(ArticleImportAction.openExisting),
+                    ),
+                  ] else
+                    AppButton(
+                      label: '导入并阅读',
+                      variant: AppButtonVariant.primary,
+                      onPressed: _busy || content.trim().isEmpty
+                          ? null
+                          : () => _pop(ArticleImportAction.import),
                     ),
                 ],
               ),
-              const SizedBox(height: 6),
-              if (_tab == _PreviewTab.diff && _diffSummary != null)
-                ArticleOrganizationDiffView(summary: _diffSummary!)
-              else if (_editing)
-                TextField(
-                  key: const ValueKey('reading-import-body'),
-                  controller: _body,
-                  minLines: 4,
-                  maxLines: 10,
-                  decoration: const InputDecoration(
-                    border: OutlineInputBorder(),
-                  ),
-                  onChanged: (_) => setState(() {}),
-                )
-              else
-                Container(
-                  constraints: const BoxConstraints(maxHeight: 300),
-                  decoration: BoxDecoration(
-                    color: AppColors.panelTint,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.cardBorder),
-                  ),
-                  child: Material(
-                    type: MaterialType.transparency,
-                    child: ListView.builder(
-                      shrinkWrap: true,
-                      itemCount: draft.paragraphs.length,
-                      itemBuilder: (context, index) {
-                        final removed = draft.removed.contains(index);
-                        final paragraph = draft.paragraphs[index];
-                        return CheckboxListTile(
-                          key: ValueKey('reading-import-paragraph-$index'),
-                          value: !removed,
-                          onChanged: _busy
-                              ? null
-                              : (value) => setState(() {
-                                  if (removed) {
-                                    draft.removed.remove(index);
-                                  } else {
-                                    draft.removed.add(index);
-                                  }
-                                }),
-                          controlAffinity: ListTileControlAffinity.leading,
-                          dense: true,
-                          title: Text(
-                            '第 ${index + 1} 段',
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                          subtitle: Text(
-                            paragraph.length > 20000
-                                ? '${paragraph.substring(0, 500)}…（编辑正文可查看全文）'
-                                : paragraph,
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              height: 1.5,
-                              color: removed
-                                  ? AppColors.muted
-                                  : AppColors.inkSoft,
-                              decoration: removed
-                                  ? TextDecoration.lineThrough
-                                  : null,
-                            ),
-                          ),
-                        );
-                      },
-                    ),
-                  ),
-                ),
-              if (content.trim().isEmpty) ...[
-                const SizedBox(height: 8),
-                Text(
-                  '至少保留一个正文段落。',
-                  style: TextStyle(fontSize: 11.5, color: AppColors.danger),
-                ),
-              ],
             ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => _pop(ArticleImportAction.cancel),
-          child: const Text('取消'),
-        ),
-        if (duplicate != null) ...[
-          OutlinedButton(
-            onPressed: _busy || content.trim().isEmpty
-                ? null
-                : () => _pop(ArticleImportAction.import),
-            child: const Text('仍然导入'),
-          ),
-          FilledButton(
-            onPressed: () => _pop(ArticleImportAction.openExisting),
-            child: const Text('打开已有文章'),
-          ),
-        ] else
-          FilledButton(
-            onPressed: _busy || content.trim().isEmpty
-                ? null
-                : () => _pop(ArticleImportAction.import),
-            child: const Text('导入并阅读'),
-          ),
-      ],
     );
   }
 }
@@ -820,7 +848,7 @@ class _ValidationBadge extends StatelessWidget {
   Widget build(BuildContext context) {
     final isPassed = status == OrganizationValidationStatus.passed;
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: isPassed ? AppColors.greenSoft : AppColors.highlight,
         borderRadius: BorderRadius.circular(99),
@@ -833,14 +861,14 @@ class _ValidationBadge extends StatelessWidget {
         children: [
           Icon(
             isPassed ? Icons.check_circle_outline : Icons.warning_amber_rounded,
-            size: 13,
+            size: 14,
             color: isPassed ? AppColors.greenDeep : AppColors.ink,
           ),
           const SizedBox(width: 4),
           Text(
             isPassed ? '校验通过' : '请复核',
             style: TextStyle(
-              fontSize: 11,
+              fontSize: 12,
               fontWeight: FontWeight.w500,
               color: isPassed ? AppColors.greenDeep : AppColors.ink,
             ),
@@ -859,14 +887,14 @@ class _MetaPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 10.5, color: AppColors.greenDeep),
+        style: TextStyle(fontSize: 12, color: AppColors.greenDeep),
       ),
     );
   }

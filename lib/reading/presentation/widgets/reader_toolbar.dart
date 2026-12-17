@@ -1,5 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme.dart';
+import '../../../widgets/ui_primitives.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
 
@@ -62,10 +64,8 @@ class ReaderToolbar extends StatelessWidget {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: Text(
+                    child: TruncatedTooltipText(
                       title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
@@ -88,7 +88,7 @@ class ReaderToolbar extends StatelessWidget {
                   child: Text(
                     '${(clampedPercent * 100).round()}%',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w500,
                       color: colors.muted,
                       fontFeatures: const [FontFeature.tabularFigures()],
@@ -197,22 +197,17 @@ class ReaderToolbar extends StatelessWidget {
     required IconData icon,
     required Color color,
     double size = 17,
-    double buttonSize = 32,
+    double buttonSize = AppControlSizes.iconButtonCompact,
   }) {
-    return IconButton(
+    return AppIconButton(
       key: key,
       tooltip: tooltip,
       onPressed: onPressed,
-      constraints: BoxConstraints.tightFor(
-        width: buttonSize,
-        height: buttonSize,
-      ),
-      padding: EdgeInsets.zero,
-      style: IconButton.styleFrom(
-        hoverColor: colors.hover,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-      ),
-      icon: Icon(icon, size: size, color: color),
+      icon: icon,
+      size: buttonSize,
+      iconSize: size,
+      color: color,
+      focusRingColor: colors.focusRing,
     );
   }
 
@@ -223,26 +218,19 @@ class ReaderToolbar extends StatelessWidget {
     required VoidCallback onPressed,
     required IconData icon,
   }) {
-    return Semantics(
-      toggled: toggled,
-      child: IconButton(
-        key: key,
-        tooltip: tooltip,
-        onPressed: onPressed,
-        constraints: const BoxConstraints.tightFor(width: 32, height: 32),
-        padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          backgroundColor: toggled ? colors.accentSoft : Colors.transparent,
-          hoverColor: toggled ? colors.accentSoft : colors.hover,
-          side: toggled ? BorderSide(color: colors.accentBorder) : null,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
-        icon: Icon(
-          icon,
-          size: 17,
-          color: toggled ? colors.accent : colors.secondary,
-        ),
-      ),
+    return AppIconButton(
+      key: key,
+      tooltip: tooltip,
+      onPressed: onPressed,
+      icon: icon,
+      size: AppControlSizes.iconButtonCompact,
+      iconSize: 17,
+      active: toggled,
+      color: colors.secondary,
+      activeColor: colors.accent,
+      backgroundColor: toggled ? colors.accentSoft : Colors.transparent,
+      borderColor: toggled ? colors.accentBorder : null,
+      focusRingColor: colors.focusRing,
     );
   }
 }
@@ -261,13 +249,17 @@ class ReaderFocusExitButton extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       color: colors.panel,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadii.md),
       elevation: 4,
-      child: IconButton(
+      child: AppIconButton(
         key: const ValueKey('reading-exit-focus'),
         tooltip: '退出专注模式',
         onPressed: onPressed,
-        icon: Icon(Icons.fullscreen_exit, size: 18, color: colors.secondary),
+        icon: Icons.fullscreen_exit,
+        size: AppControlSizes.iconButton,
+        iconSize: 18,
+        color: colors.secondary,
+        focusRingColor: colors.focusRing,
       ),
     );
   }

@@ -1,8 +1,9 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../theme.dart';
-import '../../../utils.dart';
+import '../../theme.dart';
+import '../../utils.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import '../domain/models.dart';
 
@@ -18,6 +19,22 @@ class PaperListTab extends StatefulWidget {
 class _PaperListTabState extends State<PaperListTab> {
   ExamType? _selectedExam;
   _PaperStatusFilter _filter = _PaperStatusFilter.all;
+  String? _busyActionKey;
+
+  Future<void> _runAction(
+    String actionKey,
+    Future<void> Function() action,
+  ) async {
+    if (_busyActionKey != null) return;
+    setState(() => _busyActionKey = actionKey);
+    try {
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionKey = null);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -47,7 +64,14 @@ class _PaperListTabState extends State<PaperListTab> {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               if (draft != null) ...[
-                _DraftResumeBanner(draft: draft),
+                _DraftResumeBanner(
+                  draft: draft,
+                  busyActionKey: _busyActionKey,
+                  onResume: () => _runAction(
+                    'draft:${draft.id}',
+                    () => controller.resumeAttempt(draft.id),
+                  ),
+                ),
                 const SizedBox(height: 16),
               ],
               Wrap(
@@ -56,26 +80,36 @@ class _PaperListTabState extends State<PaperListTab> {
                 alignment: WrapAlignment.spaceBetween,
                 crossAxisAlignment: WrapCrossAlignment.center,
                 children: [
-                  _ExamSegment(
-                    selected: exam,
+                  SlidingSegmentedControl<ExamType>(
+                    value: exam,
                     onChanged: (v) => setState(() => _selectedExam = v),
+                    focusRingColor: AppColors.focusRing,
+                    options: [
+                      for (final e in ExamType.values)
+                        SegmentedOption(
+                          value: e,
+                          label: '${e.displayName} (2010–2026)',
+                        ),
+                    ],
                   ),
                   Wrap(
                     spacing: 6,
+                    runSpacing: 6,
                     children: [
-                      _FilterPill(
-                        label: '全部 (${controller.papers.where((p) => p.examType == exam).length})',
+                      AppChoiceChip(
+                        label:
+                            '全部 (${controller.papers.where((p) => p.examType == exam).length})',
                         selected: _filter == _PaperStatusFilter.all,
                         onTap: () =>
                             setState(() => _filter = _PaperStatusFilter.all),
                       ),
-                      _FilterPill(
+                      AppChoiceChip(
                         label: '未做',
                         selected: _filter == _PaperStatusFilter.todo,
                         onTap: () =>
                             setState(() => _filter = _PaperStatusFilter.todo),
                       ),
-                      _FilterPill(
+                      AppChoiceChip(
                         label: '已交卷',
                         selected: _filter == _PaperStatusFilter.done,
                         onTap: () =>
@@ -102,6 +136,8 @@ class _PaperListTabState extends State<PaperListTab> {
                           child: _PaperCard(
                             summary: paper,
                             progress: summaries[paper.paperId],
+                            busyActionKey: _busyActionKey,
+                            onRunAction: _runAction,
                           ),
                         ),
                     ],
@@ -117,9 +153,15 @@ class _PaperListTabState extends State<PaperListTab> {
 }
 
 class _DraftResumeBanner extends StatelessWidget {
-  const _DraftResumeBanner({required this.draft});
+  const _DraftResumeBanner({
+    required this.draft,
+    required this.busyActionKey,
+    required this.onResume,
+  });
 
   final PracticeAttempt draft;
+  final String? busyActionKey;
+  final VoidCallback onResume;
 
   @override
   Widget build(BuildContext context) {
@@ -128,6 +170,8 @@ class _DraftResumeBanner extends StatelessWidget {
     final label = draft.mode == AttemptMode.wrongRetry
         ? '错题重练草稿'
         : '${summary?.year ?? ''} ${summary?.examType.displayName ?? ''} · ${draft.mode.displayName}';
+    final actionKey = 'draft:${draft.id}';
+    final isLoading = busyActionKey == actionKey;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -160,7 +204,7 @@ class _DraftResumeBanner extends StatelessWidget {
                 Text(
                   '已用时 ${formatClock(Duration(seconds: draft.elapsedSeconds))} · 上次保存于 ${formatDateLabel(draft.updatedAtUtc.toLocal())}',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     color: AppColors.inkSoft,
                   ),
                 ),
@@ -168,18 +212,12 @@ class _DraftResumeBanner extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          FilledButton(
-            onPressed: () => controller.resumeAttempt(draft.id),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              minimumSize: const Size(0, 34),
-              padding: const EdgeInsets.symmetric(horizontal: 16),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: const Text('继续作答', style: TextStyle(fontSize: 12)),
+          AppButton(
+            label: '继续作答',
+            variant: AppButtonVariant.primary,
+            size: AppButtonSize.compact,
+            loading: isLoading,
+            onPressed: busyActionKey != null ? null : onResume,
           ),
         ],
       ),
@@ -188,10 +226,18 @@ class _DraftResumeBanner extends StatelessWidget {
 }
 
 class _PaperCard extends StatelessWidget {
-  const _PaperCard({required this.summary, required this.progress});
+  const _PaperCard({
+    required this.summary,
+    required this.progress,
+    required this.busyActionKey,
+    required this.onRunAction,
+  });
 
   final ExamPaperSummary summary;
   final PaperProgressSummary? progress;
+  final String? busyActionKey;
+  final Future<void> Function(String actionKey, Future<void> Function() action)
+  onRunAction;
 
   @override
   Widget build(BuildContext context) {
@@ -199,6 +245,11 @@ class _PaperCard extends StatelessWidget {
     final hasDraft = progress?.draftAttemptId != null;
     final hasLatestReport = progress?.latestAttemptId != null;
     final wrongCount = progress?.activeWrongCount ?? 0;
+    final primaryKey = hasDraft
+        ? 'resume:${summary.paperId}'
+        : 'start:${summary.paperId}';
+    final reviewKey = 'review:${summary.paperId}';
+    final isBusy = busyActionKey != null;
 
     return Container(
       padding: const EdgeInsets.all(16),
@@ -222,6 +273,7 @@ class _PaperCard extends StatelessWidget {
                   ),
                 ),
               ),
+              const SizedBox(width: 8),
               if (progress?.bestObjectiveScore != null)
                 Container(
                   padding: const EdgeInsets.symmetric(
@@ -235,7 +287,7 @@ class _PaperCard extends StatelessWidget {
                   child: Text(
                     '最高客观 ${progress!.bestObjectiveScore!.toStringAsFixed(1)}/60',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.greenDeep,
                     ),
@@ -254,7 +306,7 @@ class _PaperCard extends StatelessWidget {
                   ),
                   child: Text(
                     '未作答',
-                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                 ),
             ],
@@ -263,13 +315,13 @@ class _PaperCard extends StatelessWidget {
           Text(
             '完形 10 · 阅读 40 · 新题型 10 · 主观 40'
             '${wrongCount > 0 ? ' · 待攻克错题 $wrongCount' : ''}',
-            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
           ),
           const SizedBox(height: 4),
           Text(
             '${summary.qualityNote}'
             '${summary.hasAnalysisPdf ? ' · 含逐年解析 PDF' : ' · 客观题答案已入库（无逐年解析 PDF）'}',
-            style: TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -277,129 +329,52 @@ class _PaperCard extends StatelessWidget {
             runSpacing: 8,
             children: [
               if (hasDraft)
-                FilledButton(
-                  onPressed: () =>
-                      controller.resumeAttempt(progress!.draftAttemptId!),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.green,
-                    foregroundColor: AppColors.onAccent,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
-                  child: const Text('继续草稿'),
+                AppButton(
+                  label: '继续草稿',
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.compact,
+                  backgroundColor: AppColors.green,
+                  foregroundColor: AppColors.onAccent,
+                  loading: busyActionKey == primaryKey,
+                  onPressed: isBusy
+                      ? null
+                      : () => onRunAction(
+                          primaryKey,
+                          () => controller.resumeAttempt(
+                            progress!.draftAttemptId!,
+                          ),
+                        ),
                 )
               else
-                FilledButton(
-                  onPressed: () => controller.startFullPaper(summary.paperId),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: AppColors.onAccent,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
-                  child: Text(hasLatestReport ? '再刷一次' : '开始模考'),
+                AppButton(
+                  label: hasLatestReport ? '再刷一次' : '开始模考',
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.compact,
+                  loading: busyActionKey == primaryKey,
+                  onPressed: isBusy
+                      ? null
+                      : () => onRunAction(
+                          primaryKey,
+                          () => controller.startFullPaper(summary.paperId),
+                        ),
                 ),
               if (hasLatestReport)
-                OutlinedButton(
-                  onPressed: () =>
-                      controller.openReview(progress!.latestAttemptId!),
-                  style: OutlinedButton.styleFrom(
-                    foregroundColor: AppColors.ink,
-                    side: BorderSide(color: AppColors.border),
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                    textStyle: const TextStyle(fontSize: 12),
-                  ),
-                  child: const Text('查看上次复盘'),
+                AppButton(
+                  label: '查看上次复盘',
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.compact,
+                  loading: busyActionKey == reviewKey,
+                  onPressed: isBusy
+                      ? null
+                      : () => onRunAction(
+                          reviewKey,
+                          () =>
+                              controller.openReview(progress!.latestAttemptId!),
+                        ),
                 ),
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _ExamSegment extends StatelessWidget {
-  const _ExamSegment({required this.selected, required this.onChanged});
-
-  final ExamType selected;
-  final ValueChanged<ExamType> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Container(
-      padding: const EdgeInsets.all(3),
-      decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
-      ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          for (final exam in ExamType.values)
-            TextButton(
-              onPressed: () => onChanged(exam),
-              style: TextButton.styleFrom(
-                foregroundColor:
-                    selected == exam ? AppColors.onAccent : AppColors.inkSoft,
-                backgroundColor:
-                    selected == exam ? AppColors.accent : Colors.transparent,
-                minimumSize: const Size(0, 30),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(7),
-                ),
-                textStyle: const TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: Text('${exam.displayName} (2010–2026)'),
-            ),
-        ],
-      ),
-    );
-  }
-}
-
-class _FilterPill extends StatelessWidget {
-  const _FilterPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return ChoiceChip(
-      label: Text(label),
-      selected: selected,
-      onSelected: (_) => onTap(),
-      selectedColor: AppColors.navActive,
-      backgroundColor: AppColors.panel,
-      side: BorderSide(
-        color: selected ? AppColors.green : AppColors.border,
-      ),
-      labelStyle: TextStyle(
-        fontSize: 11.5,
-        color: selected ? AppColors.ink : AppColors.inkSoft,
       ),
     );
   }

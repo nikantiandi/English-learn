@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import 'widgets/article_action_dialogs.dart';
 
 class RecentReadingSidebar extends StatefulWidget {
@@ -18,26 +19,9 @@ class RecentReadingSidebar extends StatefulWidget {
 class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
   final _searchController = TextEditingController();
   final _scrollController = ScrollController();
-  final _searchFocus = FocusNode();
-  bool _searchFocused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _searchFocus.addListener(_onSearchFocusChanged);
-  }
-
-  void _onSearchFocusChanged() {
-    if (_searchFocused != _searchFocus.hasFocus) {
-      setState(() => _searchFocused = _searchFocus.hasFocus);
-    }
-  }
 
   @override
   void dispose() {
-    _searchFocus
-      ..removeListener(_onSearchFocusChanged)
-      ..dispose();
     _scrollController.dispose();
     _searchController.dispose();
     super.dispose();
@@ -206,7 +190,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                   child: Text(
                     '最近阅读',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.4,
                       color: AppColors.muted,
@@ -216,9 +200,9 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
               ),
               if (controller.loading)
                 const SizedBox(
-                  width: 11,
-                  height: 11,
-                  child: CircularProgressIndicator(strokeWidth: 1.4),
+                  width: 12,
+                  height: 12,
+                  child: CircularProgressIndicator(strokeWidth: 1.5),
                 )
               else
                 Text(
@@ -226,7 +210,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                       ? '${controller.articles.length}'
                       : '${items.length}/${controller.articles.length}',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     color: AppColors.muted,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
@@ -236,87 +220,24 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
         ),
         const SizedBox(height: 8),
         if (controller.articles.isNotEmpty) ...[
-          AnimatedContainer(
-            duration: const Duration(milliseconds: 140),
-            height: 32,
-            padding: const EdgeInsets.fromLTRB(8, 0, 4, 0),
-            decoration: BoxDecoration(
-              color: _searchFocused
-                  ? AppColors.panel
-                  : AppColors.panel.withValues(alpha: 0.78),
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(
-                color: _searchFocused ? AppColors.greenDeep : AppColors.border,
-                width: _searchFocused ? 1.2 : 1,
-              ),
-            ),
-            child: Row(
-              children: [
-                Icon(
-                  Icons.search,
-                  size: 14,
-                  color: _searchFocused ? AppColors.greenDeep : AppColors.muted,
-                ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: TextField(
-                    key: const ValueKey('reading-search-field'),
-                    focusNode: _searchFocus,
-                    controller: _searchController,
-                    onChanged: (_) => setState(() {}),
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.ink,
-                    ),
-                    decoration: InputDecoration(
-                      border: InputBorder.none,
-                      enabledBorder: InputBorder.none,
-                      focusedBorder: InputBorder.none,
-                      isCollapsed: true,
-                      hintText: '搜索标题或正文',
-                      hintStyle: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ),
-                ),
-                if (_searchController.text.isNotEmpty)
-                  Semantics(
-                    button: true,
-                    label: '清除搜索',
-                    child: Tooltip(
-                      message: '清除搜索',
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(5),
-                        onTap: () {
-                          _searchController.clear();
-                          setState(() {});
-                        },
-                        child: Padding(
-                          padding: EdgeInsets.all(4),
-                          child: Icon(
-                            Icons.close,
-                            size: 13,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-              ],
-            ),
+          AppSearchField(
+            key: const ValueKey('reading-search-field'),
+            controller: _searchController,
+            hintText: '搜索标题或正文',
+            onChanged: (_) => setState(() {}),
+            backgroundColor: AppColors.panel,
+            focusRingColor: AppColors.focusRing,
           ),
           const SizedBox(height: 6),
         ],
         Expanded(
           child: controller.articles.isEmpty
               ? Padding(
-                  padding: EdgeInsets.fromLTRB(8, 8, 8, 0),
+                  padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
                   child: Text(
                     '暂无阅读文章',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       color: AppColors.muted,
                       height: 1.6,
                     ),
@@ -324,11 +245,11 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                 )
               : items.isEmpty
               ? Padding(
-                  padding: EdgeInsets.fromLTRB(8, 10, 8, 0),
+                  padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
                   child: Text(
                     '没有找到匹配的文章',
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       color: AppColors.muted,
                       height: 1.6,
                     ),
@@ -383,6 +304,8 @@ class _RecentReadingTile extends StatefulWidget {
 
 class _RecentReadingTileState extends State<_RecentReadingTile> {
   bool _hovered = false;
+  bool _tileFocused = false;
+  bool _hasFocusWithin = false;
 
   void _triggerMore(BuildContext buttonContext) {
     final box = buttonContext.findRenderObject();
@@ -397,111 +320,131 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
     final selected = widget.selected;
     final article = item.article;
     final meta = '${_formatDate(item.lastReadAt)} · ${article.sourceType.label}';
+    final showMore =
+        (_hovered || _hasFocusWithin) && widget.onMorePressed != null;
     return Semantics(
       button: true,
       selected: selected,
       label: '${article.title}，$meta',
-      child: MouseRegion(
-        onEnter: (_) => setState(() => _hovered = true),
-        onExit: (_) => setState(() => _hovered = false),
-        child: Material(
-          color: selected ? AppColors.navActive : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(8),
-            hoverColor: AppColors.hover,
-            onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
+      child: Focus(
+        skipTraversal: true,
+        onFocusChange: (focused) {
+          if (_hasFocusWithin != focused) {
+            setState(() => _hasFocusWithin = focused);
+          }
+        },
+        child: MouseRegion(
+          onEnter: (_) => setState(() => _hovered = true),
+          onExit: (_) => setState(() => _hovered = false),
+          child: DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              border: _tileFocused
+                  ? Border.all(color: AppColors.focusRing, width: 2.0)
+                  : null,
+            ),
+            child: Material(
+              color: selected ? AppColors.navActive : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                hoverColor: AppColors.hover,
+                onFocusChange: (focused) {
+                  if (_tileFocused != focused) {
+                    setState(() => _tileFocused = focused);
+                  }
+                },
+                onTap: widget.onTap,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 7, 8, 7),
+                  child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      Icon(
-                        article.sourceType == ReadingSourceType.web
-                            ? Icons.public
-                            : Icons.description_outlined,
-                        size: 14,
-                        color: selected
-                            ? AppColors.greenDeep
-                            : AppColors.inkSoft,
-                      ),
-                      const SizedBox(width: 7),
-                      Expanded(
-                        child: Text(
-                          article.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12,
-                            height: 1.4,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: selected ? AppColors.ink : AppColors.inkSoft,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 4),
-                  SizedBox(
-                    height: 18,
-                    child: Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            meta,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 10.5,
-                              color: AppColors.muted,
+                      Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 2),
+                            child: Icon(
+                              article.sourceType == ReadingSourceType.web
+                                  ? Icons.public
+                                  : Icons.description_outlined,
+                              size: 14.5,
+                              color: selected
+                                  ? AppColors.greenDeep
+                                  : AppColors.inkSoft,
                             ),
                           ),
-                        ),
-                        if (_hovered && widget.onMorePressed != null)
-                          Builder(
-                            builder: (buttonContext) => Tooltip(
-                              message: '更多操作',
-                              child: InkWell(
-                                key: ValueKey(
-                                  'recent-reading-more-${article.id}',
-                                ),
-                                borderRadius: BorderRadius.circular(5),
-                                hoverColor: AppColors.navActive,
-                                onTap: () => _triggerMore(buttonContext),
-                                child: Padding(
-                                  padding: EdgeInsets.all(2),
-                                  child: Icon(
-                                    Icons.more_horiz,
-                                    size: 14,
-                                    color: AppColors.inkSoft,
-                                  ),
-                                ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: TruncatedTooltipText(
+                              article.title,
+                              maxLines: 2,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                height: 1.4,
+                                fontWeight: selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                                color: selected
+                                    ? AppColors.ink
+                                    : AppColors.inkSoft,
                               ),
                             ),
                           ),
-                      ],
-                    ),
-                  ),
-                  if (item.isStarted) ...[
-                    const SizedBox(height: 5),
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(3),
-                      child: LinearProgressIndicator(
-                        value: item.percent,
-                        minHeight: 2.5,
-                        backgroundColor: AppColors.border,
-                        color: item.isCompleted
-                            ? AppColors.greenDeep
-                            : AppColors.green,
+                        ],
                       ),
-                    ),
-                  ],
-                ],
+                      const SizedBox(height: 4),
+                      ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 30),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Text(
+                                meta,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: AppColors.muted,
+                                ),
+                              ),
+                            ),
+                            if (showMore)
+                              Builder(
+                                builder: (buttonContext) => AppIconButton(
+                                  key: ValueKey(
+                                    'recent-reading-more-${article.id}',
+                                  ),
+                                  icon: Icons.more_horiz,
+                                  size: 30,
+                                  iconSize: 15,
+                                  tooltip: '更多操作',
+                                  semanticLabel: '更多操作',
+                                  iconColor: AppColors.inkSoft,
+                                  onPressed: () => _triggerMore(buttonContext),
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      if (item.isStarted) ...[
+                        const SizedBox(height: 5),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(3),
+                          child: LinearProgressIndicator(
+                            value: item.percent,
+                            minHeight: 2.5,
+                            backgroundColor: AppColors.border,
+                            color: item.isCompleted
+                                ? AppColors.greenDeep
+                                : AppColors.green,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
               ),
             ),
           ),

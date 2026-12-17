@@ -1,5 +1,9 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 
+import '../../../theme.dart';
+import '../../../widgets/ui_primitives.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
 
@@ -27,65 +31,74 @@ class ReadingSelectionToolbar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final viewportWidth = MediaQuery.sizeOf(context).width;
+    final maxWidth = math.max(200.0, viewportWidth - 16.0);
     return Material(
       elevation: 8,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadii.md),
       color: colors.panel,
-      child: Container(
-        width: 610,
-        height: 52,
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: colors.border),
-        ),
-        child: SingleChildScrollView(
-          scrollDirection: Axis.horizontal,
-          child: Row(
-            children: [
-              _ToolbarAction(
-                key: const ValueKey('reading-selection-explain'),
-                icon: Icons.auto_awesome_outlined,
-                label: 'AI 语境义',
-                colors: colors,
-                onTap: onExplain,
-              ),
-              _ToolbarAction(
-                key: const ValueKey('reading-selection-translate'),
-                icon: Icons.translate,
-                label: '翻译',
-                colors: colors,
-                onTap: onTranslate,
-              ),
-              _ToolbarAction(
-                key: const ValueKey('reading-selection-analyze'),
-                icon: Icons.account_tree_outlined,
-                label: '难句分析',
-                colors: colors,
-                onTap: onAnalyze,
-              ),
-              _ToolbarAction(
-                key: const ValueKey('reading-selection-speak'),
-                icon: Icons.volume_up_outlined,
-                label: '朗读',
-                colors: colors,
-                onTap: onSpeak,
-              ),
-              _ToolbarAction(
-                key: const ValueKey('reading-selection-save'),
-                icon: saved
-                    ? Icons.bookmark_remove_outlined
-                    : Icons.bookmark_add_outlined,
-                label: saved ? '取消收藏' : '收藏',
-                colors: colors,
-                onTap: onSave,
-              ),
-              IconButton(
-                tooltip: '关闭',
-                onPressed: onClose,
-                icon: Icon(Icons.close, size: 18, color: colors.muted),
-              ),
-            ],
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: maxWidth, minHeight: 46),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 5),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(color: colors.border),
+          ),
+          child: SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                _ToolbarAction(
+                  key: const ValueKey('reading-selection-explain'),
+                  icon: Icons.auto_awesome_outlined,
+                  label: 'AI 语境义',
+                  colors: colors,
+                  onTap: onExplain,
+                ),
+                _ToolbarAction(
+                  key: const ValueKey('reading-selection-translate'),
+                  icon: Icons.translate,
+                  label: '翻译',
+                  colors: colors,
+                  onTap: onTranslate,
+                ),
+                _ToolbarAction(
+                  key: const ValueKey('reading-selection-analyze'),
+                  icon: Icons.account_tree_outlined,
+                  label: '难句分析',
+                  colors: colors,
+                  onTap: onAnalyze,
+                ),
+                _ToolbarAction(
+                  key: const ValueKey('reading-selection-speak'),
+                  icon: Icons.volume_up_outlined,
+                  label: '朗读',
+                  colors: colors,
+                  onTap: onSpeak,
+                ),
+                _ToolbarAction(
+                  key: const ValueKey('reading-selection-save'),
+                  icon: saved
+                      ? Icons.bookmark_remove_outlined
+                      : Icons.bookmark_add_outlined,
+                  label: saved ? '取消收藏' : '收藏',
+                  colors: colors,
+                  onTap: onSave,
+                ),
+                const SizedBox(width: 2),
+                AppIconButton(
+                  tooltip: '关闭',
+                  onPressed: onClose,
+                  icon: Icons.close,
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 17,
+                  color: colors.muted,
+                  focusRingColor: colors.focusRing,
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -93,7 +106,7 @@ class ReadingSelectionToolbar extends StatelessWidget {
   }
 }
 
-class _ToolbarAction extends StatelessWidget {
+class _ToolbarAction extends StatefulWidget {
   const _ToolbarAction({
     super.key,
     required this.icon,
@@ -108,21 +121,54 @@ class _ToolbarAction extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_ToolbarAction> createState() => _ToolbarActionState();
+}
+
+class _ToolbarActionState extends State<_ToolbarAction> {
+  bool _hovered = false;
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    return Tooltip(
-      message: label,
-      child: InkWell(
-        borderRadius: BorderRadius.circular(7),
-        hoverColor: colors.hover,
-        onTap: onTap,
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
-          child: Row(
-            children: [
-              Icon(icon, size: 17, color: colors.secondary),
-              const SizedBox(width: 5),
-              Text(label, style: TextStyle(fontSize: 11.5, color: colors.text)),
-            ],
+    return Semantics(
+      button: true,
+      label: widget.label,
+      child: Tooltip(
+        message: widget.label,
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          hoverColor: Colors.transparent,
+          splashFactory: NoSplash.splashFactory,
+          onHover: (hovered) {
+            if (_hovered != hovered) setState(() => _hovered = hovered);
+          },
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          onTap: widget.onTap,
+          child: Container(
+            constraints: const BoxConstraints(
+              minHeight: AppControlSizes.buttonCompact,
+            ),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 6),
+            decoration: BoxDecoration(
+              color: _hovered ? widget.colors.hover : Colors.transparent,
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              border: _focused
+                  ? Border.all(color: widget.colors.focusRing, width: 2.0)
+                  : null,
+            ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(widget.icon, size: 17, color: widget.colors.secondary),
+                const SizedBox(width: 5),
+                Text(
+                  widget.label,
+                  style: TextStyle(fontSize: 12.5, color: widget.colors.text),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -151,104 +197,112 @@ class ReaderSelectionResultCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final hasText = text != null && text!.isNotEmpty;
+    final cardWidth = math.min(
+      360.0,
+      math.max(240.0, MediaQuery.sizeOf(context).width - 16.0),
+    );
     return Material(
       elevation: 8,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadii.md),
       color: colors.panel,
-      child: Container(
-        width: 360,
-        constraints: const BoxConstraints(maxHeight: 300),
-        decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
-          border: Border.all(color: colors.border),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(14, 8, 8, 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: colors.text,
-                      ),
-                    ),
-                  ),
-                  if (loading && hasText)
-                    Padding(
-                      padding: const EdgeInsets.only(right: 6),
-                      child: SizedBox(
-                        width: 13,
-                        height: 13,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.6,
-                          color: colors.accent,
-                        ),
-                      ),
-                    )
-                  else if (!loading && onRefresh != null)
-                    IconButton(
-                      key: const ValueKey('reading-selection-result-refresh'),
-                      tooltip: '重新生成',
-                      onPressed: onRefresh,
-                      constraints: const BoxConstraints.tightFor(
-                        width: 28,
-                        height: 28,
-                      ),
-                      padding: EdgeInsets.zero,
-                      visualDensity: VisualDensity.compact,
-                      icon: Icon(Icons.refresh, size: 15, color: colors.muted),
-                    ),
-                  IconButton(
-                    tooltip: '关闭',
-                    onPressed: onClose,
-                    icon: Icon(Icons.close, size: 17, color: colors.muted),
-                  ),
-                ],
-              ),
-            ),
-            Divider(height: 1, color: colors.cardBorder),
-            Flexible(
-              child: SingleChildScrollView(
-                padding: const EdgeInsets.all(14),
-                child: loading && !hasText
-                    ? Row(
-                        children: [
-                          SizedBox(
-                            width: 15,
-                            height: 15,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 1.8,
-                              color: colors.accent,
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Text(
-                            '正在生成…',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: colors.secondary,
-                            ),
-                          ),
-                        ],
-                      )
-                    : SelectableText(
-                        text ?? '',
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxWidth: cardWidth, maxHeight: 300),
+        child: Container(
+          width: cardWidth,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(AppRadii.md),
+            border: Border.all(color: colors.border),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        title,
                         style: TextStyle(
-                          fontSize: 12.5,
-                          height: 1.65,
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
                           color: colors.text,
                         ),
                       ),
+                    ),
+                    if (loading && hasText)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 6),
+                        child: SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.6,
+                            color: colors.accent,
+                          ),
+                        ),
+                      )
+                    else if (!loading && onRefresh != null)
+                      AppIconButton(
+                        key: const ValueKey('reading-selection-result-refresh'),
+                        tooltip: '重新生成',
+                        onPressed: onRefresh,
+                        icon: Icons.refresh,
+                        size: AppControlSizes.iconButtonCompact,
+                        iconSize: 16,
+                        color: colors.muted,
+                        focusRingColor: colors.focusRing,
+                      ),
+                    AppIconButton(
+                      tooltip: '关闭',
+                      onPressed: onClose,
+                      icon: Icons.close,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 17,
+                      color: colors.muted,
+                      focusRingColor: colors.focusRing,
+                    ),
+                  ],
+                ),
               ),
-            ),
-          ],
+              Divider(height: 1, color: colors.cardBorder),
+              Flexible(
+                child: SingleChildScrollView(
+                  padding: const EdgeInsets.all(14),
+                  child: loading && !hasText
+                      ? Row(
+                          children: [
+                            SizedBox(
+                              width: 15,
+                              height: 15,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.8,
+                                color: colors.accent,
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Text(
+                              '正在生成…',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: colors.secondary,
+                              ),
+                            ),
+                          ],
+                        )
+                      : SelectableText(
+                          text ?? '',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.65,
+                            color: colors.text,
+                          ),
+                        ),
+                ),
+              ),
+            ],
+          ),
         ),
       ),
     );
@@ -269,13 +323,13 @@ class ReaderSavedWordHoverCard extends StatelessWidget {
   Widget build(BuildContext context) {
     return Material(
       elevation: 8,
-      borderRadius: BorderRadius.circular(10),
+      borderRadius: BorderRadius.circular(AppRadii.md),
       color: colors.panel,
       child: Container(
         width: 280,
         padding: const EdgeInsets.all(13),
         decoration: BoxDecoration(
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           border: Border.all(color: colors.border),
         ),
         child: Column(
@@ -302,14 +356,14 @@ class ReaderSavedWordHoverCard extends StatelessWidget {
               saved.contextMeaning?.isNotEmpty == true
                   ? saved.contextMeaning!
                   : saved.definition,
-              style: TextStyle(fontSize: 12, height: 1.5, color: colors.text),
+              style: TextStyle(fontSize: 13, height: 1.5, color: colors.text),
             ),
             const SizedBox(height: 7),
             Text(
               saved.sentence,
               maxLines: 3,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 11, height: 1.45, color: colors.muted),
+              style: TextStyle(fontSize: 12, height: 1.45, color: colors.muted),
             ),
           ],
         ),

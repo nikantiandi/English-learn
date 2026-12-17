@@ -8,6 +8,7 @@ import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../services/document_import_service.dart';
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import 'article_import_preview_dialog.dart';
 
 const int maxLocalReadingFileBytes = 50 * 1024 * 1024;
@@ -183,13 +184,13 @@ class _ReadingComposerState extends State<ReadingComposer> {
         color: AppColors.panel,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _focused ? AppColors.greenDeep : AppColors.border,
-          width: _focused ? 1.5 : 1,
+          color: _focused ? AppColors.focusRing : AppColors.border,
+          width: _focused ? 2.0 : 1,
         ),
         boxShadow: [
           BoxShadow(
             color: _focused
-                ? AppColors.greenDeep.withValues(alpha: 0.1)
+                ? AppColors.focusRing.withValues(alpha: 0.12)
                 : const Color(0x0A000000),
             blurRadius: _focused ? 14 : 10,
             offset: const Offset(0, 3),
@@ -239,29 +240,26 @@ class _ReadingComposerState extends State<ReadingComposer> {
               liveRegion: true,
               child: Text(
                 _error!,
-                style: TextStyle(fontSize: 11.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
               ),
             ),
           ],
-          const SizedBox(height: 6),
-          Row(
-            children: [
-              IconButton(
+          const SizedBox(height: 8),
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final pickButton = AppIconButton(
                 tooltip: '选择本地 TXT / Markdown / EPUB / PDF',
                 onPressed: _loading ? null : _pickFile,
-                icon: Icon(Icons.add, size: 20, color: AppColors.inkSoft),
-                constraints: const BoxConstraints.tightFor(
-                  width: 34,
-                  height: 34,
-                ),
-                padding: EdgeInsets.zero,
-              ),
-              const SizedBox(width: 4),
-              Container(
-                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 5),
+                icon: Icons.add,
+                size: AppControlSizes.iconButton,
+                iconSize: 20,
+              );
+              final formatBadge = Container(
+                height: AppControlSizes.buttonCompact,
+                padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
                   color: AppColors.panelTint,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
@@ -269,67 +267,147 @@ class _ReadingComposerState extends State<ReadingComposer> {
                   children: [
                     Icon(
                       _looksLikeUrl ? Icons.link : Icons.text_fields,
-                      size: 13,
+                      size: 14,
                       color: AppColors.inkSoft,
                     ),
                     const SizedBox(width: 5),
                     Text(
                       _looksLikeUrl ? '识别为文章链接' : '链接 / 正文自动识别',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         color: AppColors.inkSoft,
                       ),
                     ),
                   ],
                 ),
-              ),
-              const Spacer(),
-              if (local == null &&
-                  !_looksLikeUrl &&
-                  _controller.text.trim().isNotEmpty)
-                Tooltip(
-                  message: '打开导入预览，可编辑标题、剔除噪音段落并用 AI 整理',
-                  child: TextButton(
-                    onPressed: _canSubmit
-                        ? () => _submit(previewPaste: true)
-                        : null,
-                    child: const Text('预览与整理'),
-                  ),
-                )
-              else ...[
-                Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
-                const SizedBox(width: 5),
-                Text(
-                  '保存到本机',
-                  style: TextStyle(fontSize: 10.5, color: AppColors.muted),
-                ),
-              ],
-              const SizedBox(width: 12),
-              FilledButton.icon(
-                key: const ValueKey('reading-composer-submit'),
-                onPressed: _canSubmit ? _submit : null,
-                icon: _loading
-                    ? SizedBox(
-                        width: 13,
-                        height: 13,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 1.8,
-                          color: AppColors.onAccent,
+              );
+              final secondaryAction = (local == null &&
+                      !_looksLikeUrl &&
+                      _controller.text.trim().isNotEmpty)
+                  ? AppButton(
+                      label: '预览与整理',
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.regular,
+                      tooltip: '打开导入预览，可编辑标题、剔除噪音段落并用 AI 整理',
+                      onPressed: _canSubmit
+                          ? () => _submit(previewPaste: true)
+                          : null,
+                    )
+                  : Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.lock_outline,
+                          size: 13,
+                          color: AppColors.muted,
                         ),
-                      )
-                    : const Icon(Icons.arrow_upward, size: 15),
-                label: Text(_loading ? '正在导入…' : '开始导入'),
-                style: FilledButton.styleFrom(
-                  backgroundColor: AppColors.accent,
-                  foregroundColor: AppColors.onAccent,
-                  minimumSize: const Size(0, 34),
-                  padding: const EdgeInsets.symmetric(horizontal: 14),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(9),
+                        const SizedBox(width: 5),
+                        Text(
+                          '保存到本机',
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    );
+              // Keep FilledButton widget type for existing tests referencing ValueKey('reading-composer-submit').
+              final submitButton = TactilePress(
+                enabled: _canSubmit,
+                pressedScale: 0.97,
+                child: FilledButton.icon(
+                  key: const ValueKey('reading-composer-submit'),
+                  onPressed: _canSubmit ? _submit : null,
+                  icon: _loading
+                      ? SizedBox(
+                          width: 14,
+                          height: 14,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.8,
+                            color: AppColors.onAccent,
+                          ),
+                        )
+                      : const Icon(Icons.arrow_upward, size: 15.5),
+                  label: Text(_loading ? '正在导入…' : '开始导入'),
+                  style: ButtonStyle(
+                    backgroundColor: WidgetStateProperty.resolveWith((states) {
+                      if (states.contains(WidgetState.disabled)) {
+                        return AppColors.accent.withValues(alpha: 0.42);
+                      }
+                      return AppColors.accent;
+                    }),
+                    foregroundColor: WidgetStateProperty.resolveWith((states) {
+                      if (states.contains(WidgetState.disabled)) {
+                        return AppColors.onAccent.withValues(alpha: 0.72);
+                      }
+                      return AppColors.onAccent;
+                    }),
+                    side: WidgetStateProperty.resolveWith((states) {
+                      if (states.contains(WidgetState.focused)) {
+                        return BorderSide(
+                          color: AppColors.focusRing,
+                          width: 2.0,
+                        );
+                      }
+                      return BorderSide.none;
+                    }),
+                    minimumSize: const WidgetStatePropertyAll(
+                      Size(0, AppControlSizes.button),
+                    ),
+                    padding: const WidgetStatePropertyAll(
+                      EdgeInsets.symmetric(horizontal: 16, vertical: 8),
+                    ),
+                    shape: const WidgetStatePropertyAll(StadiumBorder()),
+                    textStyle: const WidgetStatePropertyAll(
+                      TextStyle(
+                        fontFamily: AppTypography.fontFamily,
+                        fontSize: 13,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            ],
+              );
+
+              if (constraints.maxWidth < 480) {
+                return Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  alignment: WrapAlignment.spaceBetween,
+                  children: [
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        pickButton,
+                        const SizedBox(width: 4),
+                        formatBadge,
+                      ],
+                    ),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        secondaryAction,
+                        const SizedBox(width: 10),
+                        submitButton,
+                      ],
+                    ),
+                  ],
+                );
+              }
+
+              return Row(
+                children: [
+                  pickButton,
+                  const SizedBox(width: 4),
+                  formatBadge,
+                  const Spacer(),
+                  secondaryAction,
+                  const SizedBox(width: 12),
+                  submitButton,
+                ],
+              );
+            },
           ),
         ],
       ),
@@ -346,10 +424,10 @@ class _LocalFileChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.fromLTRB(9, 5, 5, 5),
+      padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
       decoration: BoxDecoration(
         color: AppColors.greenSoft,
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(AppRadii.sm),
         border: Border.all(color: AppColors.greenBorder),
       ),
       child: Row(
@@ -357,40 +435,28 @@ class _LocalFileChip extends StatelessWidget {
         children: [
           Icon(
             Icons.description_outlined,
-            size: 14,
+            size: 15,
             color: AppColors.greenDeep,
           ),
           const SizedBox(width: 6),
           Flexible(
-            child: Text(
+            child: TruncatedTooltipText(
               fileName,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12,
                 color: AppColors.greenDeep,
               ),
             ),
           ),
           const SizedBox(width: 4),
-          Semantics(
-            button: true,
-            label: '移除本地文档',
-            child: Tooltip(
-              message: '移除本地文档',
-              child: InkWell(
-                borderRadius: BorderRadius.circular(5),
-                onTap: onClear,
-                child: Padding(
-                  padding: EdgeInsets.all(3),
-                  child: Icon(
-                    Icons.close,
-                    size: 13,
-                    color: AppColors.greenDeep,
-                  ),
-                ),
-              ),
-            ),
+          AppIconButton(
+            icon: Icons.close,
+            size: 30,
+            iconSize: 14,
+            tooltip: '移除本地文档',
+            semanticLabel: '移除本地文档',
+            iconColor: AppColors.greenDeep,
+            onPressed: onClear,
           ),
         ],
       ),

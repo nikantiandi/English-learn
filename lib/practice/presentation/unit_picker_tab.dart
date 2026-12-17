@@ -1,9 +1,12 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../theme.dart';
+import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import '../domain/models.dart';
+
+const int _allYearsSentinel = -1;
 
 class UnitPickerTab extends StatefulWidget {
   const UnitPickerTab({super.key});
@@ -16,6 +19,24 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
   ExamType? _examFilter;
   SectionKind _sectionFilter = SectionKind.reading;
   int? _yearFilter;
+  String? _startingUnitKey;
+
+  Future<void> _startUnit(
+    PracticeController controller,
+    String paperId,
+    String unitId,
+  ) async {
+    final key = '$paperId:$unitId';
+    if (_startingUnitKey != null) return;
+    setState(() => _startingUnitKey = key);
+    try {
+      await controller.startSingleUnit(paperId, unitId);
+    } finally {
+      if (mounted) {
+        setState(() => _startingUnitKey = null);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -68,42 +89,76 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                         Text(
                           '科目：',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: AppColors.inkSoft,
                           ),
                         ),
                         for (final e in ExamType.values)
-                          ChoiceChip(
-                            label: Text(e.displayName),
+                          AppChoiceChip(
+                            label: e.displayName,
                             selected: exam == e,
-                            onSelected: (_) => setState(() => _examFilter = e),
-                            selectedColor: AppColors.navActive,
+                            onTap: () => setState(() {
+                              _examFilter = e;
+                              _yearFilter = null;
+                            }),
                           ),
-                        const SizedBox(width: 12),
+                        const SizedBox(width: 8),
                         Text(
                           '年份：',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: AppColors.inkSoft,
                           ),
                         ),
-                        DropdownButton<int?>(
-                          value: _yearFilter,
-                          underline: const SizedBox.shrink(),
-                          items: [
-                            const DropdownMenuItem<int?>(
-                              value: null,
-                              child: Text('全部年份', style: TextStyle(fontSize: 12)),
+                        PopupMenuButton<int>(
+                          initialValue: _yearFilter ?? _allYearsSentinel,
+                          tooltip: '筛选真题年份',
+                          onSelected: (v) => setState(
+                            () => _yearFilter = v == _allYearsSentinel ? null : v,
+                          ),
+                          itemBuilder: (context) => [
+                            PopupMenuItem<int>(
+                              value: _allYearsSentinel,
+                              child: Text(
+                                '全部年份',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  fontWeight: _yearFilter == null
+                                      ? FontWeight.w600
+                                      : FontWeight.w400,
+                                  color: _yearFilter == null
+                                      ? AppColors.greenDeep
+                                      : AppColors.ink,
+                                ),
+                              ),
                             ),
                             for (final y in years)
-                              DropdownMenuItem<int?>(
+                              PopupMenuItem<int>(
                                 value: y,
-                                child: Text('$y 年', style: const TextStyle(fontSize: 12)),
+                                child: Text(
+                                  '$y 年',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: _yearFilter == y
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                    color: _yearFilter == y
+                                        ? AppColors.greenDeep
+                                        : AppColors.ink,
+                                  ),
+                                ),
                               ),
                           ],
-                          onChanged: (v) => setState(() => _yearFilter = v),
+                          child: AppDropdownTrigger(
+                            label: _yearFilter == null
+                                ? '全部年份'
+                                : '$_yearFilter 年',
+                            icon: Icons.calendar_today_outlined,
+                            active: _yearFilter != null,
+                            compact: true,
+                          ),
                         ),
                       ],
                     ),
@@ -116,18 +171,17 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                         Text(
                           '题型：',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             fontWeight: FontWeight.w600,
                             color: AppColors.inkSoft,
                           ),
                         ),
                         for (final kind in SectionKind.values)
-                          ChoiceChip(
-                            label: Text(kind.displayName),
+                          AppChoiceChip(
+                            label: kind.displayName,
                             selected: _sectionFilter == kind,
-                            onSelected: (_) =>
+                            onTap: () =>
                                 setState(() => _sectionFilter = kind),
-                            selectedColor: AppColors.greenSoft,
                           ),
                       ],
                     ),
@@ -137,7 +191,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
               const SizedBox(height: 16),
               Text(
                 '共匹配 ${items.length} 个专项单元（默认正计时）',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
               ),
               const SizedBox(height: 10),
               LayoutBuilder(
@@ -182,31 +236,28 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                       Text(
                                         '${item.unit.questionCount} 题 · 满分 ${item.unit.maxScore.toStringAsFixed(0)} 分',
                                         style: TextStyle(
-                                          fontSize: 11.5,
+                                          fontSize: 12,
                                           color: AppColors.muted,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                FilledButton(
-                                  onPressed: () => controller.startSingleUnit(
-                                    item.paper.paperId,
-                                    item.unit.unitId,
-                                  ),
-                                  style: FilledButton.styleFrom(
-                                    backgroundColor: AppColors.accent,
-                                    foregroundColor: AppColors.onAccent,
-                                    minimumSize: const Size(0, 32),
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 14,
-                                    ),
-                                    shape: RoundedRectangleBorder(
-                                      borderRadius: BorderRadius.circular(8),
-                                    ),
-                                    textStyle: const TextStyle(fontSize: 12),
-                                  ),
-                                  child: const Text('开始练习'),
+                                const SizedBox(width: 10),
+                                AppButton(
+                                  label: '开始练习',
+                                  variant: AppButtonVariant.primary,
+                                  size: AppButtonSize.compact,
+                                  loading:
+                                      _startingUnitKey ==
+                                      '${item.paper.paperId}:${item.unit.unitId}',
+                                  onPressed: _startingUnitKey != null
+                                      ? null
+                                      : () => _startUnit(
+                                          controller,
+                                          item.paper.paperId,
+                                          item.unit.unitId,
+                                        ),
                                 ),
                               ],
                             ),

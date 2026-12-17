@@ -1,13 +1,36 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../../../theme.dart';
-import '../../../utils.dart';
+import '../../theme.dart';
+import '../../utils.dart';
+import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import '../domain/models.dart';
 
-class HistoryTab extends StatelessWidget {
+class HistoryTab extends StatefulWidget {
   const HistoryTab({super.key});
+
+  @override
+  State<HistoryTab> createState() => _HistoryTabState();
+}
+
+class _HistoryTabState extends State<HistoryTab> {
+  String? _busyActionKey;
+
+  Future<void> _runAction(
+    String actionKey,
+    Future<void> Function() action,
+  ) async {
+    if (_busyActionKey != null) return;
+    setState(() => _busyActionKey = actionKey);
+    try {
+      await action();
+    } finally {
+      if (mounted) {
+        setState(() => _busyActionKey = null);
+      }
+    }
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -50,7 +73,7 @@ class HistoryTab extends StatelessWidget {
                             child: Text(
                               st.sectionKind.displayName,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 12.5,
                                 color: AppColors.inkSoft,
                               ),
                             ),
@@ -68,14 +91,14 @@ class HistoryTab extends StatelessWidget {
                           ),
                           const SizedBox(width: 12),
                           SizedBox(
-                            width: 110,
+                            width: 116,
                             child: Text(
                               st.totalAnswered == 0
                                   ? '暂无作答'
                                   : '${(st.accuracy * 100).round()}% (${st.correctCount}/${st.totalAnswered})',
                               textAlign: TextAlign.right,
                               style: TextStyle(
-                                fontSize: 11.5,
+                                fontSize: 12.5,
                                 color: AppColors.inkSoft,
                               ),
                             ),
@@ -105,7 +128,11 @@ class HistoryTab extends StatelessWidget {
                 )
               else
                 for (final a in history)
-                  _HistoryItemCard(attempt: a),
+                  _HistoryItemCard(
+                    attempt: a,
+                    busyActionKey: _busyActionKey,
+                    onRunAction: _runAction,
+                  ),
             ],
           ),
         ),
@@ -115,9 +142,16 @@ class HistoryTab extends StatelessWidget {
 }
 
 class _HistoryItemCard extends StatelessWidget {
-  const _HistoryItemCard({required this.attempt});
+  const _HistoryItemCard({
+    required this.attempt,
+    required this.busyActionKey,
+    required this.onRunAction,
+  });
 
   final PracticeAttempt attempt;
+  final String? busyActionKey;
+  final Future<void> Function(String actionKey, Future<void> Function() action)
+  onRunAction;
 
   @override
   Widget build(BuildContext context) {
@@ -130,6 +164,9 @@ class _HistoryItemCard extends StatelessWidget {
         ? '错题重练（${attempt.totalObjectiveCount} 题）'
         : '${summary?.year ?? ''} ${summary?.examType.displayName ?? attempt.paperId}$unitTitle';
     final isDraft = attempt.status == AttemptStatus.inProgress;
+    final openKey = 'open:${attempt.id}';
+    final deleteKey = 'delete:${attempt.id}';
+    final isBusy = busyActionKey != null;
 
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
@@ -147,6 +184,7 @@ class _HistoryItemCard extends StatelessWidget {
               children: [
                 Wrap(
                   spacing: 8,
+                  runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
@@ -169,7 +207,7 @@ class _HistoryItemCard extends StatelessWidget {
                       child: Text(
                         isDraft ? '进行中草稿' : attempt.mode.displayName,
                         style: TextStyle(
-                          fontSize: 11,
+                          fontSize: 12,
                           color: isDraft
                               ? AppColors.starActive
                               : AppColors.greenDeep,
@@ -187,7 +225,7 @@ class _HistoryItemCard extends StatelessWidget {
                           ' · 用时 ${formatClock(Duration(seconds: attempt.elapsedSeconds))}'
                           ' · ${formatDateLabel(attempt.updatedAtUtc.toLocal())}',
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     color: AppColors.inkSoft,
                   ),
                 ),
@@ -195,68 +233,49 @@ class _HistoryItemCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          FilledButton(
-            onPressed: () {
-              if (isDraft) {
-                controller.resumeAttempt(attempt.id);
-              } else {
-                controller.openReview(attempt.id);
-              }
-            },
-            style: FilledButton.styleFrom(
-              backgroundColor: isDraft ? AppColors.green : AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-              textStyle: const TextStyle(fontSize: 12),
-            ),
-            child: Text(isDraft ? '继续作答' : '查看复盘'),
+          AppButton(
+            label: isDraft ? '继续作答' : '查看复盘',
+            variant: AppButtonVariant.primary,
+            size: AppButtonSize.compact,
+            backgroundColor: isDraft ? AppColors.green : AppColors.accent,
+            foregroundColor: AppColors.onAccent,
+            loading: busyActionKey == openKey,
+            onPressed: isBusy
+                ? null
+                : () => onRunAction(
+                    openKey,
+                    () => isDraft
+                        ? controller.resumeAttempt(attempt.id)
+                        : controller.openReview(attempt.id),
+                  ),
           ),
-          const SizedBox(width: 4),
-          IconButton(
+          const SizedBox(width: 6),
+          AppIconButton(
+            icon: Icons.delete_outline,
+            size: 34,
+            iconSize: 17,
+            danger: true,
             tooltip: '删除记录',
-            onPressed: () async {
-              final confirmed = await showDialog<bool>(
-                context: context,
-                barrierColor: AppColors.dialogBarrier,
-                builder: (dialogContext) => AlertDialog(
-                  backgroundColor: AppColors.panel,
-                  title: Text(
-                    '删除练习记录？',
-                    style: TextStyle(color: AppColors.ink, fontSize: 16),
-                  ),
-                  content: Text(
-                    '确定要删除「$title」的这次练习记录吗？删除后无法恢复。',
-                    style: TextStyle(color: AppColors.inkSoft, fontSize: 13),
-                  ),
-                  actions: [
-                    TextButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(false),
-                      child: const Text('取消'),
-                    ),
-                    FilledButton(
-                      onPressed: () => Navigator.of(dialogContext).pop(true),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.danger,
-                        foregroundColor: AppColors.onDanger,
-                      ),
-                      child: const Text('删除'),
-                    ),
-                  ],
-                ),
-              );
-              if (confirmed == true) {
-                await controller.deleteAttempt(attempt.id);
-              }
-            },
-            icon: Icon(
-              Icons.delete_outline,
-              size: 18,
-              color: AppColors.muted,
-            ),
+            loading: busyActionKey == deleteKey,
+            onPressed: isBusy
+                ? null
+                : () async {
+                    final confirmed = await showAppConfirmDialog(
+                      context,
+                      title: '删除练习记录？',
+                      message: '确定要删除「$title」的这次练习记录吗？删除后无法恢复。',
+                      confirmLabel: '删除',
+                      cancelLabel: '取消',
+                      danger: true,
+                      icon: Icons.delete_outline,
+                    );
+                    if (confirmed == true) {
+                      await onRunAction(
+                        deleteKey,
+                        () => controller.deleteAttempt(attempt.id),
+                      );
+                    }
+                  },
           ),
         ],
       ),

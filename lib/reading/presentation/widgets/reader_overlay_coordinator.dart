@@ -418,6 +418,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
             ),
             _DraggableOverlayCard(
               initial: position,
+              colors: _colors(),
               child: Material(
                 color: Colors.transparent,
                 child: StudyWordPopover(
@@ -914,11 +915,13 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   void _insertSelectionToolbar(Offset anchor, ReadingAnnotation? saved) {
     final context = _hostContext;
     if (context == null || !context.mounted) return;
+    final size = MediaQuery.sizeOf(context);
+    final estimatedWidth = math.min(460.0, math.max(200.0, size.width - 16.0));
     final position = _positionForAnchor(
       anchor,
-      MediaQuery.sizeOf(context),
-      610,
-      52,
+      size,
+      estimatedWidth,
+      48,
       preferAbove: true,
     );
     _showOverlay(
@@ -1153,6 +1156,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
             ),
             _DraggableOverlayCard(
               initial: position,
+              colors: _colors(),
               child: ReaderSelectionResultCard(
                 title: _selectionResultTitle ?? '精读结果',
                 text: _selectionResultText,
@@ -1186,9 +1190,14 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
 /// 可通过顶部手柄拖动的浮层容器，位置在重建（流式更新）时保持不变。
 class _DraggableOverlayCard extends StatefulWidget {
-  const _DraggableOverlayCard({required this.initial, required this.child});
+  const _DraggableOverlayCard({
+    required this.initial,
+    required this.colors,
+    required this.child,
+  });
 
   final Offset initial;
+  final ReaderColors colors;
   final Widget child;
 
   @override
@@ -1236,7 +1245,7 @@ class _DraggableOverlayCardState extends State<_DraggableOverlayCard> {
                             width: 44,
                             height: 5,
                             decoration: BoxDecoration(
-                              color: Colors.black26,
+                              color: widget.colors.muted.withValues(alpha: 0.48),
                               borderRadius: BorderRadius.circular(3),
                             ),
                           ),

@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../application/reading_controller.dart';
 import '../../domain/models.dart';
 import '../../../theme.dart';
+import '../../../widgets/ui_primitives.dart';
 
 void _showArticleSnack(BuildContext context, String message) {
   if (!context.mounted) return;
@@ -29,6 +30,7 @@ Future<void> showEditArticleMetadataDialog(
   final result =
       await showDialog<({String title, String? folder, List<String> tags})>(
         context: context,
+        barrierColor: AppColors.dialogBarrier,
         builder: (_) => _EditArticleMetadataDialog(article: article!),
       );
   if (result == null || !context.mounted) return;
@@ -60,6 +62,7 @@ Future<void> showEditArticleContentDialog(
   if (article == null || !context.mounted) return;
   final content = await showDialog<String>(
     context: context,
+    barrierColor: AppColors.dialogBarrier,
     builder: (_) => _EditArticleContentDialog(initialContent: article!.content),
   );
   if (content == null || !context.mounted) return;
@@ -81,23 +84,14 @@ Future<void> showDeleteArticleDialog(
   ReadingController controller,
   ArticleListItem item,
 ) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: const Text('删除这篇文章？'),
-      content: Text('「${item.article.title}」将移至回收站，阅读进度、笔记和语境生词会保留，可随时撤销。'),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          style: FilledButton.styleFrom(backgroundColor: AppColors.danger),
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('删除'),
-        ),
-      ],
-    ),
+  final confirmed = await showAppConfirmDialog(
+    context,
+    title: '删除这篇文章？',
+    message: '「${item.article.title}」将移至回收站，阅读进度、笔记和语境生词会保留，可随时撤销。',
+    confirmLabel: '删除',
+    cancelLabel: '取消',
+    danger: true,
+    icon: Icons.delete_outline,
   );
   if (confirmed != true || !context.mounted) return;
   final messenger = ScaffoldMessenger.of(context);
@@ -185,44 +179,68 @@ class _EditArticleMetadataDialogState
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('编辑文章信息'),
-      content: SizedBox(
-        width: 460,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            TextField(
-              key: const ValueKey('article-metadata-title-field'),
-              controller: _titleController,
-              autofocus: true,
-              textInputAction: TextInputAction.done,
-              onSubmitted: (_) => _submit(),
-              decoration: const InputDecoration(labelText: '标题'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _folderController,
-              decoration: const InputDecoration(labelText: '文件夹'),
-            ),
-            const SizedBox(height: 10),
-            TextField(
-              controller: _tagsController,
-              decoration: const InputDecoration(
-                labelText: '标签',
-                hintText: '使用逗号分隔，例如：考研, 环境, 精读',
+    return Dialog(
+      backgroundColor: AppColors.panel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
+        side: BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 460),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text('编辑文章信息', style: AppTypography.sectionTitle),
               ),
-            ),
-          ],
+              const SizedBox(height: AppSpacing.lg),
+              TextField(
+                key: const ValueKey('article-metadata-title-field'),
+                controller: _titleController,
+                autofocus: true,
+                textInputAction: TextInputAction.done,
+                onSubmitted: (_) => _submit(),
+                decoration: const InputDecoration(labelText: '标题'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _folderController,
+                decoration: const InputDecoration(labelText: '文件夹'),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              TextField(
+                controller: _tagsController,
+                decoration: const InputDecoration(
+                  labelText: '标签',
+                  hintText: '使用逗号分隔，例如：考研, 环境, 精读',
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  AppButton(
+                    label: '取消',
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AppButton(
+                    label: '保存',
+                    variant: AppButtonVariant.primary,
+                    onPressed: _submit,
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(onPressed: _submit, child: const Text('保存')),
-      ],
     );
   }
 }
@@ -254,31 +272,62 @@ class _EditArticleContentDialogState extends State<_EditArticleContentDialog> {
 
   @override
   Widget build(BuildContext context) {
-    return AlertDialog(
-      title: const Text('编辑文章正文'),
-      content: SizedBox(
-        width: 720,
-        child: TextField(
-          key: const ValueKey('article-content-edit-field'),
-          controller: _contentController,
-          minLines: 12,
-          maxLines: 24,
-          decoration: const InputDecoration(
-            hintText: '粘贴或修改英文正文…',
-            border: OutlineInputBorder(),
+    return Dialog(
+      backgroundColor: AppColors.panel,
+      surfaceTintColor: Colors.transparent,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
+        side: BorderSide(color: AppColors.border),
+      ),
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(maxWidth: 720),
+        child: Padding(
+          padding: const EdgeInsets.all(AppSpacing.xl),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Semantics(
+                header: true,
+                child: Text('编辑文章正文', style: AppTypography.sectionTitle),
+              ),
+              const SizedBox(height: AppSpacing.md),
+              Flexible(
+                child: SingleChildScrollView(
+                  child: TextField(
+                    key: const ValueKey('article-content-edit-field'),
+                    controller: _contentController,
+                    minLines: 12,
+                    maxLines: 22,
+                    decoration: const InputDecoration(
+                      hintText: '粘贴或修改英文正文…',
+                      border: OutlineInputBorder(),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: AppSpacing.xl),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.end,
+                children: [
+                  AppButton(
+                    label: '取消',
+                    variant: AppButtonVariant.secondary,
+                    onPressed: () => Navigator.of(context).pop(),
+                  ),
+                  const SizedBox(width: AppSpacing.sm),
+                  AppButton(
+                    label: '保存',
+                    variant: AppButtonVariant.primary,
+                    onPressed: () =>
+                        Navigator.of(context).pop(_contentController.text),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: const Text('取消'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(context).pop(_contentController.text),
-          child: const Text('保存'),
-        ),
-      ],
     );
   }
 }

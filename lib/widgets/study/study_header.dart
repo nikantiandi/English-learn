@@ -4,7 +4,6 @@ import '../../models.dart';
 import '../../theme.dart';
 import '../../utils.dart';
 import '../ui_primitives.dart';
-import 'study_widgets.dart';
 
 class StudyHeader extends StatelessWidget {
   const StudyHeader({
@@ -18,6 +17,9 @@ class StudyHeader extends StatelessWidget {
     required this.onlyStarred,
     required this.hasProgress,
     required this.switching,
+    this.restarting = false,
+    this.importingReading = false,
+    this.openingFiles = false,
     required this.onBack,
     required this.onToggleStarFilter,
     required this.onRestart,
@@ -34,6 +36,9 @@ class StudyHeader extends StatelessWidget {
   final bool onlyStarred;
   final bool hasProgress;
   final bool switching;
+  final bool restarting;
+  final bool importingReading;
+  final bool openingFiles;
   final VoidCallback onBack;
   final VoidCallback onToggleStarFilter;
   final VoidCallback onRestart;
@@ -55,120 +60,135 @@ class StudyHeader extends StatelessWidget {
             if (starredCount > 0) '★ $starredCount 难句',
           ];
 
+    final backButton = AppIconButton(
+      icon: Icons.arrow_back,
+      tooltip: '返回听力工作台 (Esc)',
+      semanticLabel: '返回听力工作台 (Esc)',
+      size: AppControlSizes.iconButtonCompact,
+      iconSize: 18,
+      color: AppColors.inkSoft,
+      onPressed: onBack,
+    );
+
+    final titleBlock = Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Semantics(
+          header: true,
+          child: TruncatedTooltipText(
+            episode.folder,
+            style: TextStyle(
+              fontSize: 15.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
+            ),
+          ),
+        ),
+        const SizedBox(height: 2),
+        TruncatedTooltipText(
+          metaParts.join(' · '),
+          style: TextStyle(
+            fontSize: 12,
+            color: AppColors.muted,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+      ],
+    );
+
+    final actions = <Widget>[
+      if (starredCount > 0 || onlyStarred)
+        AppChoiceChip(
+          key: const ValueKey('study-star-filter'),
+          icon: onlyStarred ? Icons.star_rounded : Icons.star_border_rounded,
+          label: onlyStarred ? '仅听难句 ($starredCount)' : '难句 ($starredCount)',
+          selected: onlyStarred,
+          tooltip: onlyStarred ? '切换回显示全部句子' : '只看并连播收藏的难句',
+          semanticLabel: onlyStarred
+              ? '仅听难句 ($starredCount)'
+              : '难句 ($starredCount)',
+          onTap: onToggleStarFilter,
+        ),
+      if (hasProgress)
+        AppButton(
+          key: const ValueKey('study-restart'),
+          label: '从头',
+          icon: Icons.replay,
+          variant: AppButtonVariant.ghost,
+          size: AppButtonSize.compact,
+          loading: restarting,
+          tooltip: '从头重新精听（保留难句收藏）',
+          semanticLabel: '从头重新精听',
+          onPressed: restarting ? null : onRestart,
+        ),
+      AppIconButton(
+        key: const ValueKey('study-import-reading'),
+        icon: Icons.menu_book_outlined,
+        tooltip: '转入文本阅读精读',
+        semanticLabel: '转入文本阅读精读',
+        size: AppControlSizes.iconButtonCompact,
+        iconSize: 17,
+        bordered: true,
+        loading: importingReading,
+        onPressed: importingReading ? null : onImportReading,
+      ),
+      AppButton(
+        label: '文件',
+        icon: Icons.folder_open,
+        variant: AppButtonVariant.ghost,
+        size: AppButtonSize.compact,
+        loading: openingFiles,
+        tooltip: episode.audioPath == null ? '打开该集的文件夹' : '在资源管理器中显示当前音频',
+        semanticLabel: episode.audioPath == null ? '打开该集的文件夹' : '在资源管理器中显示当前音频',
+        onPressed: openingFiles ? null : onOpenFiles,
+      ),
+    ];
+
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
       decoration: BoxDecoration(
         color: AppColors.panel,
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
-      child: Row(
-        children: [
-          AppIconButton(
-            icon: Icons.arrow_back,
-            tooltip: '返回听力工作台 (Esc)',
-            size: 32,
-            iconSize: 17.5,
-            color: AppColors.inkSoft,
-            onPressed: onBack,
-          ),
-          const SizedBox(width: 8),
-          Expanded(
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isNarrow = constraints.maxWidth < 800;
+          if (isNarrow) {
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Semantics(
-                  header: true,
-                  child: Text(
-                    episode.folder,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 15,
-                      fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
-                    ),
-                  ),
+                Row(
+                  children: [
+                    backButton,
+                    const SizedBox(width: 8),
+                    Expanded(child: titleBlock),
+                  ],
                 ),
-                const SizedBox(height: 2),
-                Text(
-                  metaParts.join(' · '),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 11.5,
-                    color: AppColors.muted,
-                    fontFeatures: [FontFeature.tabularFigures()],
-                  ),
+                const SizedBox(height: 8),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  alignment: WrapAlignment.end,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: actions,
                 ),
               ],
-            ),
-          ),
-          const SizedBox(width: 8),
-          if (starredCount > 0 || onlyStarred) ...[
-            StudyHeaderTogglePill(
-              key: const ValueKey('study-star-filter'),
-              icon: onlyStarred
-                  ? Icons.star_rounded
-                  : Icons.star_border_rounded,
-              label: onlyStarred
-                  ? '仅听难句 ($starredCount)'
-                  : '难句 ($starredCount)',
-              active: onlyStarred,
-              tooltip: onlyStarred ? '切换回显示全部句子' : '只看并连播收藏的难句',
-              onTap: onToggleStarFilter,
-            ),
-            const SizedBox(width: 6),
-          ],
-          if (hasProgress) ...[
-            Tooltip(
-              message: '从头重新精听（保留难句收藏）',
-              child: TactilePress(
-                pressedScale: 0.96,
-                child: TextButton.icon(
-                  key: const ValueKey('study-restart'),
-                  onPressed: onRestart,
-                  icon: const Icon(Icons.replay, size: 14),
-                  label: const Text('从头'),
-                  style: TextButton.styleFrom(
-                    foregroundColor: AppColors.inkSoft,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 11),
-                    textStyle: const TextStyle(fontSize: 11.5),
-                  ),
-                ),
-              ),
-            ),
-            const SizedBox(width: 4),
-          ],
-          AppIconButton(
-            key: const ValueKey('study-import-reading'),
-            icon: Icons.menu_book_outlined,
-            tooltip: '转入文本阅读精读',
-            semanticLabel: '转入文本阅读精读',
-            size: 32,
-            iconSize: 16.5,
-            active: true,
-            onPressed: onImportReading,
-          ),
-          const SizedBox(width: 4),
-          Tooltip(
-            message: episode.audioPath == null ? '打开该集的文件夹' : '在资源管理器中显示当前音频',
-            child: TactilePress(
-              pressedScale: 0.96,
-              child: TextButton.icon(
-                onPressed: onOpenFiles,
-                icon: const Icon(Icons.folder_open, size: 14),
-                label: const Text('文件'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.inkSoft,
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 11),
-                  textStyle: const TextStyle(fontSize: 11.5),
-                ),
-              ),
-            ),
-          ),
-        ],
+            );
+          }
+
+          return Row(
+            children: [
+              backButton,
+              const SizedBox(width: 8),
+              Expanded(child: titleBlock),
+              const SizedBox(width: 8),
+              for (var i = 0; i < actions.length; i++) ...[
+                if (i > 0) const SizedBox(width: 6),
+                actions[i],
+              ],
+            ],
+          );
+        },
       ),
     );
   }

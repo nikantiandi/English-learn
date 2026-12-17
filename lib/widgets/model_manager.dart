@@ -12,6 +12,7 @@ import '../theme.dart';
 import '../utils.dart';
 import 'ai_provider_key_panel.dart';
 import 'settings_card.dart';
+import 'ui_primitives.dart';
 
 Future<void> showAiProviderManager(BuildContext context, {AiProviderProbe? probe}) {
   return showDialog<void>(
@@ -45,6 +46,8 @@ class _ProviderManagerDialog extends StatefulWidget {
 
 class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
   String? _actionError;
+  bool _saving = false;
+  String? _activatingId;
 
   @override
   void initState() {
@@ -110,19 +113,19 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                       child: Text(
                         _actionError!,
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           height: 1.45,
                           color: AppColors.danger,
                         ),
                       ),
                     ),
-                    IconButton(
+                    AppIconButton(
+                      icon: Icons.close,
                       tooltip: '关闭提示',
-                      visualDensity: VisualDensity.compact,
+                      size: 32,
                       iconSize: 15,
-                      color: AppColors.danger,
+                      iconColor: AppColors.danger,
                       onPressed: () => setState(() => _actionError = null),
-                      icon: const Icon(Icons.close),
                     ),
                   ],
                 ),
@@ -141,26 +144,17 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                   Text(
                     '${providers.length} 个服务',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       color: AppColors.muted,
                     ),
                   ),
                   const Spacer(),
-                  OutlinedButton.icon(
-                    onPressed: () => _openEditor(context),
-                    icon: const Icon(Icons.add, size: 14),
-                    label: const Text('添加服务'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
-                      side: BorderSide(color: AppColors.border),
-                      backgroundColor: AppColors.panelTint,
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 13),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                      textStyle: const TextStyle(fontSize: 11.5),
-                    ),
+                  AppButton(
+                    label: '添加服务',
+                    icon: Icons.add,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    onPressed: _saving ? null : () => _openEditor(context),
                   ),
                 ],
               ),
@@ -208,7 +202,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                 Text(
                   '管理 OpenAI 兼容接口；密钥保存在 Windows 安全存储，不写入 config.json，也不会回显。',
                   style: TextStyle(
-                    fontSize: 11,
+                    fontSize: 12,
                     height: 1.5,
                     color: AppColors.muted,
                   ),
@@ -216,12 +210,13 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
               ],
             ),
           ),
-          IconButton(
+          AppIconButton(
+            icon: Icons.close,
             tooltip: '关闭',
+            size: 34,
+            iconSize: 17,
+            iconColor: AppColors.muted,
             onPressed: () => Navigator.of(context).pop(),
-            icon: Icon(Icons.close, size: 17, color: AppColors.muted),
-            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-            padding: EdgeInsets.zero,
           ),
         ],
       ),
@@ -269,7 +264,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
               '添加一个 OpenAI 兼容接口后，生成时就能自动翻译字幕。',
               textAlign: TextAlign.center,
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.6,
                 color: AppColors.muted,
               ),
@@ -306,21 +301,17 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
             '读取模型配置失败：${ellipsize(app.aiModelsError ?? '', 160)}',
             textAlign: TextAlign.center,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.6,
               color: AppColors.danger,
             ),
           ),
           const SizedBox(height: 10),
-          OutlinedButton(
+          AppButton(
+            label: '重新读取',
+            variant: AppButtonVariant.danger,
+            size: AppButtonSize.compact,
             onPressed: app.reloadAiModels,
-            style: OutlinedButton.styleFrom(
-              foregroundColor: AppColors.danger,
-              side: BorderSide(color: AppColors.dangerBorder),
-              minimumSize: const Size(0, 32),
-              textStyle: const TextStyle(fontSize: 11.5),
-            ),
-            child: const Text('重新读取'),
           ),
         ],
       ),
@@ -368,12 +359,10 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                 Row(
                   children: [
                     Flexible(
-                      child: Text(
+                      child: TruncatedTooltipText(
                         provider.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppColors.ink,
                         ),
@@ -386,12 +375,10 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                   ],
                 ),
                 const SizedBox(height: 2),
-                Text(
+                TruncatedTooltipText(
                   '${provider.model} · ${provider.baseUrl}',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),
@@ -403,7 +390,7 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                       ? '本地服务 · 无需密钥'
                       : '未配置密钥',
                   style: TextStyle(
-                    fontSize: 10,
+                    fontSize: 12,
                     color: provider.hasKey || provider.isLocal
                         ? AppColors.muted
                         : AppColors.danger,
@@ -413,38 +400,35 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
             ),
           ),
           if (!active)
-            TextButton(
-              onPressed: () => _activate(context, provider),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.greenDeep,
-                minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 5),
-                textStyle: const TextStyle(fontSize: 11),
-              ),
-              child: const Text('设为当前'),
+            AppButton(
+              label: '设为当前',
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
+              foregroundColor: AppColors.greenDeep,
+              loading: _saving && _activatingId == provider.id,
+              onPressed: _saving ? null : () => _activate(context, provider),
             ),
-          IconButton(
+          AppIconButton(
+            icon: Icons.edit_outlined,
             tooltip: '编辑',
-            onPressed: () => _openEditor(context, provider),
-            icon: const Icon(Icons.edit_outlined, size: 15),
-            color: AppColors.inkSoft,
-            constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-            padding: EdgeInsets.zero,
+            size: 34,
+            iconSize: 16,
+            iconColor: AppColors.inkSoft,
+            onPressed: _saving ? null : () => _openEditor(context, provider),
           ),
-          Tooltip(
-            message: active
+          AppIconButton(
+            icon: Icons.delete_outline,
+            tooltip: active
                 ? '当前服务不能删除'
                 : total <= 1
                 ? '至少保留一个服务'
                 : '删除',
-            child: IconButton(
-              onPressed: canDelete ? () => _delete(context, provider) : null,
-              icon: const Icon(Icons.delete_outline, size: 15),
-              color: AppColors.danger,
-              disabledColor: AppColors.border,
-              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-              padding: EdgeInsets.zero,
-            ),
+            size: 34,
+            iconSize: 16,
+            danger: true,
+            onPressed: (canDelete && !_saving)
+                ? () => _delete(context, provider)
+                : null,
           ),
         ],
       ),
@@ -452,72 +436,49 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
   }
 
   Future<void> _activate(BuildContext context, AiProvider provider) async {
-    final error = await context.read<AppState>().setActiveAiProvider(
-      provider.id,
-    );
-    if (!mounted || error == null) return;
-    _showSnack(this.context, error);
+    if (_saving) return;
+    setState(() {
+      _saving = true;
+      _activatingId = provider.id;
+    });
+    try {
+      final error = await context.read<AppState>().setActiveAiProvider(
+        provider.id,
+      );
+      if (!mounted || error == null) return;
+      _showSnack(this.context, error);
+    } finally {
+      if (mounted) {
+        setState(() {
+          _saving = false;
+          _activatingId = null;
+        });
+      }
+    }
   }
 
   Future<void> _delete(BuildContext context, AiProvider provider) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.panel,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(
-            '删除翻译服务？',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-          content: Text(
-            '会移除「${provider.name}」的配置，并清除保存在 Windows 安全存储中的对应密钥。',
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.7,
-              color: AppColors.inkSoft,
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onDanger,
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('删除'),
-            ),
-          ],
-        );
-      },
+    if (_saving) return;
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '删除翻译服务？',
+      message: '会移除「${provider.name}」的配置，并清除保存在 Windows 安全存储中的对应密钥。',
+      confirmLabel: '删除',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.delete_outline,
     );
     if (confirmed != true || !mounted) return;
-    final error = await this.context.read<AppState>().deleteAiProvider(
-      provider.id,
-    );
-    if (!mounted || error == null) return;
-    _showSnack(this.context, error);
+    setState(() => _saving = true);
+    try {
+      final error = await this.context.read<AppState>().deleteAiProvider(
+        provider.id,
+      );
+      if (!mounted || error == null) return;
+      _showSnack(this.context, error);
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<void> _openEditor(BuildContext context, [AiProvider? provider]) {
@@ -628,7 +589,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                         Text(
                           '任何兼容 OpenAI /chat/completions 的服务都可以接入；粘贴 API Key 后可直接测试。',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             height: 1.5,
                             color: AppColors.muted,
                           ),
@@ -636,21 +597,15 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       ],
                     ),
                   ),
-                  IconButton(
+                  AppIconButton(
+                    icon: Icons.close,
                     tooltip: '关闭',
+                    size: 34,
+                    iconSize: 17,
+                    iconColor: AppColors.muted,
                     onPressed: _saving
                         ? null
                         : () => Navigator.of(context).pop(),
-                    icon: Icon(
-                      Icons.close,
-                      size: 17,
-                      color: AppColors.muted,
-                    ),
-                    constraints: const BoxConstraints.tightFor(
-                      width: 30,
-                      height: 30,
-                    ),
-                    padding: EdgeInsets.zero,
                   ),
                 ],
               ),
@@ -674,6 +629,9 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                           for (final preset in _providerPresets)
                             _PresetChip(
                               preset: preset,
+                              selected:
+                                  _name.text.trim() == preset.name &&
+                                  _baseUrl.text.trim() == preset.baseUrl,
                               onTap: () => _applyPreset(preset),
                             ),
                         ],
@@ -700,30 +658,22 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                     const SizedBox(height: 4),
                     Text(
                       '程序会在这个地址后追加 /chat/completions。',
-                      style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+                      style: TextStyle(fontSize: 12, color: AppColors.muted),
                     ),
                     const SizedBox(height: 13),
                     Row(
                       children: [
                         const _FieldLabel('模型名'),
                         const Spacer(),
-                        TextButton.icon(
+                        AppButton(
                           key: const ValueKey('provider-models-button'),
+                          label: _loadingModels ? '读取中…' : '获取模型',
+                          icon: Icons.format_list_bulleted,
+                          variant: AppButtonVariant.ghost,
+                          size: AppButtonSize.compact,
+                          foregroundColor: AppColors.greenDeep,
+                          loading: _loadingModels,
                           onPressed: _busy ? null : _fetchModels,
-                          icon: const Icon(
-                            Icons.format_list_bulleted,
-                            size: 13,
-                          ),
-                          label: Text(_loadingModels ? '读取中…' : '获取模型'),
-                          style: TextButton.styleFrom(
-                            foregroundColor: AppColors.greenDeep,
-                            minimumSize: Size.zero,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 6,
-                              vertical: 4,
-                            ),
-                            textStyle: const TextStyle(fontSize: 11),
-                          ),
                         ),
                       ],
                     ),
@@ -744,7 +694,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                           ? '密钥已保存在 Windows 安全存储；留空不会覆盖原值。'
                           : '密钥保存在 Windows 安全存储，不写入 config.json，也不会回显。',
                       style: TextStyle(
-                        fontSize: 10.5,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -762,7 +712,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                         child: Text(
                           _error!,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             height: 1.5,
                             color: AppColors.danger,
                           ),
@@ -801,7 +751,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                               maxLines: 2,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 10.8,
+                                fontSize: 12,
                                 height: 1.5,
                                 color: _probeOk
                                     ? AppColors.muted
@@ -814,50 +764,32 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                     ),
                   Row(
                     children: [
-                      TextButton.icon(
+                      AppButton(
                         key: const ValueKey('provider-probe-button'),
+                        label: _testing ? '测试中…' : '测试连接',
+                        icon: Icons.wifi_tethering,
+                        variant: AppButtonVariant.ghost,
+                        size: AppButtonSize.compact,
+                        foregroundColor: AppColors.greenDeep,
+                        loading: _testing,
                         onPressed: _busy ? null : _testConnection,
-                        icon: Icon(
-                          Icons.wifi_tethering,
-                          size: 14,
-                          color: AppColors.greenDeep,
-                        ),
-                        label: Text(_testing ? '测试中…' : '测试连接'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.greenDeep,
-                          minimumSize: Size.zero,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 6,
-                            vertical: 6,
-                          ),
-                          textStyle: const TextStyle(fontSize: 11.5),
-                        ),
                       ),
                       const Spacer(),
-                      TextButton(
+                      AppButton(
+                        label: '取消',
+                        variant: AppButtonVariant.ghost,
+                        size: AppButtonSize.compact,
                         onPressed: _saving
                             ? null
                             : () => Navigator.of(context).pop(),
-                        style: TextButton.styleFrom(
-                          foregroundColor: AppColors.inkSoft,
-                          textStyle: const TextStyle(fontSize: 12),
-                        ),
-                        child: const Text('取消'),
                       ),
                       const SizedBox(width: 8),
-                      FilledButton(
+                      AppButton(
+                        label: _saving ? '保存中…' : '保存',
+                        variant: AppButtonVariant.primary,
+                        size: AppButtonSize.compact,
+                        loading: _saving,
                         onPressed: _saving ? null : _save,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: AppColors.accent,
-                          foregroundColor: AppColors.onAccent,
-                          minimumSize: const Size(0, 34),
-                          padding: const EdgeInsets.symmetric(horizontal: 18),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                          textStyle: const TextStyle(fontSize: 12),
-                        ),
-                        child: Text(_saving ? '保存中…' : '保存'),
                       ),
                     ],
                   ),
@@ -884,28 +816,28 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       enableSuggestions: !obscure,
       autocorrect: !obscure,
       onChanged: (_) => onChanged(),
-      style: TextStyle(fontSize: 12.5, color: AppColors.ink),
+      style: TextStyle(fontSize: 13, color: AppColors.ink),
       decoration: InputDecoration(
         isDense: true,
         filled: true,
         fillColor: AppColors.panel,
         hintText: hint,
-        hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
+        hintStyle: TextStyle(fontSize: 12.5, color: AppColors.muted),
         contentPadding: const EdgeInsets.symmetric(
-          horizontal: 11,
+          horizontal: 12,
           vertical: 11,
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.green),
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          borderSide: BorderSide(color: AppColors.focusRing, width: 1.8),
         ),
       ),
     );
@@ -919,7 +851,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       enableSuggestions: false,
       autocorrect: false,
       onChanged: (_) => _clearError(),
-      style: TextStyle(fontSize: 12.5, color: AppColors.ink),
+      style: TextStyle(fontSize: 13, color: AppColors.ink),
       decoration: InputDecoration(
         isDense: true,
         filled: true,
@@ -927,8 +859,8 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         hintText: widget.provider?.hasKey == true
             ? '已配置，留空保持不变'
             : '粘贴 API Key，本地服务可留空',
-        hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
-        contentPadding: const EdgeInsets.fromLTRB(11, 11, 4, 11),
+        hintStyle: TextStyle(fontSize: 12.5, color: AppColors.muted),
+        contentPadding: const EdgeInsets.fromLTRB(12, 11, 4, 11),
         suffixIconConstraints: const BoxConstraints(
           minWidth: 0,
           minHeight: 0,
@@ -936,44 +868,39 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
         suffixIcon: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            IconButton(
+            AppIconButton(
               key: const ValueKey('provider-key-visibility'),
+              icon: _revealKey
+                  ? Icons.visibility_off_outlined
+                  : Icons.visibility_outlined,
               tooltip: _revealKey ? '隐藏密钥' : '显示密钥',
+              size: 32,
+              iconSize: 15,
+              iconColor: AppColors.muted,
               onPressed: () => setState(() => _revealKey = !_revealKey),
-              icon: Icon(
-                _revealKey
-                    ? Icons.visibility_off_outlined
-                    : Icons.visibility_outlined,
-                size: 15,
-              ),
-              color: AppColors.muted,
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-              padding: EdgeInsets.zero,
             ),
-            IconButton(
+            AppIconButton(
               key: const ValueKey('provider-key-paste'),
+              icon: Icons.content_paste,
               tooltip: '从剪贴板粘贴',
+              size: 32,
+              iconSize: 15,
+              iconColor: AppColors.muted,
               onPressed: _pasteKey,
-              icon: const Icon(Icons.content_paste, size: 15),
-              color: AppColors.muted,
-              visualDensity: VisualDensity.compact,
-              constraints: const BoxConstraints.tightFor(width: 30, height: 30),
-              padding: EdgeInsets.zero,
             ),
           ],
         ),
         border: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: BorderSide(color: AppColors.border),
         ),
         enabledBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.md),
           borderSide: BorderSide(color: AppColors.border),
         ),
         focusedBorder: OutlineInputBorder(
-          borderRadius: BorderRadius.circular(8),
-          borderSide: BorderSide(color: AppColors.green),
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          borderSide: BorderSide(color: AppColors.focusRing, width: 1.8),
         ),
       ),
     );
@@ -1190,7 +1117,7 @@ class _FieldLabel extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: FontWeight.w500,
         color: AppColors.inkSoft,
       ),
@@ -1266,34 +1193,25 @@ const _providerPresets = [
 ];
 
 class _PresetChip extends StatelessWidget {
-  const _PresetChip({required this.preset, required this.onTap});
+  const _PresetChip({
+    required this.preset,
+    required this.selected,
+    required this.onTap,
+  });
 
   final _ProviderPreset preset;
+  final bool selected;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    final chip = Material(
-      color: AppColors.panel,
-      borderRadius: BorderRadius.circular(8),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(8),
-        hoverColor: AppColors.hover,
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(8),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Text(
-            preset.name,
-            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
-          ),
-        ),
-      ),
+    return AppChoiceChip(
+      label: preset.name,
+      selected: selected,
+      onTap: onTap,
+      compact: true,
+      showDot: false,
+      tooltip: preset.hint.isEmpty ? null : preset.hint,
     );
-    if (preset.hint.isEmpty) return chip;
-    return Tooltip(message: preset.hint, child: chip);
   }
 }

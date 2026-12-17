@@ -26,6 +26,7 @@ import '../widgets/study/study_player_dock.dart';
 import '../widgets/study/study_toolbar.dart';
 import '../widgets/study/study_widgets.dart';
 import '../widgets/study_word_popover.dart';
+import '../widgets/ui_primitives.dart';
 
 bool shouldShowStudyBackToTop(Iterable<ItemPosition> positions) {
   if (positions.isEmpty) return false;
@@ -82,6 +83,10 @@ class _StudyScreenState extends State<StudyScreen> {
   bool _progressDirty = false;
   bool _switchingAudio = false;
   bool _switchingEpisode = false;
+  bool _retryingAudio = false;
+  bool _importingReading = false;
+  bool _restarting = false;
+  bool _openingFiles = false;
   Widget? _frozenListArea;
   int _loadSeq = 0;
 
@@ -190,6 +195,8 @@ class _StudyScreenState extends State<StudyScreen> {
     _dragging = false;
     _progressLoaded = false;
     _progressDirty = false;
+    _retryingAudio = false;
+    _restarting = false;
 
     _loopIndex = null;
     _stopAfterIndex = null;
@@ -279,6 +286,8 @@ class _StudyScreenState extends State<StudyScreen> {
     _dragging = false;
     _progressLoaded = false;
     _progressDirty = false;
+    _retryingAudio = false;
+    _restarting = false;
     _switchingEpisode = true;
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -555,15 +564,23 @@ class _StudyScreenState extends State<StudyScreen> {
   }
 
   Future<void> _retryAudio() async {
+    if (_retryingAudio) return;
     final audioPath = _episode?.audioPath;
     if (audioPath == null) return;
     final seq = _loadSeq;
     setState(() {
+      _retryingAudio = true;
       _audioError = null;
       _audioBuffering = false;
       _ready.value = false;
     });
-    await _openAudio(audioPath, seq, _position.value.inMilliseconds);
+    try {
+      await _openAudio(audioPath, seq, _position.value.inMilliseconds);
+    } finally {
+      if (!_disposed && mounted && _loadSeq == seq) {
+        setState(() => _retryingAudio = false);
+      }
+    }
   }
 
   @override
@@ -1602,6 +1619,7 @@ class _StudyScreenState extends State<StudyScreen> {
   }
 
   Future<void> _importToReading() async {
+    if (_importingReading) return;
     final episode = _episode;
     final sentences = _sentences;
     if (episode == null || sentences == null || sentences.isEmpty) {
@@ -1613,11 +1631,12 @@ class _StudyScreenState extends State<StudyScreen> {
       );
       return;
     }
-    _dismissWordLookup();
-    await _player?.pause();
-    await _flushProgress();
-    if (!mounted) return;
+    setState(() => _importingReading = true);
     try {
+      _dismissWordLookup();
+      await _player?.pause();
+      await _flushProgress();
+      if (!mounted) return;
       final reading = context.read<ReadingController>();
       await reading.importOrOpenText(
         sourceKey: 'transcript:${episode.dirPath}',
@@ -1638,45 +1657,75 @@ class _StudyScreenState extends State<StudyScreen> {
           behavior: SnackBarBehavior.floating,
         ),
       );
+    } finally {
+      if (!_disposed && mounted) {
+        setState(() => _importingReading = false);
+      }
+    }
+  }
+
+  Future<void> _openEpisodeFiles(Episode episode) async {
+    if (_openingFiles) return;
+    setState(() => _openingFiles = true);
+    try {
+      final audioPath = episode.audioPath;
+      if (audioPath != null) {
+        await revealInExplorer(audioPath);
+      } else {
+        await openInExplorer(episode.dirPath);
+      }
+    } finally {
+      if (!_disposed && mounted) {
+        setState(() => _openingFiles = false);
+      }
     }
   }
 
   Future<void> _restartFromBeginning() async {
+    if (_restarting) return;
     _dismissWordLookup();
     final episode = _episode;
     final sentences = _sentences;
     if (episode == null || sentences == null) return;
-    final startIdx = _onlyStarred && _starred.isNotEmpty
-        ? (_starred.toList()..sort()).first
-        : 0;
-    final startPos = (startIdx > 0 && startIdx < sentences.length)
-        ? sentences[startIdx].startTime
-        : Duration.zero;
-    if (_pendingListenedSeconds > 0) {
-      await _flushProgress();
-      if (_disposed || !mounted) return;
+    final seq = _loadSeq;
+    setState(() => _restarting = true);
+    try {
+      final startIdx = _onlyStarred && _starred.isNotEmpty
+          ? (_starred.toList()..sort()).first
+          : 0;
+      final startPos = (startIdx > 0 && startIdx < sentences.length)
+          ? sentences[startIdx].startTime
+          : Duration.zero;
+      if (_pendingListenedSeconds > 0) {
+        await _flushProgress();
+        if (_disposed || !mounted || _loadSeq != seq) return;
+      }
+      _loopIndex = null;
+      _stopAfterIndex = null;
+      _stopAfterArmed = false;
+      _stopAfterStartedAt = null;
+      _holdActiveIndex = null;
+      _pausedAtSentenceEnd = false;
+      _pendingJumpTarget = null;
+      await _player?.pause();
+      await _player?.seek(startPos);
+      if (_disposed || !mounted || _loadSeq != seq) return;
+      setState(() {
+        _revealStages.clear();
+        _maxReachedIndex = 0;
+        _completed = false;
+        _setPosition(startPos, force: true);
+        _active.value = startIdx;
+        _playbackLastIndex = startIdx;
+        _holdActiveIndex = startIdx > 0 ? startIdx : null;
+      });
+      _scrollToRaw(startIdx, jump: true);
+      await _app.resetEpisodeProgress(episode.dirPath);
+    } finally {
+      if (!_disposed && mounted && _loadSeq == seq) {
+        setState(() => _restarting = false);
+      }
     }
-    _loopIndex = null;
-    _stopAfterIndex = null;
-    _stopAfterArmed = false;
-    _stopAfterStartedAt = null;
-    _holdActiveIndex = null;
-    _pausedAtSentenceEnd = false;
-    _pendingJumpTarget = null;
-    await _player?.pause();
-    await _player?.seek(startPos);
-    if (_disposed || !mounted) return;
-    setState(() {
-      _revealStages.clear();
-      _maxReachedIndex = 0;
-      _completed = false;
-      _setPosition(startPos, force: true);
-      _active.value = startIdx;
-      _playbackLastIndex = startIdx;
-      _holdActiveIndex = startIdx > 0 ? startIdx : null;
-    });
-    _scrollToRaw(startIdx, jump: true);
-    await _app.resetEpisodeProgress(episode.dirPath);
   }
 
   bool get _hasEditableFocus {
@@ -1883,18 +1932,14 @@ class _StudyScreenState extends State<StudyScreen> {
           onlyStarred: _onlyStarred,
           hasProgress: hasProgress,
           switching: _switchingEpisode,
+          restarting: _restarting,
+          importingReading: _importingReading,
+          openingFiles: _openingFiles,
           onBack: _app.leaveStudy,
           onToggleStarFilter: _toggleStarFilter,
-          onRestart: _restartFromBeginning,
-          onImportReading: _importToReading,
-          onOpenFiles: () {
-            final audioPath = episode.audioPath;
-            if (audioPath != null) {
-              revealInExplorer(audioPath);
-            } else {
-              openInExplorer(episode.dirPath);
-            }
-          },
+          onRestart: () => unawaited(_restartFromBeginning()),
+          onImportReading: () => unawaited(_importToReading()),
+          onOpenFiles: () => unawaited(_openEpisodeFiles(episode)),
         );
       },
     );
@@ -1905,34 +1950,34 @@ class _StudyScreenState extends State<StudyScreen> {
       liveRegion: true,
       child: Container(
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
-        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
           color: AppColors.dangerSoft,
-          borderRadius: BorderRadius.circular(10),
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(color: AppColors.dangerBorder),
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, size: 14, color: AppColors.danger),
+            Icon(Icons.error_outline, size: 15, color: AppColors.danger),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _audioError!,
-                style: TextStyle(fontSize: 11.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
               ),
             ),
-            if (_episode?.audioPath != null)
-              TextButton.icon(
+            if (_episode?.audioPath != null) ...[
+              const SizedBox(width: 8),
+              AppButton(
                 key: const ValueKey('study-audio-retry'),
-                onPressed: _retryAudio,
-                icon: const Icon(Icons.refresh, size: 14),
-                label: const Text('重试'),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.danger,
-                  minimumSize: const Size(0, 28),
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  textStyle: const TextStyle(fontSize: 11),
-                ),
+                label: '重试',
+                icon: Icons.refresh,
+                variant: AppButtonVariant.danger,
+                size: AppButtonSize.compact,
+                loading: _retryingAudio,
+                onPressed: _retryingAudio ? null : _retryAudio,
               ),
+            ],
           ],
         ),
       ),
@@ -1991,30 +2036,27 @@ class _StudyScreenState extends State<StudyScreen> {
         children: [
           Icon(
             Icons.visibility_off_outlined,
-            size: 12,
+            size: 14,
             color: AppColors.muted,
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: Text(
+            child: TruncatedTooltipText(
               '盲听模式：第一下先看英文「英」，第二下再看中文「中」（快捷键 V）',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 10.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: AppColors.muted),
             ),
           ),
-          if (_revealStages.isNotEmpty)
-            TextButton(
+          if (_revealStages.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            AppButton(
               key: const ValueKey('study-reset-reveals'),
+              label: '全部重藏',
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
+              foregroundColor: AppColors.greenDeep,
               onPressed: _resetAllReveals,
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.greenDeep,
-                minimumSize: const Size(0, 24),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                textStyle: const TextStyle(fontSize: 10.5),
-              ),
-              child: const Text('全部重藏'),
             ),
+          ],
         ],
       ),
     );
@@ -2091,7 +2133,14 @@ class _StudyScreenState extends State<StudyScreen> {
           final local = box != null
               ? box.globalToLocal(anchorGlobal)
               : Offset(constraints.maxWidth / 2, constraints.maxHeight / 2);
-          final maxLeft = math.max(12.0, constraints.maxWidth - 332.0);
+          final popoverWidth = math.min(
+            320.0,
+            math.max(200.0, constraints.maxWidth - 24.0),
+          );
+          final maxLeft = math.max(
+            12.0,
+            constraints.maxWidth - popoverWidth - 12.0,
+          );
           popoverLeft = (local.dx - 40).clamp(12.0, maxLeft).toDouble();
           final belowTop = local.dy + 16;
           if (belowTop + 220 <= constraints.maxHeight - 8) {
@@ -2289,38 +2338,16 @@ class _StudyScreenState extends State<StudyScreen> {
               button: true,
               toggled: _showAllHints,
               label: _showAllHints ? '收起更多快捷键' : '展开全部快捷键',
-              child: InkWell(
+              child: AppButton(
                 key: const ValueKey('study-hints-toggle'),
-                borderRadius: BorderRadius.circular(5),
-                hoverColor: AppColors.hover,
-                onTap: () => setState(() => _showAllHints = !_showAllHints),
-                child: Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 6,
-                    vertical: 2,
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Text(
-                        _showAllHints ? '收起' : '更多快捷键',
-                        style: TextStyle(
-                          fontSize: 10.5,
-                          color: AppColors.greenDeep,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      const SizedBox(width: 2),
-                      Icon(
-                        _showAllHints
-                            ? Icons.keyboard_arrow_up_rounded
-                            : Icons.keyboard_arrow_down_rounded,
-                        size: 13,
-                        color: AppColors.greenDeep,
-                      ),
-                    ],
-                  ),
-                ),
+                label: _showAllHints ? '收起' : '更多快捷键',
+                trailingIcon: _showAllHints
+                    ? Icons.keyboard_arrow_up_rounded
+                    : Icons.keyboard_arrow_down_rounded,
+                variant: AppButtonVariant.ghost,
+                size: AppButtonSize.compact,
+                foregroundColor: AppColors.greenDeep,
+                onPressed: () => setState(() => _showAllHints = !_showAllHints),
               ),
             ),
           ],

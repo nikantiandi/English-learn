@@ -149,7 +149,7 @@ class _BackendDiagnosticsControlsState
               child: Text(
                 '${issue.title}：${issue.detail}',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12,
                   height: 1.5,
                   color: AppColors.danger,
                 ),
@@ -161,7 +161,7 @@ class _BackendDiagnosticsControlsState
           Text(
             _message!,
             style: TextStyle(
-              fontSize: 11.5,
+              fontSize: 12,
               height: 1.5,
               color: _messageIsError ? AppColors.danger : AppColors.greenDeep,
             ),
@@ -171,7 +171,7 @@ class _BackendDiagnosticsControlsState
         if (_loading) ...[
           Text(
             '正在检查后端环境…',
-            style: TextStyle(fontSize: 11, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
           ),
           const SizedBox(height: 8),
         ],

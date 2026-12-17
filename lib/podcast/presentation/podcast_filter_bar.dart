@@ -1,6 +1,7 @@
 import 'package:material_ui/material_ui.dart';
 
 import '../../theme.dart';
+import '../../widgets/ui_primitives.dart';
 import '../podcast_filters.dart';
 
 class PodcastFilterBar extends StatelessWidget {
@@ -17,6 +18,13 @@ class PodcastFilterBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final effectiveSort =
+        (showEpisodeFilters ||
+            state.sort == PodcastSort.recommended ||
+            state.sort == PodcastSort.title)
+        ? state.sort
+        : PodcastSort.recommended;
+
     return Wrap(
       spacing: 8,
       runSpacing: 6,
@@ -25,6 +33,7 @@ class PodcastFilterBar extends StatelessWidget {
         _FilterDropDown<PodcastDifficulty>(
           label: state.difficulty.label,
           value: state.difficulty,
+          active: state.difficulty != PodcastDifficulty.all,
           options: const {
             PodcastDifficulty.all: '全部难度',
             PodcastDifficulty.beginner: '入门',
@@ -36,6 +45,7 @@ class PodcastFilterBar extends StatelessWidget {
         _FilterDropDown<PodcastAccent>(
           label: state.accent.label,
           value: state.accent,
+          active: state.accent != PodcastAccent.all,
           options: const {
             PodcastAccent.all: '全部口音',
             PodcastAccent.british: '英式',
@@ -47,6 +57,7 @@ class PodcastFilterBar extends StatelessWidget {
           _FilterDropDown<PodcastDurationFilter>(
             label: state.duration.label,
             value: state.duration,
+            active: state.duration != PodcastDurationFilter.all,
             options: const {
               PodcastDurationFilter.all: '全部时长',
               PodcastDurationFilter.short: '10 分钟内',
@@ -58,6 +69,7 @@ class PodcastFilterBar extends StatelessWidget {
           _FilterDropDown<PodcastDateFilter>(
             label: state.date.label,
             value: state.date,
+            active: state.date != PodcastDateFilter.all,
             options: const {
               PodcastDateFilter.all: '全部日期',
               PodcastDateFilter.week: '近 7 天',
@@ -69,6 +81,7 @@ class PodcastFilterBar extends StatelessWidget {
           _FilterDropDown<PodcastGenerationFilter>(
             label: state.generation.label,
             value: state.generation,
+            active: state.generation != PodcastGenerationFilter.all,
             options: const {
               PodcastGenerationFilter.all: '全部状态',
               PodcastGenerationFilter.generated: '已生成',
@@ -78,18 +91,9 @@ class PodcastFilterBar extends StatelessWidget {
           ),
         ],
         _FilterDropDown<PodcastSort>(
-          label:
-              (showEpisodeFilters ||
-                  state.sort == PodcastSort.recommended ||
-                  state.sort == PodcastSort.title)
-              ? state.sort.label
-              : PodcastSort.recommended.label,
-          value:
-              (showEpisodeFilters ||
-                  state.sort == PodcastSort.recommended ||
-                  state.sort == PodcastSort.title)
-              ? state.sort
-              : PodcastSort.recommended,
+          label: effectiveSort.label,
+          value: effectiveSort,
+          active: effectiveSort != PodcastSort.recommended,
           options: showEpisodeFilters
               ? const {
                   PodcastSort.recommended: '默认排序',
@@ -106,15 +110,12 @@ class PodcastFilterBar extends StatelessWidget {
           onChanged: (value) => onChanged(state.copyWith(sort: value)),
         ),
         if (state.hasActiveFilters)
-          TextButton(
+          AppButton(
+            label: '重置筛选',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            foregroundColor: AppColors.greenDeep,
             onPressed: () => onChanged(const PodcastFilterState()),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.greenDeep,
-              minimumSize: const Size(0, 28),
-              padding: const EdgeInsets.symmetric(horizontal: 8),
-              textStyle: const TextStyle(fontSize: 11),
-            ),
-            child: const Text('重置筛选'),
           ),
       ],
     );
@@ -125,12 +126,14 @@ class _FilterDropDown<T> extends StatelessWidget {
   const _FilterDropDown({
     required this.label,
     required this.value,
+    required this.active,
     required this.options,
     required this.onChanged,
   });
 
   final String label;
   final T value;
+  final bool active;
   final Map<T, String> options;
   final ValueChanged<T> onChanged;
 
@@ -139,43 +142,31 @@ class _FilterDropDown<T> extends StatelessWidget {
     return PopupMenuButton<T>(
       tooltip: label,
       position: PopupMenuPosition.under,
+      offset: const Offset(0, 4),
       initialValue: value,
       onSelected: onChanged,
       itemBuilder: (context) => [
         for (final entry in options.entries)
           PopupMenuItem<T>(
             value: entry.key,
-            height: 32,
+            height: 34,
             child: Row(
               children: [
                 if (entry.key == value)
-                  Icon(Icons.check, size: 13, color: AppColors.greenDeep)
+                  Icon(Icons.check, size: 14, color: AppColors.greenDeep)
                 else
-                  const SizedBox(width: 13),
+                  const SizedBox(width: 14),
                 const SizedBox(width: 6),
-                Text(entry.value, style: const TextStyle(fontSize: 11.5)),
+                Text(entry.value, style: const TextStyle(fontSize: 12.5)),
               ],
             ),
           ),
       ],
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        decoration: BoxDecoration(
-          color: AppColors.panelTint,
-          borderRadius: BorderRadius.circular(8),
-          border: Border.all(color: AppColors.cardBorder),
-        ),
-        child: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              label,
-              style: TextStyle(fontSize: 11, color: AppColors.inkSoft),
-            ),
-            const SizedBox(width: 3),
-            Icon(Icons.expand_more, size: 12, color: AppColors.muted),
-          ],
-        ),
+      child: AppDropdownTrigger(
+        label: label,
+        active: active,
+        compact: true,
+        tooltip: label,
       ),
     );
   }

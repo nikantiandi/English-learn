@@ -5,6 +5,7 @@ import '../generation_models.dart';
 import '../services/task_history_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'ui_primitives.dart';
 
 Future<void> showTaskHistoryDialog(BuildContext context) {
   return showDialog<void>(
@@ -47,38 +48,49 @@ class _TaskHistoryDialog extends StatelessWidget {
                   Expanded(
                     child: Text(
                       '生成任务历史',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
+                      style: AppTypography.sectionTitle,
                     ),
                   ),
-                  if (entries.isNotEmpty)
-                    TextButton(
-                      onPressed: app.clearTaskHistory,
-                      child: const Text('清空历史'),
+                  if (entries.isNotEmpty) ...[
+                    AppButton(
+                      label: '清空历史',
+                      variant: AppButtonVariant.danger,
+                      size: AppButtonSize.compact,
+                      onPressed: () async {
+                        final confirmed = await showAppConfirmDialog(
+                          context,
+                          title: '清空生成任务历史？',
+                          message: '会清除所有历史任务记录，不会影响已生成的精听材料文件。',
+                          confirmLabel: '清空历史',
+                          cancelLabel: '取消',
+                          danger: true,
+                          icon: Icons.delete_outline,
+                        );
+                        if (confirmed == true && context.mounted) {
+                          app.clearTaskHistory();
+                        }
+                      },
                     ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, size: 17),
+                    const SizedBox(width: 8),
+                  ],
+                  AppIconButton(
+                    icon: Icons.close_rounded,
+                    size: AppControlSizes.iconButtonCompact,
+                    iconSize: 17,
+                    tooltip: '关闭',
                     color: AppColors.muted,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
               const SizedBox(height: 8),
               if (entries.isEmpty)
                 Padding(
-                  padding: EdgeInsets.symmetric(vertical: 36),
+                  padding: const EdgeInsets.symmetric(vertical: 36),
                   child: Text(
                     '还没有生成任务记录。',
                     textAlign: TextAlign.center,
-                    style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                    style: TextStyle(fontSize: 13, color: AppColors.muted),
                   ),
                 )
               else
@@ -108,11 +120,11 @@ class _HistoryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final (label, color) = switch (entry.status) {
-      'success' => ('成功', AppColors.greenDeep),
-      'failure' => ('失败', AppColors.danger),
-      'stopped' => ('已停止', AppColors.muted),
-      _ => ('进行中', AppColors.inkSoft),
+    final (label, fg, bg) = switch (entry.status) {
+      'success' => ('成功', AppColors.greenDeep, AppColors.greenSoft),
+      'failure' => ('失败', AppColors.danger, AppColors.dangerSoft),
+      'stopped' => ('已停止', AppColors.muted, AppColors.panelTint),
+      _ => ('进行中', AppColors.inkSoft, AppColors.panelTint),
     };
     final clip = entry.clipStartSeconds != null || entry.clipEndSeconds != null
         ? ' · 片段 ${formatGenerationClock(entry.clipStartSeconds ?? 0)}-'
@@ -126,24 +138,28 @@ class _HistoryRow extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
             decoration: BoxDecoration(
-              color: color == AppColors.danger
-                  ? AppColors.dangerSoft
-                  : AppColors.greenSoft,
-              borderRadius: BorderRadius.circular(5),
+              color: bg,
+              borderRadius: BorderRadius.circular(AppRadii.xs),
             ),
-            child: Text(label, style: TextStyle(fontSize: 10.5, color: color)),
+            child: Text(
+              label,
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w500,
+                color: fg,
+              ),
+            ),
           ),
           const SizedBox(width: 10),
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                TruncatedTooltipText(
                   entry.title,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 12.5,
+                    fontSize: 13,
                     fontWeight: FontWeight.w500,
                     color: AppColors.ink,
                   ),
@@ -152,18 +168,18 @@ class _HistoryRow extends StatelessWidget {
                 Text(
                   '${_formatDate(entry.startedAt)}$clip',
                   style: TextStyle(
-                    fontSize: 10.5,
+                    fontSize: 12,
                     color: AppColors.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 if (entry.error?.isNotEmpty == true) ...[
                   const SizedBox(height: 2),
-                  Text(
+                  TruncatedTooltipText(
                     entry.error!,
                     maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 12,
                       color: AppColors.danger,
                     ),
                   ),

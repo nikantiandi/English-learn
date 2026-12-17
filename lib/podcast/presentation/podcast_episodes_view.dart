@@ -8,6 +8,7 @@ import '../../services/app_http_client.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/ui_primitives.dart';
 import '../podcast_controller.dart';
 import '../podcast_filters.dart';
 import '../podcast_models.dart';
@@ -25,6 +26,7 @@ class PodcastEpisodesView extends StatefulWidget {
 class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
   final TextEditingController _filterController = TextEditingController();
   bool _descriptionExpanded = false;
+  bool _subscribing = false;
   PodcastFilterState _filters = const PodcastFilterState();
   int _visibleEpisodeCount = 20;
 
@@ -56,6 +58,19 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
       _filters = next;
       _visibleEpisodeCount = 20;
     });
+  }
+
+  Future<void> _toggleSubscription(
+    PodcastController controller,
+    PodcastShow show,
+  ) async {
+    if (_subscribing) return;
+    setState(() => _subscribing = true);
+    try {
+      await controller.toggleSubscription(show);
+    } finally {
+      if (mounted) setState(() => _subscribing = false);
+    }
   }
 
   @override
@@ -112,64 +127,48 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
               children: [
                 Row(
                   children: [
-                    TextButton.icon(
+                    AppButton(
                       key: const ValueKey('podcast-episodes-back'),
+                      label: '返回发现',
+                      icon: Icons.arrow_back,
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
                       onPressed: controller.closeShow,
-                      icon: const Icon(Icons.arrow_back, size: 15),
-                      label: const Text('返回发现'),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.inkSoft,
-                        padding: const EdgeInsets.symmetric(horizontal: 8),
-                        minimumSize: const Size(0, 30),
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
                     ),
                     const Spacer(),
                     if (show.feedUrl.isNotEmpty) ...[
-                      OutlinedButton.icon(
+                      AppButton(
                         key: const ValueKey('podcast-episodes-subscribe'),
-                        onPressed: () => controller.toggleSubscription(show),
-                        icon: Icon(
-                          subscribed ? Icons.star_rounded : Icons.star_outline,
-                          size: 15,
-                          color: subscribed
-                              ? AppColors.greenDeep
-                              : AppColors.inkSoft,
-                        ),
-                        label: Text(subscribed ? '已订阅' : '订阅节目'),
-                        style: OutlinedButton.styleFrom(
-                          foregroundColor: subscribed
-                              ? AppColors.greenDeep
-                              : AppColors.inkSoft,
-                          backgroundColor: subscribed
-                              ? AppColors.greenSoft
-                              : AppColors.panel,
-                          side: BorderSide(
-                            color: subscribed
-                                ? AppColors.greenBorder
-                                : AppColors.border,
-                          ),
-                          minimumSize: const Size(0, 32),
-                          padding: const EdgeInsets.symmetric(horizontal: 12),
-                          textStyle: const TextStyle(fontSize: 12),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(8),
-                          ),
-                        ),
+                        label: subscribed ? '已订阅' : '订阅节目',
+                        icon: subscribed ? Icons.star_rounded : Icons.star_outline,
+                        variant: AppButtonVariant.secondary,
+                        size: AppButtonSize.compact,
+                        backgroundColor: subscribed
+                            ? AppColors.greenSoft
+                            : AppColors.panel,
+                        borderColor: subscribed
+                            ? AppColors.greenBorder
+                            : AppColors.border,
+                        foregroundColor: subscribed
+                            ? AppColors.greenDeep
+                            : AppColors.inkSoft,
+                        loading: _subscribing,
+                        onPressed: _subscribing
+                            ? null
+                            : () => _toggleSubscription(controller, show),
                       ),
                       const SizedBox(width: 8),
-                      IconButton(
+                      AppIconButton(
+                        icon: Icons.refresh,
                         tooltip: '刷新最新单集',
+                        semanticLabel: '刷新最新单集',
+                        size: 34,
+                        iconSize: 17,
+                        loading: controller.feedLoading,
                         onPressed: controller.feedLoading
                             ? null
                             : () =>
                                   controller.openShow(show, forceRefresh: true),
-                        icon: const Icon(Icons.refresh, size: 17),
-                        color: AppColors.inkSoft,
-                        constraints: const BoxConstraints.tightFor(
-                          width: 32,
-                          height: 32,
-                        ),
                       ),
                     ],
                   ],
@@ -188,8 +187,9 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
+                          TruncatedTooltipText(
                             show.title,
+                            maxLines: 2,
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w600,
@@ -197,7 +197,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             ),
                           ),
                           const SizedBox(height: 4),
-                          Text(
+                          TruncatedTooltipText(
                             [
                               if (show.author.isNotEmpty) show.author,
                               if (show.levelTag.isNotEmpty) show.levelTag,
@@ -206,7 +206,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                                 '已加载 ${controller.activeEpisodes.length} 集',
                             ].join(' · '),
                             style: TextStyle(
-                              fontSize: 12,
+                              fontSize: 12.5,
                               color: AppColors.muted,
                             ),
                           ),
@@ -241,12 +241,11 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: Text(
+                          child: TruncatedTooltipText(
                             '刷新失败：${controller.feedError!}',
                             maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               color: AppColors.danger,
                             ),
                           ),
@@ -257,58 +256,14 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                 ],
                 if (controller.activeEpisodes.isNotEmpty) ...[
                   const SizedBox(height: 12),
-                  Container(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      color: AppColors.panel,
-                      borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.search,
-                          size: 15,
-                          color: AppColors.muted,
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: TextField(
-                            key: const ValueKey('podcast-episode-filter'),
-                            controller: _filterController,
-                            onChanged: (_) => setState(() {
-                              _visibleEpisodeCount = 20;
-                            }),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.ink,
-                            ),
-                            decoration: InputDecoration(
-                              isDense: true,
-                              border: InputBorder.none,
-                              hintText: '在当前节目中筛选单集标题或关键词…',
-                              hintStyle: TextStyle(
-                                fontSize: 12,
-                                color: AppColors.muted,
-                              ),
-                            ),
-                          ),
-                        ),
-                        if (query.isNotEmpty)
-                          InkWell(
-                            onTap: () {
-                              _filterController.clear();
-                              setState(() {});
-                            },
-                            child: Icon(
-                              Icons.close,
-                              size: 14,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                      ],
-                    ),
+                  _EpisodeFilterField(
+                    controller: _filterController,
+                    onChanged: (_) => setState(() {
+                      _visibleEpisodeCount = 20;
+                    }),
+                    onClear: () => setState(() {
+                      _visibleEpisodeCount = 20;
+                    }),
                   ),
                   const SizedBox(height: 10),
                   PodcastFilterBar(state: _filters, onChanged: _updateFilters),
@@ -404,17 +359,14 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                       Padding(
                         padding: const EdgeInsets.only(bottom: 12),
                         child: Center(
-                          child: OutlinedButton.icon(
+                          child: AppButton(
+                            label: '加载更多',
+                            icon: Icons.expand_more,
+                            variant: AppButtonVariant.secondary,
+                            size: AppButtonSize.compact,
+                            foregroundColor: AppColors.greenDeep,
                             onPressed: () =>
                                 setState(() => _visibleEpisodeCount += 20),
-                            icon: const Icon(Icons.expand_more, size: 15),
-                            label: const Text('加载更多'),
-                            style: OutlinedButton.styleFrom(
-                              foregroundColor: AppColors.greenDeep,
-                              side: BorderSide(color: AppColors.border),
-                              minimumSize: const Size(0, 32),
-                              textStyle: const TextStyle(fontSize: 11.5),
-                            ),
                           ),
                         ),
                       ),
@@ -451,50 +403,52 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
               Text(
                 '节目简介',
                 style: TextStyle(
-                  fontSize: 12,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
               ),
               const Spacer(),
               if (isLong)
-                InkWell(
+                AppButton(
                   key: const ValueKey('podcast-show-intro-toggle'),
-                  borderRadius: BorderRadius.circular(6),
-                  onTap: () => setState(
+                  label: _descriptionExpanded ? '收起简介' : '展开全部简介',
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  foregroundColor: AppColors.greenDeep,
+                  onPressed: () => setState(
                     () => _descriptionExpanded = !_descriptionExpanded,
-                  ),
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 6,
-                      vertical: 2,
-                    ),
-                    child: Text(
-                      _descriptionExpanded ? '收起简介' : '展开全部简介',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.greenDeep,
-                      ),
-                    ),
                   ),
                 ),
             ],
           ),
           const SizedBox(height: 6),
           if (desc.isNotEmpty)
-            Text(
-              desc,
-              maxLines: _descriptionExpanded || !isLong ? null : 4,
-              overflow: _descriptionExpanded || !isLong
-                  ? TextOverflow.visible
-                  : TextOverflow.ellipsis,
-              style: TextStyle(
-                fontSize: 12.5,
-                height: 1.55,
-                color: AppColors.inkSoft,
-              ),
-            )
+            if (_descriptionExpanded && isLong)
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 150),
+                child: SingleChildScrollView(
+                  child: Text(
+                    desc,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      height: 1.55,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+                ),
+              )
+            else
+              Text(
+                desc,
+                maxLines: isLong ? 4 : null,
+                overflow: isLong ? TextOverflow.ellipsis : TextOverflow.visible,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  height: 1.55,
+                  color: AppColors.inkSoft,
+                ),
+              )
           else if (controller.feedLoading)
             Text(
               '正在加载节目详细介绍…',
@@ -552,10 +506,9 @@ class _EpisodeRowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Text(
+                TruncatedTooltipText(
                   episode.title,
                   maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
@@ -567,18 +520,17 @@ class _EpisodeRowCard extends StatelessWidget {
                 Text(
                   metaParts.join(' · '),
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12,
                     color: AppColors.muted,
                   ),
                 ),
                 if (episode.summary.isNotEmpty) ...[
                   const SizedBox(height: 5),
-                  Text(
+                  TruncatedTooltipText(
                     episode.summary,
                     maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       height: 1.5,
                       color: AppColors.inkSoft,
                     ),
@@ -591,75 +543,46 @@ class _EpisodeRowCard extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              OutlinedButton.icon(
+              AppButton(
                 key: ValueKey('podcast-preview-${episode.guid}'),
+                label: isPlayingPreview ? '暂停' : '试听',
+                icon: isPlayingPreview
+                    ? Icons.pause_rounded
+                    : Icons.play_arrow_rounded,
+                variant: AppButtonVariant.secondary,
+                size: AppButtonSize.compact,
+                foregroundColor: isPlayingPreview
+                    ? AppColors.greenDeep
+                    : AppColors.inkSoft,
+                backgroundColor: isPlayingPreview
+                    ? AppColors.greenSoft
+                    : AppColors.panel,
+                borderColor: isPlayingPreview
+                    ? AppColors.greenBorder
+                    : AppColors.border,
                 onPressed: onPreview,
-                icon: Icon(
-                  isPlayingPreview
-                      ? Icons.pause_rounded
-                      : Icons.play_arrow_rounded,
-                  size: 15,
-                ),
-                label: Text(isPlayingPreview ? '暂停' : '试听'),
-                style: OutlinedButton.styleFrom(
-                  foregroundColor: isPlayingPreview
-                      ? AppColors.greenDeep
-                      : AppColors.inkSoft,
-                  backgroundColor: isPlayingPreview
-                      ? AppColors.greenSoft
-                      : AppColors.panel,
-                  side: BorderSide(
-                    color: isPlayingPreview
-                        ? AppColors.greenBorder
-                        : AppColors.border,
-                  ),
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 11),
-                  textStyle: const TextStyle(fontSize: 12),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
               ),
               const SizedBox(width: 8),
               if (generatedEpisode != null)
-                FilledButton.icon(
+                AppButton(
+                  label: generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
+                  icon: Icons.headphones_outlined,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.compact,
+                  backgroundColor: AppColors.greenSoft,
+                  borderColor: AppColors.greenBorder,
+                  foregroundColor: AppColors.greenDeep,
                   onPressed: generatedEpisode!.isClip
                       ? onGenerate
                       : onOpenGenerated,
-                  icon: const Icon(Icons.headphones_outlined, size: 14),
-                  label: Text(
-                    generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
-                  ),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.greenSoft,
-                    foregroundColor: AppColors.greenDeep,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w500,
-                    ),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
                 )
               else
-                FilledButton.icon(
+                AppButton(
+                  label: '生成精听',
+                  icon: Icons.auto_awesome,
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.compact,
                   onPressed: onGenerate,
-                  icon: const Icon(Icons.auto_awesome, size: 14),
-                  label: const Text('生成精听'),
-                  style: FilledButton.styleFrom(
-                    backgroundColor: AppColors.accent,
-                    foregroundColor: AppColors.onAccent,
-                    minimumSize: const Size(0, 32),
-                    padding: const EdgeInsets.symmetric(horizontal: 12),
-                    textStyle: const TextStyle(fontSize: 12),
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8),
-                    ),
-                  ),
                 ),
             ],
           ),
@@ -714,26 +637,18 @@ class _FeedErrorBox extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  OutlinedButton(
+                  AppButton(
+                    label: '网络设置',
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
                     onPressed: onOpenSettings,
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
-                      side: BorderSide(color: AppColors.border),
-                      minimumSize: const Size(0, 32),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    child: const Text('网络设置'),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(
+                  AppButton(
+                    label: '重试',
+                    variant: AppButtonVariant.primary,
+                    size: AppButtonSize.compact,
                     onPressed: onRetry,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: AppColors.onAccent,
-                      minimumSize: const Size(0, 32),
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    child: const Text('重试'),
                   ),
                 ],
               ),
@@ -811,6 +726,140 @@ class PodcastArtworkTile extends StatelessWidget {
         height: size,
         fit: BoxFit.cover,
         errorBuilder: (_, _, _) => fallback,
+      ),
+    );
+  }
+}
+
+class _EpisodeFilterField extends StatefulWidget {
+  const _EpisodeFilterField({
+    required this.controller,
+    required this.onChanged,
+    required this.onClear,
+  });
+
+  final TextEditingController controller;
+  final ValueChanged<String> onChanged;
+  final VoidCallback onClear;
+
+  @override
+  State<_EpisodeFilterField> createState() => _EpisodeFilterFieldState();
+}
+
+class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
+  final FocusNode _focusNode = FocusNode();
+  bool _hovered = false;
+  bool _focused = false;
+  bool _hasText = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _hasText = widget.controller.text.isNotEmpty;
+    _focusNode.addListener(_onFocusChange);
+    widget.controller.addListener(_onTextChange);
+  }
+
+  @override
+  void didUpdateWidget(covariant _EpisodeFilterField oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.controller, widget.controller)) {
+      oldWidget.controller.removeListener(_onTextChange);
+      widget.controller.addListener(_onTextChange);
+      _hasText = widget.controller.text.isNotEmpty;
+    }
+  }
+
+  @override
+  void dispose() {
+    _focusNode.removeListener(_onFocusChange);
+    widget.controller.removeListener(_onTextChange);
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  void _onFocusChange() {
+    final next = _focusNode.hasFocus;
+    if (_focused != next) setState(() => _focused = next);
+  }
+
+  void _onTextChange() {
+    final next = widget.controller.text.isNotEmpty;
+    if (_hasText != next) setState(() => _hasText = next);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final borderColor = _focused
+        ? AppColors.focusRing
+        : (_hovered ? AppColors.borderStrong : AppColors.border);
+    return MouseRegion(
+      onEnter: (_) => setState(() => _hovered = true),
+      onExit: (_) => setState(() => _hovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 120),
+        height: AppControlSizes.button,
+        decoration: BoxDecoration(
+          color: AppColors.panel,
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          border: Border.all(
+            color: borderColor,
+            width: _focused ? 2.0 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            const SizedBox(width: 10),
+            Icon(Icons.search_rounded, size: 16, color: AppColors.muted),
+            const SizedBox(width: 8),
+            Expanded(
+              child: TextField(
+                key: const ValueKey('podcast-episode-filter'),
+                controller: widget.controller,
+                focusNode: _focusNode,
+                onChanged: widget.onChanged,
+                textAlignVertical: TextAlignVertical.center,
+                style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
+                  fontSize: 13,
+                  height: 1.25,
+                  color: AppColors.ink,
+                ),
+                decoration: InputDecoration(
+                  isCollapsed: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  contentPadding: EdgeInsets.zero,
+                  hintText: '在当前节目中筛选单集标题或关键词…',
+                  hintStyle: TextStyle(
+                    fontFamily: AppTypography.fontFamily,
+                    fontSize: 13,
+                    color: AppColors.muted,
+                  ),
+                ),
+              ),
+            ),
+            if (_hasText)
+              Padding(
+                padding: const EdgeInsets.only(right: 2),
+                child: AppIconButton(
+                  icon: Icons.close_rounded,
+                  tooltip: '清除筛选',
+                  semanticLabel: '清除筛选',
+                  size: 32,
+                  iconSize: 15,
+                  iconColor: AppColors.muted,
+                  onPressed: () {
+                    widget.controller.clear();
+                    widget.onClear();
+                  },
+                ),
+              )
+            else
+              const SizedBox(width: 10),
+          ],
+        ),
       ),
     );
   }

@@ -13,6 +13,7 @@ import '../utils.dart';
 import '../widgets/composer.dart';
 import '../widgets/task_history_dialog.dart';
 import '../widgets/task_panel.dart';
+import '../widgets/ui_primitives.dart';
 
 class HomeView extends StatefulWidget {
   const HomeView({super.key});
@@ -139,6 +140,9 @@ class _ListeningHeader extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
+    final libraryLoading = context.select<AppState, bool>(
+      (state) => state.libraryLoading,
+    );
     return Container(
       height: 56,
       padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
@@ -148,31 +152,21 @@ class _ListeningHeader extends StatelessWidget {
       child: Row(
         children: [
           if (showTabs)
-            Container(
-              padding: const EdgeInsets.all(3),
-              decoration: BoxDecoration(
-                color: AppColors.panelTint,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
-              ),
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  _TabChip(
-                    key: const ValueKey('home-tab-import'),
-                    label: '链接 / 本地导入',
-                    selected: tab == 1,
-                    onTap: () => onTabChanged(1),
-                  ),
-                  const SizedBox(width: 2),
-                  _TabChip(
-                    key: const ValueKey('home-tab-discover'),
-                    label: '发现音频',
-                    selected: tab == 0,
-                    onTap: () => onTabChanged(0),
-                  ),
-                ],
-              ),
+            SlidingSegmentedControl<int>(
+              value: tab,
+              options: const [
+                SegmentedOption<int>(
+                  key: ValueKey('home-tab-import'),
+                  value: 1,
+                  label: '链接 / 本地导入',
+                ),
+                SegmentedOption<int>(
+                  key: ValueKey('home-tab-discover'),
+                  value: 0,
+                  label: '发现音频',
+                ),
+              ],
+              onChanged: onTabChanged,
             ),
           const Spacer(),
           Flexible(
@@ -185,7 +179,7 @@ class _ListeningHeader extends StatelessWidget {
                 ),
                 decoration: BoxDecoration(
                   color: AppColors.panelTint,
-                  borderRadius: BorderRadius.circular(20),
+                  borderRadius: BorderRadius.circular(AppRadii.pill),
                   border: Border.all(color: AppColors.border),
                 ),
                 child: Row(
@@ -198,12 +192,11 @@ class _ListeningHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 7),
                     Flexible(
-                      child: Text(
+                      child: TruncatedTooltipText(
                         tab == 0 ? '听力精听 · 音频发现' : '听力精听 · 本地生成',
                         maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 12,
+                          fontSize: 12.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.inkSoft,
                         ),
@@ -229,99 +222,33 @@ class _ListeningHeader extends StatelessWidget {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              _HeaderIconButton(
+              AppIconButton(
                 icon: Icons.history,
+                size: AppControlSizes.iconButton,
+                iconSize: 17,
                 tooltip: '生成任务历史',
-                onTap: () => showTaskHistoryDialog(context),
+                onPressed: () => showTaskHistoryDialog(context),
               ),
               const SizedBox(width: 2),
-              _HeaderIconButton(
+              AppIconButton(
                 icon: Icons.folder_open,
+                size: AppControlSizes.iconButton,
+                iconSize: 17,
                 tooltip: '打开输出目录',
-                onTap: () => openInExplorer(app.config.outputDir),
+                onPressed: () => openInExplorer(app.config.outputDir),
               ),
               const SizedBox(width: 2),
-              _HeaderIconButton(
+              AppIconButton(
                 icon: Icons.refresh,
+                size: AppControlSizes.iconButton,
+                iconSize: 17,
                 tooltip: '刷新最近任务',
-                onTap: app.refreshLibrary,
+                loading: libraryLoading,
+                onPressed: libraryLoading ? null : app.refreshLibrary,
               ),
             ],
           ),
         ],
-      ),
-    );
-  }
-}
-
-class _TabChip extends StatelessWidget {
-  const _TabChip({
-    super.key,
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: label,
-      child: Material(
-        color: selected ? AppColors.panel : Colors.transparent,
-        borderRadius: BorderRadius.circular(7),
-        elevation: selected ? 0.5 : 0,
-        shadowColor: const Color(0x18000000),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          hoverColor: AppColors.hover,
-          onTap: onTap,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 5),
-            child: Text(
-              label,
-              style: TextStyle(
-                fontSize: 12,
-                fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-                color: selected ? AppColors.ink : AppColors.inkSoft,
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
-class _HeaderIconButton extends StatelessWidget {
-  const _HeaderIconButton({
-    required this.icon,
-    required this.tooltip,
-    required this.onTap,
-  });
-
-  final IconData icon;
-  final String tooltip;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Tooltip(
-      message: tooltip,
-      child: IconButton(
-        onPressed: onTap,
-        icon: Icon(icon, size: 17, color: AppColors.inkSoft),
-        constraints: const BoxConstraints.tightFor(width: 34, height: 34),
-        padding: EdgeInsets.zero,
-        style: IconButton.styleFrom(
-          hoverColor: AppColors.hover,
-          shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(8)),
-        ),
       ),
     );
   }
@@ -387,7 +314,7 @@ class _ImportTabBody extends StatelessWidget {
                         Text(
                           '在下方粘贴链接或选择本地文件，然后点「开始生成」',
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
@@ -416,39 +343,54 @@ class _FlowGuide extends StatelessWidget {
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       decoration: BoxDecoration(
         color: AppColors.panelTint,
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(AppRadii.dialog),
         border: Border.all(color: AppColors.cardBorder),
       ),
-      child: const Row(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Expanded(
-            child: _FlowStep(
-              number: '01',
-              icon: Icons.link,
-              title: '导入来源',
-              caption: '播客 RSS、视频链接或本地音视频',
-            ),
-          ),
-          _FlowArrow(),
-          Expanded(
-            child: _FlowStep(
-              number: '02',
-              icon: Icons.graphic_eq,
-              title: '本机生成',
-              caption: '音频与逐句字幕在本机完成',
-            ),
-          ),
-          _FlowArrow(),
-          Expanded(
-            child: _FlowStep(
-              number: '03',
-              icon: Icons.headphones_outlined,
-              title: '开始精听',
-              caption: '生成后自动加入最近精听',
-            ),
-          ),
-        ],
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          const step1 = _FlowStep(
+            number: '01',
+            icon: Icons.link,
+            title: '导入来源',
+            caption: '播客 RSS、视频链接或本地音视频',
+          );
+          const step2 = _FlowStep(
+            number: '02',
+            icon: Icons.graphic_eq,
+            title: '本机生成',
+            caption: '音频与逐句字幕在本机完成',
+          );
+          const step3 = _FlowStep(
+            number: '03',
+            icon: Icons.headphones_outlined,
+            title: '开始精听',
+            caption: '生成后自动加入最近精听',
+          );
+
+          if (constraints.maxWidth < 640) {
+            return const Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                step1,
+                SizedBox(height: AppSpacing.md),
+                step2,
+                SizedBox(height: AppSpacing.md),
+                step3,
+              ],
+            );
+          }
+
+          return const Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(child: step1),
+              _FlowArrow(),
+              Expanded(child: step2),
+              _FlowArrow(),
+              Expanded(child: step3),
+            ],
+          );
+        },
       ),
     );
   }
@@ -489,7 +431,7 @@ class _FlowStep extends StatelessWidget {
             Text(
               number,
               style: TextStyle(
-                fontSize: 10,
+                fontSize: 11.5,
                 letterSpacing: 0.6,
                 color: AppColors.muted,
               ),
@@ -500,16 +442,16 @@ class _FlowStep extends StatelessWidget {
         Text(
           title,
           style: TextStyle(
-            fontSize: 12.5,
+            fontSize: 13,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
         ),
-        const SizedBox(height: 3),
+        const SizedBox(height: 4),
         Text(
           caption,
           style: TextStyle(
-            fontSize: 10.5,
+            fontSize: 12,
             height: 1.55,
             color: AppColors.muted,
           ),

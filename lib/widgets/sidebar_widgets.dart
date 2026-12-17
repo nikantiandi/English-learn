@@ -7,7 +7,7 @@ import '../theme.dart';
 import '../utils.dart';
 import 'ui_primitives.dart';
 
-class LibrarySearchField extends StatefulWidget {
+class LibrarySearchField extends StatelessWidget {
   const LibrarySearchField({
     super.key,
     required this.controller,
@@ -20,94 +20,42 @@ class LibrarySearchField extends StatefulWidget {
   final VoidCallback onClear;
 
   @override
-  State<LibrarySearchField> createState() => _LibrarySearchFieldState();
-}
-
-class _LibrarySearchFieldState extends State<LibrarySearchField> {
-  final FocusNode _focusNode = FocusNode();
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focusNode.addListener(_onFocusChange);
-  }
-
-  void _onFocusChange() {
-    if (_focused != _focusNode.hasFocus) {
-      setState(() => _focused = _focusNode.hasFocus);
-    }
-  }
-
-  @override
-  void dispose() {
-    _focusNode
-      ..removeListener(_onFocusChange)
-      ..dispose();
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final hasText = widget.controller.text.isNotEmpty;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      height: 32,
-      padding: const EdgeInsets.only(left: 8, right: 3),
-      decoration: BoxDecoration(
-        color: _focused ? AppColors.panel : AppColors.panel.withValues(alpha: 0.78),
-        borderRadius: BorderRadius.circular(8),
-        border: Border.all(
-          color: _focused ? AppColors.greenDeep : AppColors.border,
-          width: _focused ? 1.2 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.search,
-            size: 14,
-            color: _focused ? AppColors.greenDeep : AppColors.muted,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: TextField(
+    return ValueListenableBuilder<TextEditingValue>(
+      valueListenable: controller,
+      builder: (context, value, _) {
+        return Stack(
+          alignment: Alignment.centerRight,
+          children: [
+            AppSearchField(
               key: const ValueKey('library-search-field'),
-              focusNode: _focusNode,
-              controller: widget.controller,
-              onChanged: widget.onChanged,
-              cursorColor: AppColors.greenDeep,
-              cursorHeight: 13,
-              style: TextStyle(fontSize: 12, color: AppColors.ink),
-              decoration: InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                hintText: '搜索标题或来源',
-                hintStyle: TextStyle(fontSize: 11.5, color: AppColors.muted),
-              ),
+              controller: controller,
+              hintText: '搜索标题或来源',
+              semanticLabel: '搜索标题或来源',
+              backgroundColor: AppColors.panel.withValues(alpha: 0.85),
+              onChanged: onChanged,
+              onClear: onClear,
             ),
-          ),
-          if (hasText)
-            Semantics(
-              button: true,
-              label: '清除搜索',
-              child: Tooltip(
-                message: '清除搜索',
-                child: InkWell(
+            if (value.text.isNotEmpty)
+              Positioned(
+                right: 2,
+                top: 2,
+                width: 32,
+                height: 32,
+                child: GestureDetector(
                   key: const ValueKey('library-search-clear'),
-                  borderRadius: BorderRadius.circular(5),
-                  onTap: widget.onClear,
-                  child: Padding(
-                    padding: EdgeInsets.all(4),
-                    child: Icon(Icons.close, size: 13, color: AppColors.muted),
-                  ),
+                  behavior: HitTestBehavior.translucent,
+                  onTap: () {
+                    controller.clear();
+                    onChanged('');
+                    onClear();
+                  },
+                  child: const SizedBox.expand(),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
@@ -192,7 +140,7 @@ class LibrarySortButton extends StatelessWidget {
                       Text(
                         option.label,
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 13,
                           color: option == mode
                               ? AppColors.ink
                               : AppColors.inkSoft,
@@ -207,7 +155,7 @@ class LibrarySortButton extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11.5,
                           color: AppColors.muted,
                         ),
                       ),
@@ -225,7 +173,7 @@ class LibrarySortButton extends StatelessWidget {
           height: 30,
           child: Text(
             '自定义排序下可拖动分集右侧手柄',
-            style: TextStyle(fontSize: 10, color: AppColors.muted),
+            style: TextStyle(fontSize: 11.5, color: AppColors.muted),
           ),
         ),
       ],
@@ -235,38 +183,15 @@ class LibrarySortButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: '排序方式，当前${mode.label}',
-      child: Tooltip(
-        message: '排序：${mode.label}',
-        waitDuration: const Duration(milliseconds: 300),
-        child: TactilePress(
-          pressedScale: 0.92,
-          child: Material(
-            color: Colors.transparent,
-            shape: const CircleBorder(),
-            child: InkWell(
-              key: const ValueKey('library-sort-button'),
-              customBorder: const CircleBorder(),
-              splashFactory: NoSplash.splashFactory,
-              hoverColor: AppColors.hover,
-              onTap: () => _openMenu(context),
-              child: SizedBox(
-                width: 26,
-                height: 26,
-                child: Center(
-                  child: Icon(
-                    Icons.swap_vert,
-                    size: 15,
-                    color: AppColors.inkSoft,
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-      ),
+    return AppIconButton(
+      key: const ValueKey('library-sort-button'),
+      icon: Icons.swap_vert,
+      size: AppControlSizes.iconButtonCompact,
+      iconSize: 16,
+      color: AppColors.inkSoft,
+      tooltip: '排序：${mode.label}',
+      semanticLabel: '排序方式，当前${mode.label}',
+      onPressed: () => _openMenu(context),
     );
   }
 }
@@ -293,6 +218,8 @@ class SeriesFolderTile extends StatefulWidget {
 
 class _SeriesFolderTileState extends State<SeriesFolderTile> {
   bool _hovered = false;
+  bool _focused = false;
+  bool _moreFocused = false;
 
   void _triggerMore(BuildContext buttonContext) {
     final box = buttonContext.findRenderObject();
@@ -303,6 +230,8 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
 
   @override
   Widget build(BuildContext context) {
+    final showMore =
+        (_hovered || _focused || _moreFocused) && widget.onMorePressed != null;
     return Semantics(
       button: true,
       label: '${widget.series}，${widget.count} 集，${widget.expanded ? '已展开' : '已收起'}',
@@ -311,77 +240,101 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
           color: Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.sm),
           child: InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            splashFactory: NoSplash.splashFactory,
             hoverColor: AppColors.hover,
             onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
-              child: Row(
-                children: [
-                  AnimatedRotation(
-                    turns: widget.expanded ? 0 : -0.25,
-                    duration: const Duration(milliseconds: 140),
-                    child: Icon(
-                      Icons.expand_more,
-                      size: 14,
-                      color: AppColors.muted,
-                    ),
+            onFocusChange: (focused) {
+              if (_focused != focused) setState(() => _focused = focused);
+            },
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                border: _focused
+                    ? Border.all(color: AppColors.focusRing, width: 2.0)
+                    : null,
+              ),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 36),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 3,
                   ),
-                  const SizedBox(width: 2),
-                  Icon(
-                    widget.expanded
-                        ? Icons.folder_open
-                        : Icons.folder_outlined,
-                    size: 15,
-                    color: widget.expanded
-                        ? AppColors.greenDeep
-                        : AppColors.muted,
-                  ),
-                  const SizedBox(width: 6),
-                  Expanded(
-                    child: Text(
-                      widget.series,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 12,
-                        fontWeight: FontWeight.w500,
-                        color: AppColors.inkSoft,
+                  child: Row(
+                    children: [
+                      AnimatedRotation(
+                        turns: widget.expanded ? 0 : -0.25,
+                        duration: const Duration(milliseconds: 140),
+                        child: Icon(
+                          Icons.expand_more,
+                          size: 14,
+                          color: AppColors.muted,
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 4),
-                  if (_hovered && widget.onMorePressed != null)
-                    Builder(
-                      builder: (buttonContext) => Tooltip(
-                        message: '系列操作',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(5),
-                          hoverColor: AppColors.navActive,
-                          onTap: () => _triggerMore(buttonContext),
-                          child: Padding(
-                            padding: EdgeInsets.all(2),
-                            child: Icon(
-                              Icons.more_horiz,
-                              size: 14,
-                              color: AppColors.inkSoft,
-                            ),
+                      const SizedBox(width: 2),
+                      Icon(
+                        widget.expanded
+                            ? Icons.folder_open
+                            : Icons.folder_outlined,
+                        size: 15,
+                        color: widget.expanded
+                            ? AppColors.greenDeep
+                            : AppColors.muted,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: TruncatedTooltipText(
+                          widget.series,
+                          maxLines: 1,
+                          style: TextStyle(
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                            color: AppColors.inkSoft,
                           ),
                         ),
                       ),
-                    )
-                  else
-                    Text(
-                      '${widget.count}',
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.muted,
-                        fontFeatures: [FontFeature.tabularFigures()],
-                      ),
-                    ),
-                ],
+                      const SizedBox(width: 4),
+                      if (showMore)
+                        Focus(
+                          skipTraversal: true,
+                          onFocusChange: (focused) {
+                            if (_moreFocused != focused) {
+                              setState(() => _moreFocused = focused);
+                            }
+                          },
+                          child: Builder(
+                            builder: (buttonContext) => AppIconButton(
+                              icon: Icons.more_horiz,
+                              size: 30,
+                              iconSize: 15,
+                              tooltip: '系列操作',
+                              semanticLabel: '系列操作',
+                              color: AppColors.inkSoft,
+                              onPressed: () => _triggerMore(buttonContext),
+                            ),
+                          ),
+                        )
+                      else
+                        SizedBox(
+                          height: 30,
+                          child: Center(
+                            child: Text(
+                              '${widget.count}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                color: AppColors.muted,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
               ),
             ),
           ),
@@ -423,7 +376,7 @@ class SectionLabel extends StatelessWidget {
   }
 }
 
-class NavTile extends StatelessWidget {
+class NavTile extends StatefulWidget {
   const NavTile({
     super.key,
     required this.icon,
@@ -440,49 +393,72 @@ class NavTile extends StatelessWidget {
   final bool compact;
 
   @override
+  State<NavTile> createState() => _NavTileState();
+}
+
+class _NavTileState extends State<NavTile> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
-    if (compact) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (widget.compact) {
       return Semantics(
         button: true,
-        selected: selected,
-        label: label,
+        selected: widget.selected,
+        label: widget.label,
         child: Tooltip(
-          message: label,
+          message: widget.label,
           child: TactilePress(
             pressedScale: 0.95,
             child: Material(
-              color: selected ? AppColors.navActive : Colors.transparent,
+              color: widget.selected ? AppColors.navActive : Colors.transparent,
               borderRadius: BorderRadius.circular(9),
               child: InkWell(
                 borderRadius: BorderRadius.circular(9),
                 splashFactory: NoSplash.splashFactory,
                 hoverColor: AppColors.hover,
-                onTap: onTap,
-                child: SizedBox(
-                  width: 40,
-                  height: 38,
-                  child: Stack(
-                    alignment: Alignment.center,
-                    children: [
-                      if (selected)
-                        Positioned(
-                          left: 0,
-                          top: 9,
-                          bottom: 9,
-                          child: Container(
-                            width: 3,
-                            decoration: BoxDecoration(
-                              color: AppColors.accent,
-                              borderRadius: BorderRadius.circular(999),
+                onTap: widget.onTap,
+                onFocusChange: (focused) {
+                  if (_focused != focused) setState(() => _focused = focused);
+                },
+                child: DecoratedBox(
+                  position: DecorationPosition.foreground,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(9),
+                    border: _focused
+                        ? Border.all(color: AppColors.focusRing, width: 2.0)
+                        : null,
+                  ),
+                  child: SizedBox(
+                    width: 40,
+                    height: 38,
+                    child: Stack(
+                      alignment: Alignment.center,
+                      children: [
+                        if (widget.selected)
+                          Positioned(
+                            left: 0,
+                            top: 9,
+                            bottom: 9,
+                            child: Container(
+                              width: 3,
+                              decoration: BoxDecoration(
+                                color: AppColors.accent,
+                                borderRadius: BorderRadius.circular(999),
+                              ),
                             ),
                           ),
+                        Icon(
+                          widget.icon,
+                          size: 18,
+                          color: widget.selected
+                              ? AppColors.ink
+                              : AppColors.inkSoft,
                         ),
-                      Icon(
-                        icon,
-                        size: 18,
-                        color: selected ? AppColors.ink : AppColors.inkSoft,
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -494,53 +470,69 @@ class NavTile extends StatelessWidget {
 
     return Semantics(
       button: true,
-      selected: selected,
-      label: label,
+      selected: widget.selected,
+      label: widget.label,
       child: TactilePress(
         pressedScale: 0.98,
         child: Material(
-          color: selected ? AppColors.navActive : Colors.transparent,
+          color: widget.selected ? AppColors.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           child: InkWell(
             borderRadius: BorderRadius.circular(9),
             splashFactory: NoSplash.splashFactory,
             hoverColor: AppColors.hover,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
-              child: Row(
-                children: [
-                  AnimatedContainer(
-                    duration: const Duration(milliseconds: 140),
-                    width: 3,
-                    height: selected ? 14 : 0,
-                    margin: const EdgeInsets.only(right: 6),
-                    decoration: BoxDecoration(
-                      color: AppColors.accent,
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                  ),
-                  Icon(
-                    icon,
-                    size: 16,
-                    color: selected ? AppColors.ink : AppColors.inkSoft,
-                  ),
-                  const SizedBox(width: 9),
-                  Expanded(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 13,
-                        color: selected ? AppColors.ink : AppColors.inkSoft,
-                        fontWeight: selected
-                            ? FontWeight.w600
-                            : FontWeight.w400,
+            onTap: widget.onTap,
+            onFocusChange: (focused) {
+              if (_focused != focused) setState(() => _focused = focused);
+            },
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                border: _focused
+                    ? Border.all(color: AppColors.focusRing, width: 2.0)
+                    : null,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: disableAnimations
+                          ? Duration.zero
+                          : const Duration(milliseconds: 140),
+                      width: 3,
+                      height: widget.selected ? 14 : 0,
+                      margin: const EdgeInsets.only(right: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.accent,
+                        borderRadius: BorderRadius.circular(999),
                       ),
                     ),
-                  ),
-                ],
+                    Icon(
+                      widget.icon,
+                      size: 16,
+                      color: widget.selected ? AppColors.ink : AppColors.inkSoft,
+                    ),
+                    const SizedBox(width: 9),
+                    Expanded(
+                      child: Text(
+                        widget.label,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13,
+                          color: widget.selected
+                              ? AppColors.ink
+                              : AppColors.inkSoft,
+                          fontWeight: widget.selected
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
@@ -578,6 +570,8 @@ class EpisodeTile extends StatefulWidget {
 
 class _EpisodeTileState extends State<EpisodeTile> {
   bool _hovered = false;
+  bool _focused = false;
+  bool _moreFocused = false;
 
   void _triggerMore(BuildContext buttonContext) {
     final box = buttonContext.findRenderObject();
@@ -588,6 +582,12 @@ class _EpisodeTileState extends State<EpisodeTile> {
 
   @override
   Widget build(BuildContext context) {
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    final showMore =
+        widget.trailing == null &&
+        widget.onMorePressed != null &&
+        (_hovered || _focused || _moreFocused);
     return Semantics(
       button: true,
       selected: widget.selected,
@@ -597,95 +597,121 @@ class _EpisodeTileState extends State<EpisodeTile> {
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
           color: widget.selected ? AppColors.navActive : Colors.transparent,
-          borderRadius: BorderRadius.circular(8),
+          borderRadius: BorderRadius.circular(AppRadii.sm),
           child: InkWell(
-            borderRadius: BorderRadius.circular(8),
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            splashFactory: NoSplash.splashFactory,
             hoverColor: AppColors.hover,
             onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
-              child: Row(
-                children: [
-                  Icon(
-                    widget.completed
-                        ? Icons.check_circle_outline
-                        : Icons.description_outlined,
-                    size: 14,
-                    color: widget.selected || widget.completed
-                        ? AppColors.greenDeep
-                        : AppColors.muted,
-                  ),
-                  const SizedBox(width: 8),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          widget.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: widget.selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
-                            color: widget.selected
-                                ? AppColors.ink
-                                : AppColors.inkSoft,
-                          ),
-                        ),
-                        const SizedBox(height: 1),
-                        Text(
-                          widget.subtitle,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 10.5,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                        if (widget.progress != null) ...[
-                          const SizedBox(height: 4),
-                          ClipRRect(
-                            borderRadius: BorderRadius.circular(2),
-                            child: LinearProgressIndicator(
-                              value: widget.progress!.clamp(0.0, 1.0),
-                              minHeight: 2.5,
-                              backgroundColor: AppColors.border,
-                              color: widget.completed
-                                  ? AppColors.greenDeep
-                                  : AppColors.green,
-                            ),
-                          ),
-                        ],
-                      ],
+            onFocusChange: (focused) {
+              if (_focused != focused) setState(() => _focused = focused);
+            },
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                border: _focused
+                    ? Border.all(color: AppColors.focusRing, width: 2.0)
+                    : null,
+              ),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(6, 5, 6, 5),
+                child: Row(
+                  children: [
+                    AnimatedContainer(
+                      duration: disableAnimations
+                          ? Duration.zero
+                          : const Duration(milliseconds: 140),
+                      width: 3,
+                      height: widget.selected ? 18 : 0,
+                      margin: const EdgeInsets.only(right: 6),
+                      decoration: BoxDecoration(
+                        color: AppColors.greenDeep,
+                        borderRadius: BorderRadius.circular(AppRadii.pill),
+                      ),
                     ),
-                  ),
-                  if (widget.trailing != null) ...[
-                    const SizedBox(width: 2),
-                    widget.trailing!,
-                  ] else if (_hovered && widget.onMorePressed != null) ...[
-                    const SizedBox(width: 2),
-                    Builder(
-                      builder: (buttonContext) => Tooltip(
-                        message: '更多操作',
-                        child: InkWell(
-                          borderRadius: BorderRadius.circular(5),
-                          hoverColor: AppColors.navActive,
-                          onTap: () => _triggerMore(buttonContext),
-                          child: Padding(
-                            padding: EdgeInsets.all(3),
-                            child: Icon(
-                              Icons.more_horiz,
-                              size: 14,
-                              color: AppColors.inkSoft,
+                    Icon(
+                      widget.completed
+                          ? Icons.check_circle_outline
+                          : Icons.description_outlined,
+                      size: 14,
+                      color: widget.selected || widget.completed
+                          ? AppColors.greenDeep
+                          : AppColors.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          TruncatedTooltipText(
+                            widget.title,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 13,
+                              height: 1.25,
+                              fontWeight: widget.selected
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                              color: widget.selected
+                                  ? AppColors.ink
+                                  : AppColors.inkSoft,
                             ),
+                          ),
+                          const SizedBox(height: 1),
+                          TruncatedTooltipText(
+                            widget.subtitle,
+                            maxLines: 1,
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              height: 1.25,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                          if (widget.progress != null) ...[
+                            const SizedBox(height: 4),
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(2),
+                              child: LinearProgressIndicator(
+                                value: widget.progress!.clamp(0.0, 1.0),
+                                minHeight: 2.5,
+                                backgroundColor: AppColors.border,
+                                color: widget.completed
+                                    ? AppColors.greenDeep
+                                    : AppColors.green,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    if (widget.trailing != null) ...[
+                      const SizedBox(width: 2),
+                      widget.trailing!,
+                    ] else if (showMore) ...[
+                      const SizedBox(width: 2),
+                      Focus(
+                        skipTraversal: true,
+                        onFocusChange: (focused) {
+                          if (_moreFocused != focused) {
+                            setState(() => _moreFocused = focused);
+                          }
+                        },
+                        child: Builder(
+                          builder: (buttonContext) => AppIconButton(
+                            icon: Icons.more_horiz,
+                            size: 30,
+                            iconSize: 15,
+                            tooltip: '更多操作',
+                            semanticLabel: '更多操作',
+                            color: AppColors.inkSoft,
+                            onPressed: () => _triggerMore(buttonContext),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
+                ),
               ),
             ),
           ),
@@ -896,79 +922,63 @@ class FooterIcon extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final keys = shortcutKeys;
-    final child = InkWell(
-      customBorder: const CircleBorder(),
-      splashFactory: NoSplash.splashFactory,
-      hoverColor: AppColors.hover,
-      onTap: onTap,
-      child: SizedBox(
-        width: 30,
-        height: 30,
-        child: Icon(
-          icon,
-          size: 16,
-          color: selected ? AppColors.ink : AppColors.inkSoft,
-        ),
-      ),
+    final hasShortcuts = keys != null && keys.isNotEmpty;
+    final button = AppIconButton(
+      icon: icon,
+      size: AppControlSizes.iconButtonCompact,
+      iconSize: 17,
+      active: selected,
+      activeColor: AppColors.ink,
+      backgroundColor: selected ? AppColors.navActive : null,
+      borderColor: selected ? AppColors.border : null,
+      tooltip: hasShortcuts ? null : tooltip,
+      semanticLabel: tooltip,
+      onPressed: onTap,
     );
 
-    final wrapped = keys == null || keys.isEmpty
-        ? Tooltip(message: tooltip, child: child)
-        : Tooltip(
-            richMessage: TextSpan(
-              children: [
-                TextSpan(text: tooltip),
-                const WidgetSpan(child: SizedBox(width: 8)),
-                for (var i = 0; i < keys.length; i++) ...[
-                  if (i > 0) const WidgetSpan(child: SizedBox(width: 3)),
-                  WidgetSpan(
-                    alignment: PlaceholderAlignment.middle,
-                    child: Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 5,
-                        vertical: 1.5,
-                      ),
-                      decoration: BoxDecoration(
-                        color: AppColors.isDark
-                            ? AppColors.panel
-                            : Colors.white.withValues(alpha: 0.16),
-                        borderRadius: BorderRadius.circular(4),
-                        border: Border.all(
-                          color: AppColors.isDark
-                              ? AppColors.border
-                              : Colors.white.withValues(alpha: 0.24),
-                          width: 0.8,
-                        ),
-                      ),
-                      child: Text(
-                        keys[i],
-                        style: TextStyle(
-                          fontSize: 10,
-                          height: 1.15,
-                          fontWeight: FontWeight.w500,
-                          color: AppColors.isDark ? AppColors.ink : Colors.white,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ],
-            ),
-            child: child,
-          );
+    if (!hasShortcuts) return button;
 
-    return Semantics(
-      button: true,
-      selected: selected,
-      label: tooltip,
-      child: TactilePress(
-        pressedScale: 0.92,
-        child: Material(
-          color: selected ? AppColors.navActive : Colors.transparent,
-          shape: const CircleBorder(),
-          child: wrapped,
-        ),
+    return Tooltip(
+      richMessage: TextSpan(
+        children: [
+          TextSpan(text: tooltip),
+          const WidgetSpan(child: SizedBox(width: 8)),
+          for (var i = 0; i < keys.length; i++) ...[
+            if (i > 0) const WidgetSpan(child: SizedBox(width: 3)),
+            WidgetSpan(
+              alignment: PlaceholderAlignment.middle,
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 5,
+                  vertical: 1.5,
+                ),
+                decoration: BoxDecoration(
+                  color: AppColors.isDark
+                      ? AppColors.panel
+                      : Colors.white.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(
+                    color: AppColors.isDark
+                        ? AppColors.border
+                        : Colors.white.withValues(alpha: 0.24),
+                    width: 0.8,
+                  ),
+                ),
+                child: Text(
+                  keys[i],
+                  style: TextStyle(
+                    fontSize: 10.5,
+                    height: 1.15,
+                    fontWeight: FontWeight.w500,
+                    color: AppColors.isDark ? AppColors.ink : Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ],
       ),
+      child: button,
     );
   }
 }

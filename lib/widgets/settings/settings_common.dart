@@ -4,8 +4,8 @@ import '../../theme.dart';
 import '../ui_primitives.dart';
 
 TextStyle get settingsCaptionStyle => TextStyle(
-  fontSize: 11.5,
-  height: 1.55,
+  fontSize: 12.5,
+  height: 1.6,
   color: AppColors.muted,
 );
 
@@ -19,7 +19,7 @@ class SettingsFieldLabel extends StatelessWidget {
     return Text(
       text,
       style: TextStyle(
-        fontSize: 12,
+        fontSize: 13,
         fontWeight: FontWeight.w600,
         color: AppColors.inkSoft,
       ),
@@ -51,6 +51,7 @@ class SettingsToggleRow extends StatefulWidget {
 
 class _SettingsToggleRowState extends State<SettingsToggleRow> {
   bool _pressed = false;
+  bool _focused = false;
 
   @override
   Widget build(BuildContext context) {
@@ -69,36 +70,48 @@ class _SettingsToggleRowState extends State<SettingsToggleRow> {
           onHighlightChanged: (h) {
             if (_pressed != h) setState(() => _pressed = h);
           },
+          onFocusChange: (f) {
+            if (_focused != f) setState(() => _focused = f);
+          },
           onTap: () => widget.onChanged(!widget.value),
-          child: Padding(
-            padding: widget.padding,
-            child: Row(
-              children: [
-                Expanded(
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        widget.label,
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+          child: DecoratedBox(
+            position: DecorationPosition.foreground,
+            decoration: _focused
+                ? BoxDecoration(
+                    borderRadius: BorderRadius.circular(widget.borderRadius),
+                    border: Border.all(color: AppColors.focusRing, width: 2.0),
+                  )
+                : const BoxDecoration(),
+            child: Padding(
+              padding: widget.padding,
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          widget.label,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: AppColors.ink,
+                          ),
                         ),
-                      ),
-                      const SizedBox(height: 2.5),
-                      Text(widget.hint, style: settingsCaptionStyle),
-                    ],
+                        const SizedBox(height: 2.5),
+                        Text(widget.hint, style: settingsCaptionStyle),
+                      ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 14),
-                ExcludeSemantics(
-                  child: AppToggleSwitch(
-                    value: widget.value,
-                    pressed: _pressed,
+                  const SizedBox(width: 14),
+                  ExcludeSemantics(
+                    child: AppToggleSwitch(
+                      value: widget.value,
+                      pressed: _pressed,
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
           ),
         ),

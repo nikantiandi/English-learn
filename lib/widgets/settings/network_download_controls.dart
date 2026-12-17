@@ -35,6 +35,9 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   String? _errorText;
   String? _savedHint;
   String _syncedProxyUrl = '';
+  bool _saving = false;
+
+  bool get _busy => _saving || widget.app.downloadSettingsLoading;
 
   static const _cookieFileTypes = XTypeGroup(
     label: 'Cookie 文件',
@@ -82,10 +85,28 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
     String? okMessage,
     bool syncProxyField = false,
   }) async {
+    if (_busy) return;
     setState(() {
+      _saving = true;
       _errorText = null;
       _savedHint = null;
     });
+    try {
+      await _persistInternal(
+        next,
+        okMessage: okMessage,
+        syncProxyField: syncProxyField,
+      );
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
+  }
+
+  Future<void> _persistInternal(
+    DownloadSettings next, {
+    String? okMessage,
+    bool syncProxyField = false,
+  }) async {
     final error = await widget.app.saveDownloadSettings(next);
     if (!mounted) return;
     if (error != null) {
@@ -107,6 +128,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _selectProxyMode(ProxyMode mode) async {
+    if (_busy) return;
     setState(() {
       _selectedProxyMode = mode;
       _errorText = null;
@@ -127,6 +149,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _saveCustomProxy() async {
+    if (_busy) return;
     final current = widget.app.downloadSettings;
     await _persist(
       current.copyWith(
@@ -139,6 +162,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _toggleBypassCn(bool value) async {
+    if (_busy) return;
     final current = widget.app.downloadSettings;
     if (_selectedProxyMode == ProxyMode.custom &&
         _proxyController.text.trim().isEmpty) {
@@ -157,6 +181,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _selectCookieMode(CookieMode mode) async {
+    if (_busy) return;
     setState(() {
       _selectedCookieMode = mode;
       _errorText = null;
@@ -170,6 +195,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _selectBrowser(String browser) async {
+    if (_busy) return;
     final current = widget.app.downloadSettings;
     await _persist(
       current.copyWith(cookieMode: CookieMode.browser, cookieBrowser: browser),
@@ -177,6 +203,12 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _pickCookieFiles() async {
+    if (_busy) return;
+    setState(() {
+      _saving = true;
+      _errorText = null;
+      _savedHint = null;
+    });
     try {
       List<XFile> picked;
       final multiPicker = widget.onPickCookieFiles;
@@ -199,17 +231,20 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
           merged.add(path);
         }
       }
-      await _persist(
+      await _persistInternal(
         current.copyWith(cookieMode: CookieMode.file, cookieFiles: merged),
         okMessage: '已保存 ${merged.length} 个 Cookie 文件（自动合并使用）',
       );
     } catch (error) {
       if (!mounted) return;
       setState(() => _errorText = '无法打开文件选择器：$error');
+    } finally {
+      if (mounted) setState(() => _saving = false);
     }
   }
 
   Future<void> _removeCookieFileAt(int index) async {
+    if (_busy) return;
     final current = widget.app.downloadSettings;
     final next = List<String>.from(current.effectiveCookieFiles);
     if (index < 0 || index >= next.length) return;
@@ -223,6 +258,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
   }
 
   Future<void> _clearCookieFiles() async {
+    if (_busy) return;
     final current = widget.app.downloadSettings;
     await _persist(
       current.copyWith(cookieMode: CookieMode.none, cookieFiles: const []),
@@ -250,6 +286,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
         _SegmentedBar<ProxyMode>(
           items: ProxyMode.values,
           selected: _selectedProxyMode,
+          enabled: !_busy,
           labelOf: (mode) => mode.label,
           keyOf: (mode) => ValueKey('network-proxy-mode-${mode.id}'),
           onSelected: _selectProxyMode,
@@ -266,14 +303,15 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
             children: [
               Expanded(
                 child: SizedBox(
-                  height: 36,
+                  height: AppControlSizes.input,
                   child: TextField(
                     key: const ValueKey('network-proxy-url-field'),
                     controller: _proxyController,
+                    enabled: !_busy,
                     onChanged: (_) => setState(() {}),
                     onSubmitted: (_) => _saveCustomProxy(),
                     style: TextStyle(
-                      fontSize: 12.5,
+                      fontSize: 13,
                       color: AppColors.ink,
                     ),
                     decoration: InputDecoration(
@@ -281,27 +319,28 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                       hintText:
                           'http://127.0.0.1:7890 或 socks5://127.0.0.1:7891',
                       hintStyle: TextStyle(
-                        fontSize: 12,
+                        fontSize: 12.5,
                         color: AppColors.muted,
                       ),
                       filled: true,
                       fillColor: AppColors.panel,
                       contentPadding: const EdgeInsets.symmetric(
-                        horizontal: 10,
-                        vertical: 9,
+                        horizontal: 12,
+                        vertical: 10,
                       ),
                       border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(AppRadii.md),
                         borderSide: BorderSide(color: AppColors.border),
                       ),
                       enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(AppRadii.md),
                         borderSide: BorderSide(color: AppColors.border),
                       ),
                       focusedBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8),
+                        borderRadius: BorderRadius.circular(AppRadii.md),
                         borderSide: BorderSide(
-                          color: AppColors.greenDeep,
+                          color: AppColors.focusRing,
+                          width: 1.8,
                         ),
                       ),
                     ),
@@ -309,20 +348,13 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                 ),
               ),
               const SizedBox(width: 8),
-              TactilePress(
-                child: FilledButton(
-                  key: const ValueKey('network-proxy-save'),
-                  onPressed: _saveCustomProxy,
-                  style: FilledButton.styleFrom(
-                    minimumSize: const Size(0, 36),
-                    padding: const EdgeInsets.symmetric(horizontal: 16),
-                    textStyle: const TextStyle(
-                      fontSize: 12,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  child: const Text('保存'),
-                ),
+              AppButton(
+                key: const ValueKey('network-proxy-save'),
+                label: '保存',
+                variant: AppButtonVariant.primary,
+                size: AppButtonSize.regular,
+                loading: _saving,
+                onPressed: _busy ? null : _saveCustomProxy,
               ),
             ],
           ),
@@ -332,7 +364,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
             Text(
               '提示：SOCKS5 代理仅对视频/播客下载生效；阅读抓取、在线查词、AI 助手与检查更新需使用 http:// 或 https:// 代理地址。',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.5,
                 color: AppColors.accent,
               ),
@@ -343,7 +375,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
             Text(
               '已保存代理认证（账号密码已隐藏，仅修改端口或主机时才会清除）。',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.5,
                 color: AppColors.greenDeep,
               ),
@@ -368,6 +400,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
         _SegmentedBar<CookieMode>(
           items: CookieMode.values,
           selected: _selectedCookieMode,
+          enabled: !_busy,
           labelOf: (mode) => mode.label,
           keyOf: (mode) => ValueKey('network-cookie-mode-${mode.id}'),
           onSelected: _selectCookieMode,
@@ -389,7 +422,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                   key: ValueKey('network-cookie-browser-$browser'),
                   label: _browserLabel(browser),
                   selected: settings.cookieBrowser == browser,
-                  onTap: () => _selectBrowser(browser),
+                  onTap: _busy ? null : () => _selectBrowser(browser),
                 ),
             ],
           ),
@@ -421,7 +454,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                       child: Text(
                         '尚未添加 cookies.txt（支持同时添加 YouTube、B 站等多个网站的导出文件，下载时自动合并）',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: AppColors.muted,
                         ),
                       ),
@@ -454,12 +487,10 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                     ),
                                     const SizedBox(width: 7),
                                     Expanded(
-                                      child: Text(
+                                      child: TruncatedTooltipText(
                                         '${p.basename(files[i])}  ·  ${files[i]}',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          fontSize: 11.5,
+                                          fontSize: 12.5,
                                           color: AppColors.inkSoft,
                                         ),
                                       ),
@@ -470,10 +501,13 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                       ),
                                       icon: Icons.close,
                                       tooltip: '移除',
-                                      size: 24,
-                                      iconSize: 13,
+                                      semanticLabel: '移除 ${p.basename(files[i])}',
+                                      size: 32,
+                                      iconSize: 15,
                                       danger: true,
-                                      onPressed: () => _removeCookieFileAt(i),
+                                      onPressed: _busy
+                                          ? null
+                                          : () => _removeCookieFileAt(i),
                                     ),
                                   ],
                                 ),
@@ -485,37 +519,23 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                   const SizedBox(height: 8),
                   Row(
                     children: [
-                      TactilePress(
-                        child: OutlinedButton.icon(
-                          key: const ValueKey('network-cookie-file-pick'),
-                          onPressed: _pickCookieFiles,
-                          icon: const Icon(Icons.add, size: 14),
-                          label: Text(
-                            files.isEmpty ? '添加 cookies.txt' : '继续添加',
-                          ),
-                          style: OutlinedButton.styleFrom(
-                            minimumSize: const Size(0, 32),
-                            padding: const EdgeInsets.symmetric(horizontal: 13),
-                            textStyle: const TextStyle(fontSize: 11.5),
-                          ),
-                        ),
+                      AppButton(
+                        key: const ValueKey('network-cookie-file-pick'),
+                        icon: Icons.add,
+                        label: files.isEmpty ? '添加 cookies.txt' : '继续添加',
+                        variant: AppButtonVariant.secondary,
+                        size: AppButtonSize.compact,
+                        onPressed: _busy ? null : _pickCookieFiles,
                       ),
                       if (files.isNotEmpty) ...[
                         const SizedBox(width: 8),
-                        TactilePress(
-                          child: TextButton(
-                            key: const ValueKey('network-cookie-file-clear'),
-                            onPressed: _clearCookieFiles,
-                            style: TextButton.styleFrom(
-                              foregroundColor: AppColors.muted,
-                              minimumSize: const Size(0, 32),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                              ),
-                              textStyle: const TextStyle(fontSize: 11.5),
-                            ),
-                            child: const Text('全部清空'),
-                          ),
+                        AppButton(
+                          key: const ValueKey('network-cookie-file-clear'),
+                          label: '全部清空',
+                          variant: AppButtonVariant.ghost,
+                          size: AppButtonSize.compact,
+                          foregroundColor: AppColors.muted,
+                          onPressed: _busy ? null : _clearCookieFiles,
                         ),
                       ],
                     ],
@@ -534,19 +554,19 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
           const SizedBox(height: 8),
           Text(
             _errorText!,
-            style: TextStyle(fontSize: 11.5, color: AppColors.danger),
+            style: TextStyle(fontSize: 12, color: AppColors.danger),
           ),
         ] else if (_savedHint != null) ...[
           const SizedBox(height: 8),
           Text(
             _savedHint!,
-            style: TextStyle(fontSize: 11.5, color: AppColors.greenDeep),
+            style: TextStyle(fontSize: 12, color: AppColors.greenDeep),
           ),
         ] else if (widget.app.downloadSettingsError != null) ...[
           const SizedBox(height: 8),
           Text(
             '读取网络配置失败：${widget.app.downloadSettingsError}',
-            style: TextStyle(fontSize: 11.5, color: AppColors.danger),
+            style: TextStyle(fontSize: 12, color: AppColors.danger),
           ),
         ],
       ],
@@ -561,6 +581,7 @@ class _SegmentedBar<T> extends StatelessWidget {
     required this.labelOf,
     required this.keyOf,
     required this.onSelected,
+    this.enabled = true,
   });
 
   final List<T> items;
@@ -568,12 +589,14 @@ class _SegmentedBar<T> extends StatelessWidget {
   final String Function(T) labelOf;
   final Key Function(T) keyOf;
   final ValueChanged<T> onSelected;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
     return SlidingSegmentedControl<T>(
       value: selected,
       compact: true,
+      enabled: enabled,
       onChanged: onSelected,
       options: [
         for (final item in items)
@@ -597,7 +620,7 @@ class _NetworkChip extends StatelessWidget {
 
   final String label;
   final bool selected;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {

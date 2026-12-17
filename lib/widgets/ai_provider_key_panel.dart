@@ -121,7 +121,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                   AppIconButton(
                     icon: Icons.close,
                     tooltip: '关闭',
-                    size: 28,
+                    size: 34,
                     iconSize: 16,
                     color: AppColors.muted,
                     onPressed: () => Navigator.of(context).pop(),
@@ -131,44 +131,13 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
             ),
             Padding(
               padding: const EdgeInsets.fromLTRB(18, 0, 18, 10),
-              child: TextField(
+              child: AppSearchField(
                 key: const ValueKey('ai-model-picker-search'),
                 controller: _search,
                 autofocus: true,
+                hintText: '搜索模型名',
                 onChanged: (value) => setState(() => _query = value),
-                style: TextStyle(fontSize: 12.5, color: AppColors.ink),
-                decoration: InputDecoration(
-                  isDense: true,
-                  filled: true,
-                  fillColor: AppColors.panelTint,
-                  hintText: '搜索模型名',
-                  hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
-                  prefixIcon: Icon(
-                    Icons.search,
-                    size: 15,
-                    color: AppColors.muted,
-                  ),
-                  prefixIconConstraints: const BoxConstraints(
-                    minWidth: 34,
-                    minHeight: 0,
-                  ),
-                  contentPadding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 11,
-                  ),
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: AppColors.border),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: AppColors.border),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(8),
-                    borderSide: BorderSide(color: AppColors.green),
-                  ),
-                ),
+                onClear: () => setState(() => _query = ''),
               ),
             ),
             Divider(height: 1, color: AppColors.cardBorder),
@@ -198,10 +167,10 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                             child: Row(
                               children: [
                                 Expanded(
-                                  child: Text(
+                                  child: TruncatedTooltipText(
                                     model,
                                     style: TextStyle(
-                                      fontSize: 12.5,
+                                      fontSize: 13,
                                       color: selected
                                           ? AppColors.greenDeep
                                           : AppColors.ink,
@@ -303,8 +272,12 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
               _KeyStatePill(hasKey: _hasKey, isLocal: provider.isLocal),
               const Spacer(),
               if (_hasKey && !_editing)
-                TextButton(
+                AppButton(
                   key: const ValueKey('ai-key-replace'),
+                  label: '更换',
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  foregroundColor: AppColors.greenDeep,
                   onPressed: _busy
                       ? null
                       : () => setState(() {
@@ -312,15 +285,15 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                           _reveal = false;
                           _message = null;
                         }),
-                  style: _linkStyle(AppColors.greenDeep),
-                  child: const Text('更换'),
                 ),
               if (_hasKey && !_editing)
-                TextButton(
+                AppButton(
                   key: const ValueKey('ai-key-clear'),
+                  label: '清除',
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  foregroundColor: AppColors.danger,
                   onPressed: _busy ? null : _clear,
-                  style: _linkStyle(AppColors.danger),
-                  child: const Text('清除'),
                 ),
             ],
           ),
@@ -340,6 +313,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                 key: const ValueKey('ai-probe-button'),
                 icon: Icons.wifi_tethering,
                 label: _testing ? '测试中…' : '测试连接',
+                loading: _testing,
                 onTap: _busy ? null : _test,
               ),
               const SizedBox(width: 8),
@@ -347,6 +321,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                 key: const ValueKey('ai-models-button'),
                 icon: Icons.format_list_bulleted,
                 label: _loadingModels ? '读取中…' : '获取模型',
+                loading: _loadingModels,
                 onTap: _busy ? null : _loadModels,
               ),
             ],
@@ -370,7 +345,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                     _messageOk
                         ? Icons.check_circle_outline
                         : Icons.error_outline,
-                    size: 13,
+                    size: 14,
                     color: _messageOk ? AppColors.greenDeep : AppColors.danger,
                   ),
                 const SizedBox(width: 6),
@@ -378,7 +353,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                   child: Text(
                     _message!,
                     style: TextStyle(
-                      fontSize: 10.8,
+                      fontSize: 12,
                       height: 1.5,
                       color: _messageOk ? AppColors.muted : AppColors.danger,
                     ),
@@ -394,15 +369,8 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
 
   bool get _busy => _saving || _testing || _loadingModels;
 
-  ButtonStyle _linkStyle(Color color) => TextButton.styleFrom(
-    foregroundColor: color,
-    minimumSize: Size.zero,
-    padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-    textStyle: const TextStyle(fontSize: 11),
-  );
-
   TextStyle get _fieldStyle =>
-      TextStyle(fontSize: 12.5, color: AppColors.ink, letterSpacing: 0.2);
+      TextStyle(fontSize: 13, color: AppColors.ink, letterSpacing: 0.2);
 
   Widget _savedKeyRow() {
     return Container(
@@ -457,8 +425,8 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
             filled: true,
             fillColor: AppColors.panel,
             hintText: '粘贴 API Key，例如 sk-…',
-            hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
-            contentPadding: const EdgeInsets.fromLTRB(11, 11, 4, 11),
+            hintStyle: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            contentPadding: const EdgeInsets.fromLTRB(12, 11, 4, 11),
             suffixIconConstraints: const BoxConstraints(
               minWidth: 0,
               minHeight: 0,
@@ -478,60 +446,51 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                   key: const ValueKey('ai-key-paste'),
                   tooltip: '从剪贴板粘贴',
                   icon: Icons.content_paste,
-                  onTap: _paste,
+                  onTap: _busy ? null : _paste,
                 ),
               ],
             ),
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadii.md),
               borderSide: BorderSide(color: AppColors.border),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadii.md),
               borderSide: BorderSide(color: AppColors.border),
             ),
             focusedBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
-              borderSide: BorderSide(color: AppColors.green),
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              borderSide: BorderSide(color: AppColors.focusRing, width: 1.8),
             ),
           ),
         ),
         const SizedBox(height: 8),
         Row(
           children: [
-            TactilePress(
-              enabled: !_saving,
-              child: FilledButton(
-                key: const ValueKey('ai-key-save'),
-                onPressed: _saving ? null : _save,
-                style: FilledButton.styleFrom(
-                  minimumSize: const Size(0, 32),
-                  padding: const EdgeInsets.symmetric(horizontal: 15),
-                  textStyle: const TextStyle(
-                    fontSize: 11.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                child: Text(_saving ? '保存中…' : '保存密钥'),
-              ),
+            AppButton(
+              key: const ValueKey('ai-key-save'),
+              label: _saving ? '保存中…' : '保存密钥',
+              variant: AppButtonVariant.primary,
+              size: AppButtonSize.compact,
+              loading: _saving,
+              onPressed: _busy ? null : _save,
             ),
             if (_editing) ...[
               const SizedBox(width: 8),
-              TactilePress(
-                enabled: !_saving,
-                child: TextButton(
-                  key: const ValueKey('ai-key-cancel'),
-                  onPressed: _saving
-                      ? null
-                      : () => setState(() {
-                          _editing = false;
-                          _reveal = false;
-                          _key.clear();
-                          _message = null;
-                        }),
-                  style: _linkStyle(AppColors.muted),
-                  child: const Text('取消'),
-                ),
+              AppButton(
+                key: const ValueKey('ai-key-cancel'),
+                label: '取消',
+                variant: AppButtonVariant.ghost,
+                size: AppButtonSize.compact,
+                foregroundColor: AppColors.muted,
+                onPressed: _saving
+                    ? null
+                    : () => setState(() {
+                        _editing = false;
+                        _reveal = false;
+                        _key.clear();
+                        _message = null;
+                      }),
               ),
             ],
           ],
@@ -594,15 +553,20 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
   }
 
   Future<void> _clear() async {
+    if (_busy) return;
     final confirmed = await showDialog<bool>(
       context: context,
+      barrierColor: AppColors.dialogBarrier,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.panel,
-        shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.dialog),
+          side: BorderSide(color: AppColors.border),
+        ),
         title: Text(
           '清除 API Key？',
           style: TextStyle(
-            fontSize: 15,
+            fontSize: 15.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
@@ -610,47 +574,58 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
         content: Text(
           '清除后，调用「${widget.provider.name}」前需要重新填写密钥。',
           style: TextStyle(
-            fontSize: 12.5,
-            height: 1.7,
+            fontSize: 13,
+            height: 1.6,
             color: AppColors.inkSoft,
           ),
         ),
         actions: [
-          TextButton(
+          AppButton(
+            label: '取消',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
             onPressed: () => Navigator.of(dialogContext).pop(false),
-            style: _linkStyle(AppColors.inkSoft),
-            child: const Text('取消'),
           ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: AppColors.onDanger,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
+          TactilePress(
+            child: FilledButton(
+              onPressed: () => Navigator.of(dialogContext).pop(true),
+              style: FilledButton.styleFrom(
+                backgroundColor: AppColors.danger,
+                foregroundColor: AppColors.onDanger,
+                minimumSize: const Size(0, AppControlSizes.buttonCompact),
+                padding: const EdgeInsets.symmetric(horizontal: 14),
+                textStyle: const TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                ),
               ),
-              textStyle: const TextStyle(fontSize: 11.5),
+              child: const Text('清除'),
             ),
-            child: const Text('清除'),
           ),
         ],
       ),
     );
     if (confirmed != true || !mounted) return;
-    final error = await context.read<AppState>().clearAiProviderKey(
-      widget.provider.id,
-    );
-    if (!mounted) return;
     setState(() {
-      _message = error == null ? '密钥已清除。' : '清除失败：$error';
-      _messageOk = error == null;
-      if (error == null) {
-        _editing = false;
-        _key.clear();
-      }
+      _saving = true;
+      _message = null;
     });
+    try {
+      final error = await context.read<AppState>().clearAiProviderKey(
+        widget.provider.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _message = error == null ? '密钥已清除。' : '清除失败：$error';
+        _messageOk = error == null;
+        if (error == null) {
+          _editing = false;
+          _key.clear();
+        }
+      });
+    } finally {
+      if (mounted) setState(() => _saving = false);
+    }
   }
 
   Future<String?> _resolveKey() async {
@@ -809,7 +784,7 @@ class _SuffixIcon extends StatelessWidget {
 
   final String tooltip;
   final IconData icon;
-  final VoidCallback onTap;
+  final VoidCallback? onTap;
 
   @override
   Widget build(BuildContext context) {
@@ -818,8 +793,8 @@ class _SuffixIcon extends StatelessWidget {
       child: AppIconButton(
         icon: icon,
         tooltip: tooltip,
-        size: 26,
-        iconSize: 14.5,
+        size: 32,
+        iconSize: 15,
         color: AppColors.muted,
         onPressed: onTap,
       ),
@@ -833,11 +808,13 @@ class _SmallAction extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.loading = false,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback? onTap;
+  final bool loading;
 
   @override
   Widget build(BuildContext context) {
@@ -845,6 +822,7 @@ class _SmallAction extends StatelessWidget {
       icon: icon,
       label: label,
       compact: true,
+      loading: loading,
       onTap: onTap,
     );
   }

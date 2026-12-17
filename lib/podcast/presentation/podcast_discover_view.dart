@@ -8,6 +8,7 @@ import '../../services/app_http_client.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/ui_primitives.dart';
 import '../podcast_controller.dart';
 import '../podcast_filters.dart';
 import '../podcast_models.dart';
@@ -26,9 +27,12 @@ class PodcastDiscoverView extends StatefulWidget {
 
 class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
   late final TextEditingController _searchController;
+  final FocusNode _searchFocusNode = FocusNode();
+  bool _searchFocused = false;
   PodcastFilterState _filters = const PodcastFilterState();
   int _visibleShowCount = 12;
   int _visibleEpisodeCount = 20;
+  final Set<String> _subscribingFeeds = <String>{};
 
   @override
   void initState() {
@@ -36,10 +40,20 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     _searchController = TextEditingController(
       text: context.read<PodcastController>().searchQuery,
     );
+    _searchFocusNode.addListener(_handleSearchFocus);
+  }
+
+  void _handleSearchFocus() {
+    final next = _searchFocusNode.hasFocus;
+    if (_searchFocused != next) {
+      setState(() => _searchFocused = next);
+    }
   }
 
   @override
   void dispose() {
+    _searchFocusNode.removeListener(_handleSearchFocus);
+    _searchFocusNode.dispose();
     _searchController.dispose();
     super.dispose();
   }
@@ -150,6 +164,21 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     await context.read<PodcastController>().openShow(show);
   }
 
+  Future<void> _toggleSubscription(
+    PodcastController controller,
+    PodcastShow show,
+  ) async {
+    if (_subscribingFeeds.contains(show.feedUrl)) return;
+    setState(() => _subscribingFeeds.add(show.feedUrl));
+    try {
+      await controller.toggleSubscription(show);
+    } finally {
+      if (mounted) {
+        setState(() => _subscribingFeeds.remove(show.feedUrl));
+      }
+    }
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<PodcastController>();
@@ -204,24 +233,25 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
       decoration: BoxDecoration(
         color: AppColors.panel,
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: _searchFocused ? AppColors.focusRing : AppColors.border,
+          width: _searchFocused ? 2.0 : 1.0,
+        ),
       ),
       child: Row(
         children: [
-          if (controller.isSearchActive)
-            TextButton.icon(
+          if (controller.isSearchActive) ...[
+            AppButton(
               key: const ValueKey('podcast-search-back'),
+              label: '返回精选',
+              icon: Icons.arrow_back,
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
+              foregroundColor: AppColors.greenDeep,
               onPressed: () => _clearSearch(controller),
-              icon: const Icon(Icons.arrow_back, size: 14),
-              label: const Text('返回精选'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.greenDeep,
-                minimumSize: const Size(0, 32),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-            )
-          else ...[
+            ),
+            const SizedBox(width: 4),
+          ] else ...[
             Icon(
               _looksLikeUrl ? Icons.link : Icons.search,
               size: 16,
@@ -233,50 +263,38 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             child: TextField(
               key: const ValueKey('podcast-search-field'),
               controller: _searchController,
+              focusNode: _searchFocusNode,
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _submitInput(),
               style: TextStyle(fontSize: 13.5, color: AppColors.ink),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
                 hintText: '搜中/英文主题找英语播客与单集，或粘贴 RSS / Apple Podcasts 链接…',
                 hintStyle: TextStyle(fontSize: 13, color: AppColors.muted),
               ),
             ),
           ),
           if (_searchController.text.trim().isNotEmpty)
-            IconButton(
-              tooltip: '清除',
+            AppIconButton(
+              icon: Icons.close,
+              tooltip: '清除搜索',
+              semanticLabel: '清除搜索',
+              size: 34,
+              iconSize: 15,
+              iconColor: AppColors.muted,
               onPressed: () => _clearSearch(controller),
-              icon: const Icon(Icons.close, size: 15),
-              color: AppColors.muted,
-              constraints: const BoxConstraints.tightFor(width: 28, height: 28),
-              padding: EdgeInsets.zero,
             ),
           const SizedBox(width: 4),
-          FilledButton(
+          AppButton(
             key: const ValueKey('podcast-search-submit'),
+            label: _looksLikeUrl ? '解析链接' : '搜索',
+            variant: AppButtonVariant.primary,
+            size: AppButtonSize.compact,
+            loading: controller.searching,
             onPressed: controller.searching ? null : _submitInput,
-            style: FilledButton.styleFrom(
-              backgroundColor: AppColors.accent,
-              foregroundColor: AppColors.onAccent,
-              minimumSize: const Size(0, 32),
-              padding: const EdgeInsets.symmetric(horizontal: 14),
-              textStyle: const TextStyle(fontSize: 12),
-              shape: RoundedRectangleBorder(
-                borderRadius: BorderRadius.circular(8),
-              ),
-            ),
-            child: controller.searching
-                ? SizedBox(
-                    width: 13,
-                    height: 13,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.8,
-                      color: AppColors.onAccent,
-                    ),
-                  )
-                : Text(_looksLikeUrl ? '解析链接' : '搜索'),
           ),
         ],
       ),
@@ -299,10 +317,10 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.greenBorder),
               ),
-              child: Text(
+              child: TruncatedTooltipText(
                 '已转为英文搜索：${terms.join(' / ')}',
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
                 ),
@@ -310,7 +328,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             ),
           Text(
             '相关单集 ${controller.searchEpisodeResults.length} 集 · 相关节目 ${controller.searchResults.length} 个（仅英文）',
-            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
           ),
         ],
       );
@@ -322,7 +340,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
         for (final category in PodcastCategory.values)
-          _CategoryPill(
+          AppChoiceChip(
             label:
                 category == PodcastCategory.subscribed &&
                     controller.subscriptions.isNotEmpty
@@ -332,30 +350,17 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             onTap: () => controller.setCategory(category),
           ),
         if (controller.subscriptions.isNotEmpty)
-          TextButton.icon(
+          AppButton(
             key: const ValueKey('podcast-refresh-subscriptions'),
+            label: controller.refreshingSubscriptions ? '检查更新中…' : '检查订阅更新',
+            icon: Icons.sync_rounded,
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            foregroundColor: AppColors.greenDeep,
+            loading: controller.refreshingSubscriptions,
             onPressed: controller.refreshingSubscriptions
                 ? null
                 : () => _refreshSubscriptions(controller),
-            icon: controller.refreshingSubscriptions
-                ? SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
-                      color: AppColors.greenDeep,
-                    ),
-                  )
-                : Icon(Icons.sync_rounded, size: 14, color: AppColors.greenDeep),
-            label: Text(
-              controller.refreshingSubscriptions ? '检查更新中…' : '检查订阅更新',
-            ),
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.greenDeep,
-              minimumSize: const Size(0, 28),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              textStyle: const TextStyle(fontSize: 11.5),
-            ),
           ),
       ],
     );
@@ -418,7 +423,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                   crossAxisCount: columns,
                   crossAxisSpacing: 14,
                   mainAxisSpacing: 14,
-                  mainAxisExtent: 152,
+                  mainAxisExtent: 184,
                 ),
                 itemCount: shows.length,
                 itemBuilder: (context, index) {
@@ -426,10 +431,11 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                   return _PodcastShowCard(
                     show: show,
                     subscribed: controller.isSubscribed(show.feedUrl),
+                    subscribing: _subscribingFeeds.contains(show.feedUrl),
                     newCount: controller.newEpisodeCount(show.feedUrl),
                     onTap: () => _openShow(show),
                     onToggleSubscribe: () =>
-                        controller.toggleSubscription(show),
+                        _toggleSubscription(controller, show),
                   );
                 },
               );
@@ -515,7 +521,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                       Text(
                         '可直接试听或一键生成精听',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: AppColors.muted,
                         ),
                       ),
@@ -597,7 +603,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                       Text(
                         '点开查看节目详细介绍与单集',
                         style: TextStyle(
-                          fontSize: 11.5,
+                          fontSize: 12,
                           color: AppColors.muted,
                         ),
                       ),
@@ -612,17 +618,18 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                     crossAxisCount: columns,
                     crossAxisSpacing: 14,
                     mainAxisSpacing: 14,
-                    mainAxisExtent: 152,
+                    mainAxisExtent: 184,
                   ),
                   delegate: SliverChildBuilderDelegate((context, index) {
                     final show = shows[index];
                     return _PodcastShowCard(
                       show: show,
                       subscribed: controller.isSubscribed(show.feedUrl),
+                      subscribing: _subscribingFeeds.contains(show.feedUrl),
                       newCount: controller.newEpisodeCount(show.feedUrl),
                       onTap: () => _openShow(show),
                       onToggleSubscribe: () =>
-                          controller.toggleSubscription(show),
+                          _toggleSubscription(controller, show),
                     );
                   }, childCount: shows.length),
                 ),
@@ -652,16 +659,13 @@ class _LoadMoreButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Center(
-      child: OutlinedButton.icon(
+      child: AppButton(
+        label: '加载更多',
+        icon: Icons.expand_more,
+        variant: AppButtonVariant.secondary,
+        size: AppButtonSize.compact,
+        foregroundColor: AppColors.greenDeep,
         onPressed: onPressed,
-        icon: const Icon(Icons.expand_more, size: 15),
-        label: const Text('加载更多'),
-        style: OutlinedButton.styleFrom(
-          foregroundColor: AppColors.greenDeep,
-          side: BorderSide(color: AppColors.border),
-          minimumSize: const Size(0, 32),
-          textStyle: const TextStyle(fontSize: 11.5),
-        ),
       ),
     );
   }
@@ -717,10 +721,8 @@ class _SearchEpisodeCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Text(
+                    TruncatedTooltipText(
                       episode.displayTitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
@@ -728,12 +730,10 @@ class _SearchEpisodeCard extends StatelessWidget {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    Text(
+                    TruncatedTooltipText(
                       metaParts.join(' · '),
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -744,75 +744,46 @@ class _SearchEpisodeCard extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  OutlinedButton.icon(
+                  AppButton(
                     key: ValueKey('podcast-search-preview-${episode.guid}'),
+                    label: isPlayingPreview ? '暂停' : '试听',
+                    icon: isPlayingPreview
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    foregroundColor: isPlayingPreview
+                        ? AppColors.greenDeep
+                        : AppColors.inkSoft,
+                    backgroundColor: isPlayingPreview
+                        ? AppColors.greenSoft
+                        : AppColors.panel,
+                    borderColor: isPlayingPreview
+                        ? AppColors.greenBorder
+                        : AppColors.border,
                     onPressed: onPreview,
-                    icon: Icon(
-                      isPlayingPreview
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                      size: 15,
-                    ),
-                    label: Text(isPlayingPreview ? '暂停' : '试听'),
-                    style: OutlinedButton.styleFrom(
-                      foregroundColor: isPlayingPreview
-                          ? AppColors.greenDeep
-                          : AppColors.inkSoft,
-                      backgroundColor: isPlayingPreview
-                          ? AppColors.greenSoft
-                          : AppColors.panel,
-                      side: BorderSide(
-                        color: isPlayingPreview
-                            ? AppColors.greenBorder
-                            : AppColors.border,
-                      ),
-                      minimumSize: const Size(0, 32),
-                      padding: const EdgeInsets.symmetric(horizontal: 11),
-                      textStyle: const TextStyle(fontSize: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
                   ),
                   const SizedBox(width: 8),
                   if (generatedEpisode != null)
-                    FilledButton.icon(
+                    AppButton(
+                      label: generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
+                      icon: Icons.headphones_outlined,
+                      variant: AppButtonVariant.secondary,
+                      size: AppButtonSize.compact,
+                      backgroundColor: AppColors.greenSoft,
+                      borderColor: AppColors.greenBorder,
+                      foregroundColor: AppColors.greenDeep,
                       onPressed: generatedEpisode!.isClip
                           ? onGenerate
                           : onOpenGenerated,
-                      icon: const Icon(Icons.headphones_outlined, size: 14),
-                      label: Text(
-                        generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
-                      ),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.greenSoft,
-                        foregroundColor: AppColors.greenDeep,
-                        minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        textStyle: const TextStyle(
-                          fontSize: 12,
-                          fontWeight: FontWeight.w500,
-                        ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
                     )
                   else
-                    FilledButton.icon(
+                    AppButton(
+                      label: '生成精听',
+                      icon: Icons.auto_awesome,
+                      variant: AppButtonVariant.primary,
+                      size: AppButtonSize.compact,
                       onPressed: onGenerate,
-                      icon: const Icon(Icons.auto_awesome, size: 14),
-                      label: const Text('生成精听'),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: AppColors.accent,
-                        foregroundColor: AppColors.onAccent,
-                        minimumSize: const Size(0, 32),
-                        padding: const EdgeInsets.symmetric(horizontal: 12),
-                        textStyle: const TextStyle(fontSize: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(8),
-                        ),
-                      ),
                     ),
                 ],
               ),
@@ -820,12 +791,11 @@ class _SearchEpisodeCard extends StatelessWidget {
           ),
           if (episode.summary.isNotEmpty) ...[
             const SizedBox(height: 10),
-            Text(
+            TruncatedTooltipText(
               episode.summary,
               maxLines: 2,
-              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 11.5,
+                fontSize: 12.5,
                 height: 1.48,
                 color: AppColors.inkSoft,
               ),
@@ -837,51 +807,11 @@ class _SearchEpisodeCard extends StatelessWidget {
   }
 }
 
-class _CategoryPill extends StatelessWidget {
-  const _CategoryPill({
-    required this.label,
-    required this.selected,
-    required this.onTap,
-  });
-
-  final String label;
-  final bool selected;
-  final VoidCallback onTap;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: selected ? AppColors.greenSoft : AppColors.panelTint,
-      borderRadius: BorderRadius.circular(18),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(18),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected ? AppColors.greenBorder : AppColors.cardBorder,
-            ),
-          ),
-          child: Text(
-            label,
-            style: TextStyle(
-              fontSize: 12,
-              fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
-              color: selected ? AppColors.greenDeep : AppColors.inkSoft,
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _PodcastShowCard extends StatelessWidget {
   const _PodcastShowCard({
     required this.show,
     required this.subscribed,
+    required this.subscribing,
     required this.newCount,
     required this.onTap,
     required this.onToggleSubscribe,
@@ -889,6 +819,7 @@ class _PodcastShowCard extends StatelessWidget {
 
   final PodcastShow show;
   final bool subscribed;
+  final bool subscribing;
   final int newCount;
   final VoidCallback onTap;
   final VoidCallback onToggleSubscribe;
@@ -906,6 +837,10 @@ class _PodcastShowCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final overview = show.description.isNotEmpty
+        ? show.description
+        : _fallbackOverview(show);
+
     return Material(
       color: AppColors.panel,
       borderRadius: BorderRadius.circular(14),
@@ -938,10 +873,8 @@ class _PodcastShowCard extends StatelessWidget {
                         Row(
                           children: [
                             Expanded(
-                              child: Text(
+                              child: TruncatedTooltipText(
                                 show.displayTitle,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
@@ -963,7 +896,7 @@ class _PodcastShowCard extends StatelessWidget {
                                 child: Text(
                                   '$newCount 新',
                                   style: TextStyle(
-                                    fontSize: 10,
+                                    fontSize: 11.5,
                                     color: AppColors.greenDeep,
                                   ),
                                 ),
@@ -972,50 +905,39 @@ class _PodcastShowCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 3),
-                        Text(
+                        TruncatedTooltipText(
                           [
                             if (show.author.isNotEmpty) show.author,
                             if (show.levelTag.isNotEmpty) show.levelTag,
                           ].join(' · '),
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 11,
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
                       ],
                     ),
                   ),
-                  Tooltip(
-                    message: subscribed ? '取消订阅' : '收藏订阅',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: onToggleSubscribe,
-                      child: Padding(
-                        padding: const EdgeInsets.all(4),
-                        child: Icon(
-                          subscribed ? Icons.star_rounded : Icons.star_outline,
-                          size: 17,
-                          color: subscribed
-                              ? AppColors.greenDeep
-                              : AppColors.muted,
-                        ),
-                      ),
-                    ),
+                  const SizedBox(width: 4),
+                  AppIconButton(
+                    icon: subscribed ? Icons.star_rounded : Icons.star_outline,
+                    tooltip: subscribed ? '取消订阅' : '收藏订阅',
+                    semanticLabel: subscribed ? '取消订阅' : '收藏订阅',
+                    size: 34,
+                    iconSize: 17,
+                    active: subscribed,
+                    loading: subscribing,
+                    onPressed: subscribing ? null : onToggleSubscribe,
                   ),
                 ],
               ),
               const SizedBox(height: 10),
               Expanded(
-                child: Text(
-                  show.description.isNotEmpty
-                      ? show.description
-                      : _fallbackOverview(show),
+                child: TruncatedTooltipText(
+                  overview,
                   maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     height: 1.48,
                     color: AppColors.inkSoft,
                   ),
@@ -1052,21 +974,18 @@ class _InlineErrorBanner extends StatelessWidget {
           Icon(Icons.error_outline, size: 15, color: AppColors.danger),
           const SizedBox(width: 8),
           Expanded(
-            child: Text(
+            child: TruncatedTooltipText(
               message,
               maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: AppColors.danger),
+              style: TextStyle(fontSize: 12.5, color: AppColors.danger),
             ),
           ),
-          TextButton(
+          const SizedBox(width: 8),
+          AppButton(
+            label: '网络设置',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
             onPressed: onOpenSettings,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.inkSoft,
-              minimumSize: const Size(0, 28),
-              textStyle: const TextStyle(fontSize: 11.5),
-            ),
-            child: const Text('网络设置'),
           ),
         ],
       ),

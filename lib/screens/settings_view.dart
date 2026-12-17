@@ -291,6 +291,8 @@ class _SettingsViewState extends State<SettingsView> {
   bool _contentScrolled = false;
   String? _checkedPdfDir;
   bool _checkedPdfDirExists = false;
+  bool _pickingPdfDir = false;
+  bool _clearingAiCache = false;
 
   bool _pdfDirExists(String path) {
     if (_checkedPdfDir == path) return _checkedPdfDirExists;
@@ -735,24 +737,18 @@ class _SettingsViewState extends State<SettingsView> {
               Text(
                 matches[i].section.label,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   fontWeight: FontWeight.w600,
                   color: AppColors.muted,
                 ),
               ),
               const Spacer(),
-              TextButton(
+              AppButton(
+                label: '前往该分类',
+                variant: AppButtonVariant.ghost,
+                size: AppButtonSize.compact,
+                foregroundColor: AppColors.greenDeep,
                 onPressed: () => _selectSection(matches[i].section),
-                style: TextButton.styleFrom(
-                  foregroundColor: AppColors.greenDeep,
-                  minimumSize: Size.zero,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 4,
-                  ),
-                  textStyle: const TextStyle(fontSize: 11.5),
-                ),
-                child: const Text('前往该分类'),
               ),
             ],
           ),
@@ -916,21 +912,12 @@ class _SettingsViewState extends State<SettingsView> {
           icon: Icons.tune,
           title: '学习偏好',
           subtitle: '打开一集精听时使用的初始状态，在精听页内仍可随时临时调整',
-          trailing: TactilePress(
-            child: TextButton.icon(
-              onPressed: app.resetPreferences,
-              icon: const Icon(Icons.restart_alt, size: 14),
-              label: const Text('恢复默认偏好'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                minimumSize: const Size(0, 28),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 10,
-                  vertical: 5,
-                ),
-                textStyle: const TextStyle(fontSize: 11.5),
-              ),
-            ),
+          trailing: AppButton(
+            label: '恢复默认偏好',
+            icon: Icons.restart_alt,
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            onPressed: app.resetPreferences,
           ),
           children: [
             SettingsItemRow(
@@ -1036,19 +1023,37 @@ class _SettingsViewState extends State<SettingsView> {
                     children: [
                       SoftActionButton(
                         icon: Icons.drive_folder_upload_outlined,
-                        label: hasDir ? '重新选择目录' : '选择目录',
+                        label: _pickingPdfDir
+                            ? '选择中…'
+                            : (hasDir ? '重新选择目录' : '选择目录'),
                         compact: true,
-                        onTap: () async {
-                          final picked = await getDirectoryPath(
-                            initialDirectory: dirExists
-                                ? settings.sourcePdfDir
-                                : null,
-                          );
-                          if (picked == null || picked.trim().isEmpty) return;
-                          await update(
-                            settings.copyWith(sourcePdfDir: picked.trim()),
-                          );
-                        },
+                        loading: _pickingPdfDir,
+                        onTap: _pickingPdfDir
+                            ? null
+                            : () async {
+                                setState(() => _pickingPdfDir = true);
+                                try {
+                                  final picked = await getDirectoryPath(
+                                    initialDirectory: dirExists
+                                        ? settings.sourcePdfDir
+                                        : null,
+                                  );
+                                  if (picked == null ||
+                                      picked.trim().isEmpty ||
+                                      !mounted) {
+                                    return;
+                                  }
+                                  await update(
+                                    settings.copyWith(
+                                      sourcePdfDir: picked.trim(),
+                                    ),
+                                  );
+                                } finally {
+                                  if (mounted) {
+                                    setState(() => _pickingPdfDir = false);
+                                  }
+                                }
+                              },
                       ),
                       SoftActionButton(
                         icon: Icons.folder_open,
@@ -1157,18 +1162,28 @@ class _SettingsViewState extends State<SettingsView> {
                   subtitle: '清空已缓存的真题 AI 讲题与作文批改记录',
                   trailing: SoftActionButton(
                     icon: Icons.cleaning_services_outlined,
-                    label: '清空本地 AI 解析缓存',
+                    label: _clearingAiCache ? '清空中…' : '清空本地 AI 解析缓存',
                     compact: true,
-                    onTap: () async {
-                      await practice.clearAiCache();
-                      if (!mounted) return;
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        const SnackBar(
-                          content: Text('已清空本地 AI 讲题与批改缓存。'),
-                          behavior: SnackBarBehavior.floating,
-                        ),
-                      );
-                    },
+                    loading: _clearingAiCache,
+                    onTap: _clearingAiCache
+                        ? null
+                        : () async {
+                            setState(() => _clearingAiCache = true);
+                            try {
+                              await practice.clearAiCache();
+                              if (!mounted) return;
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                const SnackBar(
+                                  content: Text('已清空本地 AI 讲题与批改缓存。'),
+                                  behavior: SnackBarBehavior.floating,
+                                ),
+                              );
+                            } finally {
+                              if (mounted) {
+                                setState(() => _clearingAiCache = false);
+                              }
+                            }
+                          },
                   ),
                 ),
               ],
@@ -1259,7 +1274,7 @@ class _ContentHeader extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     subtitle!,
-                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
                   ),
                 ],
               ],
@@ -1271,7 +1286,7 @@ class _ContentHeader extends StatelessWidget {
               icon: Icons.close,
               tooltip: '关闭 (Esc)',
               semanticLabel: '关闭设置',
-              size: 30,
+              size: 34,
               iconSize: 16,
               color: AppColors.muted,
               onPressed: onClose,
@@ -1314,17 +1329,19 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
               children: [
                 Text(
                   '当前界面风格',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
                 const SizedBox(height: 2),
                 Row(
                   children: [
-                    Text(
-                      style.label,
-                      style: TextStyle(
-                        fontSize: 13,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                    Flexible(
+                      child: TruncatedTooltipText(
+                        style.label,
+                        style: TextStyle(
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.ink,
+                        ),
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1341,7 +1358,7 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
                       child: Text(
                         style.isDark ? '暗色' : '亮色',
                         style: TextStyle(
-                          fontSize: 10,
+                          fontSize: 11.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.muted,
                         ),
@@ -1463,16 +1480,13 @@ class _AiModelControls extends StatelessWidget {
           children: [
             const SettingsFieldLabel('翻译服务'),
             const Spacer(),
-            TextButton.icon(
+            AppButton(
+              label: '管理服务',
+              icon: Icons.tune,
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
+              foregroundColor: AppColors.greenDeep,
               onPressed: () => showAiProviderManager(context),
-              icon: const Icon(Icons.tune, size: 14),
-              label: const Text('管理服务'),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.greenDeep,
-                minimumSize: Size.zero,
-                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
-                textStyle: const TextStyle(fontSize: 11.5),
-              ),
             ),
           ],
         ),
@@ -1509,10 +1523,8 @@ class _AiModelControls extends StatelessWidget {
           ),
           if (active != null) ...[
             const SizedBox(height: 6),
-            Text(
+            TruncatedTooltipText(
               '${active.model} · ${active.baseUrl}',
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
               style: settingsCaptionStyle,
             ),
             const SizedBox(height: 12),
@@ -1543,21 +1555,18 @@ class _AiModelControls extends StatelessWidget {
             child: Text(
               '读取模型配置失败：${ellipsize(app.aiModelsError ?? '', 100)}',
               style: TextStyle(
-                fontSize: 11,
+                fontSize: 12,
                 height: 1.5,
                 color: AppColors.danger,
               ),
             ),
           ),
-          TextButton(
+          AppButton(
+            label: '重试',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            foregroundColor: AppColors.danger,
             onPressed: app.reloadAiModels,
-            style: TextButton.styleFrom(
-              foregroundColor: AppColors.danger,
-              minimumSize: Size.zero,
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-              textStyle: const TextStyle(fontSize: 11),
-            ),
-            child: const Text('重试'),
           ),
         ],
       ),
@@ -1645,24 +1654,20 @@ class _SettingDropdown<T> extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        Text(
+                        TruncatedTooltipText(
                           item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 12.5,
+                            fontSize: 13,
                             color: item.value == value
                                 ? AppColors.ink
                                 : AppColors.inkSoft,
                           ),
                         ),
                         const SizedBox(height: 2),
-                        Text(
+                        TruncatedTooltipText(
                           item.description,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            fontSize: 10.5,
+                            fontSize: 12,
                             color: AppColors.muted,
                           ),
                         ),
@@ -1674,33 +1679,13 @@ class _SettingDropdown<T> extends StatelessWidget {
             ),
         ];
       },
-      child: TactilePress(
-        enabled: enabled && items.isNotEmpty,
-        pressedScale: 0.99,
-        child: Container(
-          height: 36,
-          padding: const EdgeInsets.symmetric(horizontal: 11),
-          decoration: BoxDecoration(
-            color: enabled ? AppColors.panelTint : AppColors.logBg,
-            borderRadius: BorderRadius.circular(9),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Expanded(
-                child: Text(
-                  display,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12,
-                    color: enabled ? AppColors.ink : AppColors.muted,
-                  ),
-                ),
-              ),
-              Icon(Icons.expand_more, size: 15, color: AppColors.muted),
-            ],
-          ),
+      child: SizedBox(
+        width: double.infinity,
+        height: AppControlSizes.input,
+        child: AppDropdownTrigger(
+          label: display,
+          enabled: enabled && items.isNotEmpty,
+          tooltip: display,
         ),
       ),
     );
@@ -1759,7 +1744,7 @@ class _SettingsNav extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11,
+                        fontSize: 12,
                         color: AppColors.muted,
                       ),
                     ),
@@ -1801,7 +1786,7 @@ class _SettingsNav extends StatelessWidget {
                   child: Text(
                     '学习模块',
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: AppColors.muted,
                       letterSpacing: 0.3,
@@ -1827,7 +1812,7 @@ class _SettingsNav extends StatelessWidget {
   }
 }
 
-class _SettingsSearchField extends StatefulWidget {
+class _SettingsSearchField extends StatelessWidget {
   const _SettingsSearchField({
     required this.controller,
     required this.focusNode,
@@ -1841,104 +1826,44 @@ class _SettingsSearchField extends StatefulWidget {
   final VoidCallback onClear;
 
   @override
-  State<_SettingsSearchField> createState() => _SettingsSearchFieldState();
-}
-
-class _SettingsSearchFieldState extends State<_SettingsSearchField> {
-  bool _focused = false;
-
-  @override
-  void initState() {
-    super.initState();
-    _focused = widget.focusNode.hasFocus;
-    widget.focusNode.addListener(_onFocusChange);
-  }
-
-  @override
-  void didUpdateWidget(covariant _SettingsSearchField oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (!identical(oldWidget.focusNode, widget.focusNode)) {
-      oldWidget.focusNode.removeListener(_onFocusChange);
-      _focused = widget.focusNode.hasFocus;
-      widget.focusNode.addListener(_onFocusChange);
-    }
-  }
-
-  void _onFocusChange() {
-    if (_focused != widget.focusNode.hasFocus) {
-      setState(() => _focused = widget.focusNode.hasFocus);
-    }
-  }
-
-  @override
-  void dispose() {
-    widget.focusNode.removeListener(_onFocusChange);
-    super.dispose();
-  }
-
-  @override
   Widget build(BuildContext context) {
-    final hasText = widget.controller.text.isNotEmpty;
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 140),
-      height: 34,
-      padding: const EdgeInsets.only(left: 9, right: 4),
-      decoration: BoxDecoration(
-        color: AppColors.panel,
-        borderRadius: BorderRadius.circular(9),
-        border: Border.all(
-          color: _focused ? AppColors.focusRing : AppColors.border,
-          width: _focused ? 1.5 : 1,
-        ),
-      ),
-      child: Row(
-        children: [
-          Icon(
-            Icons.search,
-            size: 14.5,
-            color: _focused ? AppColors.greenDeep : AppColors.muted,
-          ),
-          const SizedBox(width: 6),
-          Expanded(
-            child: TextField(
+    return ListenableBuilder(
+      listenable: controller,
+      builder: (context, _) {
+        return Stack(
+          children: [
+            AppSearchField(
               key: const ValueKey('settings-search-field'),
-              focusNode: widget.focusNode,
-              controller: widget.controller,
-              onChanged: widget.onChanged,
-              cursorColor: AppColors.greenDeep,
-              cursorHeight: 13.5,
-              style: TextStyle(fontSize: 12, color: AppColors.ink),
-              decoration: InputDecoration(
-                isCollapsed: true,
-                border: InputBorder.none,
-                enabledBorder: InputBorder.none,
-                focusedBorder: InputBorder.none,
-                hintText: '搜索设置...',
-                hintStyle: TextStyle(fontSize: 12, color: AppColors.muted),
-              ),
+              controller: controller,
+              focusNode: focusNode,
+              hintText: '搜索设置...',
+              clearTooltip: '清除搜索',
+              semanticLabel: '搜索设置',
+              backgroundColor: AppColors.panel,
+              onChanged: onChanged,
+              onClear: onClear,
             ),
-          ),
-          if (hasText)
-            Semantics(
-              button: true,
-              label: '清除搜索',
-              child: InkWell(
-                key: const ValueKey('settings-search-clear'),
-                borderRadius: BorderRadius.circular(5),
-                onTap: widget.onClear,
-                child: Padding(
-                  padding: const EdgeInsets.all(4),
-                  child: Icon(Icons.close, size: 13, color: AppColors.muted),
+            if (controller.text.isNotEmpty)
+              Positioned(
+                right: 2,
+                top: 2,
+                width: 32,
+                height: 32,
+                child: GestureDetector(
+                  key: const ValueKey('settings-search-clear'),
+                  behavior: HitTestBehavior.translucent,
+                  onTap: onClear,
+                  child: const SizedBox.expand(),
                 ),
               ),
-            ),
-        ],
-      ),
+          ],
+        );
+      },
     );
   }
 }
 
-class _SettingsNavTile extends StatelessWidget {
+class _SettingsNavTile extends StatefulWidget {
   const _SettingsNavTile({
     super.key,
     required this.section,
@@ -1951,74 +1876,103 @@ class _SettingsNavTile extends StatelessWidget {
   final VoidCallback onTap;
 
   @override
+  State<_SettingsNavTile> createState() => _SettingsNavTileState();
+}
+
+class _SettingsNavTileState extends State<_SettingsNavTile> {
+  bool _focused = false;
+
+  @override
   Widget build(BuildContext context) {
     return Semantics(
       button: true,
-      selected: selected,
-      label: section.label,
+      selected: widget.selected,
+      label: widget.section.label,
       child: TactilePress(
         pressedScale: 0.98,
         child: Material(
-          color: selected ? AppColors.navActive : Colors.transparent,
+          color: widget.selected ? AppColors.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           child: InkWell(
             borderRadius: BorderRadius.circular(9),
             splashFactory: NoSplash.splashFactory,
             hoverColor: AppColors.hover.withValues(alpha: 0.72),
             highlightColor: AppColors.hover,
-            onTap: onTap,
-            child: Stack(
-              alignment: Alignment.centerLeft,
-              children: [
-                AnimatedPositioned(
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  left: 0,
-                  top: selected ? 7 : 15,
-                  bottom: selected ? 7 : 15,
-                  child: AnimatedOpacity(
-                    duration: const Duration(milliseconds: 140),
-                    opacity: selected ? 1 : 0,
-                    child: Container(
-                      width: 3,
-                      decoration: BoxDecoration(
-                        color: AppColors.accent,
-                        borderRadius: BorderRadius.circular(999),
+            onFocusChange: (f) {
+              if (_focused != f) setState(() => _focused = f);
+            },
+            onTap: widget.onTap,
+            child: DecoratedBox(
+              position: DecorationPosition.foreground,
+              decoration: _focused
+                  ? BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      border: Border.all(
+                        color: AppColors.focusRing,
+                        width: 2.0,
                       ),
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 11,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      Icon(
-                        section.icon,
-                        size: 15.5,
-                        color: selected ? AppColors.ink : AppColors.inkSoft,
-                      ),
-                      const SizedBox(width: 9),
-                      Expanded(
-                        child: Text(
-                          section.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: selected ? AppColors.ink : AppColors.inkSoft,
-                            fontWeight: selected
-                                ? FontWeight.w600
-                                : FontWeight.w400,
+                    )
+                  : const BoxDecoration(),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(minHeight: 38),
+                child: Stack(
+                  alignment: Alignment.centerLeft,
+                  children: [
+                    AnimatedPositioned(
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOutCubic,
+                      left: 0,
+                      top: widget.selected ? 7 : 15,
+                      bottom: widget.selected ? 7 : 15,
+                      child: AnimatedOpacity(
+                        duration: const Duration(milliseconds: 140),
+                        opacity: widget.selected ? 1 : 0,
+                        child: Container(
+                          width: 3,
+                          decoration: BoxDecoration(
+                            color: AppColors.accent,
+                            borderRadius: BorderRadius.circular(999),
                           ),
                         ),
                       ),
-                    ],
-                  ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            widget.section.icon,
+                            size: 16,
+                            color: widget.selected
+                                ? AppColors.ink
+                                : AppColors.inkSoft,
+                          ),
+                          const SizedBox(width: 9),
+                          Expanded(
+                            child: Text(
+                              widget.section.label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: widget.selected
+                                    ? AppColors.ink
+                                    : AppColors.inkSoft,
+                                fontWeight: widget.selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w400,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
-              ],
+              ),
             ),
           ),
         ),
@@ -2138,12 +2092,10 @@ class _ShortcutGrid extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: Text(
+                          child: TruncatedTooltipText(
                             label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
                             style: TextStyle(
-                              fontSize: 11.5,
+                              fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
                           ),
@@ -2271,12 +2223,16 @@ class _ThemeStyleTile extends StatelessWidget {
                   const SizedBox(height: 10),
                   Row(
                     children: [
-                      Text(
-                        style.label,
-                        style: TextStyle(
-                          fontSize: 13,
-                          fontWeight: FontWeight.w600,
-                          color: selected ? AppColors.greenDeep : AppColors.ink,
+                      Flexible(
+                        child: TruncatedTooltipText(
+                          style.label,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            color: selected
+                                ? AppColors.greenDeep
+                                : AppColors.ink,
+                          ),
                         ),
                       ),
                       const SizedBox(width: 6),
@@ -2293,7 +2249,7 @@ class _ThemeStyleTile extends StatelessWidget {
                         child: Text(
                           style.isDark ? '暗色' : '亮色',
                           style: TextStyle(
-                            fontSize: 10,
+                            fontSize: 11.5,
                             color: AppColors.muted,
                           ),
                         ),
@@ -2313,7 +2269,7 @@ class _ThemeStyleTile extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12,
                       height: 1.45,
                       color: AppColors.muted,
                     ),

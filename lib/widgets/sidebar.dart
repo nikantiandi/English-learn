@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -27,6 +29,8 @@ class _SidebarState extends State<Sidebar> {
   final Set<String> _collapsedSeries = <String>{};
   int _collapsedVersion = 0;
   bool _railCollapsed = false;
+  bool _deleting = false;
+  bool _profileFocused = false;
 
   List<Episode>? _cachedEpisodes;
   LibrarySortMode? _cachedSortMode;
@@ -165,7 +169,7 @@ class _SidebarState extends State<Sidebar> {
     return SizedBox(
       width: 268,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(14, 14, 10, 10),
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
@@ -227,11 +231,11 @@ class _SidebarState extends State<Sidebar> {
                       ),
                       const SizedBox(width: 4),
                     ],
-                    if (snapshot.loading)
+                    if (snapshot.loading || _deleting)
                       const SizedBox(
-                        width: 11,
-                        height: 11,
-                        child: CircularProgressIndicator(strokeWidth: 1.4),
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(strokeWidth: 1.5),
                       )
                     else if (snapshot.episodes.isNotEmpty)
                       Text(
@@ -267,7 +271,7 @@ class _SidebarState extends State<Sidebar> {
                           snapshot.error ??
                               (snapshot.loading ? '正在扫描任务…' : '暂无任务'),
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             color: AppColors.muted,
                             height: 1.6,
                           ),
@@ -275,11 +279,11 @@ class _SidebarState extends State<Sidebar> {
                       )
                     : filteredEpisodes.isEmpty
                     ? Padding(
-                        padding: EdgeInsets.fromLTRB(8, 10, 8, 0),
+                        padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
                         child: Text(
                           '没有找到匹配的听力材料',
                           style: TextStyle(
-                            fontSize: 12,
+                            fontSize: 12.5,
                             color: AppColors.muted,
                             height: 1.6,
                           ),
@@ -355,33 +359,18 @@ class _SidebarState extends State<Sidebar> {
     return SizedBox(
       width: 64,
       child: Padding(
-        padding: const EdgeInsets.fromLTRB(10, 14, 6, 10),
+        padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
         child: Column(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Tooltip(
-              message: '展开侧栏',
-              child: IconButton(
-                key: const ValueKey('sidebar-collapse-toggle'),
-                onPressed: () => setState(() => _railCollapsed = false),
-                icon: Icon(
-                  Icons.chevron_right_rounded,
-                  size: 18,
-                  color: AppColors.inkSoft,
-                ),
-                constraints: const BoxConstraints.tightFor(
-                  width: 36,
-                  height: 36,
-                ),
-                padding: EdgeInsets.zero,
-                style: IconButton.styleFrom(
-                  tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                  hoverColor: AppColors.hover,
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8),
-                  ),
-                ),
-              ),
+            AppIconButton(
+              key: const ValueKey('sidebar-collapse-toggle'),
+              icon: Icons.chevron_right_rounded,
+              tooltip: '展开侧栏',
+              size: AppControlSizes.iconButton,
+              iconSize: 18,
+              color: AppColors.inkSoft,
+              onPressed: () => setState(() => _railCollapsed = false),
             ),
             const SizedBox(height: 10),
             NavTile(
@@ -670,14 +659,22 @@ class _SidebarState extends State<Sidebar> {
         PopupMenuDivider(height: 1, color: AppColors.cardBorder),
         PopupMenuItem<String>(
           value: 'delete',
+          enabled: !_deleting,
           height: 38,
           child: Row(
             children: [
-              Icon(Icons.delete_outline, size: 15, color: AppColors.danger),
-              SizedBox(width: 8),
+              Icon(
+                Icons.delete_outline,
+                size: 15,
+                color: _deleting ? AppColors.muted : AppColors.danger,
+              ),
+              const SizedBox(width: 8),
               Text(
                 '删除',
-                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: _deleting ? AppColors.muted : AppColors.danger,
+                ),
               ),
             ],
           ),
@@ -755,14 +752,22 @@ class _SidebarState extends State<Sidebar> {
         PopupMenuDivider(height: 1, color: AppColors.cardBorder),
         PopupMenuItem<String>(
           value: 'delete',
+          enabled: !_deleting,
           height: 38,
           child: Row(
             children: [
-              Icon(Icons.delete_outline, size: 15, color: AppColors.danger),
-              SizedBox(width: 8),
+              Icon(
+                Icons.delete_outline,
+                size: 15,
+                color: _deleting ? AppColors.muted : AppColors.danger,
+              ),
+              const SizedBox(width: 8),
               Text(
                 '删除整个系列',
-                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: _deleting ? AppColors.muted : AppColors.danger,
+                ),
               ),
             ],
           ),
@@ -798,68 +803,32 @@ class _SidebarState extends State<Sidebar> {
   }
 
   Future<void> _deleteSeries(List<Episode> group) async {
+    if (_deleting) return;
+    final app = context.read<AppState>();
     final series = group.first.series;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.panel,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(
-            '删除整个系列？',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-          content: Text(
-            '「$series」整个文件夹都会被移到 Windows 回收站。\n\n'
-            '该目录下的所有分集、音频和字幕都会一起删除；'
-            '之后可以从回收站恢复。',
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.7,
-              color: AppColors.inkSoft,
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onDanger,
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('删除整个系列'),
-            ),
-          ],
-        );
-      },
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '删除整个系列？',
+      message:
+          '「$series」整个文件夹都会被移到 Windows 回收站。\n\n'
+          '该目录下的所有分集、音频和字幕都会一起删除；'
+          '之后可以从回收站恢复。',
+      confirmLabel: '删除整个系列',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.delete_outline,
     );
 
     if (confirmed != true || !mounted) return;
 
-    final error = await context.read<AppState>().deleteSeries(group);
-    if (!mounted) return;
-
-    _showDeleteResultSnack(error, entireSeries: true);
+    setState(() => _deleting = true);
+    try {
+      final error = await app.deleteSeries(group);
+      if (!mounted) return;
+      _showDeleteResultSnack(error, entireSeries: true);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
   }
 
   Future<void> _renameEpisode(Episode episode) async {
@@ -891,77 +860,43 @@ class _SidebarState extends State<Sidebar> {
   }
 
   Future<void> _deleteEpisode(Episode episode) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) {
-        return AlertDialog(
-          backgroundColor: AppColors.panel,
-          shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(16),
-          ),
-          title: Text(
-            '移到回收站？',
-            style: TextStyle(
-              fontSize: 16,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
-            ),
-          ),
-          content: Text(
-            '「${episode.title}」的文件夹会被移到 Windows 回收站，'
-            '以后可以从回收站恢复。',
-            style: TextStyle(
-              fontSize: 12.5,
-              height: 1.7,
-              color: AppColors.inkSoft,
-            ),
-          ),
-          actionsPadding: const EdgeInsets.fromLTRB(20, 0, 20, 14),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.of(dialogContext).pop(false),
-              style: TextButton.styleFrom(
-                foregroundColor: AppColors.inkSoft,
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onDanger,
-                minimumSize: const Size(0, 34),
-                padding: const EdgeInsets.symmetric(horizontal: 16),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8),
-                ),
-                textStyle: const TextStyle(fontSize: 12),
-              ),
-              child: const Text('移到回收站'),
-            ),
-          ],
-        );
-      },
+    if (_deleting) return;
+    final app = context.read<AppState>();
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '移到回收站？',
+      message:
+          '「${episode.title}」的文件夹会被移到 Windows 回收站，'
+          '以后可以从回收站恢复。',
+      confirmLabel: '移到回收站',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.delete_outline,
     );
 
     if (confirmed != true || !mounted) return;
 
-    final error = await context.read<AppState>().deleteEpisode(episode);
-    if (!mounted) return;
-
-    _showDeleteResultSnack(error, entireSeries: false);
+    setState(() => _deleting = true);
+    try {
+      final error = await app.deleteEpisode(episode);
+      if (!mounted) return;
+      _showDeleteResultSnack(error, entireSeries: false);
+    } finally {
+      if (mounted) setState(() => _deleting = false);
+    }
   }
 
   void _showDeleteResultSnack(String? error, {required bool entireSeries}) {
     final success = error == null;
+    final availableWidth = MediaQuery.sizeOf(context).width - 32;
+    final snackWidth = math.min(420.0, math.max(240.0, availableWidth));
     ScaffoldMessenger.of(context)
       ..hideCurrentSnackBar()
       ..showSnackBar(
         SnackBar(
           key: const ValueKey('delete-feedback-snackbar'),
           backgroundColor: AppColors.panel,
-          width: 420,
+          width: snackWidth,
           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
           elevation: 8,
           shape: RoundedRectangleBorder(
@@ -1011,7 +946,7 @@ class _SidebarState extends State<Sidebar> {
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        fontSize: 11.5,
+                        fontSize: 12,
                         height: 1.45,
                         color: AppColors.inkSoft,
                       ),
@@ -1046,8 +981,8 @@ class _SidebarState extends State<Sidebar> {
           key: const ValueKey('sidebar-collapse-toggle'),
           icon: Icons.chevron_left_rounded,
           tooltip: '收起侧栏',
-          size: 28,
-          iconSize: 17,
+          size: AppControlSizes.iconButtonCompact,
+          iconSize: 18,
           color: AppColors.muted,
           onPressed: () => setState(() => _railCollapsed = true),
         ),
@@ -1072,63 +1007,82 @@ class _SidebarState extends State<Sidebar> {
                   color: profileSelected
                       ? AppColors.navActive
                       : Colors.transparent,
-                  borderRadius: BorderRadius.circular(8),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
                   child: InkWell(
-                    borderRadius: BorderRadius.circular(8),
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
                     splashFactory: NoSplash.splashFactory,
                     hoverColor: AppColors.hover,
                     onTap: app.openProfile,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
-                        vertical: 5,
+                    onFocusChange: (focused) {
+                      if (_profileFocused != focused) {
+                        setState(() => _profileFocused = focused);
+                      }
+                    },
+                    child: DecoratedBox(
+                      position: DecorationPosition.foreground,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                        border: _profileFocused
+                            ? Border.all(
+                                color: AppColors.focusRing,
+                                width: 2.0,
+                              )
+                            : null,
                       ),
-                      child: Row(
-                        children: [
-                          ExcludeSemantics(
-                            child: Container(
-                              width: 22,
-                              height: 22,
-                              decoration: BoxDecoration(
-                                color: AppColors.greenBorder,
-                                shape: BoxShape.circle,
-                                border: profileSelected
-                                    ? Border.all(
-                                        color: AppColors.greenDeep.withValues(
-                                          alpha: 0.45,
-                                        ),
-                                      )
-                                    : null,
-                              ),
-                              alignment: Alignment.center,
-                              child: Text(
-                                'E',
-                                style: TextStyle(
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w600,
-                                  color: AppColors.greenDeep,
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minHeight: 36),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 6,
+                          ),
+                          child: Row(
+                            children: [
+                              ExcludeSemantics(
+                                child: Container(
+                                  width: 24,
+                                  height: 24,
+                                  decoration: BoxDecoration(
+                                    color: AppColors.greenBorder,
+                                    shape: BoxShape.circle,
+                                    border: profileSelected
+                                        ? Border.all(
+                                            color: AppColors.greenDeep
+                                                .withValues(alpha: 0.45),
+                                          )
+                                        : null,
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Text(
+                                    'E',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: AppColors.greenDeep,
+                                    ),
+                                  ),
                                 ),
                               ),
-                            ),
-                          ),
-                          const SizedBox(width: 8),
-                          Flexible(
-                            child: Text(
-                              'English-learn',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                color: profileSelected
-                                    ? AppColors.ink
-                                    : AppColors.inkSoft,
-                                fontWeight: profileSelected
-                                    ? FontWeight.w600
-                                    : FontWeight.w400,
+                              const SizedBox(width: 8),
+                              Flexible(
+                                child: Text(
+                                  'English-learn',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 13,
+                                    color: profileSelected
+                                        ? AppColors.ink
+                                        : AppColors.inkSoft,
+                                    fontWeight: profileSelected
+                                        ? FontWeight.w600
+                                        : FontWeight.w400,
+                                  ),
+                                ),
                               ),
-                            ),
+                            ],
                           ),
-                        ],
+                        ),
                       ),
                     ),
                   ),

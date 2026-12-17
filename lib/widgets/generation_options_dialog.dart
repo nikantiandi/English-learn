@@ -4,6 +4,8 @@ import 'package:provider/provider.dart';
 import '../generation_models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'settings/settings_common.dart';
+import 'ui_primitives.dart';
 
 Future<GenerationOptions?> showGenerationOptionsDialog(
   BuildContext context, {
@@ -134,34 +136,27 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                   Expanded(
                     child: Text(
                       '生成设置',
-                      style: TextStyle(
-                        fontSize: 16,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
+                      style: AppTypography.sectionTitle,
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, size: 17),
+                  AppIconButton(
+                    icon: Icons.close_rounded,
+                    size: AppControlSizes.iconButtonCompact,
+                    iconSize: 17,
+                    tooltip: '关闭',
                     color: AppColors.muted,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
               const SizedBox(height: 4),
-              Text(
+              TruncatedTooltipText(
                 widget.request.title?.trim().isNotEmpty == true
                     ? widget.request.title!
                     : widget.request.url,
                 maxLines: 2,
-                overflow: TextOverflow.ellipsis,
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13,
                   height: 1.5,
                   color: AppColors.inkSoft,
                 ),
@@ -170,14 +165,14 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 const SizedBox(height: 2),
                 Text(
                   '素材总时长 ${formatGenerationClock(duration)}',
-                  style: TextStyle(fontSize: 11, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
                 ),
               ],
               const SizedBox(height: 18),
               Text(
                 '片段范围',
                 style: TextStyle(
-                  fontSize: 12.5,
+                  fontSize: 13,
                   fontWeight: FontWeight.w600,
                   color: AppColors.ink,
                 ),
@@ -186,7 +181,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
               Text(
                 '留空表示生成完整材料。时间支持 mm:ss（如 05:30）或秒数。',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 12.5,
                   height: 1.5,
                   color: AppColors.muted,
                 ),
@@ -214,25 +209,40 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 ],
               ),
               const SizedBox(height: 16),
-              _OptionSwitchRow(
-                title: '跳过翻译（只出英文）',
-                subtitle: '不调用翻译接口，生成更快',
-                value: _skipTranslate,
-                onChanged: (value) => setState(() => _skipTranslate = value),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.panelTint,
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: SettingsToggleRow(
+                  label: '跳过翻译（只出英文）',
+                  hint: '不调用翻译接口，生成更快',
+                  value: _skipTranslate,
+                  onChanged: (value) => setState(() => _skipTranslate = value),
+                ),
               ),
-              const SizedBox(height: 6),
-              _OptionSwitchRow(
-                title: '同时生成手机版单页',
-                subtitle: '单个 HTML 文件，内置音频',
-                value: _withPhone,
-                onChanged: (value) => setState(() => _withPhone = value),
+              const SizedBox(height: 8),
+              DecoratedBox(
+                decoration: BoxDecoration(
+                  color: AppColors.panelTint,
+                  borderRadius: BorderRadius.circular(AppRadii.md),
+                  border: Border.all(color: AppColors.cardBorder),
+                ),
+                child: SettingsToggleRow(
+                  label: '同时生成手机版单页',
+                  hint: '单个 HTML 文件，内置音频',
+                  value: _withPhone,
+                  onChanged: (value) => setState(() => _withPhone = value),
+                ),
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                Text(
+                TruncatedTooltipText(
                   _error!,
+                  maxLines: 2,
                   style: TextStyle(
-                    fontSize: 11.5,
+                    fontSize: 12.5,
                     color: AppColors.danger,
                   ),
                 ),
@@ -241,24 +251,17 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
               Row(
                 mainAxisAlignment: MainAxisAlignment.end,
                 children: [
-                  TextButton(
+                  AppButton(
+                    label: '取消',
+                    variant: AppButtonVariant.ghost,
                     onPressed: () => Navigator.of(context).pop(),
-                    child: const Text('取消'),
                   ),
                   const SizedBox(width: 8),
-                  FilledButton(
+                  AppButton(
                     key: const ValueKey('generation-options-confirm'),
+                    label: '开始生成',
+                    variant: AppButtonVariant.primary,
                     onPressed: _submit,
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: AppColors.onAccent,
-                      minimumSize: const Size(0, 36),
-                      padding: const EdgeInsets.symmetric(horizontal: 18),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: const Text('开始生成'),
                   ),
                 ],
               ),
@@ -289,7 +292,11 @@ class _TimeField extends StatelessWidget {
       children: [
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: AppColors.muted),
+          style: TextStyle(
+            fontSize: 12.5,
+            fontWeight: FontWeight.w500,
+            color: AppColors.inkSoft,
+          ),
         ),
         const SizedBox(height: 4),
         TextField(
@@ -301,72 +308,20 @@ class _TimeField extends StatelessWidget {
             filled: true,
             fillColor: AppColors.panelTint,
             border: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadii.md),
               borderSide: BorderSide(color: AppColors.border),
             ),
             enabledBorder: OutlineInputBorder(
-              borderRadius: BorderRadius.circular(8),
+              borderRadius: BorderRadius.circular(AppRadii.md),
               borderSide: BorderSide(color: AppColors.border),
+            ),
+            focusedBorder: OutlineInputBorder(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              borderSide: BorderSide(color: AppColors.focusRing, width: 2.0),
             ),
           ),
         ),
       ],
-    );
-  }
-}
-
-class _OptionSwitchRow extends StatelessWidget {
-  const _OptionSwitchRow({
-    required this.title,
-    required this.subtitle,
-    required this.value,
-    required this.onChanged,
-  });
-
-  final String title;
-  final String subtitle;
-  final bool value;
-  final ValueChanged<bool> onChanged;
-
-  @override
-  Widget build(BuildContext context) {
-    return Material(
-      color: AppColors.panelTint,
-      borderRadius: BorderRadius.circular(9),
-      child: InkWell(
-        borderRadius: BorderRadius.circular(9),
-        onTap: () => onChanged(!value),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
-          child: Row(
-            children: [
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: AppColors.ink,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      style: TextStyle(
-                        fontSize: 10.5,
-                        color: AppColors.muted,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Switch(value: value, onChanged: onChanged),
-            ],
-          ),
-        ),
-      ),
     );
   }
 }

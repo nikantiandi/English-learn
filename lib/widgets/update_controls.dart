@@ -81,8 +81,8 @@ class _UpdateControlsState extends State<UpdateControls> {
           '发现新版本 ${update.version}',
           style: TextStyle(color: AppColors.ink),
         ),
-        content: SizedBox(
-          width: 520,
+        content: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 520),
           child: SingleChildScrollView(
             child: Text(
               update.notes.isEmpty ? '暂无更新说明。' : update.notes,
@@ -91,17 +91,15 @@ class _UpdateControlsState extends State<UpdateControls> {
           ),
         ),
         actions: [
-          TactilePress(
-            child: TextButton(
-              onPressed: () => Navigator.of(context).pop(false),
-              child: const Text('稍后'),
-            ),
+          AppButton(
+            label: '稍后',
+            variant: AppButtonVariant.ghost,
+            onPressed: () => Navigator.of(context).pop(false),
           ),
-          TactilePress(
-            child: FilledButton(
-              onPressed: () => Navigator.of(context).pop(true),
-              child: const Text('下载并安装'),
-            ),
+          AppButton(
+            label: '下载并安装',
+            variant: AppButtonVariant.primary,
+            onPressed: () => Navigator.of(context).pop(true),
           ),
         ],
       ),
@@ -167,7 +165,7 @@ class _UpdateControlsState extends State<UpdateControls> {
                         Text(
                           subtitle,
                           style: TextStyle(
-                            fontSize: 11.5,
+                            fontSize: 12,
                             height: 1.45,
                             color: subtitleColor,
                           ),

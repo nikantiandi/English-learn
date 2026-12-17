@@ -233,7 +233,7 @@ class _ShellScreenState extends State<ShellScreen> {
                 Expanded(
                   child: FocusTraversalGroup(
                     child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 10, 10, 10),
+                      padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
                       child: RepaintBoundary(
                         child: Container(
                           decoration: BoxDecoration(

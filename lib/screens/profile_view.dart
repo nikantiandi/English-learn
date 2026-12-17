@@ -14,6 +14,7 @@ import '../theme.dart';
 import '../utils.dart';
 import '../widgets/settings_card.dart';
 import '../widgets/top_strip.dart';
+import '../widgets/ui_primitives.dart';
 
 class ProfileView extends StatefulWidget {
   const ProfileView({super.key, this.backupService});
@@ -88,25 +89,14 @@ class _ProfileViewState extends State<ProfileView> {
     );
     if (picked == null || !mounted) return;
 
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        title: const Text('恢复全量学习数据'),
-        content: Text(
-          '恢复会覆盖当前的阅读文章与积累本、考研练习记录与错题本、精听进度、打卡记录及偏好设置。确认继续？',
-          style: TextStyle(fontSize: 13, height: 1.6, color: AppColors.inkSoft),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认恢复'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '恢复全量学习数据',
+      message: '恢复会覆盖当前的阅读文章与积累本、考研练习记录与错题本、精听进度、打卡记录及偏好设置。确认继续？',
+      confirmLabel: '确认恢复',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.restore_outlined,
     );
     if (confirmed != true || !mounted) return;
 
@@ -147,6 +137,9 @@ class _ProfileViewState extends State<ProfileView> {
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
     final episodes = context.select((AppState state) => state.episodes);
+    final libraryLoading = context.select(
+      (AppState state) => state.libraryLoading,
+    );
     final listening = context.select(
       (AppState state) => state.listeningProgress,
     );
@@ -230,71 +223,45 @@ class _ProfileViewState extends State<ProfileView> {
                       title: '听力精听',
                     ),
                     const SizedBox(height: 8),
-                    Row(
-                      children: [
-                        Expanded(
-                          child: _StatTile(
-                            icon: Icons.headphones_outlined,
-                            label: '精听材料',
-                            value: '${episodes.length}',
-                            unit: '篇',
-                          ),
+                    _StatGrid(
+                      tiles: [
+                        _StatTile(
+                          icon: Icons.headphones_outlined,
+                          label: '精听材料',
+                          value: '${episodes.length}',
+                          unit: '篇',
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _StatTile(
-                            icon: Icons.folder_outlined,
-                            label: '覆盖系列',
-                            value: '$seriesCount',
-                            unit: '个',
-                          ),
+                        _StatTile(
+                          icon: Icons.folder_outlined,
+                          label: '覆盖系列',
+                          value: '$seriesCount',
+                          unit: '个',
                         ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: _StatTile(
-                            icon: Icons.schedule,
-                            label: '最近更新',
-                            value: latest == null
-                                ? '—'
-                                : formatDateLabel(latest),
-                          ),
+                        _StatTile(
+                          icon: Icons.schedule,
+                          label: '最近更新',
+                          value: latest == null ? '—' : formatDateLabel(latest),
+                        ),
+                        _StatTile(
+                          icon: Icons.timer_outlined,
+                          label: '累计精听',
+                          value: '$totalMinutes',
+                          unit: '分钟',
+                          subtitle: '今日 $todayMinutes 分钟',
+                        ),
+                        _StatTile(
+                          icon: Icons.task_alt_outlined,
+                          label: '已听完',
+                          value: '${listening.completedEpisodeCount}',
+                          unit: '篇',
+                        ),
+                        _StatTile(
+                          icon: Icons.star_border_rounded,
+                          label: '难句收藏',
+                          value: '${listening.totalStarredCount}',
+                          unit: '句',
                         ),
                       ],
-                    ),
-                    const SizedBox(height: 10),
-                    IntrinsicHeight(
-                      child: Row(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Expanded(
-                            child: _StatTile(
-                              icon: Icons.timer_outlined,
-                              label: '累计精听',
-                              value: '$totalMinutes',
-                              unit: '分钟',
-                              subtitle: '今日 $todayMinutes 分钟',
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _StatTile(
-                              icon: Icons.task_alt_outlined,
-                              label: '已听完',
-                              value: '${listening.completedEpisodeCount}',
-                              unit: '篇',
-                            ),
-                          ),
-                          const SizedBox(width: 10),
-                          Expanded(
-                            child: _StatTile(
-                              icon: Icons.star_border_rounded,
-                              label: '难句收藏',
-                              value: '${listening.totalStarredCount}',
-                              unit: '句',
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
                     if (reading != null) ...[
                       const SizedBox(height: 18),
@@ -303,41 +270,30 @@ class _ProfileViewState extends State<ProfileView> {
                         title: '文本阅读',
                       ),
                       const SizedBox(height: 8),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.menu_book_outlined,
-                                label: '阅读文章',
-                                value: '$readingArticleCount',
-                                unit: '篇',
-                                subtitle: '已读完 $readingCompletedCount 篇',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.auto_stories_outlined,
-                                label: '近 30 天阅读',
-                                value: '$reading30Minutes',
-                                unit: '分钟',
-                                subtitle: '累计 $reading30Words 词',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.bookmark_border_rounded,
-                                label: '积累本生词',
-                                value: '$savedWordCount',
-                                unit: '词',
-                                subtitle: '短语与笔记 $annotationCount 条',
-                              ),
-                            ),
-                          ],
-                        ),
+                      _StatGrid(
+                        tiles: [
+                          _StatTile(
+                            icon: Icons.menu_book_outlined,
+                            label: '阅读文章',
+                            value: '$readingArticleCount',
+                            unit: '篇',
+                            subtitle: '已读完 $readingCompletedCount 篇',
+                          ),
+                          _StatTile(
+                            icon: Icons.auto_stories_outlined,
+                            label: '近 30 天阅读',
+                            value: '$reading30Minutes',
+                            unit: '分钟',
+                            subtitle: '累计 $reading30Words 词',
+                          ),
+                          _StatTile(
+                            icon: Icons.bookmark_border_rounded,
+                            label: '积累本生词',
+                            value: '$savedWordCount',
+                            unit: '词',
+                            subtitle: '短语与笔记 $annotationCount 条',
+                          ),
+                        ],
                       ),
                     ],
                     if (practice != null) ...[
@@ -347,41 +303,30 @@ class _ProfileViewState extends State<ProfileView> {
                         title: '题目练习',
                       ),
                       const SizedBox(height: 8),
-                      IntrinsicHeight(
-                        child: Row(
-                          crossAxisAlignment: CrossAxisAlignment.stretch,
-                          children: [
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.assignment_turned_in_outlined,
-                                label: '考研练习',
-                                value: '$submittedAttempts',
-                                unit: '次',
-                                subtitle: '已完成提交',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.error_outline,
-                                label: '待复习错题',
-                                value: '$activeWrongCount',
-                                unit: '题',
-                              ),
-                            ),
-                            const SizedBox(width: 10),
-                            Expanded(
-                              child: _StatTile(
-                                icon: Icons.insights_outlined,
-                                label: '客观题正确率',
-                                value: accuracyLabel,
-                                subtitle: totalObj == 0
-                                    ? '尚未提交客观题'
-                                    : '$correctObj / $totalObj 题',
-                              ),
-                            ),
-                          ],
-                        ),
+                      _StatGrid(
+                        tiles: [
+                          _StatTile(
+                            icon: Icons.assignment_turned_in_outlined,
+                            label: '考研练习',
+                            value: '$submittedAttempts',
+                            unit: '次',
+                            subtitle: '已完成提交',
+                          ),
+                          _StatTile(
+                            icon: Icons.error_outline,
+                            label: '待复习错题',
+                            value: '$activeWrongCount',
+                            unit: '题',
+                          ),
+                          _StatTile(
+                            icon: Icons.insights_outlined,
+                            label: '客观题正确率',
+                            value: accuracyLabel,
+                            subtitle: totalObj == 0
+                                ? '尚未提交客观题'
+                                : '$correctObj / $totalObj 题',
+                          ),
+                        ],
                       ),
                     ],
                     const SizedBox(height: 18),
@@ -436,7 +381,8 @@ class _ProfileViewState extends State<ProfileView> {
                                 key: const ValueKey('profile-backup-export'),
                                 icon: Icons.archive_outlined,
                                 label: _backingUp ? '正在备份…' : '一键备份 (.zip)',
-                                onTap: _backingUp || _restoring
+                                loading: _backingUp,
+                                onPressed: _backingUp || _restoring
                                     ? null
                                     : _exportBackup,
                               ),
@@ -444,14 +390,18 @@ class _ProfileViewState extends State<ProfileView> {
                                 key: const ValueKey('profile-backup-restore'),
                                 icon: Icons.unarchive_outlined,
                                 label: _restoring ? '正在恢复…' : '恢复备份 (.zip)',
-                                onTap: _backingUp || _restoring
+                                loading: _restoring,
+                                onPressed: _backingUp || _restoring
                                     ? null
                                     : _restoreBackup,
                               ),
                               SoftActionButton(
                                 icon: Icons.refresh,
                                 label: '刷新档案',
-                                onTap: app.refreshLibrary,
+                                loading: libraryLoading,
+                                onPressed: libraryLoading
+                                    ? null
+                                    : app.refreshLibrary,
                               ),
                             ],
                           ),
@@ -459,7 +409,7 @@ class _ProfileViewState extends State<ProfileView> {
                           Text(
                             '备份说明：「一键备份」会打包阅读与积累本、考研练习与错题本、精听进度、打卡和播客订阅；大体积音视频精听素材可直接复制输出目录。',
                             style: TextStyle(
-                              fontSize: 11,
+                              fontSize: 12.5,
                               height: 1.6,
                               color: AppColors.muted,
                             ),
@@ -508,7 +458,7 @@ class _ProfileViewState extends State<ProfileView> {
                                   child: Text(
                                     '所有学习记录都留在本机。以后若支持多设备，同步会作为可选功能加入。',
                                     style: TextStyle(
-                                      fontSize: 11.5,
+                                      fontSize: 12.5,
                                       height: 1.6,
                                       color: AppColors.muted,
                                     ),
@@ -571,7 +521,10 @@ class _ProfileViewState extends State<ProfileView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Row(
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       '本地学习档案',
@@ -581,20 +534,19 @@ class _ProfileViewState extends State<ProfileView> {
                         color: AppColors.ink,
                       ),
                     ),
-                    const SizedBox(width: 8),
                     const StatusPill('本机'),
                   ],
                 ),
                 const SizedBox(height: 6),
                 Text(
                   'English-learn · 不需要登录',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                  style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
                 ),
                 const SizedBox(height: 8),
                 Text(
                   '精听记录、阅读积累和考研练习都会归档在这台电脑上。',
                   style: TextStyle(
-                    fontSize: 12,
+                    fontSize: 12.5,
                     height: 1.6,
                     color: AppColors.muted,
                   ),
@@ -620,18 +572,65 @@ class _SectionHeading extends StatelessWidget {
       header: true,
       child: Row(
         children: [
-          Icon(icon, size: 14, color: AppColors.greenDeep),
+          Icon(icon, size: 15, color: AppColors.greenDeep),
           const SizedBox(width: 6),
           Text(
             title,
             style: TextStyle(
-              fontSize: 12.5,
+              fontSize: 13,
               fontWeight: FontWeight.w600,
               color: AppColors.inkSoft,
             ),
           ),
         ],
       ),
+    );
+  }
+}
+
+class _StatGrid extends StatelessWidget {
+  const _StatGrid({required this.tiles});
+
+  final List<Widget> tiles;
+
+  @override
+  Widget build(BuildContext context) {
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final columns = constraints.maxWidth >= 600
+            ? 3
+            : (constraints.maxWidth >= 360 ? 2 : 1);
+        final rows = <Widget>[];
+        for (var start = 0; start < tiles.length; start += columns) {
+          final end = (start + columns).clamp(0, tiles.length);
+          final rowChildren = <Widget>[];
+          for (var col = 0; col < columns; col++) {
+            if (col > 0) {
+              rowChildren.add(const SizedBox(width: 10));
+            }
+            if (start + col < end) {
+              rowChildren.add(Expanded(child: tiles[start + col]));
+            } else {
+              rowChildren.add(const Expanded(child: SizedBox.shrink()));
+            }
+          }
+          if (rows.isNotEmpty) {
+            rows.add(const SizedBox(height: 10));
+          }
+          rows.add(
+            IntrinsicHeight(
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: rowChildren,
+              ),
+            ),
+          );
+        }
+        return Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: rows,
+        );
+      },
     );
   }
 }
@@ -666,15 +665,14 @@ class _StatTile extends StatelessWidget {
           children: [
             Row(
               children: [
-                Icon(icon, size: 14, color: AppColors.muted),
+                Icon(icon, size: 15, color: AppColors.muted),
                 const SizedBox(width: 6),
                 Flexible(
-                  child: Text(
+                  child: TruncatedTooltipText(
                     label,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11.5,
+                      fontSize: 12.5,
                       color: AppColors.muted,
                     ),
                   ),
@@ -687,10 +685,9 @@ class _StatTile extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Flexible(
-                  child: Text(
+                  child: TruncatedTooltipText(
                     value,
                     maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 20,
                       fontWeight: FontWeight.w600,
@@ -706,7 +703,7 @@ class _StatTile extends StatelessWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
+                      fontSize: 12.5,
                       color: AppColors.muted,
                     ),
                   ),
@@ -715,11 +712,10 @@ class _StatTile extends StatelessWidget {
             ),
             if (subtitle != null) ...[
               const SizedBox(height: 4),
-              Text(
+              TruncatedTooltipText(
                 subtitle!,
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
               ),
             ],
           ],
@@ -748,16 +744,15 @@ class _InfoLine extends StatelessWidget {
         const SizedBox(width: 8),
         Text(
           label,
-          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 12.5, color: AppColors.muted),
         ),
         const Spacer(),
         Flexible(
-          child: Text(
+          child: TruncatedTooltipText(
             value,
             maxLines: 1,
-            overflow: TextOverflow.ellipsis,
             textAlign: TextAlign.right,
-            style: TextStyle(fontSize: 11.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
           ),
         ),
       ],

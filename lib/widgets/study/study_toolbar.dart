@@ -3,7 +3,6 @@ import 'package:material_ui/material_ui.dart';
 import '../../models.dart';
 import '../../theme.dart';
 import '../ui_primitives.dart';
-import 'study_widgets.dart';
 
 class StudyToolbar extends StatelessWidget {
   const StudyToolbar({
@@ -51,28 +50,34 @@ class StudyToolbar extends StatelessWidget {
             runSpacing: 6,
             crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              StudyToolbarToggleChip(
+              AppChoiceChip(
                 key: const ValueKey('study-word-lookup'),
                 icon: Icons.translate_rounded,
                 label: '实时查词',
-                active: wordLookupEnabled,
+                selected: wordLookupEnabled,
+                compact: true,
                 tooltip: '悬停或点击英文单词实时查看释义 (D)',
+                semanticLabel: '实时查词',
                 onTap: onToggleWordLookup,
               ),
-              StudyToolbarToggleChip(
+              AppChoiceChip(
                 key: const ValueKey('study-sentence-pause'),
                 icon: Icons.pause_circle_outline,
                 label: '逐句停顿',
-                active: sentenceBySentence,
+                selected: sentenceBySentence,
+                compact: true,
                 tooltip: '每播完一句自动暂停，按空格接下一句 (P)',
+                semanticLabel: '逐句停顿',
                 onTap: onToggleSentenceBySentence,
               ),
-              StudyToolbarToggleChip(
+              AppChoiceChip(
                 key: const ValueKey('study-auto-follow'),
                 icon: autoFollow ? Icons.my_location : Icons.location_disabled,
                 label: '自动跟随',
-                active: autoFollow,
+                selected: autoFollow,
+                compact: true,
                 tooltip: '播放或切句时自动滚动居中当前句 (F)',
+                semanticLabel: '自动跟随',
                 onTap: onToggleAutoFollow,
               ),
             ],
@@ -120,6 +125,7 @@ class StudyToolbar extends StatelessWidget {
   }
 
   Widget _speedChip() {
+    final speedLabel = _speedLabel(rate);
     return PopupMenuButton<double>(
       tooltip: '播放速度 ([ / ] 调速)',
       position: PopupMenuPosition.under,
@@ -136,36 +142,22 @@ class StudyToolbar extends StatelessWidget {
                 else
                   const SizedBox(width: 13),
                 const SizedBox(width: 6),
-                Text(_speedLabel(speed), style: const TextStyle(fontSize: 12)),
+                Text(
+                  _speedLabel(speed),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
               ],
             ),
           ),
       ],
-      child: TactilePress(
-        pressedScale: 0.96,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-          decoration: BoxDecoration(
-            color: AppColors.panel,
-            borderRadius: BorderRadius.circular(999),
-            border: Border.all(color: AppColors.border),
-          ),
-          child: Row(
-            children: [
-              Text(
-                _speedLabel(rate),
-                style: TextStyle(
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w500,
-                  color: AppColors.inkSoft,
-                  fontFeatures: [FontFeature.tabularFigures()],
-                ),
-              ),
-              const SizedBox(width: 2),
-              Icon(Icons.expand_more, size: 12, color: AppColors.muted),
-            ],
-          ),
-        ),
+      child: AppDropdownTrigger(
+        label: speedLabel,
+        compact: true,
+        active: rate != 1.0,
+        semanticLabel: '播放速度 $speedLabel',
       ),
     );
   }

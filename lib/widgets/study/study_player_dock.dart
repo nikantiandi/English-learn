@@ -63,10 +63,14 @@ class StudyPlayerDock extends StatelessWidget {
       ),
       child: Row(
         children: [
-          _playPauseButton(),
+          _PlayPauseButton(
+            hasAudio: hasAudio,
+            playing: playing,
+            onTogglePlay: onTogglePlay,
+          ),
           const SizedBox(width: 10),
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44),
+            constraints: const BoxConstraints(minWidth: 46),
             child: ValueListenableBuilder<int>(
               valueListenable: positionSeconds,
               builder: (context, seconds, _) => Text(
@@ -75,10 +79,10 @@ class StudyPlayerDock extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: AppColors.inkSoft,
                   fontFamily: 'Consolas',
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -87,7 +91,7 @@ class StudyPlayerDock extends StatelessWidget {
           Expanded(child: _progressSlider()),
           const SizedBox(width: 6),
           ConstrainedBox(
-            constraints: const BoxConstraints(minWidth: 44),
+            constraints: const BoxConstraints(minWidth: 46),
             child: ValueListenableBuilder<Duration>(
               valueListenable: duration,
               builder: (context, duration, _) => Text(
@@ -95,10 +99,10 @@ class StudyPlayerDock extends StatelessWidget {
                 maxLines: 1,
                 softWrap: false,
                 style: TextStyle(
-                  fontSize: 11.5,
+                  fontSize: 12,
                   color: AppColors.muted,
                   fontFamily: 'Consolas',
-                  fontFeatures: [FontFeature.tabularFigures()],
+                  fontFeatures: const [FontFeature.tabularFigures()],
                 ),
               ),
             ),
@@ -130,69 +134,13 @@ class StudyPlayerDock extends StatelessWidget {
             onTap: onNext,
           ),
           const SizedBox(width: 6),
-          _sentenceCounter(),
+          _SentenceCounterButton(
+            active: active,
+            total: total,
+            onCurrentSentence: onCurrentSentence,
+          ),
         ],
       ),
-    );
-  }
-
-  Widget _playPauseButton() {
-    return ValueListenableBuilder<bool>(
-      valueListenable: playing,
-      builder: (context, playing, _) {
-        final label = !hasAudio
-            ? '当前无音频'
-            : playing
-            ? '暂停 (空格)'
-            : '播放 (空格)';
-        return Semantics(
-          button: true,
-          enabled: hasAudio,
-          label: label,
-          child: Tooltip(
-            message: label,
-            child: TactilePress(
-              enabled: hasAudio,
-              pressedScale: 0.92,
-              child: DecoratedBox(
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  boxShadow: hasAudio
-                      ? [
-                          BoxShadow(
-                            color: AppColors.accent.withValues(alpha: 0.24),
-                            blurRadius: 8,
-                            offset: const Offset(0, 2),
-                          ),
-                        ]
-                      : null,
-                ),
-                child: Material(
-                  color: !hasAudio ? AppColors.borderStrong : AppColors.accent,
-                  shape: const CircleBorder(),
-                  child: InkWell(
-                    customBorder: const CircleBorder(),
-                    splashFactory: NoSplash.splashFactory,
-                    hoverColor: Colors.white.withValues(alpha: 0.08),
-                    onTap: onTogglePlay,
-                    child: SizedBox(
-                      width: 38,
-                      height: 38,
-                      child: Icon(
-                        playing ? Icons.pause : Icons.play_arrow,
-                        size: 20,
-                        color: !hasAudio
-                            ? AppColors.inkSoft
-                            : AppColors.onAccent,
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        );
-      },
     );
   }
 
@@ -235,19 +183,183 @@ class StudyPlayerDock extends StatelessWidget {
       ),
     );
   }
+}
 
-  Widget _sentenceCounter() {
-    return ValueListenableBuilder<int>(
-      valueListenable: active,
-      builder: (context, active, _) {
-        final label = total == 0 ? '0 / 0 句' : '第 ${active + 1} / $total 句';
+class _PlayPauseButton extends StatefulWidget {
+  const _PlayPauseButton({
+    required this.hasAudio,
+    required this.playing,
+    required this.onTogglePlay,
+  });
+
+  final bool hasAudio;
+  final ValueNotifier<bool> playing;
+  final VoidCallback onTogglePlay;
+
+  @override
+  State<_PlayPauseButton> createState() => _PlayPauseButtonState();
+}
+
+class _PlayPauseButtonState extends State<_PlayPauseButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.hasAudio;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final Color bg;
+    if (!enabled) {
+      bg = AppColors.borderStrong.withValues(alpha: 0.55);
+    } else if (_pressed) {
+      bg = AppColors.accent.withValues(alpha: 0.88);
+    } else if (_hovered) {
+      bg = Color.lerp(
+        AppColors.accent,
+        AppColors.isDark ? Colors.white : AppColors.green,
+        0.12,
+      )!;
+    } else {
+      bg = AppColors.accent;
+    }
+
+    final fg = !enabled ? AppColors.muted : AppColors.onAccent;
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: widget.playing,
+      builder: (context, playing, _) {
+        final label = !enabled
+            ? '当前无音频'
+            : playing
+            ? '暂停 (空格)'
+            : '播放 (空格)';
         return Semantics(
-          button: total > 0,
+          button: true,
+          enabled: enabled,
+          label: label,
+          child: Tooltip(
+            message: label,
+            child: TactilePress(
+              enabled: enabled,
+              pressedScale: 0.92,
+              child: AnimatedContainer(
+                duration: disableAnimations
+                    ? Duration.zero
+                    : const Duration(milliseconds: 120),
+                width: 42,
+                height: 42,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: bg,
+                  boxShadow: [
+                    if (_focused && enabled)
+                      BoxShadow(
+                        color: AppColors.focusRing,
+                        spreadRadius: 2.5,
+                        blurRadius: 0,
+                      ),
+                    if (enabled)
+                      BoxShadow(
+                        color: AppColors.accent.withValues(alpha: 0.24),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                  ],
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  shape: const CircleBorder(),
+                  child: InkWell(
+                    customBorder: const CircleBorder(),
+                    splashFactory: NoSplash.splashFactory,
+                    hoverColor: Colors.transparent,
+                    highlightColor: Colors.transparent,
+                    canRequestFocus: enabled,
+                    mouseCursor: enabled
+                        ? SystemMouseCursors.click
+                        : SystemMouseCursors.basic,
+                    onHover: (h) {
+                      if (_hovered != h) setState(() => _hovered = h);
+                    },
+                    onHighlightChanged: (p) {
+                      if (_pressed != p) setState(() => _pressed = p);
+                    },
+                    onFocusChange: (f) {
+                      if (_focused != f) setState(() => _focused = f);
+                    },
+                    onTap: enabled ? widget.onTogglePlay : null,
+                    child: Center(
+                      child: Icon(
+                        playing ? Icons.pause : Icons.play_arrow,
+                        size: 22,
+                        color: fg,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+  }
+}
+
+class _SentenceCounterButton extends StatefulWidget {
+  const _SentenceCounterButton({
+    required this.active,
+    required this.total,
+    required this.onCurrentSentence,
+  });
+
+  final ValueNotifier<int> active;
+  final int total;
+  final VoidCallback onCurrentSentence;
+
+  @override
+  State<_SentenceCounterButton> createState() => _SentenceCounterButtonState();
+}
+
+class _SentenceCounterButtonState extends State<_SentenceCounterButton> {
+  bool _hovered = false;
+  bool _pressed = false;
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final enabled = widget.total > 0;
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+
+    final bg = !enabled
+        ? Colors.transparent
+        : (_pressed
+              ? AppColors.hover
+              : (_hovered
+                    ? AppColors.hover.withValues(alpha: 0.72)
+                    : Colors.transparent));
+    final borderColor = (_focused && enabled)
+        ? AppColors.focusRing
+        : (_hovered && enabled ? AppColors.border : Colors.transparent);
+
+    return ValueListenableBuilder<int>(
+      valueListenable: widget.active,
+      builder: (context, active, _) {
+        final label = widget.total == 0
+            ? '0 / 0 句'
+            : '第 ${active + 1} / ${widget.total} 句';
+        return Semantics(
+          button: true,
+          enabled: enabled,
           label: '$label，点击定位到当前句',
           child: Tooltip(
             message: '点击定位到当前句',
             child: TactilePress(
-              enabled: total > 0,
+              enabled: enabled,
               pressedScale: 0.96,
               child: Material(
                 color: Colors.transparent,
@@ -255,20 +367,47 @@ class StudyPlayerDock extends StatelessWidget {
                 child: InkWell(
                   customBorder: const StadiumBorder(),
                   splashFactory: NoSplash.splashFactory,
-                  hoverColor: AppColors.hover,
-                  onTap: total > 0 ? onCurrentSentence : null,
-                  child: Padding(
+                  hoverColor: Colors.transparent,
+                  highlightColor: Colors.transparent,
+                  canRequestFocus: enabled,
+                  mouseCursor: enabled
+                      ? SystemMouseCursors.click
+                      : SystemMouseCursors.basic,
+                  onHover: (h) {
+                    if (_hovered != h) setState(() => _hovered = h);
+                  },
+                  onHighlightChanged: (p) {
+                    if (_pressed != p) setState(() => _pressed = p);
+                  },
+                  onFocusChange: (f) {
+                    if (_focused != f) setState(() => _focused = f);
+                  },
+                  onTap: enabled ? widget.onCurrentSentence : null,
+                  child: AnimatedContainer(
+                    duration: disableAnimations
+                        ? Duration.zero
+                        : const Duration(milliseconds: 120),
+                    constraints: const BoxConstraints(minHeight: 32),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
+                      horizontal: 10,
+                      vertical: 6,
                     ),
+                    decoration: BoxDecoration(
+                      color: bg,
+                      borderRadius: BorderRadius.circular(AppRadii.pill),
+                      border: Border.all(
+                        color: borderColor,
+                        width: (_focused && enabled) ? 2.0 : 1.0,
+                      ),
+                    ),
+                    alignment: Alignment.center,
                     child: Text(
                       label,
                       style: TextStyle(
-                        fontSize: 11.5,
-                        color: AppColors.inkSoft,
+                        fontSize: 12,
+                        color: enabled ? AppColors.inkSoft : AppColors.muted,
                         fontWeight: FontWeight.w500,
-                        fontFeatures: [FontFeature.tabularFigures()],
+                        fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
                   ),

@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,6 +10,7 @@ import '../reading/domain/models.dart';
 import '../reading/domain/text_utils.dart';
 import '../reading/presentation/reader_colors.dart';
 import 'definition_lines_view.dart';
+import 'ui_primitives.dart';
 
 class _InlineSegment {
   const _InlineSegment(this.text, this.style);
@@ -505,168 +508,176 @@ class StudyWordPopover extends StatelessWidget {
         current != null &&
         current.lemma.trim().toLowerCase() != query.trim().toLowerCase();
 
-    return MouseRegion(
-      onEnter: (_) => onPointerEnter(),
-      onExit: (_) => onPointerExit(),
-      child: Container(
-        width: 320,
-        constraints: const BoxConstraints(maxHeight: 280),
-        decoration: BoxDecoration(
-          color: colors.panel,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: colors.border),
-          boxShadow: const [
-            BoxShadow(
-              color: Color(0x1A000000),
-              blurRadius: 16,
-              offset: Offset(0, 6),
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final availableWidth = constraints.hasBoundedWidth
+            ? constraints.maxWidth
+            : MediaQuery.sizeOf(context).width;
+        final popoverWidth = math.max(
+          0.0,
+          math.min(320.0, availableWidth - 24.0),
+        );
+        return MouseRegion(
+          onEnter: (_) => onPointerEnter(),
+          onExit: (_) => onPointerExit(),
+          child: Container(
+            width: popoverWidth,
+            constraints: const BoxConstraints(maxHeight: 290),
+            decoration: BoxDecoration(
+              color: colors.panel,
+              borderRadius: BorderRadius.circular(AppRadii.lg),
+              border: Border.all(color: colors.border),
+              boxShadow: const [
+                BoxShadow(
+                  color: Color(0x1A000000),
+                  blurRadius: 16,
+                  offset: Offset(0, 6),
+                ),
+              ],
             ),
-          ],
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(13, 10, 8, 6),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Row(
-                      children: [
-                        Flexible(
-                          child: Text(
-                            title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 16,
-                              fontWeight: FontWeight.w700,
-                              color: colors.text,
-                            ),
-                          ),
-                        ),
-                        if (current?.pronunciation != null &&
-                            current!.pronunciation!.isNotEmpty) ...[
-                          const SizedBox(width: 7),
-                          Flexible(
-                            child: Text(
-                              current.pronunciation!,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: colors.muted,
-                                fontFamily: 'Consolas',
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(13, 10, 8, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: Row(
+                          children: [
+                            Flexible(
+                              child: TruncatedTooltipText(
+                                title,
+                                style: TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  color: colors.text,
+                                ),
                               ),
                             ),
+                            if (current?.pronunciation != null &&
+                                current!.pronunciation!.isNotEmpty) ...[
+                              const SizedBox(width: 7),
+                              Flexible(
+                                child: TruncatedTooltipText(
+                                  current.pronunciation!,
+                                  style: TextStyle(
+                                    fontSize: 12,
+                                    color: colors.muted,
+                                    fontFamily: 'Consolas',
+                                  ),
+                                ),
+                              ),
+                            ],
+                            const SizedBox(width: 4),
+                            _PopoverIconButton(
+                              key: const ValueKey('study-word-speak'),
+                              icon: Icons.volume_up_rounded,
+                              tooltip: '朗读单词',
+                              colors: colors,
+                              onTap: onSpeak,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      _PopoverIconButton(
+                        key: const ValueKey('study-word-close'),
+                        icon: Icons.close_rounded,
+                        tooltip: '关闭 (Esc)',
+                        colors: colors,
+                        onTap: onClose,
+                      ),
+                    ],
+                  ),
+                ),
+                if (current != null)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 0, 13, 6),
+                    child: Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      children: [
+                        if (showRootTag)
+                          _MetaPill(
+                            label: '原形 ${current.lemma}',
+                            background: colors.panelTint,
+                            foreground: colors.secondary,
+                            borderColor: colors.cardBorder,
                           ),
-                        ],
-                        const SizedBox(width: 4),
-                        _PopoverIconButton(
-                          key: const ValueKey('study-word-speak'),
-                          icon: Icons.volume_up_rounded,
-                          tooltip: '朗读单词',
+                        if (readingMode)
+                          _MetaPill(
+                            label:
+                                current.source == WordLookupSource.localWordbook
+                                ? '离线词典'
+                                : '在线词典',
+                            background: colors.panelTint,
+                            foreground: colors.muted,
+                            borderColor: colors.cardBorder,
+                          )
+                        else if (current.source ==
+                            WordLookupSource.localWordbook)
+                          _MetaPill(
+                            label: '积累本',
+                            background: colors.accentSoft,
+                            foreground: colors.accent,
+                            borderColor: colors.accentBorder,
+                          )
+                        else
+                          _MetaPill(
+                            label: '在线词典',
+                            background: colors.panelTint,
+                            foreground: colors.muted,
+                            borderColor: colors.cardBorder,
+                          ),
+                      ],
+                    ),
+                  ),
+                Divider(height: 1, color: colors.cardBorder),
+                Flexible(
+                  child: Semantics(
+                    liveRegion: true,
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
+                      child: _buildBody(current),
+                    ),
+                  ),
+                ),
+                if (current != null) ...[
+                  Divider(height: 1, color: colors.cardBorder),
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(13, 7, 11, 7),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: TruncatedTooltipText(
+                            '悬停/点词查义 · Esc 关闭',
+                            style: TextStyle(fontSize: 11.5, color: colors.muted),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        _SaveAction(
+                          key: const ValueKey('study-word-save'),
+                          isLocal:
+                              current.source == WordLookupSource.localWordbook,
+                          saved: saved,
+                          saving: saving,
+                          allowSaveWhenLocal: allowSaveWhenLocal,
+                          readingMode: readingMode,
                           colors: colors,
-                          onTap: onSpeak,
+                          onSave: onSave,
+                          onUnsave: onUnsave,
                         ),
                       ],
                     ),
                   ),
-                  const SizedBox(width: 4),
-                  _PopoverIconButton(
-                    key: const ValueKey('study-word-close'),
-                    icon: Icons.close_rounded,
-                    tooltip: '关闭 (Esc)',
-                    colors: colors,
-                    onTap: onClose,
-                  ),
                 ],
-              ),
+              ],
             ),
-            if (current != null)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(13, 0, 13, 6),
-                child: Wrap(
-                  spacing: 6,
-                  runSpacing: 4,
-                  children: [
-                    if (showRootTag)
-                      _MetaPill(
-                        label: '原形 ${current.lemma}',
-                        background: colors.panelTint,
-                        foreground: colors.secondary,
-                        borderColor: colors.cardBorder,
-                      ),
-                    if (readingMode)
-                      _MetaPill(
-                        label: current.source == WordLookupSource.localWordbook
-                            ? '离线词典'
-                            : '在线词典',
-                        background: colors.panelTint,
-                        foreground: colors.muted,
-                        borderColor: colors.cardBorder,
-                      )
-                    else if (current.source == WordLookupSource.localWordbook)
-                      _MetaPill(
-                        label: '积累本',
-                        background: colors.accentSoft,
-                        foreground: colors.accent,
-                        borderColor: colors.accentBorder,
-                      )
-                    else
-                      _MetaPill(
-                        label: '在线词典',
-                        background: colors.panelTint,
-                        foreground: colors.muted,
-                        borderColor: colors.cardBorder,
-                      ),
-                  ],
-                ),
-              ),
-            Divider(height: 1, color: colors.cardBorder),
-            Flexible(
-              child: Semantics(
-                liveRegion: true,
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
-                  child: _buildBody(current),
-                ),
-              ),
-            ),
-            if (current != null) ...[
-              Divider(height: 1, color: colors.cardBorder),
-              Padding(
-                padding: const EdgeInsets.fromLTRB(13, 7, 11, 7),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        '悬停/点词查义 · Esc 关闭',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(fontSize: 10, color: colors.muted),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    _SaveAction(
-                      key: const ValueKey('study-word-save'),
-                      isLocal: current.source == WordLookupSource.localWordbook,
-                      saved: saved,
-                      saving: saving,
-                      allowSaveWhenLocal: allowSaveWhenLocal,
-                      readingMode: readingMode,
-                      colors: colors,
-                      onSave: onSave,
-                      onUnsave: onUnsave,
-                    ),
-                  ],
-                ),
-              ),
-            ],
-          ],
-        ),
-      ),
+          ),
+        );
+      },
     );
   }
 
@@ -686,7 +697,7 @@ class StudyWordPopover extends StatelessWidget {
           const SizedBox(width: 8),
           Text(
             '正在查询释义…',
-            style: TextStyle(fontSize: 12, color: colors.secondary),
+            style: TextStyle(fontSize: 12.5, color: colors.secondary),
           ),
         ],
       );
@@ -698,20 +709,18 @@ class StudyWordPopover extends StatelessWidget {
           Expanded(
             child: Text(
               error ?? '暂未查到 “$query” 的释义',
-              style: TextStyle(fontSize: 12, color: colors.secondary),
+              style: TextStyle(fontSize: 12.5, color: colors.secondary),
             ),
           ),
           if (onRetry != null) ...[
             const SizedBox(width: 8),
-            TextButton(
+            AppButton(
+              label: '重试',
+              variant: AppButtonVariant.ghost,
+              size: AppButtonSize.compact,
+              foregroundColor: colors.accent,
+              focusRingColor: colors.focusRing,
               onPressed: onRetry,
-              style: TextButton.styleFrom(
-                foregroundColor: colors.accent,
-                minimumSize: const Size(0, 26),
-                padding: const EdgeInsets.symmetric(horizontal: 8),
-                textStyle: const TextStyle(fontSize: 11.5),
-              ),
-              child: const Text('重试'),
             ),
           ],
         ],
@@ -728,8 +737,8 @@ class StudyWordPopover extends StatelessWidget {
           definition: current.definition,
           bodyStyle: TextStyle(fontSize: 13, height: 1.5, color: colors.text),
           tagStyle: TextStyle(
-            fontSize: 10.5,
-            height: 1.7,
+            fontSize: 11.5,
+            height: 1.6,
             fontWeight: FontWeight.w600,
             color: colors.accent,
           ),
@@ -753,8 +762,8 @@ class StudyWordPopover extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 11.5,
-                    height: 1.4,
+                    fontSize: 12.5,
+                    height: 1.45,
                     color: colors.secondary,
                   ),
                 ),
@@ -766,8 +775,8 @@ class StudyWordPopover extends StatelessWidget {
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      fontSize: 11,
-                      height: 1.4,
+                      fontSize: 12,
+                      height: 1.45,
                       color: colors.muted,
                     ),
                   ),
@@ -780,30 +789,25 @@ class StudyWordPopover extends StatelessWidget {
           const SizedBox(height: 10),
           Align(
             alignment: Alignment.centerLeft,
-            child: TextButton.icon(
+            child: AppButton(
               key: const ValueKey('study-word-explain-context'),
+              label: contextMeaningLoading ? '分析语境中…' : '本句语境义（AI）',
+              icon: Icons.auto_awesome_outlined,
+              variant: AppButtonVariant.secondary,
+              size: AppButtonSize.compact,
+              loading: contextMeaningLoading,
+              foregroundColor: colors.accent,
+              backgroundColor: colors.panelTint,
+              borderColor: colors.cardBorder,
+              focusRingColor: colors.focusRing,
               onPressed: contextMeaningLoading ? null : onExplainContext,
-              icon: contextMeaningLoading
-                  ? SizedBox(
-                      width: 13,
-                      height: 13,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 1.6,
-                        color: colors.accent,
-                      ),
-                    )
-                  : const Icon(Icons.auto_awesome_outlined, size: 14),
-              label: Text(
-                contextMeaningLoading ? '分析语境中…' : '本句语境义（AI）',
-                style: const TextStyle(fontSize: 11.5),
-              ),
             ),
           ),
           if (contextMeaningError != null) ...[
             const SizedBox(height: 4),
             Text(
               contextMeaningError!,
-              style: TextStyle(fontSize: 11, color: colors.danger),
+              style: TextStyle(fontSize: 12, color: colors.danger),
             ),
           ],
           if (contextMeaning?.isNotEmpty == true) ...[
@@ -821,7 +825,7 @@ class StudyWordPopover extends StatelessWidget {
                   Text(
                     '本句语境义',
                     style: TextStyle(
-                      fontSize: 10.5,
+                      fontSize: 11.5,
                       fontWeight: FontWeight.w600,
                       color: colors.accent,
                     ),
@@ -830,24 +834,28 @@ class StudyWordPopover extends StatelessWidget {
                   Text(
                     contextMeaning!,
                     style: TextStyle(
-                      fontSize: 12,
+                      fontSize: 12.5,
                       height: 1.5,
                       color: colors.text,
                     ),
                   ),
                   if (onSaveContextMeaning != null) ...[
-                    const SizedBox(height: 4),
+                    const SizedBox(height: 6),
                     Align(
                       alignment: Alignment.centerRight,
-                      child: TextButton(
+                      child: AppButton(
                         key: const ValueKey('study-word-save-context'),
-                        onPressed: contextMeaningSaved
+                        label: contextMeaningSaved
+                            ? '语境义已保存'
+                            : (saving ? '保存中…' : '保存为语境义'),
+                        variant: AppButtonVariant.ghost,
+                        size: AppButtonSize.compact,
+                        loading: saving && !contextMeaningSaved,
+                        foregroundColor: colors.accent,
+                        focusRingColor: colors.focusRing,
+                        onPressed: (contextMeaningSaved || saving)
                             ? null
                             : onSaveContextMeaning,
-                        child: Text(
-                          contextMeaningSaved ? '语境义已保存' : '保存为语境义',
-                          style: const TextStyle(fontSize: 11),
-                        ),
                       ),
                     ),
                   ],
@@ -877,24 +885,15 @@ class _PopoverIconButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Semantics(
-      button: true,
-      label: tooltip,
-      child: Tooltip(
-        message: tooltip,
-        child: Material(
-          type: MaterialType.transparency,
-          child: InkWell(
-            borderRadius: BorderRadius.circular(6),
-            hoverColor: colors.hover,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.all(6),
-              child: Icon(icon, size: 15, color: colors.secondary),
-            ),
-          ),
-        ),
-      ),
+    return AppIconButton(
+      icon: icon,
+      tooltip: tooltip,
+      semanticLabel: tooltip,
+      size: 32,
+      iconSize: 16,
+      iconColor: colors.secondary,
+      focusRingColor: colors.focusRing,
+      onPressed: onTap,
     );
   }
 }
@@ -915,13 +914,13 @@ class _MetaPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+      padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
         color: background,
         borderRadius: BorderRadius.circular(10),
         border: Border.all(color: borderColor),
       ),
-      child: Text(label, style: TextStyle(fontSize: 10, color: foreground)),
+      child: Text(label, style: TextStyle(fontSize: 11.5, color: foreground)),
     );
   }
 }
@@ -951,23 +950,30 @@ class _SaveAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (saved && onUnsave != null) {
-      return TextButton(
+      return AppButton(
+        label: saving ? '取消中…' : '取消收藏',
+        variant: AppButtonVariant.ghost,
+        size: AppButtonSize.compact,
+        loading: saving,
+        foregroundColor: colors.secondary,
+        focusRingColor: colors.focusRing,
         onPressed: saving ? null : onUnsave,
-        child: Text(saving ? '取消中…' : '取消收藏'),
       );
     }
     if (saved || (isLocal && !allowSaveWhenLocal && !readingMode)) {
       return Container(
-        padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+        constraints: const BoxConstraints(minHeight: 32),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
           color: colors.accentSoft,
-          borderRadius: BorderRadius.circular(7),
+          borderRadius: BorderRadius.circular(AppRadii.pill),
           border: Border.all(color: colors.accentBorder),
         ),
+        alignment: Alignment.center,
         child: Text(
           '✓ 已收藏',
           style: TextStyle(
-            fontSize: 11,
+            fontSize: 12,
             fontWeight: FontWeight.w600,
             color: colors.accent,
           ),
@@ -975,29 +981,16 @@ class _SaveAction extends StatelessWidget {
       );
     }
 
-    return Semantics(
-      button: true,
-      enabled: !saving,
-      label: saving ? '正在保存到积累本' : '收藏到积累本',
-      child: Material(
-        color: colors.action,
-        borderRadius: BorderRadius.circular(7),
-        child: InkWell(
-          borderRadius: BorderRadius.circular(7),
-          onTap: saving ? null : onSave,
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
-            child: Text(
-              saving ? '保存中…' : '+ 收藏到积累本',
-              style: TextStyle(
-                fontSize: 11,
-                fontWeight: FontWeight.w500,
-                color: colors.onAction,
-              ),
-            ),
-          ),
-        ),
-      ),
+    return AppButton(
+      label: saving ? '保存中…' : '+ 收藏到积累本',
+      variant: AppButtonVariant.primary,
+      size: AppButtonSize.compact,
+      loading: saving,
+      semanticLabel: saving ? '正在保存到积累本' : '收藏到积累本',
+      backgroundColor: colors.action,
+      foregroundColor: colors.onAction,
+      focusRingColor: colors.focusRing,
+      onPressed: saving ? null : onSave,
     );
   }
 }

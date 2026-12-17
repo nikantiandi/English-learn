@@ -5,6 +5,7 @@ import '../podcast/podcast_models.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'ui_primitives.dart';
 
 class EpisodePickerSelection {
   const EpisodePickerSelection({
@@ -69,23 +70,13 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
   }
 
   Future<void> _confirmRegenerate(Episode? existing) async {
-    final confirmed = await showDialog<bool>(
-      context: context,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.panel,
-        title: const Text('重新生成这一集？'),
-        content: const Text('这一集已经生成过。重新生成会复用已有下载与转写缓存，但可能覆盖当前输出目录中的精听材料。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.of(dialogContext).pop(true),
-            child: const Text('确认重新生成'),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '重新生成这一集？',
+      message: '这一集已经生成过。重新生成会复用已有下载与转写缓存，但可能覆盖当前输出目录中的精听材料。',
+      confirmLabel: '确认重新生成',
+      cancelLabel: '取消',
+      icon: Icons.refresh_rounded,
     );
     if (confirmed != true || !mounted) return;
     Navigator.of(context).pop(
@@ -136,93 +127,47 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                   Expanded(
                     child: Text(
                       '选择要生成的分集',
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
-                      ),
+                      style: AppTypography.sectionTitle,
                     ),
                   ),
-                  IconButton(
-                    onPressed: () => Navigator.of(context).pop(),
-                    icon: const Icon(Icons.close, size: 17),
+                  AppIconButton(
+                    icon: Icons.close_rounded,
+                    size: AppControlSizes.iconButtonCompact,
+                    iconSize: 17,
+                    tooltip: '关闭',
                     color: AppColors.muted,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 28,
-                      height: 28,
-                    ),
-                    padding: EdgeInsets.zero,
+                    onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
               ),
               const SizedBox(height: 4),
-              Text(
+              TruncatedTooltipText(
                 [
                   if (widget.result.title.isNotEmpty) widget.result.title,
                   '共 ${widget.result.episodes.length} 集，请选择要生成哪一集',
                 ].join(' · '),
                 maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
               ),
               const SizedBox(height: 12),
-              Container(
-                height: 34,
-                padding: const EdgeInsets.symmetric(horizontal: 10),
-                decoration: BoxDecoration(
-                  color: AppColors.panelTint,
-                  borderRadius: BorderRadius.circular(9),
-                  border: Border.all(color: AppColors.border),
-                ),
-                child: Row(
-                  children: [
-                    Icon(Icons.search, size: 15, color: AppColors.muted),
-                    const SizedBox(width: 6),
-                    Expanded(
-                      child: TextField(
-                        key: const ValueKey('episode-picker-filter'),
-                        controller: _filterController,
-                        onChanged: (_) => setState(() {}),
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: AppColors.ink,
-                        ),
-                        decoration: InputDecoration(
-                          isDense: true,
-                          border: InputBorder.none,
-                          hintText: '按集号或标题关键词筛选…',
-                          hintStyle: TextStyle(
-                            fontSize: 12,
-                            color: AppColors.muted,
-                          ),
-                        ),
-                      ),
-                    ),
-                    if (query.isNotEmpty)
-                      InkWell(
-                        onTap: () {
-                          _filterController.clear();
-                          setState(() {});
-                        },
-                        child: Icon(
-                          Icons.close,
-                          size: 14,
-                          color: AppColors.muted,
-                        ),
-                      ),
-                  ],
-                ),
+              AppSearchField(
+                key: const ValueKey('episode-picker-filter'),
+                controller: _filterController,
+                hintText: '按集号或标题关键词筛选…',
+                semanticLabel: '按集号或标题关键词筛选',
+                onChanged: (_) => setState(() {}),
+                onClear: () => setState(() {}),
               ),
               const SizedBox(height: 10),
               Flexible(
                 child: filtered.isEmpty
                     ? Center(
                         child: Padding(
-                          padding: EdgeInsets.all(24),
+                          padding: const EdgeInsets.all(24),
                           child: Text(
                             '没有匹配的分集',
                             style: TextStyle(
-                              fontSize: 12.5,
+                              fontSize: 13,
                               color: AppColors.muted,
                             ),
                           ),
@@ -236,124 +181,33 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                           final item = filtered[index];
                           final isSelected = item.index == _selected.index;
                           final existing = _existingFor(item);
-                          return Material(
-                            color: isSelected
-                                ? AppColors.greenSoft
-                                : AppColors.panel,
-                            borderRadius: BorderRadius.circular(10),
-                            child: InkWell(
-                              borderRadius: BorderRadius.circular(10),
-                              onTap: () => setState(() => _selected = item),
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 9,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(10),
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? AppColors.greenBorder
-                                        : AppColors.cardBorder,
-                                  ),
-                                ),
-                                child: Row(
-                                  children: [
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 7,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: isSelected
-                                            ? AppColors.panel
-                                            : AppColors.panelTint,
-                                        borderRadius: BorderRadius.circular(6),
-                                        border: Border.all(
-                                          color: AppColors.cardBorder,
-                                        ),
-                                      ),
-                                      child: Text(
-                                        '第 ${item.index} 集',
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          fontWeight: FontWeight.w600,
-                                          color: isSelected
-                                              ? AppColors.greenDeep
-                                              : AppColors.inkSoft,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(width: 10),
-                                    Expanded(
-                                      child: Text(
-                                        item.title.isNotEmpty
-                                            ? item.title
-                                            : '第 ${item.index} 集',
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: TextStyle(
-                                          fontSize: 12.5,
-                                          color: AppColors.ink,
-                                        ),
-                                      ),
-                                    ),
-                                    if (existing != null) ...[
-                                      const SizedBox(width: 8),
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 6,
-                                          vertical: 2,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          color: AppColors.greenSoft,
-                                          borderRadius: BorderRadius.circular(
-                                            5,
-                                          ),
-                                        ),
-                                        child: Text(
-                                          existing.isClip ? '已有片段' : '已生成',
-                                          style: TextStyle(
-                                            fontSize: 10.5,
-                                            color: AppColors.greenDeep,
-                                          ),
-                                        ),
-                                      ),
-                                    ],
-                                    if (item.durationSeconds > 0) ...[
-                                      const SizedBox(width: 8),
-                                      Text(
-                                        formatClock(item.duration),
-                                        style: TextStyle(
-                                          fontSize: 11,
-                                          color: AppColors.muted,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            ),
+                          return _EpisodePickerRow(
+                            item: item,
+                            isSelected: isSelected,
+                            existing: existing,
+                            onTap: () => setState(() => _selected = item),
                           );
                         },
                       ),
               ),
               const SizedBox(height: 14),
-              Row(
-                mainAxisAlignment: MainAxisAlignment.end,
+              Wrap(
+                alignment: WrapAlignment.end,
+                spacing: 8,
+                runSpacing: 8,
                 children: [
-                  TextButton(
+                  AppButton(
+                    label: '取消',
+                    variant: AppButtonVariant.ghost,
                     onPressed: () => Navigator.of(context).pop(),
-                    style: TextButton.styleFrom(
-                      foregroundColor: AppColors.inkSoft,
-                      textStyle: const TextStyle(fontSize: 12),
-                    ),
-                    child: const Text('取消'),
                   ),
-                  if (selectedExisting != null) ...[
-                    const SizedBox(width: 8),
-                    TextButton(
+                  if (selectedExisting != null)
+                    AppButton(
                       key: const ValueKey('episode-picker-regenerate'),
+                      label: selectedExisting.isClip
+                          ? '生成完整版 / 新片段'
+                          : '重新生成',
+                      variant: AppButtonVariant.secondary,
                       onPressed: selectedExisting.isClip
                           ? () => Navigator.of(context).pop(
                               EpisodePickerSelection(
@@ -363,18 +217,13 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                               ),
                             )
                           : () => _confirmRegenerate(selectedExisting),
-                      style: TextButton.styleFrom(
-                        foregroundColor: AppColors.inkSoft,
-                        textStyle: const TextStyle(fontSize: 12),
-                      ),
-                      child: Text(
-                        selectedExisting.isClip ? '生成完整版 / 新片段' : '重新生成',
-                      ),
                     ),
-                  ],
-                  const SizedBox(width: 8),
-                  FilledButton(
+                  AppButton(
                     key: const ValueKey('episode-picker-confirm'),
+                    label: selectedExisting != null
+                        ? (selectedExisting.isClip ? '打开已有片段' : '打开精听')
+                        : '开始生成第 ${_selected.index} 集',
+                    variant: AppButtonVariant.primary,
                     onPressed: () => Navigator.of(context).pop(
                       EpisodePickerSelection(
                         item: _selected,
@@ -382,25 +231,136 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                         existingEpisode: selectedExisting,
                       ),
                     ),
-                    style: FilledButton.styleFrom(
-                      backgroundColor: AppColors.accent,
-                      foregroundColor: AppColors.onAccent,
-                      minimumSize: const Size(0, 34),
-                      padding: const EdgeInsets.symmetric(horizontal: 16),
-                      textStyle: const TextStyle(fontSize: 12),
-                      shape: RoundedRectangleBorder(
-                        borderRadius: BorderRadius.circular(8),
-                      ),
-                    ),
-                    child: Text(
-                      selectedExisting != null
-                          ? (selectedExisting.isClip ? '打开已有片段' : '打开精听')
-                          : '开始生成第 ${_selected.index} 集',
-                    ),
                   ),
                 ],
               ),
             ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _EpisodePickerRow extends StatefulWidget {
+  const _EpisodePickerRow({
+    required this.item,
+    required this.isSelected,
+    required this.existing,
+    required this.onTap,
+  });
+
+  final ProbeEpisodeItem item;
+  final bool isSelected;
+  final Episode? existing;
+  final VoidCallback onTap;
+
+  @override
+  State<_EpisodePickerRow> createState() => _EpisodePickerRowState();
+}
+
+class _EpisodePickerRowState extends State<_EpisodePickerRow> {
+  bool _focused = false;
+
+  @override
+  Widget build(BuildContext context) {
+    final item = widget.item;
+    final isSelected = widget.isSelected;
+    final existing = widget.existing;
+    final titleText = item.title.isNotEmpty ? item.title : '第 ${item.index} 集';
+
+    return Semantics(
+      button: true,
+      selected: isSelected,
+      label: '第 ${item.index} 集，$titleText',
+      child: Material(
+        color: isSelected ? AppColors.greenSoft : AppColors.panel,
+        borderRadius: BorderRadius.circular(AppRadii.md),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(AppRadii.md),
+          splashFactory: NoSplash.splashFactory,
+          hoverColor: isSelected ? AppColors.greenSoft : AppColors.hover,
+          onTap: widget.onTap,
+          onFocusChange: (focused) {
+            if (_focused != focused) setState(() => _focused = focused);
+          },
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(AppRadii.md),
+              border: Border.all(
+                color: _focused
+                    ? AppColors.focusRing
+                    : (isSelected
+                          ? AppColors.greenBorder
+                          : AppColors.cardBorder),
+                width: _focused ? 2.0 : 1.0,
+              ),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isSelected ? AppColors.panel : AppColors.panelTint,
+                    borderRadius: BorderRadius.circular(AppRadii.xs),
+                    border: Border.all(color: AppColors.cardBorder),
+                  ),
+                  child: Text(
+                    '第 ${item.index} 集',
+                    style: TextStyle(
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                      color: isSelected
+                          ? AppColors.greenDeep
+                          : AppColors.inkSoft,
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: TruncatedTooltipText(
+                    titleText,
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 13, color: AppColors.ink),
+                  ),
+                ),
+                if (existing != null) ...[
+                  const SizedBox(width: 8),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: AppColors.greenSoft,
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      existing.isClip ? '已有片段' : '已生成',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: AppColors.greenDeep,
+                      ),
+                    ),
+                  ),
+                ],
+                if (item.durationSeconds > 0) ...[
+                  const SizedBox(width: 8),
+                  Text(
+                    formatClock(item.duration),
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: AppColors.muted,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
+              ],
+            ),
           ),
         ),
       ),

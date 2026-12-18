@@ -1799,41 +1799,6 @@ Future<bool?> showAppConfirmDialog(
   );
 }
 
-/// Ellipsized text wrapped in a desktop hover [Tooltip] showing the full text.
-class TruncatedTooltipText extends StatelessWidget {
-  const TruncatedTooltipText(
-    this.text, {
-    super.key,
-    this.style,
-    this.tooltip,
-    this.maxLines = 1,
-    this.textAlign,
-    this.softWrap,
-  });
-
-  final String text;
-  final TextStyle? style;
-  final String? tooltip;
-  final int maxLines;
-  final TextAlign? textAlign;
-  final bool? softWrap;
-
-  @override
-  Widget build(BuildContext context) {
-    final textWidget = Text(
-      text,
-      style: style,
-      maxLines: maxLines,
-      overflow: TextOverflow.ellipsis,
-      textAlign: textAlign,
-      softWrap: softWrap,
-    );
-    final effectiveTooltip = tooltip ?? text;
-    if (effectiveTooltip.isEmpty) return textWidget;
-    return Tooltip(message: effectiveTooltip, child: textWidget);
-  }
-}
-
 /// Physical keycap badge with subtle bottom thickness edge.
 class AppKeyCap extends StatelessWidget {
   const AppKeyCap(this.label, {super.key, this.fontSize = 11});

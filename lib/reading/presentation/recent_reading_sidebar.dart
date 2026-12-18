@@ -377,7 +377,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                           ),
                           const SizedBox(width: 7),
                           Expanded(
-                            child: TruncatedTooltipText(
+                            child: Text(
                               article.title,
                               maxLines: 2,
                               style: TextStyle(
@@ -390,6 +390,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                                     ? AppColors.ink
                                     : AppColors.inkSoft,
                               ),
+                              overflow: TextOverflow.ellipsis,
                             ),
                           ),
                         ],

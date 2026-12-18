@@ -67,16 +67,18 @@ class PodcastPreviewBar extends StatelessWidget {
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
-        TruncatedTooltipText(
+        Text(
           episode.title,
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         const SizedBox(height: 1),
-        TruncatedTooltipText(
+        Text(
           controller.previewError ?? episode.showTitle,
           style: TextStyle(
             fontSize: 12,
@@ -84,6 +86,8 @@ class PodcastPreviewBar extends StatelessWidget {
                 ? AppColors.danger
                 : AppColors.muted,
           ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ],
     );

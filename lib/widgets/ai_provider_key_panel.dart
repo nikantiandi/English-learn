@@ -167,7 +167,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                             child: Row(
                               children: [
                                 Expanded(
-                                  child: TruncatedTooltipText(
+                                  child: Text(
                                     model,
                                     style: TextStyle(
                                       fontSize: 13,
@@ -178,6 +178,8 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                                           ? FontWeight.w600
                                           : FontWeight.w400,
                                     ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
                                   ),
                                 ),
                                 if (selected)

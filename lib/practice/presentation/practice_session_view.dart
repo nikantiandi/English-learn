@@ -339,13 +339,15 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               title,
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 8),

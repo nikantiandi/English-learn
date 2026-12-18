@@ -547,26 +547,30 @@ class StudyWordPopover extends StatelessWidget {
                         child: Row(
                           children: [
                             Flexible(
-                              child: TruncatedTooltipText(
+                              child: Text(
                                 title,
                                 style: TextStyle(
                                   fontSize: 16,
                                   fontWeight: FontWeight.w700,
                                   color: colors.text,
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             if (current?.pronunciation != null &&
                                 current!.pronunciation!.isNotEmpty) ...[
                               const SizedBox(width: 7),
                               Flexible(
-                                child: TruncatedTooltipText(
+                                child: Text(
                                   current.pronunciation!,
                                   style: TextStyle(
                                     fontSize: 12,
                                     color: colors.muted,
                                     fontFamily: 'Consolas',
                                   ),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
                                 ),
                               ),
                             ],
@@ -651,9 +655,11 @@ class StudyWordPopover extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: TruncatedTooltipText(
+                          child: Text(
                             '悬停/点词查义 · Esc 关闭',
                             style: TextStyle(fontSize: 11.5, color: colors.muted),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 8),

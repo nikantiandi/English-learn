@@ -46,7 +46,7 @@ class TopStrip extends StatelessWidget {
                   Icon(icon, size: 14, color: AppColors.inkSoft),
                   const SizedBox(width: 7),
                   Flexible(
-                    child: TruncatedTooltipText(
+                    child: Text(
                       label,
                       maxLines: 1,
                       style: TextStyle(
@@ -54,6 +54,7 @@ class TopStrip extends StatelessWidget {
                         fontWeight: FontWeight.w500,
                         color: AppColors.inkSoft,
                       ),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   const SizedBox(width: 7),

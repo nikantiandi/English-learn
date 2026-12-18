@@ -104,9 +104,11 @@ class ReaderTtsBar extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 2),
-                      TruncatedTooltipText(
+                      Text(
                         sentence,
                         style: TextStyle(fontSize: 13, color: colors.text),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),

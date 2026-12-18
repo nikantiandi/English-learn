@@ -668,13 +668,14 @@ class _StatTile extends StatelessWidget {
                 Icon(icon, size: 15, color: AppColors.muted),
                 const SizedBox(width: 6),
                 Flexible(
-                  child: TruncatedTooltipText(
+                  child: Text(
                     label,
                     maxLines: 1,
                     style: TextStyle(
                       fontSize: 12.5,
                       color: AppColors.muted,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
               ],
@@ -685,7 +686,7 @@ class _StatTile extends StatelessWidget {
               textBaseline: TextBaseline.alphabetic,
               children: [
                 Flexible(
-                  child: TruncatedTooltipText(
+                  child: Text(
                     value,
                     maxLines: 1,
                     style: TextStyle(
@@ -694,6 +695,7 @@ class _StatTile extends StatelessWidget {
                       color: AppColors.ink,
                       fontFeatures: [FontFeature.tabularFigures()],
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 if (unit.isNotEmpty) ...[
@@ -712,10 +714,11 @@ class _StatTile extends StatelessWidget {
             ),
             if (subtitle != null) ...[
               const SizedBox(height: 4),
-              TruncatedTooltipText(
+              Text(
                 subtitle!,
                 maxLines: 1,
                 style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                overflow: TextOverflow.ellipsis,
               ),
             ],
           ],
@@ -748,11 +751,12 @@ class _InfoLine extends StatelessWidget {
         ),
         const Spacer(),
         Flexible(
-          child: TruncatedTooltipText(
+          child: Text(
             value,
             maxLines: 1,
             textAlign: TextAlign.right,
             style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+            overflow: TextOverflow.ellipsis,
           ),
         ),
       ],

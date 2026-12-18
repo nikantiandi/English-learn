@@ -192,7 +192,7 @@ class _ListeningHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 7),
                     Flexible(
-                      child: TruncatedTooltipText(
+                      child: Text(
                         tab == 0 ? '听力精听 · 音频发现' : '听力精听 · 本地生成',
                         maxLines: 1,
                         style: TextStyle(
@@ -200,6 +200,7 @@ class _ListeningHeader extends StatelessWidget {
                           fontWeight: FontWeight.w500,
                           color: AppColors.inkSoft,
                         ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 7),

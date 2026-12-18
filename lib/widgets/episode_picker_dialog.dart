@@ -141,13 +141,14 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                 ],
               ),
               const SizedBox(height: 4),
-              TruncatedTooltipText(
+              Text(
                 [
                   if (widget.result.title.isNotEmpty) widget.result.title,
                   '共 ${widget.result.episodes.length} 集，请选择要生成哪一集',
                 ].join(' · '),
                 maxLines: 1,
                 style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 12),
               AppSearchField(
@@ -322,10 +323,11 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                 ),
                 const SizedBox(width: 10),
                 Expanded(
-                  child: TruncatedTooltipText(
+                  child: Text(
                     titleText,
                     maxLines: 1,
                     style: TextStyle(fontSize: 13, color: AppColors.ink),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 if (existing != null) ...[

@@ -287,7 +287,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                       ),
                       const SizedBox(width: 6),
                       Expanded(
-                        child: TruncatedTooltipText(
+                        child: Text(
                           widget.series,
                           maxLines: 1,
                           style: TextStyle(
@@ -295,6 +295,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                             fontWeight: FontWeight.w500,
                             color: AppColors.inkSoft,
                           ),
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: 4),
@@ -644,7 +645,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TruncatedTooltipText(
+                          Text(
                             widget.title,
                             maxLines: 1,
                             style: TextStyle(
@@ -657,9 +658,10 @@ class _EpisodeTileState extends State<EpisodeTile> {
                                   ? AppColors.ink
                                   : AppColors.inkSoft,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 1),
-                          TruncatedTooltipText(
+                          Text(
                             widget.subtitle,
                             maxLines: 1,
                             style: TextStyle(
@@ -667,6 +669,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                               height: 1.25,
                               color: AppColors.muted,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                           if (widget.progress != null) ...[
                             const SizedBox(height: 4),

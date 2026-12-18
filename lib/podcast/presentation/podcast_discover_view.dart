@@ -317,13 +317,15 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: AppColors.greenBorder),
               ),
-              child: TruncatedTooltipText(
+              child: Text(
                 '已转为英文搜索：${terms.join(' / ')}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           Text(
@@ -721,21 +723,25 @@ class _SearchEpisodeCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    TruncatedTooltipText(
+                    Text(
                       episode.displayTitle,
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
                         color: AppColors.ink,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                     const SizedBox(height: 3),
-                    TruncatedTooltipText(
+                    Text(
                       metaParts.join(' · '),
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -791,7 +797,7 @@ class _SearchEpisodeCard extends StatelessWidget {
           ),
           if (episode.summary.isNotEmpty) ...[
             const SizedBox(height: 10),
-            TruncatedTooltipText(
+            Text(
               episode.summary,
               maxLines: 2,
               style: TextStyle(
@@ -799,6 +805,7 @@ class _SearchEpisodeCard extends StatelessWidget {
                 height: 1.48,
                 color: AppColors.inkSoft,
               ),
+              overflow: TextOverflow.ellipsis,
             ),
           ],
         ],
@@ -873,13 +880,15 @@ class _PodcastShowCard extends StatelessWidget {
                         Row(
                           children: [
                             Expanded(
-                              child: TruncatedTooltipText(
+                              child: Text(
                                 show.displayTitle,
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
                                   color: AppColors.ink,
                                 ),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                             if (newCount > 0) ...[
@@ -905,7 +914,7 @@ class _PodcastShowCard extends StatelessWidget {
                           ],
                         ),
                         const SizedBox(height: 3),
-                        TruncatedTooltipText(
+                        Text(
                           [
                             if (show.author.isNotEmpty) show.author,
                             if (show.levelTag.isNotEmpty) show.levelTag,
@@ -914,6 +923,8 @@ class _PodcastShowCard extends StatelessWidget {
                             fontSize: 12,
                             color: AppColors.muted,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -933,7 +944,7 @@ class _PodcastShowCard extends StatelessWidget {
               ),
               const SizedBox(height: 10),
               Expanded(
-                child: TruncatedTooltipText(
+                child: Text(
                   overview,
                   maxLines: 3,
                   style: TextStyle(
@@ -941,6 +952,7 @@ class _PodcastShowCard extends StatelessWidget {
                     height: 1.48,
                     color: AppColors.inkSoft,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ),
             ],
@@ -974,10 +986,11 @@ class _InlineErrorBanner extends StatelessWidget {
           Icon(Icons.error_outline, size: 15, color: AppColors.danger),
           const SizedBox(width: 8),
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               message,
               maxLines: 2,
               style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 8),

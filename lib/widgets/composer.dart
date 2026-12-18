@@ -547,15 +547,15 @@ class _LocalFileChip extends StatelessWidget {
             const SizedBox(width: 6),
             ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
-              child: TruncatedTooltipText(
+              child: Text(
                 fileName,
-                tooltip: fullPath,
                 maxLines: 1,
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
                   color: AppColors.ink,
                 ),
+                overflow: TextOverflow.ellipsis,
               ),
             ),
             const SizedBox(width: 4),

@@ -297,9 +297,10 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                         child: Row(
                           children: [
                             Expanded(
-                              child: TruncatedTooltipText(
+                              child: Text(
                                 entry.value,
                                 maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
                               ),
                             ),
                           ],
@@ -754,12 +755,14 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                       ),
                     ],
                     const SizedBox(height: 6),
-                    TruncatedTooltipText(
+                    Text(
                       _sourceFooter(entry),
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),
@@ -907,12 +910,14 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
                       ),
                     ],
                     const SizedBox(height: 6),
-                    TruncatedTooltipText(
+                    Text(
                       '${entry.article.article.title} · 第 ${annotation.paragraphIndex + 1} 段 · ${_formatDate(annotation.createdAt)}',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 ),

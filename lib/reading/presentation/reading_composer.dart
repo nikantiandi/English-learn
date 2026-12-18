@@ -440,12 +440,14 @@ class _LocalFileChip extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Flexible(
-            child: TruncatedTooltipText(
+            child: Text(
               fileName,
               style: TextStyle(
                 fontSize: 12,
                 color: AppColors.greenDeep,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 4),

@@ -359,13 +359,15 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                 Row(
                   children: [
                     Flexible(
-                      child: TruncatedTooltipText(
+                      child: Text(
                         provider.name,
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w500,
                           color: AppColors.ink,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     if (active) ...[
@@ -375,12 +377,14 @@ class _ProviderManagerDialogState extends State<_ProviderManagerDialog> {
                   ],
                 ),
                 const SizedBox(height: 2),
-                TruncatedTooltipText(
+                Text(
                   '${provider.model} · ${provider.baseUrl}',
                   style: TextStyle(
                     fontSize: 12,
                     color: AppColors.muted,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(

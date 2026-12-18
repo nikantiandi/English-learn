@@ -160,7 +160,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                       ),
                     ),
                     const SizedBox(height: 3),
-                    TruncatedTooltipText(
+                    Text(
                       _summaryLabel(
                         isCurrentMonth,
                         monthCheckIns,
@@ -169,6 +169,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                       ),
                       maxLines: 1,
                       style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ],
                 );
@@ -256,7 +257,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
             Row(
               children: [
                 Expanded(
-                  child: TruncatedTooltipText(
+                  child: Text(
                     _footerSummary(
                       data.episodes.length,
                       data.todayListenedSeconds,
@@ -266,6 +267,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                       fontSize: 12,
                       color: AppColors.muted,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ),
                 const SizedBox(width: 8),
@@ -674,13 +676,14 @@ class _AutoCheckInStatusStrip extends StatelessWidget {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               text,
               maxLines: 1,
               style: TextStyle(
                 fontSize: 12,
                 color: checkedToday ? AppColors.greenDeep : AppColors.inkSoft,
               ),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
         ],

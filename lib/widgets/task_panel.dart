@@ -457,9 +457,11 @@ class _TaskPanelState extends State<TaskPanel> {
             ),
             const SizedBox(width: 8),
             Expanded(
-              child: TruncatedTooltipText(
+              child: Text(
                 '首次运行需要下载 Whisper 模型，请耐心等待',
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
             ),
           ],
@@ -470,9 +472,11 @@ class _TaskPanelState extends State<TaskPanel> {
           Icon(Icons.check_circle, size: 14, color: AppColors.greenDeep),
           const SizedBox(width: 6),
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               '材料已写入输出目录',
               style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 8),
@@ -496,10 +500,11 @@ class _TaskPanelState extends State<TaskPanel> {
       TaskPhase.failure => Row(
         children: [
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               app.taskError ?? '生成失败',
               maxLines: 1,
               style: TextStyle(fontSize: 12, color: AppColors.danger),
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (!app.taskIsLocal && _mentionsNetworkOrCookie(app.taskError)) ...[
@@ -525,9 +530,11 @@ class _TaskPanelState extends State<TaskPanel> {
       TaskPhase.stopped => Row(
         children: [
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               '任务已停止，可以重新开始。',
               style: TextStyle(fontSize: 12, color: AppColors.muted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 8),

@@ -417,13 +417,15 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   children: [
                     ConstrainedBox(
                       constraints: const BoxConstraints(maxWidth: 620),
-                      child: TruncatedTooltipText(
+                      child: Text(
                         feed.title,
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     Row(
@@ -854,21 +856,25 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        TruncatedTooltipText(
+                        Text(
                           source.displayTitle,
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
                             color: AppColors.ink,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 3),
-                        TruncatedTooltipText(
+                        Text(
                           source.title,
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -876,13 +882,15 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                 ],
               ),
               const SizedBox(height: 8),
-              TruncatedTooltipText(
+              Text(
                 source.readingTag,
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
                   color: AppColors.greenDeep,
                 ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 6),
               Expanded(
@@ -909,12 +917,14 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                   ),
                   const SizedBox(width: 4),
                   Expanded(
-                    child: TruncatedTooltipText(
+                    child: Text(
                       source.accessNote.isEmpty ? '公开文章' : '部分需订阅',
                       style: TextStyle(
                         fontSize: 12,
                         color: AppColors.muted,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                   Text(
@@ -968,17 +978,21 @@ class _CustomFeedCard extends StatelessWidget {
       child: ListTile(
         dense: true,
         leading: Icon(Icons.rss_feed, color: AppColors.greenDeep),
-        title: TruncatedTooltipText(
+        title: Text(
           feed.title,
           style: TextStyle(
             fontSize: 13.5,
             fontWeight: FontWeight.w600,
             color: AppColors.ink,
           ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
-        subtitle: TruncatedTooltipText(
+        subtitle: Text(
           feed.feedUrl,
           style: TextStyle(fontSize: 12, color: AppColors.muted),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
         onTap: onOpen,
         trailing: Row(
@@ -1073,7 +1087,7 @@ class _FeedArticleCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TruncatedTooltipText(
+                Text(
                   item.title,
                   maxLines: 2,
                   style: TextStyle(
@@ -1082,6 +1096,7 @@ class _FeedArticleCard extends StatelessWidget {
                     height: 1.45,
                     color: AppColors.ink,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
                 if (item.summary.isNotEmpty) ...[
                   const SizedBox(height: 5),
@@ -1097,7 +1112,7 @@ class _FeedArticleCard extends StatelessWidget {
                   ),
                 ],
                 const SizedBox(height: 6),
-                TruncatedTooltipText(
+                Text(
                   item.publishedAt.isEmpty
                       ? _host(item.link)
                       : '${_host(item.link)} · ${item.publishedAt}',
@@ -1105,6 +1120,8 @@ class _FeedArticleCard extends StatelessWidget {
                     fontSize: 12,
                     color: AppColors.muted,
                   ),
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
             ),

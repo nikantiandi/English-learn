@@ -64,13 +64,15 @@ class ReaderToolbar extends StatelessWidget {
                 Expanded(
                   child: Semantics(
                     header: true,
-                    child: TruncatedTooltipText(
+                    child: Text(
                       title,
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
                         color: colors.text,
                       ),
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
                     ),
                   ),
                 ),

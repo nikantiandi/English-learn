@@ -908,7 +908,7 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
                     final deletedAt = item.article.deletedAt;
                     return ListTile(
                       contentPadding: EdgeInsets.zero,
-                      title: TruncatedTooltipText(
+                      title: Text(
                         item.article.title,
                         maxLines: 2,
                         style: TextStyle(
@@ -916,6 +916,7 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
                           fontWeight: FontWeight.w500,
                           color: AppColors.ink,
                         ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                       subtitle: Text(
                         deletedAt == null
@@ -1181,13 +1182,15 @@ class _ContinueCardState extends State<_ContinueCard> {
                         ),
                       ),
                       const SizedBox(height: 3),
-                      TruncatedTooltipText(
+                      Text(
                         item.article.title,
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                       const SizedBox(height: 3),
                       Text(
@@ -1277,13 +1280,15 @@ class _ArticleCardState extends State<_ArticleCard> {
                     Row(
                       children: [
                         Flexible(
-                          child: TruncatedTooltipText(
+                          child: Text(
                             article.title,
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
                               color: AppColors.ink,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 8),

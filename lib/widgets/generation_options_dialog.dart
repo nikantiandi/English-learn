@@ -150,7 +150,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 ],
               ),
               const SizedBox(height: 4),
-              TruncatedTooltipText(
+              Text(
                 widget.request.title?.trim().isNotEmpty == true
                     ? widget.request.title!
                     : widget.request.url,
@@ -160,6 +160,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                   height: 1.5,
                   color: AppColors.inkSoft,
                 ),
+                overflow: TextOverflow.ellipsis,
               ),
               if (duration != null && duration > 0) ...[
                 const SizedBox(height: 2),
@@ -238,13 +239,14 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
               ),
               if (_error != null) ...[
                 const SizedBox(height: 10),
-                TruncatedTooltipText(
+                Text(
                   _error!,
                   maxLines: 2,
                   style: TextStyle(
                     fontSize: 12.5,
                     color: AppColors.danger,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
               ],
               const SizedBox(height: 18),

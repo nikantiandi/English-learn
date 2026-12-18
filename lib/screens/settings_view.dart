@@ -1335,13 +1335,15 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
                 Row(
                   children: [
                     Flexible(
-                      child: TruncatedTooltipText(
+                      child: Text(
                         style.label,
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
                           color: AppColors.ink,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1523,9 +1525,11 @@ class _AiModelControls extends StatelessWidget {
           ),
           if (active != null) ...[
             const SizedBox(height: 6),
-            TruncatedTooltipText(
+            Text(
               '${active.model} · ${active.baseUrl}',
               style: settingsCaptionStyle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
             const SizedBox(height: 12),
             AiProviderKeyPanel(
@@ -1654,7 +1658,7 @@ class _SettingDropdown<T> extends StatelessWidget {
                       mainAxisSize: MainAxisSize.min,
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
-                        TruncatedTooltipText(
+                        Text(
                           item.label,
                           style: TextStyle(
                             fontSize: 13,
@@ -1662,14 +1666,18 @@ class _SettingDropdown<T> extends StatelessWidget {
                                 ? AppColors.ink
                                 : AppColors.inkSoft,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                         const SizedBox(height: 2),
-                        TruncatedTooltipText(
+                        Text(
                           item.description,
                           style: TextStyle(
                             fontSize: 12,
                             color: AppColors.muted,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ],
                     ),
@@ -2092,12 +2100,14 @@ class _ShortcutGrid extends StatelessWidget {
                     child: Row(
                       children: [
                         Expanded(
-                          child: TruncatedTooltipText(
+                          child: Text(
                             label,
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.inkSoft,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                         const SizedBox(width: 8),
@@ -2224,7 +2234,7 @@ class _ThemeStyleTile extends StatelessWidget {
                   Row(
                     children: [
                       Flexible(
-                        child: TruncatedTooltipText(
+                        child: Text(
                           style.label,
                           style: TextStyle(
                             fontSize: 13.5,
@@ -2233,6 +2243,8 @@ class _ThemeStyleTile extends StatelessWidget {
                                 ? AppColors.greenDeep
                                 : AppColors.ink,
                           ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
                         ),
                       ),
                       const SizedBox(width: 6),

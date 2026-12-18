@@ -594,23 +594,4 @@ void main() {
       expect(lastResult, isTrue);
     });
   });
-
-  group('TruncatedTooltipText', () {
-    testWidgets('渲染单行省略文本并包裹 Tooltip', (tester) async {
-      const longTitle = 'A very long article title that should be ellipsized';
-      await tester.pumpWidget(
-        _wrapApp(
-          const SizedBox(
-            width: 120,
-            child: TruncatedTooltipText(longTitle),
-          ),
-        ),
-      );
-
-      final text = tester.widget<Text>(find.text(longTitle));
-      expect(text.maxLines, 1);
-      expect(text.overflow, TextOverflow.ellipsis);
-      expect(find.byTooltip(longTitle), findsOneWidget);
-    });
-  });
 }

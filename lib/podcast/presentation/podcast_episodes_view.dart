@@ -187,7 +187,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          TruncatedTooltipText(
+                          Text(
                             show.title,
                             maxLines: 2,
                             style: TextStyle(
@@ -195,9 +195,10 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                               fontWeight: FontWeight.w600,
                               color: AppColors.ink,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                           const SizedBox(height: 4),
-                          TruncatedTooltipText(
+                          Text(
                             [
                               if (show.author.isNotEmpty) show.author,
                               if (show.levelTag.isNotEmpty) show.levelTag,
@@ -209,6 +210,8 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                               fontSize: 12.5,
                               color: AppColors.muted,
                             ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ],
                       ),
@@ -241,13 +244,14 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         ),
                         const SizedBox(width: 8),
                         Expanded(
-                          child: TruncatedTooltipText(
+                          child: Text(
                             '刷新失败：${controller.feedError!}',
                             maxLines: 2,
                             style: TextStyle(
                               fontSize: 12,
                               color: AppColors.danger,
                             ),
+                            overflow: TextOverflow.ellipsis,
                           ),
                         ),
                       ],
@@ -506,7 +510,7 @@ class _EpisodeRowCard extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TruncatedTooltipText(
+                Text(
                   episode.title,
                   maxLines: 2,
                   style: TextStyle(
@@ -515,6 +519,7 @@ class _EpisodeRowCard extends StatelessWidget {
                     height: 1.35,
                     color: AppColors.ink,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 4),
                 Text(
@@ -526,7 +531,7 @@ class _EpisodeRowCard extends StatelessWidget {
                 ),
                 if (episode.summary.isNotEmpty) ...[
                   const SizedBox(height: 5),
-                  TruncatedTooltipText(
+                  Text(
                     episode.summary,
                     maxLines: 3,
                     style: TextStyle(
@@ -534,6 +539,7 @@ class _EpisodeRowCard extends StatelessWidget {
                       height: 1.5,
                       color: AppColors.inkSoft,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ],

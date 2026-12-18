@@ -444,13 +444,15 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               '复盘 · ${slice.paper.year} ${slice.paper.examType.displayName}',
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
                 color: AppColors.ink,
               ),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           const SizedBox(width: 6),

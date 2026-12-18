@@ -2041,9 +2041,11 @@ class _StudyScreenState extends State<StudyScreen> {
           ),
           const SizedBox(width: 6),
           Expanded(
-            child: TruncatedTooltipText(
+            child: Text(
               '盲听模式：第一下先看英文「英」，第二下再看中文「中」（快捷键 V）',
               style: TextStyle(fontSize: 12, color: AppColors.muted),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
             ),
           ),
           if (_revealStages.isNotEmpty) ...[

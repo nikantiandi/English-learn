@@ -135,13 +135,15 @@ class _PracticeHeader extends StatelessWidget {
                     ),
                     const SizedBox(width: 7),
                     Flexible(
-                      child: TruncatedTooltipText(
+                      child: Text(
                         '题目练习 · 考研真题',
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
                           color: AppColors.inkSoft,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
                     const SizedBox(width: 7),

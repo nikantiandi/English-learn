@@ -487,12 +487,14 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                     ),
                                     const SizedBox(width: 7),
                                     Expanded(
-                                      child: TruncatedTooltipText(
+                                      child: Text(
                                         '${p.basename(files[i])}  ·  ${files[i]}',
                                         style: TextStyle(
                                           fontSize: 12.5,
                                           color: AppColors.inkSoft,
                                         ),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
                                       ),
                                     ),
                                     AppIconButton(

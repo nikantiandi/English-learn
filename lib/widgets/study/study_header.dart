@@ -75,23 +75,27 @@ class StudyHeader extends StatelessWidget {
       children: [
         Semantics(
           header: true,
-          child: TruncatedTooltipText(
+          child: Text(
             episode.folder,
             style: TextStyle(
               fontSize: 15.5,
               fontWeight: FontWeight.w600,
               color: AppColors.ink,
             ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
           ),
         ),
         const SizedBox(height: 2),
-        TruncatedTooltipText(
+        Text(
           metaParts.join(' · '),
           style: TextStyle(
             fontSize: 12,
             color: AppColors.muted,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
+          maxLines: 1,
+          overflow: TextOverflow.ellipsis,
         ),
       ],
     );

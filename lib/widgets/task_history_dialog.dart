@@ -155,7 +155,7 @@ class _HistoryRow extends StatelessWidget {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                TruncatedTooltipText(
+                Text(
                   entry.title,
                   maxLines: 2,
                   style: TextStyle(
@@ -163,6 +163,7 @@ class _HistoryRow extends StatelessWidget {
                     fontWeight: FontWeight.w500,
                     color: AppColors.ink,
                   ),
+                  overflow: TextOverflow.ellipsis,
                 ),
                 const SizedBox(height: 2),
                 Text(
@@ -175,13 +176,14 @@ class _HistoryRow extends StatelessWidget {
                 ),
                 if (entry.error?.isNotEmpty == true) ...[
                   const SizedBox(height: 2),
-                  TruncatedTooltipText(
+                  Text(
                     entry.error!,
                     maxLines: 2,
                     style: TextStyle(
                       fontSize: 12,
                       color: AppColors.danger,
                     ),
+                    overflow: TextOverflow.ellipsis,
                   ),
                 ],
               ],

@@ -75,6 +75,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   int? _selectedEndOffset;
   Offset? _selectionPointerAnchor;
   Offset? _selectionAnchor;
+  Rect? _selectionRect;
   String? _selectionResultTitle;
   String? _selectionResultText;
   bool _selectionResultLoading = false;
@@ -235,6 +236,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _selectedEndOffset = null;
       _selectionPointerAnchor = null;
       _selectionAnchor = null;
+      _selectionRect = null;
       if (selectedParagraph != null) {
         _clearNativeSelectionFor(selectedParagraph);
       }
@@ -298,6 +300,75 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
   void onReaderPointerCancel() {
     _isPointerDown = false;
+  }
+
+  /// 计算尽量不遮挡 [avoidRect] 的浮层初始位置：
+  /// 优先放在下方，其次上方、右侧、左侧；均放不下时取重叠面积最小的夹紧位置。
+  @visibleForTesting
+  static Offset positionAvoidingRect({
+    required Rect avoidRect,
+    required Size viewportSize,
+    required Size cardSize,
+    double margin = 8.0,
+    double gap = 12.0,
+  }) {
+    final cardWidth = math.min(
+      cardSize.width,
+      math.max(0.0, viewportSize.width - margin * 2),
+    );
+    final cardHeight = math.min(
+      cardSize.height,
+      math.max(0.0, viewportSize.height - margin * 2),
+    );
+    final minX = margin;
+    final maxX = math.max(margin, viewportSize.width - margin - cardWidth);
+    final minY = margin;
+    final maxY = math.max(margin, viewportSize.height - margin - cardHeight);
+
+    final centeredX =
+        (avoidRect.center.dx - cardWidth / 2).clamp(minX, maxX).toDouble();
+    final alignedY = avoidRect.top.clamp(minY, maxY).toDouble();
+
+    final belowTop = avoidRect.bottom + gap;
+    final aboveTop = avoidRect.top - gap - cardHeight;
+    final rightLeft = avoidRect.right + gap;
+    final leftLeft = avoidRect.left - gap - cardWidth;
+
+    final candidates = <Offset>[
+      Offset(centeredX, belowTop),
+      Offset(centeredX, aboveTop),
+      Offset(rightLeft, alignedY),
+      Offset(leftLeft, alignedY),
+    ];
+
+    for (final candidate in candidates) {
+      final fitsX = candidate.dx >= minX && candidate.dx <= maxX;
+      final fitsY = candidate.dy >= minY && candidate.dy <= maxY;
+      if (fitsX && fitsY) {
+        return candidate;
+      }
+    }
+
+    var best = Offset(
+      candidates.first.dx.clamp(minX, maxX).toDouble(),
+      candidates.first.dy.clamp(minY, maxY).toDouble(),
+    );
+    var bestOverlap = double.infinity;
+    for (final candidate in candidates) {
+      final clamped = Offset(
+        candidate.dx.clamp(minX, maxX).toDouble(),
+        candidate.dy.clamp(minY, maxY).toDouble(),
+      );
+      final overlap = (clamped & Size(cardWidth, cardHeight)).intersect(
+        avoidRect,
+      );
+      final area = overlap.isEmpty ? 0.0 : overlap.width * overlap.height;
+      if (area < bestOverlap) {
+        bestOverlap = area;
+        best = clamped;
+      }
+    }
+    return best;
   }
 
   Offset _positionForAnchor(
@@ -686,6 +757,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _selectedEndOffset = null;
       _selectionPointerAnchor = null;
       _selectionAnchor = null;
+      _selectionRect = null;
       if (hadState) _notify();
       return;
     }
@@ -743,6 +815,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     final anchor = range?.$3 ?? pointerPosition;
     if (anchor == null) return;
     _selectionAnchor = anchor;
+    _selectionRect = range?.$4;
     _notify();
     _insertSelectionToolbar(
       anchor,
@@ -750,7 +823,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     );
   }
 
-  (int, int, Offset)? _selectionRangeFor(
+  (int, int, Offset, Rect)? _selectionRangeFor(
     int paragraphIndex,
     String selectedText,
     Offset? pointer,
@@ -768,7 +841,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
     renderObject.visitChildren(visit);
     final blocks = _renderedParagraphBlocks(_paragraphs[paragraphIndex]);
-    (int, int, Offset)? best;
+    (int, int, Offset, Rect)? best;
     var bestDistance = double.infinity;
     for (final block in blocks) {
       final renderParagraph = renderParagraphs
@@ -784,11 +857,12 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
           ),
         );
         if (boxes.isNotEmpty) {
-          final rect = boxes.first.toRect();
+          final firstRect = boxes.first.toRect();
           final anchor = renderParagraph.localToGlobal(
-            Offset(rect.center.dx, rect.top),
+            Offset(firstRect.center.dx, firstRect.top),
           );
-          final center = renderParagraph.localToGlobal(rect.center);
+          final unionRect = _unionGlobalRect(renderParagraph, boxes);
+          final center = renderParagraph.localToGlobal(firstRect.center);
           final distance = pointer == null
               ? localStart.toDouble()
               : (center - pointer).distance;
@@ -797,13 +871,86 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
             final rawStart = block.rawOffsets[localStart];
             final rawEnd =
                 block.rawOffsets[localStart + selectedText.length - 1] + 1;
-            best = (rawStart, rawEnd, anchor);
+            best = (rawStart, rawEnd, anchor, unionRect);
           }
         }
         localStart = block.text.indexOf(selectedText, localStart + 1);
       }
     }
     return best;
+  }
+
+  Rect _unionGlobalRect(RenderParagraph renderParagraph, List<TextBox> boxes) {
+    var localRect = boxes.first.toRect();
+    for (final box in boxes.skip(1)) {
+      localRect = localRect.expandToInclude(box.toRect());
+    }
+    return Rect.fromPoints(
+      renderParagraph.localToGlobal(localRect.topLeft),
+      renderParagraph.localToGlobal(localRect.bottomRight),
+    );
+  }
+
+  Rect? _sentenceBoundsFor(int? paragraphIndex, String sentence) {
+    if (paragraphIndex == null ||
+        paragraphIndex < 0 ||
+        paragraphIndex >= _paragraphs.length) {
+      return null;
+    }
+    final paragraph = _paragraphs[paragraphIndex];
+    final targetStart = _selectedStartOffset;
+    var rawStart = -1;
+    var searchFrom = 0;
+    while (true) {
+      final candidate = paragraph.indexOf(sentence, searchFrom);
+      if (candidate < 0) break;
+      final candidateEnd = candidate + sentence.length;
+      if (targetStart != null &&
+          targetStart >= candidate &&
+          targetStart < candidateEnd) {
+        rawStart = candidate;
+        break;
+      }
+      if (rawStart < 0) rawStart = candidate;
+      searchFrom = candidate + 1;
+    }
+    if (rawStart < 0) return null;
+    final rawEnd = rawStart + sentence.length;
+
+    final key = _paragraphKeys[paragraphIndex];
+    final renderObject = key?.currentContext?.findRenderObject();
+    if (renderObject is! RenderObject) return null;
+    final renderParagraphs = <RenderParagraph>[];
+    void visit(RenderObject child) {
+      if (child is RenderParagraph) renderParagraphs.add(child);
+      child.visitChildren(visit);
+    }
+
+    renderObject.visitChildren(visit);
+    Rect? union;
+    for (final block in _renderedParagraphBlocks(paragraph)) {
+      var localStart = -1;
+      var localEnd = -1;
+      for (var i = 0; i < block.rawOffsets.length; i++) {
+        final rawOffset = block.rawOffsets[i];
+        if (rawOffset >= rawStart && rawOffset < rawEnd) {
+          if (localStart < 0) localStart = i;
+          localEnd = i + 1;
+        }
+      }
+      if (localStart < 0 || localEnd <= localStart) continue;
+      final renderParagraph = renderParagraphs
+          .where((item) => item.text.toPlainText() == block.text)
+          .firstOrNull;
+      if (renderParagraph == null) continue;
+      final boxes = renderParagraph.getBoxesForSelection(
+        TextSelection(baseOffset: localStart, extentOffset: localEnd),
+      );
+      if (boxes.isEmpty) continue;
+      final blockRect = _unionGlobalRect(renderParagraph, boxes);
+      union = union == null ? blockRect : union.expandToInclude(blockRect);
+    }
+    return union;
   }
 
   List<({String text, List<int> rawOffsets})> _renderedParagraphBlocks(
@@ -1001,6 +1148,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         forceRefresh: forceRefresh,
         onPartial: onPartial,
       ),
+      avoidRect: _selectionRect,
       onRefresh: () => _runSelectionAction(
         'AI 语境义',
         (onPartial) => _controller.explainWordInContext(
@@ -1009,6 +1157,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
           forceRefresh: true,
           onPartial: onPartial,
         ),
+        avoidRect: _selectionRect,
       ),
     );
   }
@@ -1028,6 +1177,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         forceRefresh: forceRefresh,
         onPartial: onPartial,
       ),
+      avoidRect: _selectionRect,
       onRefresh: () => _runSelectionAction(
         '选区翻译',
         (onPartial) => _controller.translateText(
@@ -1036,6 +1186,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
           forceRefresh: true,
           onPartial: onPartial,
         ),
+        avoidRect: _selectionRect,
       ),
     );
   }
@@ -1043,6 +1194,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   Future<void> _analyzeSelection({bool forceRefresh = false}) async {
     final sentence = _selectedSentence;
     if (sentence == null) return;
+    final avoidRect =
+        _sentenceBoundsFor(_selectedParagraphIndex, sentence) ?? _selectionRect;
     await _runSelectionAction(
       '长难句分析',
       (onPartial) => _controller.analyzeSentence(
@@ -1050,6 +1203,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         forceRefresh: forceRefresh,
         onPartial: onPartial,
       ),
+      avoidRect: avoidRect,
       onRefresh: () => _runSelectionAction(
         '长难句分析',
         (onPartial) => _controller.analyzeSentence(
@@ -1057,6 +1211,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
           forceRefresh: true,
           onPartial: onPartial,
         ),
+        avoidRect: avoidRect,
       ),
     );
   }
@@ -1092,6 +1247,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     String title,
     Future<String> Function(void Function(String partial) onPartial) action, {
     Future<void> Function()? onRefresh,
+    Rect? avoidRect,
   }) async {
     final anchor = _selectionAnchor;
     final seq = ++_selectionActionSeq;
@@ -1105,7 +1261,10 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     }
     _notify();
     if (_selectionResultOverlay == null) {
-      _insertSelectionResult(anchor ?? const Offset(80, 120));
+      _insertSelectionResult(
+        anchor ?? const Offset(80, 120),
+        avoidRect: avoidRect,
+      );
     } else {
       _selectionResultOverlay?.markNeedsBuild();
     }
@@ -1127,15 +1286,20 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     }
   }
 
-  void _insertSelectionResult(Offset anchor) {
+  void _insertSelectionResult(Offset anchor, {Rect? avoidRect}) {
     final context = _hostContext;
     if (context == null || !context.mounted) return;
-    final position = _positionForAnchor(
-      anchor,
-      MediaQuery.sizeOf(context),
-      360,
-      300,
-      preferAbove: true,
+    final viewportSize = MediaQuery.sizeOf(context);
+    final cardWidth = math.min(
+      360.0,
+      math.max(240.0, viewportSize.width - 16.0),
+    );
+    final targetRect =
+        avoidRect ?? Rect.fromCenter(center: anchor, width: 1, height: 24);
+    final position = positionAvoidingRect(
+      avoidRect: targetRect,
+      viewportSize: viewportSize,
+      cardSize: Size(cardWidth, 300),
     );
     _showOverlay(
       ReaderOverlayKind.selectionResult,
@@ -1157,11 +1321,13 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
             _DraggableOverlayCard(
               initial: position,
               colors: _colors(),
-              child: ReaderSelectionResultCard(
+              showTopHandle: false,
+              builder: (context, onDragUpdate) => ReaderSelectionResultCard(
                 title: _selectionResultTitle ?? '精读结果',
                 text: _selectionResultText,
                 loading: _selectionResultLoading,
                 colors: _colors(),
+                onDragUpdate: onDragUpdate,
                 onRefresh: _selectionResultRefresh == null
                     ? null
                     : () => unawaited(_selectionResultRefresh!()),
@@ -1188,17 +1354,25 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   }
 }
 
-/// 可通过顶部手柄拖动的浮层容器，位置在重建（流式更新）时保持不变。
+/// 可拖动的浮层容器，位置在重建（流式更新）时保持不变。
 class _DraggableOverlayCard extends StatefulWidget {
   const _DraggableOverlayCard({
     required this.initial,
     required this.colors,
-    required this.child,
-  });
+    this.child,
+    this.builder,
+    this.showTopHandle = true,
+  }) : assert(child != null || builder != null);
 
   final Offset initial;
   final ReaderColors colors;
-  final Widget child;
+  final Widget? child;
+  final Widget Function(
+    BuildContext context,
+    GestureDragUpdateCallback onDragUpdate,
+  )?
+  builder;
+  final bool showTopHandle;
 
   @override
   State<_DraggableOverlayCard> createState() => _DraggableOverlayCardState();
@@ -1207,55 +1381,69 @@ class _DraggableOverlayCard extends StatefulWidget {
 class _DraggableOverlayCardState extends State<_DraggableOverlayCard> {
   late Offset _offset = widget.initial;
 
+  Offset _clampOffset(Offset raw, Size size) {
+    return Offset(
+      raw.dx.clamp(0.0, math.max(0.0, size.width - 80.0)).toDouble(),
+      raw.dy.clamp(0.0, math.max(0.0, size.height - 44.0)).toDouble(),
+    );
+  }
+
+  void _handleDragUpdate(DragUpdateDetails details, Size size) {
+    setState(() {
+      _offset = _clampOffset(_offset + details.delta, size);
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final size = MediaQuery.sizeOf(context);
+    final displayOffset = _clampOffset(_offset, size);
+    final content =
+        widget.builder?.call(
+          context,
+          (details) => _handleDragUpdate(details, size),
+        ) ??
+        widget.child!;
     return Positioned.fill(
       child: Stack(
         children: [
           Positioned(
-            left: _offset.dx,
-            top: _offset.dy,
+            left: displayOffset.dx,
+            top: displayOffset.dy,
             child: Material(
               color: Colors.transparent,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.center,
-                children: [
-                  MouseRegion(
-                    cursor: SystemMouseCursors.grab,
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onPanUpdate: (details) {
-                        setState(() {
-                          _offset = Offset(
-                            (_offset.dx + details.delta.dx)
-                                .clamp(0.0, math.max(0.0, size.width - 60))
-                                .toDouble(),
-                            (_offset.dy + details.delta.dy)
-                                .clamp(0.0, math.max(0.0, size.height - 40))
-                                .toDouble(),
-                          );
-                        });
-                      },
-                      child: SizedBox(
-                        height: 18,
-                        child: Center(
-                          child: Container(
-                            width: 44,
-                            height: 5,
-                            decoration: BoxDecoration(
-                              color: widget.colors.muted.withValues(alpha: 0.48),
-                              borderRadius: BorderRadius.circular(3),
+              child: widget.showTopHandle
+                  ? Column(
+                      mainAxisSize: MainAxisSize.min,
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        MouseRegion(
+                          cursor: SystemMouseCursors.grab,
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onPanUpdate: (details) =>
+                                _handleDragUpdate(details, size),
+                            child: SizedBox(
+                              height: 18,
+                              child: Center(
+                                child: Container(
+                                  width: 44,
+                                  height: 5,
+                                  decoration: BoxDecoration(
+                                    color: widget.colors.muted.withValues(
+                                      alpha: 0.48,
+                                    ),
+                                    borderRadius: BorderRadius.circular(3),
+                                  ),
+                                ),
+                              ),
                             ),
                           ),
                         ),
-                      ),
-                    ),
-                  ),
-                  widget.child,
-                ],
-              ),
+                        content,
+                      ],
+                    )
+                  : content,
             ),
           ),
         ],

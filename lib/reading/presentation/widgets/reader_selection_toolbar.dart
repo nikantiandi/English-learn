@@ -176,7 +176,7 @@ class _ToolbarActionState extends State<_ToolbarAction> {
   }
 }
 
-class ReaderSelectionResultCard extends StatelessWidget {
+class ReaderSelectionResultCard extends StatefulWidget {
   const ReaderSelectionResultCard({
     super.key,
     required this.title,
@@ -185,6 +185,7 @@ class ReaderSelectionResultCard extends StatelessWidget {
     required this.colors,
     required this.onClose,
     this.onRefresh,
+    this.onDragUpdate,
   });
 
   final String title;
@@ -193,14 +194,62 @@ class ReaderSelectionResultCard extends StatelessWidget {
   final ReaderColors colors;
   final VoidCallback onClose;
   final VoidCallback? onRefresh;
+  final GestureDragUpdateCallback? onDragUpdate;
+
+  @override
+  State<ReaderSelectionResultCard> createState() =>
+      _ReaderSelectionResultCardState();
+}
+
+class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
+  bool _dragging = false;
 
   @override
   Widget build(BuildContext context) {
-    final hasText = text != null && text!.isNotEmpty;
+    final colors = widget.colors;
+    final hasText = widget.text != null && widget.text!.isNotEmpty;
+    final draggable = widget.onDragUpdate != null;
     final cardWidth = math.min(
       360.0,
       math.max(240.0, MediaQuery.sizeOf(context).width - 16.0),
     );
+    Widget titleArea = Row(
+      children: [
+        if (draggable) ...[
+          Icon(Icons.drag_indicator, size: 15, color: colors.muted),
+          const SizedBox(width: 4),
+        ],
+        Expanded(
+          child: Text(
+            widget.title,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: colors.text,
+            ),
+          ),
+        ),
+      ],
+    );
+    if (draggable) {
+      titleArea = MouseRegion(
+        cursor: _dragging
+            ? SystemMouseCursors.grabbing
+            : SystemMouseCursors.grab,
+        child: GestureDetector(
+          key: const ValueKey('reading-selection-result-drag-handle'),
+          behavior: HitTestBehavior.opaque,
+          onPanStart: (_) => setState(() => _dragging = true),
+          onPanUpdate: widget.onDragUpdate,
+          onPanEnd: (_) => setState(() => _dragging = false),
+          onPanCancel: () => setState(() => _dragging = false),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 4),
+            child: titleArea,
+          ),
+        ),
+      );
+    }
     return Material(
       elevation: 8,
       borderRadius: BorderRadius.circular(AppRadii.md),
@@ -218,20 +267,11 @@ class ReaderSelectionResultCard extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
               Padding(
-                padding: const EdgeInsets.fromLTRB(14, 6, 8, 6),
+                padding: EdgeInsets.fromLTRB(draggable ? 8 : 14, 6, 8, 6),
                 child: Row(
                   children: [
-                    Expanded(
-                      child: Text(
-                        title,
-                        style: TextStyle(
-                          fontSize: 13.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.text,
-                        ),
-                      ),
-                    ),
-                    if (loading && hasText)
+                    Expanded(child: titleArea),
+                    if (widget.loading && hasText)
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: SizedBox(
@@ -243,11 +283,11 @@ class ReaderSelectionResultCard extends StatelessWidget {
                           ),
                         ),
                       )
-                    else if (!loading && onRefresh != null)
+                    else if (!widget.loading && widget.onRefresh != null)
                       AppIconButton(
                         key: const ValueKey('reading-selection-result-refresh'),
                         tooltip: '重新生成',
-                        onPressed: onRefresh,
+                        onPressed: widget.onRefresh,
                         icon: Icons.refresh,
                         size: AppControlSizes.iconButtonCompact,
                         iconSize: 16,
@@ -256,7 +296,7 @@ class ReaderSelectionResultCard extends StatelessWidget {
                       ),
                     AppIconButton(
                       tooltip: '关闭',
-                      onPressed: onClose,
+                      onPressed: widget.onClose,
                       icon: Icons.close,
                       size: AppControlSizes.iconButtonCompact,
                       iconSize: 17,
@@ -270,7 +310,7 @@ class ReaderSelectionResultCard extends StatelessWidget {
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(14),
-                  child: loading && !hasText
+                  child: widget.loading && !hasText
                       ? Row(
                           children: [
                             SizedBox(
@@ -292,7 +332,7 @@ class ReaderSelectionResultCard extends StatelessWidget {
                           ],
                         )
                       : SelectableText(
-                          text ?? '',
+                          widget.text ?? '',
                           style: TextStyle(
                             fontSize: 13,
                             height: 1.65,

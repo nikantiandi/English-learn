@@ -80,6 +80,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   String? _selectionResultText;
   bool _selectionResultLoading = false;
   bool _selectionResultStructuredContext = false;
+  bool _selectionResultStructuredAnalysis = false;
   bool _selectionResultIsError = false;
   int _selectionActionSeq = 0;
   Future<void> Function()? _selectionResultRefresh;
@@ -231,6 +232,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         _selectionResultText = null;
         _selectionResultLoading = false;
         _selectionResultStructuredContext = false;
+        _selectionResultStructuredAnalysis = false;
         _selectionResultIsError = false;
         _selectionResultRefresh = null;
       }
@@ -751,6 +753,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _selectionResultText = null;
       _selectionResultLoading = false;
       _selectionResultStructuredContext = false;
+      _selectionResultStructuredAnalysis = false;
       _selectionResultIsError = false;
       _selectedText = null;
       _selectedParagraphIndex = null;
@@ -1204,6 +1207,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         forceRefresh: forceRefresh,
         onPartial: onPartial,
       ),
+      structuredSentenceAnalysis: true,
       avoidRect: avoidRect,
       onRefresh: () => _runSelectionAction(
         '长难句分析',
@@ -1212,6 +1216,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
           forceRefresh: true,
           onPartial: onPartial,
         ),
+        structuredSentenceAnalysis: true,
         avoidRect: avoidRect,
       ),
     );
@@ -1250,6 +1255,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     Future<void> Function()? onRefresh,
     Rect? avoidRect,
     bool structuredContextMeaning = false,
+    bool structuredSentenceAnalysis = false,
   }) async {
     final anchor = _selectionAnchor;
     final seq = ++_selectionActionSeq;
@@ -1259,6 +1265,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     _selectionResultText = null;
     _selectionResultLoading = true;
     _selectionResultStructuredContext = structuredContextMeaning;
+    _selectionResultStructuredAnalysis = structuredSentenceAnalysis;
     _selectionResultIsError = false;
     if (onRefresh != null) {
       _selectionResultRefresh = onRefresh;
@@ -1334,6 +1341,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 loading: _selectionResultLoading,
                 colors: _colors(),
                 structuredContextMeaning: _selectionResultStructuredContext,
+                structuredSentenceAnalysis: _selectionResultStructuredAnalysis,
                 isError: _selectionResultIsError,
                 onDragUpdate: onDragUpdate,
                 onRefresh: _selectionResultRefresh == null

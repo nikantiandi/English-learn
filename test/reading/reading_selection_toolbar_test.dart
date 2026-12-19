@@ -351,4 +351,42 @@ void main() {
       expect(find.textContaining('{'), findsNothing);
     });
   });
+
+  group('结构化长难句分析展示', () {
+    testWidgets('按分块卡片渲染并清除所有星号且保留流式展示', (tester) async {
+      final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReaderSelectionResultCard(
+                title: '长难句分析',
+                text: '1. **主干**: 组合锁有两个转盘。\n\n2. **译文**: 某组合锁有两个转盘。',
+                loading: true,
+                structuredSentenceAnalysis: true,
+                colors: colors,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.textContaining('*'), findsNothing);
+      expect(find.text('主干'), findsOneWidget);
+      expect(find.text('组合锁有两个转盘。'), findsOneWidget);
+      expect(find.text('译文'), findsOneWidget);
+      expect(find.text('某组合锁有两个转盘。'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('sentence-analysis-section-0')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('sentence-analysis-section-1')),
+        findsOneWidget,
+      );
+    });
+  });
 }

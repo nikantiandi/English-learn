@@ -8,6 +8,7 @@ import '../../domain/context_meaning.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
 import 'context_meaning_view.dart';
+import 'sentence_analysis_view.dart';
 
 class ReadingSelectionToolbar extends StatelessWidget {
   const ReadingSelectionToolbar({
@@ -189,6 +190,7 @@ class ReaderSelectionResultCard extends StatefulWidget {
     this.onRefresh,
     this.onDragUpdate,
     this.structuredContextMeaning = false,
+    this.structuredSentenceAnalysis = false,
     this.isError = false,
   });
 
@@ -200,6 +202,7 @@ class ReaderSelectionResultCard extends StatefulWidget {
   final VoidCallback? onRefresh;
   final GestureDragUpdateCallback? onDragUpdate;
   final bool structuredContextMeaning;
+  final bool structuredSentenceAnalysis;
   final bool isError;
 
   @override
@@ -359,6 +362,13 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
                         )
                       : widget.structuredContextMeaning && hasText
                       ? ContextMeaningView(
+                          rawText: widget.text!,
+                          colors: colors,
+                          compact: false,
+                          selectable: true,
+                        )
+                      : widget.structuredSentenceAnalysis && hasText
+                      ? SentenceAnalysisView(
                           rawText: widget.text!,
                           colors: colors,
                           compact: false,

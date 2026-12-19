@@ -13,6 +13,7 @@ import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
 import '../../widgets/study_word_popover.dart';
 import 'reader_colors.dart';
+import 'widgets/sentence_analysis_view.dart';
 
 /// 桌面端右侧精读分栏，整合逐句分析、全文导读与本篇积累。
 class ReadingToolsPanel extends StatefulWidget {
@@ -1124,13 +1125,11 @@ class _AnalysisCard extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Expanded(
-            child: SelectableText(
-              text,
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.65,
-                color: colors.text,
-              ),
+            child: SentenceAnalysisView(
+              rawText: text,
+              colors: colors,
+              compact: true,
+              selectable: true,
             ),
           ),
           if (onRefresh != null)

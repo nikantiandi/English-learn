@@ -7,6 +7,7 @@ import '../../theme.dart';
 import '../../widgets/ui_primitives.dart';
 import '../application/reading_ai_coordinator.dart';
 import '../application/reading_controller.dart';
+import '../domain/context_meaning.dart';
 import '../domain/models.dart';
 import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
@@ -982,7 +983,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   ),
                 ),
                 subtitle: Text(
-                  '${word.contextMeaning ?? word.definition}\n${word.sentence}',
+                  '${word.contextMeaning?.trim().isNotEmpty == true ? formatContextMeaningPlainText(word.contextMeaning!) : word.definition}\n${word.sentence}',
                   maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(

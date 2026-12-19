@@ -2,6 +2,7 @@ import 'dart:convert';
 
 import '../../practice/services/practice_ai_service.dart';
 import '../domain/article_organization.dart';
+import '../domain/context_meaning.dart';
 import '../domain/models.dart';
 import '../domain/reading_guide.dart';
 
@@ -171,12 +172,25 @@ class OpenAiReadingAiService implements ReadingAiService {
   }) async {
     final content = await delegate.completeText(
       systemPrompt:
-          '你是英语阅读精读老师。请结合给出的句子解释英文单词或短语在当前语境中的具体含义，'
-          '用 1–2 句简体中文回答，点明字面义与此处语境义的差异，不要复述整句，也不要添加额外标题。',
-      userPrompt: '单词/短语：$word\n所在句子：$sentence',
-      onPartial: onPartial,
+          '你是英语阅读助手，请针对用户选中的文本，挑出最影响理解的核心词、短语或熟词僻义，解释它们在当前语境中的含义。\n\n'
+          '要求：\n'
+          '1. 严格返回合法 JSON，不要包含 Markdown 代码块标记，所有字段值均为纯文本，禁止使用 **、*、# 等任何 Markdown 符号。\n'
+          '2. 表达直接、准确、精炼，去掉“字面意思是……”“这里是指……”等冗余过渡语；简单表达一两句说清，确需展开的复杂用法、熟词僻义或文化背景可讲清楚，不刻意截断。\n'
+          '3. 选句较长时，只挑出最值得讲的 1–3 个核心点，不面面俱到。\n\n'
+          '返回格式：\n'
+          '{\n'
+          '  "items": [\n'
+          '    {\n'
+          '      "term": "原文词块",\n'
+          '      "meaning": "简短语境义",\n'
+          '      "note": "去啰嗦后的语境解释",\n'
+          '      "detail": "可选的深度补充（如文化背景/词源/用法辨析），无必要则填 null"\n'
+          '    }\n'
+          '  ]\n'
+          '}',
+      userPrompt: '选中文本：$word\n所在句子：$sentence',
     );
-    return content.trim();
+    return normalizeContextMeaningStorage(content);
   }
 
   @override

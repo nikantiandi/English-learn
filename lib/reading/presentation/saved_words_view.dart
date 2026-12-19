@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 
 import '../../services/pronunciation_service.dart';
 import '../application/reading_controller.dart';
+import '../domain/context_meaning.dart';
 import '../domain/models.dart';
 import '../services/reading_markdown_exporter.dart';
 import '../../theme.dart';
@@ -456,7 +457,9 @@ class _SavedWordsViewState extends State<SavedWordsView> {
         word.lemma,
         word.definition,
         word.pronunciation ?? '',
-        word.contextMeaning ?? '',
+        word.contextMeaning == null
+            ? ''
+            : formatContextMeaningPlainText(word.contextMeaning!),
         word.note ?? '',
         word.sentence,
         word.sentenceTranslation ?? '',
@@ -701,7 +704,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                     if (word.contextMeaning?.trim().isNotEmpty == true) ...[
                       const SizedBox(height: 4),
                       Text(
-                        '语境义：${word.contextMeaning}',
+                        '语境义：${formatContextMeaningPlainText(word.contextMeaning!)}',
                         style: TextStyle(
                           fontSize: 12.5,
                           color: AppColors.greenDeep,

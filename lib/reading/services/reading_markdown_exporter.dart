@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
 
+import '../domain/context_meaning.dart';
 import '../domain/models.dart';
 
 class ReadingMarkdownExporter {
@@ -92,7 +93,9 @@ class ReadingMarkdownExporter {
           ..writeln('- 音标：${word.pronunciation ?? '—'}')
           ..writeln('- 释义：${_oneLine(word.definition)}');
         if (word.contextMeaning?.trim().isNotEmpty == true) {
-          buffer.writeln('- 语境义：${_oneLine(word.contextMeaning!)}');
+          buffer.writeln(
+            '- 语境义：${_oneLine(formatContextMeaningPlainText(word.contextMeaning!))}',
+          );
         }
         if (word.note?.trim().isNotEmpty == true) {
           buffer.writeln('- 笔记：${_oneLine(word.note!)}');

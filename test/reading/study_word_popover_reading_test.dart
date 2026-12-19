@@ -92,7 +92,74 @@ void main() {
     await tester.pumpWidget(buildPopover(contextMeaning: '打开书的人'));
     await tester.pumpAndSettle();
     expect(find.text('打开书的人'), findsOneWidget);
-    await tester.tap(find.byKey(const ValueKey('study-word-save-context')));
+    final saveButton = find.byKey(const ValueKey('study-word-save-context'));
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
     expect(saveCalls, 1);
+  });
+
+  testWidgets('阅读模式结构化展示 JSON 语境义并支持展开详解与旧文本清理', (tester) async {
+    var saveCalls = 0;
+    Widget buildPopover({required String contextMeaning}) {
+      return MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'dials',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'dials',
+                lemma: 'dial',
+                definition: 'n. 表盘',
+                source: WordLookupSource.localWordbook,
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: true,
+              contextMeaning: contextMeaning,
+              onExplainContext: () {},
+              onSaveContextMeaning: () => saveCalls++,
+              onSpeak: () {},
+              onSave: () {},
+              onClose: () {},
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(
+      buildPopover(
+        contextMeaning:
+            '{"items":[{"term":"dials","meaning":"拨盘 / 转轮","note":"此处指带 0–6 数字的圆形轮。","detail":"源自拉丁语 dies（日），早年指日晷。"}]}',
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('dials'), findsOneWidget);
+    expect(find.text('拨盘 / 转轮'), findsOneWidget);
+    expect(find.text('此处指带 0–6 数字的圆形轮。'), findsOneWidget);
+    expect(find.text('详细解析 ▾'), findsOneWidget);
+    expect(find.text('源自拉丁语 dies（日），早年指日晷。'), findsNothing);
+
+    await tester.tap(find.text('详细解析 ▾'));
+    await tester.pumpAndSettle();
+    expect(find.text('源自拉丁语 dies（日），早年指日晷。'), findsOneWidget);
+
+    final saveButton = find.byKey(const ValueKey('study-word-save-context'));
+    await tester.ensureVisible(saveButton);
+    await tester.pumpAndSettle();
+    await tester.tap(saveButton);
+    expect(saveCalls, 1);
+
+    await tester.pumpWidget(buildPopover(contextMeaning: '**dials**：*拨盘*'));
+    await tester.pumpAndSettle();
+    expect(find.text('dials：拨盘'), findsOneWidget);
+    expect(find.textContaining('*'), findsNothing);
   });
 }

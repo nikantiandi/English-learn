@@ -79,6 +79,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   String? _selectionResultTitle;
   String? _selectionResultText;
   bool _selectionResultLoading = false;
+  bool _selectionResultStructuredContext = false;
+  bool _selectionResultIsError = false;
   int _selectionActionSeq = 0;
   Future<void> Function()? _selectionResultRefresh;
 
@@ -228,6 +230,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         _selectionResultTitle = null;
         _selectionResultText = null;
         _selectionResultLoading = false;
+        _selectionResultStructuredContext = false;
+        _selectionResultIsError = false;
         _selectionResultRefresh = null;
       }
       _selectedText = null;
@@ -607,11 +611,6 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         word: result.lemma,
         sentence: sentence,
         forceRefresh: forceRefresh,
-        onPartial: (partial) {
-          if (_disposed || _lookupResult != result) return;
-          _lookupContextMeaning = partial;
-          _markLookupNeedsBuild();
-        },
       );
       if (_disposed || _lookupResult != result) return;
       _lookupContextMeaning = meaning;
@@ -751,6 +750,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _selectionResultTitle = null;
       _selectionResultText = null;
       _selectionResultLoading = false;
+      _selectionResultStructuredContext = false;
+      _selectionResultIsError = false;
       _selectedText = null;
       _selectedParagraphIndex = null;
       _selectedStartOffset = null;
@@ -1142,21 +1143,21 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (text == null || sentence == null) return;
     await _runSelectionAction(
       'AI 语境义',
-      (onPartial) => _controller.explainWordInContext(
+      (_) => _controller.explainWordInContext(
         word: text,
         sentence: sentence,
         forceRefresh: forceRefresh,
-        onPartial: onPartial,
       ),
+      structuredContextMeaning: true,
       avoidRect: _selectionRect,
       onRefresh: () => _runSelectionAction(
         'AI 语境义',
-        (onPartial) => _controller.explainWordInContext(
+        (_) => _controller.explainWordInContext(
           word: text,
           sentence: sentence,
           forceRefresh: true,
-          onPartial: onPartial,
         ),
+        structuredContextMeaning: true,
         avoidRect: _selectionRect,
       ),
     );
@@ -1248,6 +1249,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     Future<String> Function(void Function(String partial) onPartial) action, {
     Future<void> Function()? onRefresh,
     Rect? avoidRect,
+    bool structuredContextMeaning = false,
   }) async {
     final anchor = _selectionAnchor;
     final seq = ++_selectionActionSeq;
@@ -1256,6 +1258,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     _selectionResultTitle = title;
     _selectionResultText = null;
     _selectionResultLoading = true;
+    _selectionResultStructuredContext = structuredContextMeaning;
+    _selectionResultIsError = false;
     if (onRefresh != null) {
       _selectionResultRefresh = onRefresh;
     }
@@ -1277,11 +1281,13 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       if (_disposed || seq != _selectionActionSeq) return;
       _selectionResultText = result;
       _selectionResultLoading = false;
+      _selectionResultIsError = false;
       _selectionResultOverlay?.markNeedsBuild();
     } catch (error) {
       if (_disposed || seq != _selectionActionSeq) return;
       _selectionResultText = '$error';
       _selectionResultLoading = false;
+      _selectionResultIsError = true;
       _selectionResultOverlay?.markNeedsBuild();
     }
   }
@@ -1327,6 +1333,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                 text: _selectionResultText,
                 loading: _selectionResultLoading,
                 colors: _colors(),
+                structuredContextMeaning: _selectionResultStructuredContext,
+                isError: _selectionResultIsError,
                 onDragUpdate: onDragUpdate,
                 onRefresh: _selectionResultRefresh == null
                     ? null

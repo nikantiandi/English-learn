@@ -476,7 +476,7 @@ class ReadingAiCoordinator {
     }
     final cacheKey = '$normalizedWord|$trimmedSentence';
     if (!forceRefresh) {
-      final cached = await _repository.getCachedAi('context', cacheKey);
+      final cached = await _repository.getCachedAi('context-v2', cacheKey);
       if (cached != null) return cached;
     }
     final service = _service;
@@ -484,11 +484,11 @@ class ReadingAiCoordinator {
       throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
     }
     final result = await service.explainWordInContext(
-      word: normalizedWord,
+      word: word.trim(),
       sentence: trimmedSentence,
       onPartial: onPartial,
     );
-    await _repository.cacheAi('context', cacheKey, result);
+    await _repository.cacheAi('context-v2', cacheKey, result);
     _onAiCacheChanged?.call();
     return result;
   }

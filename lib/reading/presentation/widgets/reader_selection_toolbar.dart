@@ -4,8 +4,10 @@ import 'package:material_ui/material_ui.dart';
 
 import '../../../theme.dart';
 import '../../../widgets/ui_primitives.dart';
+import '../../domain/context_meaning.dart';
 import '../../domain/models.dart';
 import '../reader_colors.dart';
+import 'context_meaning_view.dart';
 
 class ReadingSelectionToolbar extends StatelessWidget {
   const ReadingSelectionToolbar({
@@ -186,6 +188,8 @@ class ReaderSelectionResultCard extends StatefulWidget {
     required this.onClose,
     this.onRefresh,
     this.onDragUpdate,
+    this.structuredContextMeaning = false,
+    this.isError = false,
   });
 
   final String title;
@@ -195,6 +199,8 @@ class ReaderSelectionResultCard extends StatefulWidget {
   final VoidCallback onClose;
   final VoidCallback? onRefresh;
   final GestureDragUpdateCallback? onDragUpdate;
+  final bool structuredContextMeaning;
+  final bool isError;
 
   @override
   State<ReaderSelectionResultCard> createState() =>
@@ -209,9 +215,14 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
     final colors = widget.colors;
     final hasText = widget.text != null && widget.text!.isNotEmpty;
     final draggable = widget.onDragUpdate != null;
+    final viewportSize = MediaQuery.sizeOf(context);
     final cardWidth = math.min(
       360.0,
-      math.max(240.0, MediaQuery.sizeOf(context).width - 16.0),
+      math.max(240.0, viewportSize.width - 16.0),
+    );
+    final maxCardHeight = math.min(
+      380.0,
+      math.max(200.0, viewportSize.height - 32.0),
     );
     Widget titleArea = Row(
       children: [
@@ -255,7 +266,10 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
       borderRadius: BorderRadius.circular(AppRadii.md),
       color: colors.panel,
       child: ConstrainedBox(
-        constraints: BoxConstraints(maxWidth: cardWidth, maxHeight: 300),
+        constraints: BoxConstraints(
+          maxWidth: cardWidth,
+          maxHeight: maxCardHeight,
+        ),
         child: Container(
           width: cardWidth,
           decoration: BoxDecoration(
@@ -271,7 +285,9 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
                 child: Row(
                   children: [
                     Expanded(child: titleArea),
-                    if (widget.loading && hasText)
+                    if (widget.loading &&
+                        !widget.structuredContextMeaning &&
+                        hasText)
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: SizedBox(
@@ -310,7 +326,8 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(14),
-                  child: widget.loading && !hasText
+                  child: widget.loading &&
+                          (widget.structuredContextMeaning || !hasText)
                       ? Row(
                           children: [
                             SizedBox(
@@ -330,6 +347,22 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
                               ),
                             ),
                           ],
+                        )
+                      : widget.isError
+                      ? SelectableText(
+                          widget.text ?? '',
+                          style: TextStyle(
+                            fontSize: 13,
+                            height: 1.6,
+                            color: colors.danger,
+                          ),
+                        )
+                      : widget.structuredContextMeaning && hasText
+                      ? ContextMeaningView(
+                          rawText: widget.text!,
+                          colors: colors,
+                          compact: false,
+                          selectable: true,
                         )
                       : SelectableText(
                           widget.text ?? '',
@@ -393,8 +426,8 @@ class ReaderSavedWordHoverCard extends StatelessWidget {
             ),
             const SizedBox(height: 6),
             Text(
-              saved.contextMeaning?.isNotEmpty == true
-                  ? saved.contextMeaning!
+              saved.contextMeaning?.trim().isNotEmpty == true
+                  ? formatContextMeaningPlainText(saved.contextMeaning!)
                   : saved.definition,
               style: TextStyle(fontSize: 13, height: 1.5, color: colors.text),
             ),

@@ -9,6 +9,7 @@ import '../theme.dart';
 import '../reading/domain/models.dart';
 import '../reading/domain/text_utils.dart';
 import '../reading/presentation/reader_colors.dart';
+import '../reading/presentation/widgets/context_meaning_view.dart';
 import 'definition_lines_view.dart';
 import 'ui_primitives.dart';
 
@@ -522,7 +523,7 @@ class StudyWordPopover extends StatelessWidget {
           onExit: (_) => onPointerExit(),
           child: Container(
             width: popoverWidth,
-            constraints: const BoxConstraints(maxHeight: 290),
+            constraints: BoxConstraints(maxHeight: readingMode ? 360 : 290),
             decoration: BoxDecoration(
               color: colors.panel,
               borderRadius: BorderRadius.circular(AppRadii.lg),
@@ -817,13 +818,14 @@ class StudyWordPopover extends StatelessWidget {
             ),
           ],
           if (contextMeaning?.isNotEmpty == true) ...[
-            const SizedBox(height: 4),
+            const SizedBox(height: 6),
             Container(
               width: double.infinity,
-              padding: const EdgeInsets.all(9),
+              padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: colors.accentSoft,
+                color: colors.panelTint,
                 borderRadius: BorderRadius.circular(8),
+                border: Border.all(color: colors.cardBorder),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -836,14 +838,12 @@ class StudyWordPopover extends StatelessWidget {
                       color: colors.accent,
                     ),
                   ),
-                  const SizedBox(height: 3),
-                  Text(
-                    contextMeaning!,
-                    style: TextStyle(
-                      fontSize: 12.5,
-                      height: 1.5,
-                      color: colors.text,
-                    ),
+                  const SizedBox(height: 6),
+                  ContextMeaningView(
+                    rawText: contextMeaning!,
+                    colors: colors,
+                    compact: true,
+                    selectable: false,
                   ),
                   if (onSaveContextMeaning != null) ...[
                     const SizedBox(height: 6),

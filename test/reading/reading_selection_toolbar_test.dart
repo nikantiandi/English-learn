@@ -209,4 +209,146 @@ void main() {
       expect(pos.dy, closeTo(viewport.height - 8 - card.height, 0.01));
     });
   });
+
+  group('结构化 AI 语境义展示', () {
+    testWidgets('渲染多条目 JSON 并按需展开详细解析', (tester) async {
+      final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+      const jsonText = '''
+{
+  "items": [
+    {
+      "term": "combination lock",
+      "meaning": "转盘密码锁",
+      "note": "固定词组，指靠转动拨盘对数字开锁的密码锁。",
+      "detail": null
+    },
+    {
+      "term": "dials",
+      "meaning": "拨盘 / 转轮",
+      "note": "本义“表盘”，此处指锁上带 0–6 数字的圆形轮。",
+      "detail": "也可泛指老式电话拨号盘或仪表刻度盘。"
+    }
+  ]
+}
+''';
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReaderSelectionResultCard(
+                title: 'AI 语境义',
+                text: jsonText,
+                loading: false,
+                structuredContextMeaning: true,
+                colors: colors,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('combination lock'), findsOneWidget);
+      expect(find.text('转盘密码锁'), findsOneWidget);
+      expect(find.text('固定词组，指靠转动拨盘对数字开锁的密码锁。'), findsOneWidget);
+      expect(find.text('dials'), findsOneWidget);
+      expect(find.text('拨盘 / 转轮'), findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('context-meaning-detail-toggle-0')),
+        findsNothing,
+      );
+      expect(
+        find.byKey(const ValueKey('context-meaning-detail-toggle-1')),
+        findsOneWidget,
+      );
+      expect(find.text('也可泛指老式电话拨号盘或仪表刻度盘。'), findsNothing);
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-meaning-detail-toggle-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('收起解析 ▴'), findsOneWidget);
+      expect(find.text('也可泛指老式电话拨号盘或仪表刻度盘。'), findsOneWidget);
+
+      await tester.tap(
+        find.byKey(const ValueKey('context-meaning-detail-toggle-1')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('详细解析 ▾'), findsOneWidget);
+      expect(find.text('也可泛指老式电话拨号盘或仪表刻度盘。'), findsNothing);
+    });
+
+    testWidgets('非 JSON 旧文本兜底时清理星号且加载中不暴露半截 JSON', (tester) async {
+      final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReaderSelectionResultCard(
+                title: 'AI 语境义',
+                text: '{"items":[{"term":"di',
+                loading: true,
+                structuredContextMeaning: true,
+                colors: colors,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('正在生成…'), findsOneWidget);
+      expect(find.textContaining('{"items"'), findsNothing);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReaderSelectionResultCard(
+                title: 'AI 语境义',
+                text: '**combination lock**：*转盘密码锁*',
+                loading: false,
+                structuredContextMeaning: true,
+                colors: colors,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('combination lock：转盘密码锁'), findsOneWidget);
+      expect(find.textContaining('*'), findsNothing);
+    });
+
+    testWidgets('悬停卡片格式化结构化 JSON 语境义', (tester) async {
+      final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+      final saved = SavedWordContext(
+        id: 'w1',
+        articleId: 'a1',
+        lemma: 'dials',
+        definition: 'n. 表盘',
+        contextMeaning:
+            '{"items":[{"term":"dials","meaning":"拨盘","note":"指带 0–6 数字的转轮。","detail":null}]}',
+        sentence: 'Turn the dials carefully.',
+        paragraphIndex: 0,
+        createdAt: DateTime(2026, 12, 19),
+      );
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReaderSavedWordHoverCard(saved: saved, colors: colors),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('拨盘：指带 0–6 数字的转轮。'), findsOneWidget);
+      expect(find.textContaining('{'), findsNothing);
+    });
+  });
 }

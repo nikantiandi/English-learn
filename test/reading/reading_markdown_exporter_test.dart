@@ -112,4 +112,37 @@ void main() {
     expect(markdown, isNot(contains('Second article')));
     expect(markdown, isNot(contains('Another reader')));
   });
+
+  test('Markdown 导出将结构化 JSON 语境义格式化为纯文本', () {
+    final article = _article('article-1', 'Lock article');
+    final now = DateTime(2026, 12, 19, 10);
+    final words = [
+      SavedWordEntry(
+        article: article,
+        word: SavedWordContext(
+          id: 'word-1',
+          articleId: article.article.id,
+          lemma: 'dials',
+          definition: 'n. 表盘',
+          contextMeaning:
+              '{"items":[{"term":"dials","meaning":"拨盘","note":"指带 0–6 数字的圆形轮。","detail":null}]}',
+          sentence: 'Turn the dials to open the lock.',
+          paragraphIndex: 0,
+          createdAt: now,
+        ),
+      ),
+    ];
+
+    final markdown = ReadingMarkdownExporter.buildMarkdown(
+      words: words,
+      annotations: const [],
+      articleId: article.article.id,
+      articleTitle: article.article.title,
+      exportedAt: now,
+    );
+
+    expect(markdown, contains('- 语境义：拨盘：指带 0–6 数字的圆形轮。'));
+    expect(markdown, isNot(contains('"items"')));
+    expect(markdown, isNot(contains('*')));
+  });
 }

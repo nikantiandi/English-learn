@@ -164,6 +164,77 @@ class OpenAiPracticeAiService implements PracticeAiService {
   final AppHttpClientFactory? _httpClientFactory;
   final SecretStore _secrets;
   final ConfigRepository _repository;
+  HttpClient? _pooledClient;
+  HttpProxyConfigSnapshot? _pooledProxyConfig;
+  bool _disposed = false;
+
+  Future<HttpClient> _acquireHttpClient() async {
+    final factory = _httpClientFactory;
+    if (factory == null) return _client;
+    final snapshot = await factory.resolveProxyConfig();
+    if (_disposed) {
+      throw const AiCancelledException();
+    }
+    final existing = _pooledClient;
+    if (existing != null && _pooledProxyConfig == snapshot) {
+      return existing;
+    }
+    final created = factory.createFromSnapshot(
+      snapshot,
+      connectionTimeout: const Duration(seconds: 15),
+    );
+    _pooledClient = created;
+    _pooledProxyConfig = snapshot;
+    existing?.close(force: false);
+    return created;
+  }
+
+  Future<HttpClientRequest> _openPostRequest(
+    HttpClient client,
+    Uri endpoint,
+    AiCancelToken? cancelToken,
+  ) {
+    if (cancelToken?.isCancelled == true) {
+      return Future<HttpClientRequest>.error(const AiCancelledException());
+    }
+    final postFuture = client.postUrl(endpoint).timeout(timeout);
+    if (cancelToken == null) return postFuture;
+
+    final completer = Completer<HttpClientRequest>();
+    var settled = false;
+    late final void Function() removeListener;
+    removeListener = cancelToken.addListener(() {
+      if (settled) return;
+      settled = true;
+      completer.completeError(const AiCancelledException());
+    });
+    postFuture.then(
+      (req) {
+        removeListener();
+        if (settled || cancelToken.isCancelled) {
+          unawaited(req.done.then<void>((_) {}, onError: (_) {}));
+          try {
+            req.abort(const AiCancelledException());
+          } catch (_) {}
+          if (!settled) {
+            settled = true;
+            completer.completeError(const AiCancelledException());
+          }
+          return;
+        }
+        settled = true;
+        completer.complete(req);
+      },
+      onError: (Object error, StackTrace stackTrace) {
+        removeListener();
+        if (!settled) {
+          settled = true;
+          completer.completeError(error, stackTrace);
+        }
+      },
+    );
+    return completer.future;
+  }
 
   @override
   Future<String> activeModelName() async {
@@ -576,30 +647,24 @@ ${request.userAnswer}
         : Uri.parse('$normalizedBase/chat/completions');
     final useStream = onPartial != null;
 
-    HttpClient? requestClient;
     HttpClientRequest? activeRequest;
     void Function()? removeCancelListener;
     try {
-      final client = _httpClientFactory != null
-          ? (requestClient = await _httpClientFactory.create(
-              connectionTimeout: const Duration(seconds: 15),
-            ))
-          : _client;
+      final client = await _acquireHttpClient();
       if (cancelToken?.isCancelled == true) {
         throw const AiCancelledException();
       }
+      final req = await _openPostRequest(client, endpoint, cancelToken);
+      activeRequest = req;
       removeCancelListener = cancelToken?.addListener(() {
         try {
-          final req = activeRequest;
-          if (req != null) {
-            unawaited(req.done.then<void>((_) {}, onError: (_) {}));
-            req.abort(const AiCancelledException());
+          final currentReq = activeRequest;
+          if (currentReq != null) {
+            unawaited(currentReq.done.then<void>((_) {}, onError: (_) {}));
+            currentReq.abort(const AiCancelledException());
           }
         } catch (_) {}
-        requestClient?.close(force: true);
       });
-      final req = await client.postUrl(endpoint).timeout(timeout);
-      activeRequest = req;
       if (cancelToken?.isCancelled == true) {
         unawaited(req.done.then<void>((_) {}, onError: (_) {}));
         req.abort(const AiCancelledException());
@@ -720,7 +785,6 @@ ${request.userAnswer}
       );
     } finally {
       removeCancelListener?.call();
-      requestClient?.close(force: true);
     }
   }
 
@@ -942,6 +1006,10 @@ ${request.userAnswer}
 
   @override
   void dispose() {
+    _disposed = true;
     _client.close(force: true);
+    _pooledClient?.close(force: true);
+    _pooledClient = null;
+    _pooledProxyConfig = null;
   }
 }

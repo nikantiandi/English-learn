@@ -217,6 +217,9 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
   Widget build(BuildContext context) {
     final colors = widget.colors;
     final hasText = widget.text != null && widget.text!.isNotEmpty;
+    final hasRenderableStream = widget.structuredContextMeaning
+        ? (hasText && ContextMeaningResult.parsePartial(widget.text!).hasItems)
+        : hasText;
     final draggable = widget.onDragUpdate != null;
     final viewportSize = MediaQuery.sizeOf(context);
     final cardWidth = math.min(
@@ -288,9 +291,7 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
                 child: Row(
                   children: [
                     Expanded(child: titleArea),
-                    if (widget.loading &&
-                        !widget.structuredContextMeaning &&
-                        hasText)
+                    if (widget.loading && hasRenderableStream)
                       Padding(
                         padding: const EdgeInsets.only(right: 6),
                         child: SizedBox(
@@ -329,8 +330,7 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
               Flexible(
                 child: SingleChildScrollView(
                   padding: const EdgeInsets.all(14),
-                  child: widget.loading &&
-                          (widget.structuredContextMeaning || !hasText)
+                  child: widget.loading && !hasRenderableStream
                       ? Row(
                           children: [
                             SizedBox(
@@ -366,6 +366,7 @@ class _ReaderSelectionResultCardState extends State<ReaderSelectionResultCard> {
                           colors: colors,
                           compact: false,
                           selectable: true,
+                          streaming: widget.loading,
                         )
                       : widget.structuredSentenceAnalysis && hasText
                       ? SentenceAnalysisView(

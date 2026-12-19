@@ -389,6 +389,13 @@ String? resolveMediaProxyUrl(
   return _proxyDirectiveToHttpUrl(directive);
 }
 
+/// 代理配置快照，用于判断复用的 [HttpClient] 是否需要重建。
+typedef HttpProxyConfigSnapshot = ({
+  ProxyMode proxyMode,
+  String rawProxyUrl,
+  bool bypassCnDirect,
+});
+
 /// 统一的 Dart [HttpClient] 代理配置工厂，供 AI、词典与更新服务复用。
 class AppHttpClientFactory {
   const AppHttpClientFactory({
@@ -399,29 +406,57 @@ class AppHttpClientFactory {
   final Future<DownloadSettings> Function() downloadSettingsLoader;
   final Future<String> Function() rawProxyUrlLoader;
 
-  Future<HttpClient> create({
-    Duration connectionTimeout = const Duration(seconds: 15),
-  }) async {
-    final client = HttpClient()..connectionTimeout = connectionTimeout;
-    await configure(client);
-    return client;
-  }
-
-  Future<void> configure(HttpClient client) async {
+  /// 读取当前代理配置快照；失败时回退系统默认代理，避免阻断请求。
+  Future<HttpProxyConfigSnapshot> resolveProxyConfig() async {
     try {
       final settings = await downloadSettingsLoader();
       final rawProxy = settings.proxyMode == ProxyMode.custom
           ? await rawProxyUrlLoader()
           : '';
-      configureHttpClientProxy(
-        client,
+      return (
         proxyMode: settings.proxyMode,
         rawProxyUrl: rawProxy,
         bypassCnDirect: settings.bypassCnDirect,
       );
     } catch (_) {
-      // 读取代理配置失败时回退系统默认行为，避免阻断请求。
+      return (
+        proxyMode: ProxyMode.system,
+        rawProxyUrl: '',
+        bypassCnDirect: true,
+      );
     }
+  }
+
+  /// 基于已解析的代理快照创建 [HttpClient]。
+  HttpClient createFromSnapshot(
+    HttpProxyConfigSnapshot snapshot, {
+    Duration connectionTimeout = const Duration(seconds: 15),
+  }) {
+    final client = HttpClient()..connectionTimeout = connectionTimeout;
+    configureHttpClientProxy(
+      client,
+      proxyMode: snapshot.proxyMode,
+      rawProxyUrl: snapshot.rawProxyUrl,
+      bypassCnDirect: snapshot.bypassCnDirect,
+    );
+    return client;
+  }
+
+  Future<HttpClient> create({
+    Duration connectionTimeout = const Duration(seconds: 15),
+  }) async {
+    final snapshot = await resolveProxyConfig();
+    return createFromSnapshot(snapshot, connectionTimeout: connectionTimeout);
+  }
+
+  Future<void> configure(HttpClient client) async {
+    final snapshot = await resolveProxyConfig();
+    configureHttpClientProxy(
+      client,
+      proxyMode: snapshot.proxyMode,
+      rawProxyUrl: snapshot.rawProxyUrl,
+      bypassCnDirect: snapshot.bypassCnDirect,
+    );
   }
 
   /// 为媒体播放器解析当前生效的代理 URL（支持系统代理、带认证代理及 SOCKS5）。

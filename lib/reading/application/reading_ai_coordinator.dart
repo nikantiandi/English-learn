@@ -249,11 +249,18 @@ class ReadingAiCoordinator {
     String? previousContext,
     bool forceRefresh = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) throw ArgumentError('没有可翻译的内容');
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     if (!forceRefresh) {
       final cached = await _repository.getCachedAi('translate', trimmed);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       if (cached != null) return cached;
     }
     final service = _service;
@@ -269,7 +276,11 @@ class ReadingAiCoordinator {
       articleTitle: resolvedTitle,
       previousContext: previousContext,
       onPartial: onPartial,
+      cancelToken: cancelToken,
     );
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     await _repository.cacheAi('translate', trimmed, result);
     _onAiCacheChanged?.call();
     return result;
@@ -279,18 +290,32 @@ class ReadingAiCoordinator {
     String text, {
     bool forceRefresh = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     final trimmed = text.trim();
     if (trimmed.isEmpty) throw ArgumentError('没有可分析的句子');
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     if (!forceRefresh) {
       final cached = await _repository.getCachedAi('analyze', trimmed);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       if (cached != null) return cached;
     }
     final service = _service;
     if (service == null) {
       throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
     }
-    final result = await service.analyzeSentence(trimmed, onPartial: onPartial);
+    final result = await service.analyzeSentence(
+      trimmed,
+      onPartial: onPartial,
+      cancelToken: cancelToken,
+    );
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     await _repository.cacheAi('analyze', trimmed, result);
     _onAiCacheChanged?.call();
     return result;
@@ -468,15 +493,22 @@ class ReadingAiCoordinator {
     required String sentence,
     bool forceRefresh = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     final normalizedWord = normalizeReadingLemma(word);
     final trimmedSentence = sentence.trim();
     if (normalizedWord.isEmpty || trimmedSentence.isEmpty) {
       throw ArgumentError('缺少单词或所在句子');
     }
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     final cacheKey = '$normalizedWord|$trimmedSentence';
     if (!forceRefresh) {
       final cached = await _repository.getCachedAi('context-v2', cacheKey);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
       if (cached != null) return cached;
     }
     final service = _service;
@@ -487,7 +519,11 @@ class ReadingAiCoordinator {
       word: word.trim(),
       sentence: trimmedSentence,
       onPartial: onPartial,
+      cancelToken: cancelToken,
     );
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
     await _repository.cacheAi('context-v2', cacheKey, result);
     _onAiCacheChanged?.call();
     return result;

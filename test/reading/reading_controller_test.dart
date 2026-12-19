@@ -61,6 +61,7 @@ class _FakeReadingAiService implements ReadingAiService {
     String? articleTitle,
     String? previousContext,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     translateCalls++;
     translateRequests.add((
@@ -76,6 +77,7 @@ class _FakeReadingAiService implements ReadingAiService {
   Future<String> analyzeSentence(
     String text, {
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     analyzeCalls++;
     onPartial?.call('分析：');
@@ -87,6 +89,7 @@ class _FakeReadingAiService implements ReadingAiService {
     required String word,
     required String sentence,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     contextCalls++;
     onPartial?.call('$word ');
@@ -201,6 +204,7 @@ class _ControlledReadingAiService implements ReadingAiService {
     String? articleTitle,
     String? previousContext,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     translateCalls++;
     active++;
@@ -227,6 +231,7 @@ class _ControlledReadingAiService implements ReadingAiService {
   Future<String> analyzeSentence(
     String text, {
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '分析：$text';
 
   @override
@@ -234,6 +239,7 @@ class _ControlledReadingAiService implements ReadingAiService {
     required String word,
     required String sentence,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '$word 的语境义';
 
   @override

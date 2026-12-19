@@ -300,5 +300,132 @@ void main() {
       expect(second, 'dials：锁上的 拨盘，标有 0–6 数字。');
       expect(second, isNot(contains('*')));
     });
+
+    test('传入 onPartial 时以 SSE 流式返回并在中途取消时抛出 AiCancelledException', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      final capturedStreams = <bool?>[];
+      var requestIndex = 0;
+      server.listen((req) async {
+        requestIndex++;
+        final body = await utf8.decoder.bind(req).join();
+        final decoded = jsonDecode(body) as Map<String, dynamic>;
+        capturedStreams.add(decoded['stream'] as bool?);
+
+        req.response.headers.contentType = ContentType(
+          'text',
+          'event-stream',
+          charset: 'utf-8',
+        );
+        if (requestIndex == 1) {
+          final chunks = [
+            '{"items":[{"term":"fewer than",',
+            '"meaning":"少于 / 不足",',
+            '"note":"修饰可数名词复数 guesses，表示不到九次。",',
+            '"detail":"与 less than 区分，可数复数通常用 fewer than。"}]}',
+          ];
+          for (final chunk in chunks) {
+            req.response.write(
+              'data: ${jsonEncode({'choices': [{'delta': {'content': chunk}}]})}\n\n',
+            );
+            await req.response.flush();
+          }
+          req.response.write('data: [DONE]\n\n');
+          await req.response.close();
+          return;
+        }
+
+        // 第二次请求：慢流，供中途取消验证
+        req.response.write(
+          'data: ${jsonEncode({'choices': [{'delta': {'content': '{"items":[{"term":"hint","meaning":"提示"'}}]})}\n\n',
+        );
+        await req.response.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 120));
+        try {
+          req.response.write('data: [DONE]\n\n');
+          await req.response.close();
+        } catch (_) {}
+      });
+
+      final cfgPath = await writeConfig(server.port);
+      final practiceAi = OpenAiPracticeAiService(
+        configPath: cfgPath,
+        secretStore: MemorySecretStore(),
+      );
+      final readingAi = OpenAiReadingAiService(delegate: practiceAi);
+      addTearDown(readingAi.dispose);
+
+      final partials = <String>[];
+      final full = await readingAi.explainWordInContext(
+        word: 'fewer than nine guesses',
+        sentence: 'Hint: you can do it in fewer than nine guesses.',
+        onPartial: partials.add,
+      );
+
+      expect(capturedStreams.first, isTrue);
+      expect(partials.length, greaterThanOrEqualTo(3));
+      final parsedFull = ContextMeaningResult.parse(full);
+      expect(parsedFull.hasItems, isTrue);
+      expect(parsedFull.items.single.term, 'fewer than');
+      expect(parsedFull.items.single.meaning, '少于 / 不足');
+      expect(parsedFull.items.single.hasDetail, isTrue);
+
+      final cancelToken = AiCancelToken();
+      await expectLater(
+        readingAi.explainWordInContext(
+          word: 'hint',
+          sentence: 'Hint: you can do it.',
+          cancelToken: cancelToken,
+          onPartial: (_) => cancelToken.cancel(),
+        ),
+        throwsA(isA<AiCancelledException>()),
+      );
+    });
+  });
+
+  group('ContextMeaningResult.parsePartial', () {
+    test('未吐出有效释义前返回空条目且不暴露半截 JSON', () {
+      expect(ContextMeaningResult.parsePartial('{"items":').hasItems, isFalse);
+      expect(
+        ContextMeaningResult.parsePartial('{"items":[{"term":"di').hasItems,
+        isFalse,
+      );
+      expect(
+        ContextMeaningResult.parsePartial('{"items":[{"term":"dials"').hasItems,
+        isFalse,
+      );
+      expect(
+        ContextMeaningResult.parsePartial('{"items":[{"term":"di').fallbackText,
+        isNull,
+      );
+    });
+
+    test('流式增量吐出 meaning、note 与多条目时实时解析并兼容转义与代码块', () {
+      final step1 = ContextMeaningResult.parsePartial(
+        '{"items":[{"term":"combination lock","meaning":"转盘密',
+      );
+      expect(step1.items, hasLength(1));
+      expect(step1.items[0].term, 'combination lock');
+      expect(step1.items[0].meaning, '转盘密');
+      expect(step1.items[0].note, isEmpty);
+
+      final step2 = ContextMeaningResult.parsePartial(
+        '```json\n{"items":[{"term":"combination lock","meaning":"转盘密码锁","note":"固定词组，含\\"转盘\\"与换行\\n且末尾有未完转义\\u00',
+      );
+      expect(step2.items, hasLength(1));
+      expect(step2.items[0].meaning, '转盘密码锁');
+      expect(step2.items[0].note, '固定词组，含"转盘"与换行\n且末尾有未完转义');
+
+      final step3 = ContextMeaningResult.parsePartial(
+        '{"items":[{"term":"combination lock","meaning":"转盘密码锁","note":"靠拨盘开锁。","detail":"可旋转对位。"},{"term":"dials","meaning":"拨盘","note":"带 0–6 数字的转',
+      );
+      expect(step3.items, hasLength(2));
+      expect(step3.items[0].hasDetail, isTrue);
+      expect(step3.items[0].detail, '可旋转对位。');
+      expect(step3.items[1].term, 'dials');
+      expect(step3.items[1].meaning, '拨盘');
+      expect(step3.items[1].note, '带 0–6 数字的转');
+    });
   });
 }

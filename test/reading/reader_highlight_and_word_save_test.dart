@@ -38,12 +38,14 @@ class _SequentialContextAiService implements ReadingAiService {
     String? articleTitle,
     String? previousContext,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '译文：$text';
 
   @override
   Future<String> analyzeSentence(
     String text, {
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '分析：$text';
 
   @override
@@ -51,6 +53,7 @@ class _SequentialContextAiService implements ReadingAiService {
     required String word,
     required String sentence,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     explainCount++;
     return '语境义第$explainCount版';

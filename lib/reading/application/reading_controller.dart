@@ -422,22 +422,26 @@ class ReadingController extends ChangeNotifier {
     String? previousContext,
     bool forceRefresh = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) => _aiCoordinator.translateText(
     text,
     articleTitle: articleTitle,
     previousContext: previousContext,
     forceRefresh: forceRefresh,
     onPartial: onPartial,
+    cancelToken: cancelToken,
   );
 
   Future<String> analyzeSentence(
     String text, {
     bool forceRefresh = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) => _aiCoordinator.analyzeSentence(
     text,
     forceRefresh: forceRefresh,
     onPartial: onPartial,
+    cancelToken: cancelToken,
   );
 
   Future<String?> getCachedTranslation(String text) =>
@@ -474,11 +478,13 @@ class ReadingController extends ChangeNotifier {
     required String sentence,
     bool forceRefresh = false,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) => _aiCoordinator.explainWordInContext(
     word: word,
     sentence: sentence,
     forceRefresh: forceRefresh,
     onPartial: onPartial,
+    cancelToken: cancelToken,
   );
 
   Future<ReadingArticleGuide?> loadCachedArticleGuide(ReadingArticle article) =>

@@ -12,16 +12,20 @@ class ContextMeaningView extends StatelessWidget {
     required this.colors,
     this.compact = false,
     this.selectable = true,
+    this.streaming = false,
   });
 
   final String rawText;
   final ReaderColors colors;
   final bool compact;
   final bool selectable;
+  final bool streaming;
 
   @override
   Widget build(BuildContext context) {
-    final parsed = ContextMeaningResult.parse(rawText);
+    final parsed = streaming
+        ? ContextMeaningResult.parsePartial(rawText)
+        : ContextMeaningResult.parse(rawText);
     if (!parsed.hasItems) {
       final fallback = parsed.fallbackText ?? '';
       final style = TextStyle(

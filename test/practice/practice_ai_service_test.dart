@@ -2,12 +2,14 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/practice/domain/models.dart';
 import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
 import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
 import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
+import 'package:bilisub_studio/services/app_http_client.dart';
 import 'package:bilisub_studio/services/secret_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -940,6 +942,127 @@ void main() {
     );
     expect(unhandled, isEmpty);
   });
+
+  test(
+    'reuses pooled HttpClient across requests when proxy config is unchanged and recreates on change',
+    () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+
+      var requestCount = 0;
+      server.listen((req) async {
+        requestCount++;
+        await utf8.decoder.bind(req).join();
+        req.response.headers.contentType = ContentType('text', 'event-stream');
+        if (requestCount == 2) {
+          req.response.write(
+            'data: ${jsonEncode({'choices': [{'delta': {'content': 'partial'}}]})}\n\n',
+          );
+          await req.response.flush();
+          await Future<void>.delayed(const Duration(milliseconds: 120));
+          try {
+            req.response.write('data: [DONE]\n\n');
+            await req.response.close();
+          } catch (_) {}
+          return;
+        }
+        req.response.write(
+          'data: ${jsonEncode({'choices': [{'delta': {'content': 'reply-$requestCount'}}]})}\n\n',
+        );
+        req.response.write('data: [DONE]\n\n');
+        await req.response.close();
+      });
+
+      final cfgPath = await writeConfig({
+        'ai_models': {
+          'active_provider': 'p1',
+          'providers': [
+            {
+              'id': 'p1',
+              'name': 'LocalMock',
+              'base_url': 'http://127.0.0.1:${server.port}/v1',
+              'model': 'mock-chat',
+              'api_key': '',
+            },
+          ],
+        },
+      });
+
+      var currentSettings = const DownloadSettings(proxyMode: ProxyMode.none);
+      final factory = _CountingHttpClientFactory(
+        downloadSettingsLoader: () async => currentSettings,
+        rawProxyUrlLoader: () async => '',
+      );
+      final service = OpenAiPracticeAiService(
+        configPath: cfgPath,
+        secretStore: MemorySecretStore(),
+        httpClientFactory: factory,
+      );
+      addTearDown(service.dispose);
+
+      // 1. 首次请求创建连接池客户端
+      final r1 = await service.completeText(
+        systemPrompt: 'sys',
+        userPrompt: 'usr1',
+        onPartial: (_) {},
+      );
+      expect(r1, 'reply-1');
+      expect(factory.createdCount, 1);
+
+      // 2. 中途取消请求不会销毁或破坏共享连接池
+      final cancelToken = AiCancelToken();
+      await expectLater(
+        service.completeText(
+          systemPrompt: 'sys',
+          userPrompt: 'usr2',
+          cancelToken: cancelToken,
+          onPartial: (_) => cancelToken.cancel(),
+        ),
+        throwsA(isA<AiCancelledException>()),
+      );
+      expect(factory.createdCount, 1);
+
+      // 3. 代理未变化时继续复用同一个 HttpClient
+      final r3 = await service.completeText(
+        systemPrompt: 'sys',
+        userPrompt: 'usr3',
+        onPartial: (_) {},
+      );
+      expect(r3, 'reply-3');
+      expect(factory.createdCount, 1);
+
+      // 4. 代理配置变化时自动重建 HttpClient
+      currentSettings = const DownloadSettings(proxyMode: ProxyMode.system);
+      final r4 = await service.completeText(
+        systemPrompt: 'sys',
+        userPrompt: 'usr4',
+        onPartial: (_) {},
+      );
+      expect(r4, 'reply-4');
+      expect(factory.createdCount, 2);
+    },
+  );
+}
+
+class _CountingHttpClientFactory extends AppHttpClientFactory {
+  _CountingHttpClientFactory({
+    required super.downloadSettingsLoader,
+    required super.rawProxyUrlLoader,
+  });
+
+  int createdCount = 0;
+
+  @override
+  HttpClient createFromSnapshot(
+    HttpProxyConfigSnapshot snapshot, {
+    Duration connectionTimeout = const Duration(seconds: 15),
+  }) {
+    createdCount++;
+    return super.createFromSnapshot(
+      snapshot,
+      connectionTimeout: connectionTimeout,
+    );
+  }
 }
 
 class _DelayedPostUrlHttpClient implements HttpClient {

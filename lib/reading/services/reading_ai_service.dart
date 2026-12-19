@@ -33,15 +33,18 @@ abstract interface class ReadingAiService {
     String? articleTitle,
     String? previousContext,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   });
   Future<String> analyzeSentence(
     String text, {
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   });
   Future<String> explainWordInContext({
     required String word,
     required String sentence,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   });
   Future<ReadingArticleGuide> generateArticleGuide({
     required String title,
@@ -119,6 +122,7 @@ class OpenAiReadingAiService implements ReadingAiService {
     String? articleTitle,
     String? previousContext,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     final title = articleTitle?.trim() ?? '';
     final prev = previousContext?.trim() ?? '';
@@ -141,6 +145,7 @@ class OpenAiReadingAiService implements ReadingAiService {
           '3) 只输出待译文本的中文译文，不要翻译参考语境，也不要添加任何解释或前缀。',
       userPrompt: userPrompt,
       onPartial: onPartial,
+      cancelToken: cancelToken,
     );
     return content.trim();
   }
@@ -149,6 +154,7 @@ class OpenAiReadingAiService implements ReadingAiService {
   Future<String> analyzeSentence(
     String text, {
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     final content = await delegate.completeText(
       systemPrompt:
@@ -160,6 +166,7 @@ class OpenAiReadingAiService implements ReadingAiService {
           '4. 核心考点提示（1 句）',
       userPrompt: text,
       onPartial: onPartial,
+      cancelToken: cancelToken,
     );
     return content.trim();
   }
@@ -169,6 +176,7 @@ class OpenAiReadingAiService implements ReadingAiService {
     required String word,
     required String sentence,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async {
     final content = await delegate.completeText(
       systemPrompt:
@@ -189,6 +197,8 @@ class OpenAiReadingAiService implements ReadingAiService {
           '  ]\n'
           '}',
       userPrompt: '选中文本：$word\n所在句子：$sentence',
+      onPartial: onPartial,
+      cancelToken: cancelToken,
     );
     return normalizeContextMeaningStorage(content);
   }

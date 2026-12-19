@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/word_lookup_service.dart';
 import '../theme.dart';
+import '../reading/domain/context_meaning.dart';
 import '../reading/domain/models.dart';
 import '../reading/domain/text_utils.dart';
 import '../reading/presentation/reader_colors.dart';
@@ -817,7 +818,9 @@ class StudyWordPopover extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: colors.danger),
             ),
           ],
-          if (contextMeaning?.isNotEmpty == true) ...[
+          if (contextMeaning?.isNotEmpty == true &&
+              (!contextMeaningLoading ||
+                  ContextMeaningResult.parsePartial(contextMeaning!).hasItems)) ...[
             const SizedBox(height: 6),
             Container(
               width: double.infinity,
@@ -830,13 +833,28 @@ class StudyWordPopover extends StatelessWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text(
-                    '本句语境义',
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: colors.accent,
-                    ),
+                  Row(
+                    children: [
+                      Text(
+                        '本句语境义',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.accent,
+                        ),
+                      ),
+                      if (contextMeaningLoading) ...[
+                        const SizedBox(width: 6),
+                        SizedBox(
+                          width: 11,
+                          height: 11,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 1.5,
+                            color: colors.accent,
+                          ),
+                        ),
+                      ],
+                    ],
                   ),
                   const SizedBox(height: 6),
                   ContextMeaningView(
@@ -844,8 +862,10 @@ class StudyWordPopover extends StatelessWidget {
                     colors: colors,
                     compact: true,
                     selectable: false,
+                    streaming: contextMeaningLoading,
                   ),
-                  if (onSaveContextMeaning != null) ...[
+                  if (!contextMeaningLoading &&
+                      onSaveContextMeaning != null) ...[
                     const SizedBox(height: 6),
                     Align(
                       alignment: Alignment.centerRight,

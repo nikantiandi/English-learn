@@ -162,4 +162,68 @@ void main() {
     expect(find.text('dials：拨盘'), findsOneWidget);
     expect(find.textContaining('*'), findsNothing);
   });
+
+  testWidgets('阅读模式查词浮层流式展示语境义且生成完成前不暴露半截 JSON 与保存按钮', (tester) async {
+    Widget buildPopover({
+      required String? contextMeaning,
+      required bool loading,
+    }) {
+      return MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'dials',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'dials',
+                lemma: 'dial',
+                definition: 'n. 表盘',
+                source: WordLookupSource.localWordbook,
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: true,
+              contextMeaning: contextMeaning,
+              contextMeaningLoading: loading,
+              onExplainContext: () {},
+              onSaveContextMeaning: () {},
+              onSpeak: () {},
+              onSave: () {},
+              onClose: () {},
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    // 半截 JSON 尚未吐出有效释义：不显示语境义框
+    await tester.pumpWidget(
+      buildPopover(contextMeaning: '{"items":[{"term":"di', loading: true),
+    );
+    await tester.pump();
+    expect(find.text('本句语境义'), findsNothing);
+    expect(find.textContaining('{"items"'), findsNothing);
+
+    // 吐出有效释义与部分说明：立即结构化展示，同时隐藏保存按钮
+    await tester.pumpWidget(
+      buildPopover(
+        contextMeaning:
+            '{"items":[{"term":"dials","meaning":"拨盘","note":"指带数字的转',
+        loading: true,
+      ),
+    );
+    await tester.pump();
+    expect(find.text('本句语境义'), findsOneWidget);
+    expect(find.text('dials'), findsOneWidget);
+    expect(find.text('拨盘'), findsOneWidget);
+    expect(find.text('指带数字的转'), findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('study-word-save-context')),
+      findsNothing,
+    );
+  });
 }

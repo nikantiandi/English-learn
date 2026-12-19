@@ -8,6 +8,7 @@ import 'package:flutter/rendering.dart'
     show RenderBox, RenderObject, RenderParagraph, SelectedContent;
 import 'package:material_ui/material_ui.dart';
 
+import '../../../practice/services/practice_ai_service.dart';
 import '../../application/reading_ai_coordinator.dart';
 import '../../application/reading_controller.dart';
 import '../../domain/models.dart';
@@ -68,6 +69,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   bool _lookupContextLoading = false;
   String? _lookupContextError;
   bool _lookupContextSaved = false;
+  AiCancelToken? _lookupContextCancelToken;
 
   String? _selectedText;
   int? _selectedParagraphIndex;
@@ -83,6 +85,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   bool _selectionResultStructuredAnalysis = false;
   bool _selectionResultIsError = false;
   int _selectionActionSeq = 0;
+  AiCancelToken? _selectionActionCancelToken;
   Future<void> Function()? _selectionResultRefresh;
 
   bool get hasLookup => _lookupOverlay != null;
@@ -141,11 +144,15 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   }
 
   void _closeOthers(ReaderOverlayKind kind) {
-    if (kind != ReaderOverlayKind.lookup) _removeLookupOverlay();
+    if (kind != ReaderOverlayKind.lookup) {
+      _cancelLookupContext();
+      _removeLookupOverlay();
+    }
     if (kind != ReaderOverlayKind.selectionToolbar) {
       _removeSelectionToolbarOverlay();
     }
     if (kind != ReaderOverlayKind.selectionResult) {
+      _cancelSelectionAction();
       _removeSelectionResultOverlay();
     }
     if (kind != ReaderOverlayKind.savedWord) {
@@ -153,6 +160,16 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _savedWordHoverCloseTimer?.cancel();
       _removeSavedWordHoverOverlay();
     }
+  }
+
+  void _cancelLookupContext() {
+    _lookupContextCancelToken?.cancel();
+    _lookupContextCancelToken = null;
+  }
+
+  void _cancelSelectionAction() {
+    _selectionActionCancelToken?.cancel();
+    _selectionActionCancelToken = null;
   }
 
   void _removeLookupOverlay() {
@@ -182,6 +199,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   void closeLookup() {
     final hadLookup = hasLookup || _lookupQuery != null;
     _lookupSeq++;
+    _cancelLookupContext();
     _removeLookupOverlay();
     _lookupTokenIndex = null;
     _lookupSentence = null;
@@ -227,6 +245,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _removeSelectionToolbarOverlay();
       if (closeResult) {
         _selectionActionSeq++;
+        _cancelSelectionAction();
         _removeSelectionResultOverlay();
         _selectionResultTitle = null;
         _selectionResultText = null;
@@ -602,7 +621,11 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     final result = _lookupResult;
     final sentence = _lookupSentence;
     if (result == null || sentence == null || _lookupContextLoading) return;
+    final seq = _lookupSeq;
     final forceRefresh = _lookupContextMeaning != null;
+    _lookupContextCancelToken?.cancel();
+    final cancelToken = AiCancelToken();
+    _lookupContextCancelToken = cancelToken;
     _lookupContextLoading = true;
     _lookupContextError = null;
     _lookupContextSaved = false;
@@ -613,17 +636,31 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         word: result.lemma,
         sentence: sentence,
         forceRefresh: forceRefresh,
+        onPartial: (partial) {
+          if (_disposed || seq != _lookupSeq || _lookupResult != result) return;
+          _lookupContextMeaning = partial;
+          _markLookupNeedsBuild();
+        },
+        cancelToken: cancelToken,
       );
-      if (_disposed || _lookupResult != result) return;
+      if (_disposed || seq != _lookupSeq || _lookupResult != result) return;
       _lookupContextMeaning = meaning;
       _lookupContextLoading = false;
       _lookupContextSaved = false;
       _markLookupNeedsBuild();
+    } on AiCancelledException {
+      if (_disposed || seq != _lookupSeq || _lookupResult != result) return;
+      _lookupContextLoading = false;
+      _markLookupNeedsBuild();
     } catch (error) {
-      if (_disposed || _lookupResult != result) return;
+      if (_disposed || seq != _lookupSeq || _lookupResult != result) return;
       _lookupContextLoading = false;
       _lookupContextError = '$error';
       _markLookupNeedsBuild();
+    } finally {
+      if (identical(_lookupContextCancelToken, cancelToken)) {
+        _lookupContextCancelToken = null;
+      }
     }
   }
 
@@ -1146,19 +1183,23 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     if (text == null || sentence == null) return;
     await _runSelectionAction(
       'AI 语境义',
-      (_) => _controller.explainWordInContext(
+      (onPartial, cancelToken) => _controller.explainWordInContext(
         word: text,
         sentence: sentence,
         forceRefresh: forceRefresh,
+        onPartial: onPartial,
+        cancelToken: cancelToken,
       ),
       structuredContextMeaning: true,
       avoidRect: _selectionRect,
       onRefresh: () => _runSelectionAction(
         'AI 语境义',
-        (_) => _controller.explainWordInContext(
+        (onPartial, cancelToken) => _controller.explainWordInContext(
           word: text,
           sentence: sentence,
           forceRefresh: true,
+          onPartial: onPartial,
+          cancelToken: cancelToken,
         ),
         structuredContextMeaning: true,
         avoidRect: _selectionRect,
@@ -1175,20 +1216,22 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     );
     await _runSelectionAction(
       '选区翻译',
-      (onPartial) => _controller.translateText(
+      (onPartial, cancelToken) => _controller.translateText(
         text,
         previousContext: previousContext,
         forceRefresh: forceRefresh,
         onPartial: onPartial,
+        cancelToken: cancelToken,
       ),
       avoidRect: _selectionRect,
       onRefresh: () => _runSelectionAction(
         '选区翻译',
-        (onPartial) => _controller.translateText(
+        (onPartial, cancelToken) => _controller.translateText(
           text,
           previousContext: previousContext,
           forceRefresh: true,
           onPartial: onPartial,
+          cancelToken: cancelToken,
         ),
         avoidRect: _selectionRect,
       ),
@@ -1202,19 +1245,21 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         _sentenceBoundsFor(_selectedParagraphIndex, sentence) ?? _selectionRect;
     await _runSelectionAction(
       '长难句分析',
-      (onPartial) => _controller.analyzeSentence(
+      (onPartial, cancelToken) => _controller.analyzeSentence(
         sentence,
         forceRefresh: forceRefresh,
         onPartial: onPartial,
+        cancelToken: cancelToken,
       ),
       structuredSentenceAnalysis: true,
       avoidRect: avoidRect,
       onRefresh: () => _runSelectionAction(
         '长难句分析',
-        (onPartial) => _controller.analyzeSentence(
+        (onPartial, cancelToken) => _controller.analyzeSentence(
           sentence,
           forceRefresh: true,
           onPartial: onPartial,
+          cancelToken: cancelToken,
         ),
         structuredSentenceAnalysis: true,
         avoidRect: avoidRect,
@@ -1251,7 +1296,11 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
 
   Future<void> _runSelectionAction(
     String title,
-    Future<String> Function(void Function(String partial) onPartial) action, {
+    Future<String> Function(
+      void Function(String partial) onPartial,
+      AiCancelToken cancelToken,
+    )
+    action, {
     Future<void> Function()? onRefresh,
     Rect? avoidRect,
     bool structuredContextMeaning = false,
@@ -1259,8 +1308,14 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   }) async {
     final anchor = _selectionAnchor;
     final seq = ++_selectionActionSeq;
+    _selectionActionCancelToken?.cancel();
+    final cancelToken = AiCancelToken();
+    _selectionActionCancelToken = cancelToken;
     closeSelectionToolbar();
-    if (_disposed) return;
+    if (_disposed) {
+      cancelToken.cancel();
+      return;
+    }
     _selectionResultTitle = title;
     _selectionResultText = null;
     _selectionResultLoading = true;
@@ -1284,11 +1339,15 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         if (_disposed || seq != _selectionActionSeq) return;
         _selectionResultText = partial;
         _selectionResultOverlay?.markNeedsBuild();
-      });
+      }, cancelToken);
       if (_disposed || seq != _selectionActionSeq) return;
       _selectionResultText = result;
       _selectionResultLoading = false;
       _selectionResultIsError = false;
+      _selectionResultOverlay?.markNeedsBuild();
+    } on AiCancelledException {
+      if (_disposed || seq != _selectionActionSeq) return;
+      _selectionResultLoading = false;
       _selectionResultOverlay?.markNeedsBuild();
     } catch (error) {
       if (_disposed || seq != _selectionActionSeq) return;
@@ -1296,6 +1355,10 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
       _selectionResultLoading = false;
       _selectionResultIsError = true;
       _selectionResultOverlay?.markNeedsBuild();
+    } finally {
+      if (identical(_selectionActionCancelToken, cancelToken)) {
+        _selectionActionCancelToken = null;
+      }
     }
   }
 
@@ -1360,6 +1423,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    _cancelLookupContext();
+    _cancelSelectionAction();
     _savedWordHoverTimer?.cancel();
     _savedWordHoverCloseTimer?.cancel();
     _removeLookupOverlay();

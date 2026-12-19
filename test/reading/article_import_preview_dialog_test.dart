@@ -74,12 +74,14 @@ class _TestOrganizeAiService implements ReadingAiService {
     String? articleTitle,
     String? previousContext,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '';
 
   @override
   Future<String> analyzeSentence(
     String text, {
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '';
 
   @override
@@ -87,6 +89,7 @@ class _TestOrganizeAiService implements ReadingAiService {
     required String word,
     required String sentence,
     void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
   }) async => '';
 
   @override

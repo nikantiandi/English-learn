@@ -323,6 +323,35 @@ void main() {
       expect(find.textContaining('*'), findsNothing);
     });
 
+    testWidgets('流式生成结构化语境义时边吐出边渲染且保留头部加载指示器', (tester) async {
+      final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: ReaderSelectionResultCard(
+                title: 'AI 语境义',
+                text:
+                    '{"items":[{"term":"combination lock","meaning":"转盘密码锁","note":"固定词组，指靠转动',
+                loading: true,
+                structuredContextMeaning: true,
+                colors: colors,
+                onClose: () {},
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(find.text('正在生成…'), findsNothing);
+      expect(find.text('combination lock'), findsOneWidget);
+      expect(find.text('转盘密码锁'), findsOneWidget);
+      expect(find.text('固定词组，指靠转动'), findsOneWidget);
+      expect(find.byType(CircularProgressIndicator), findsOneWidget);
+      expect(find.textContaining('{"items"'), findsNothing);
+    });
+
     testWidgets('悬停卡片格式化结构化 JSON 语境义', (tester) async {
       final colors = ReaderColors.fromTheme(ReadingPageTheme.paper);
       final saved = SavedWordContext(

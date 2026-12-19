@@ -251,122 +251,105 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   selected: _filter == filter,
                   onTap: () => setState(() => _filter = filter),
                 ),
-              _FilterDropdownPill(
+              _LibraryFilterMenu<ArticleDifficulty?>(
+                key: const ValueKey('reading-filter-difficulty'),
+                label: _difficulty?.label ?? '全部难度',
+                tooltip: '按难度筛选',
+                value: _difficulty,
                 active: _difficulty != null,
-                child: DropdownButton<ArticleDifficulty?>(
-                  value: _difficulty,
-                  hint: const Text('全部难度'),
-                  isDense: true,
-                  underline: const SizedBox.shrink(),
-                  iconSize: 18,
-                  iconEnabledColor: AppColors.inkSoft,
-                  style: TextStyle(
-                    fontFamily: AppTypography.fontFamily,
-                    fontSize: 12.5,
-                    color: _difficulty != null
-                        ? AppColors.greenDeep
-                        : AppColors.inkSoft,
-                    fontWeight: _difficulty != null
-                        ? FontWeight.w600
-                        : FontWeight.w500,
+                minWidth: 212,
+                options: const [
+                  _LibraryFilterOption<ArticleDifficulty?>(
+                    value: null,
+                    label: '全部难度',
+                    dividerAfter: true,
                   ),
-                  items: [
-                    const DropdownMenuItem<ArticleDifficulty?>(
-                      value: null,
-                      child: Text('全部难度'),
-                    ),
-                    for (final difficulty in ArticleDifficulty.values)
-                      DropdownMenuItem<ArticleDifficulty?>(
-                        value: difficulty,
-                        child: Text(difficulty.label),
-                      ),
-                  ],
-                  onChanged: (value) => setState(() => _difficulty = value),
-                ),
+                  _LibraryFilterOption<ArticleDifficulty?>(
+                    value: ArticleDifficulty.elementary,
+                    label: '基础',
+                    trailing: '四级基础',
+                  ),
+                  _LibraryFilterOption<ArticleDifficulty?>(
+                    value: ArticleDifficulty.intermediate,
+                    label: '中级',
+                    trailing: '四级 / 六级',
+                  ),
+                  _LibraryFilterOption<ArticleDifficulty?>(
+                    value: ArticleDifficulty.advanced,
+                    label: '高级',
+                    trailing: '六级 / 考研',
+                  ),
+                  _LibraryFilterOption<ArticleDifficulty?>(
+                    value: ArticleDifficulty.expert,
+                    label: '挑战',
+                    trailing: '考研 / 雅思',
+                    dividerAfter: true,
+                  ),
+                  _LibraryFilterOption<ArticleDifficulty?>(
+                    value: ArticleDifficulty.unknown,
+                    label: '难度待评估',
+                  ),
+                ],
+                onChanged: (value) => setState(() => _difficulty = value),
               ),
-              _FilterDropdownPill(
-                child: DropdownButton<_ArticleSort>(
-                  value: _sort,
-                  isDense: true,
-                  underline: const SizedBox.shrink(),
-                  iconSize: 18,
-                  iconEnabledColor: AppColors.inkSoft,
-                  style: TextStyle(
-                    fontFamily: AppTypography.fontFamily,
-                    fontSize: 12.5,
-                    fontWeight: FontWeight.w500,
-                    color: AppColors.inkSoft,
-                  ),
-                  items: [
-                    for (final sort in _ArticleSort.values)
-                      DropdownMenuItem(value: sort, child: Text(sort.label)),
-                  ],
-                  onChanged: (value) {
-                    if (value != null) setState(() => _sort = value);
-                  },
-                ),
+              _LibraryFilterMenu<_ArticleSort>(
+                key: const ValueKey('reading-filter-sort'),
+                label: _sort.label,
+                tooltip: '排序方式',
+                value: _sort,
+                minWidth: 164,
+                options: [
+                  for (final sort in _ArticleSort.values)
+                    _LibraryFilterOption<_ArticleSort>(
+                      value: sort,
+                      label: sort.label,
+                    ),
+                ],
+                onChanged: (value) => setState(() => _sort = value),
               ),
               if (folders.isNotEmpty || effectiveFolder != null)
-                _FilterDropdownPill(
+                _LibraryFilterMenu<String?>(
+                  key: const ValueKey('reading-filter-folder'),
+                  label: effectiveFolder ?? '全部文件夹',
+                  tooltip: '按文件夹筛选',
+                  value: effectiveFolder,
                   active: effectiveFolder != null,
-                  child: DropdownButton<String?>(
-                    value: effectiveFolder,
-                    hint: const Text('全部文件夹'),
-                    isDense: true,
-                    underline: const SizedBox.shrink(),
-                    iconSize: 18,
-                    iconEnabledColor: AppColors.inkSoft,
-                    style: TextStyle(
-                      fontFamily: AppTypography.fontFamily,
-                      fontSize: 12.5,
-                      color: effectiveFolder != null
-                          ? AppColors.greenDeep
-                          : AppColors.inkSoft,
-                      fontWeight: effectiveFolder != null
-                          ? FontWeight.w600
-                          : FontWeight.w500,
+                  minWidth: 176,
+                  options: [
+                    const _LibraryFilterOption<String?>(
+                      value: null,
+                      label: '全部文件夹',
+                      dividerAfter: true,
                     ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('全部文件夹'),
+                    for (final folder in folders)
+                      _LibraryFilterOption<String?>(
+                        value: folder,
+                        label: folder,
                       ),
-                      for (final folder in folders)
-                        DropdownMenuItem(value: folder, child: Text(folder)),
-                    ],
-                    onChanged: (value) => setState(() => _folderFilter = value),
-                  ),
+                  ],
+                  onChanged: (value) => setState(() => _folderFilter = value),
                 ),
               if (tags.isNotEmpty || effectiveTag != null)
-                _FilterDropdownPill(
+                _LibraryFilterMenu<String?>(
+                  key: const ValueKey('reading-filter-tag'),
+                  label: effectiveTag ?? '全部标签',
+                  tooltip: '按标签筛选',
+                  value: effectiveTag,
                   active: effectiveTag != null,
-                  child: DropdownButton<String?>(
-                    value: effectiveTag,
-                    hint: const Text('全部标签'),
-                    isDense: true,
-                    underline: const SizedBox.shrink(),
-                    iconSize: 18,
-                    iconEnabledColor: AppColors.inkSoft,
-                    style: TextStyle(
-                      fontFamily: AppTypography.fontFamily,
-                      fontSize: 12.5,
-                      color: effectiveTag != null
-                          ? AppColors.greenDeep
-                          : AppColors.inkSoft,
-                      fontWeight: effectiveTag != null
-                          ? FontWeight.w600
-                          : FontWeight.w500,
+                  minWidth: 168,
+                  options: [
+                    const _LibraryFilterOption<String?>(
+                      value: null,
+                      label: '全部标签',
+                      dividerAfter: true,
                     ),
-                    items: [
-                      const DropdownMenuItem<String?>(
-                        value: null,
-                        child: Text('全部标签'),
+                    for (final tag in tags)
+                      _LibraryFilterOption<String?>(
+                        value: tag,
+                        label: tag,
                       ),
-                      for (final tag in tags)
-                        DropdownMenuItem(value: tag, child: Text(tag)),
-                    ],
-                    onChanged: (value) => setState(() => _tagFilter = value),
-                  ),
+                  ],
+                  onChanged: (value) => setState(() => _tagFilter = value),
                 ),
               if (hasActiveFilters)
                 AppButton(
@@ -965,45 +948,144 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
   }
 }
 
-class _FilterDropdownPill extends StatefulWidget {
-  const _FilterDropdownPill({
-    required this.child,
-    this.active = false,
+class _LibraryFilterOption<T> {
+  const _LibraryFilterOption({
+    required this.value,
+    required this.label,
+    this.trailing,
+    this.dividerAfter = false,
   });
 
-  final Widget child;
-  final bool active;
-
-  @override
-  State<_FilterDropdownPill> createState() => _FilterDropdownPillState();
+  final T value;
+  final String label;
+  final String? trailing;
+  final bool dividerAfter;
 }
 
-class _FilterDropdownPillState extends State<_FilterDropdownPill> {
-  bool _focused = false;
+class _LibraryFilterMenu<T> extends StatelessWidget {
+  const _LibraryFilterMenu({
+    super.key,
+    required this.label,
+    required this.value,
+    required this.options,
+    required this.onChanged,
+    this.active = false,
+    this.tooltip,
+    this.minWidth = 164,
+    this.maxWidth = 280,
+  });
+
+  final String label;
+  final T value;
+  final List<_LibraryFilterOption<T>> options;
+  final ValueChanged<T> onChanged;
+  final bool active;
+  final String? tooltip;
+  final double minWidth;
+  final double maxWidth;
 
   @override
   Widget build(BuildContext context) {
-    final borderColor = _focused
-        ? AppColors.focusRing
-        : (widget.active ? AppColors.greenBorder : AppColors.border);
-    return Focus(
-      skipTraversal: true,
-      onFocusChange: (focused) {
-        if (_focused != focused) setState(() => _focused = focused);
+    return PopupMenuButton<int>(
+      // 使用选项索引作为菜单值，避免 nullable 选项（如“全部难度”）返回 null 被误判为取消关闭。
+      tooltip: '',
+      position: PopupMenuPosition.under,
+      offset: const Offset(0, 6),
+      color: AppColors.panel,
+      surfaceTintColor: Colors.transparent,
+      elevation: 8,
+      shadowColor: AppColors.isDark
+          ? const Color(0x88000000)
+          : const Color(0x261F2819),
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(AppRadii.lg),
+        side: BorderSide(color: AppColors.borderStrong),
+      ),
+      constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth),
+      onSelected: (index) {
+        if (index >= 0 && index < options.length) {
+          onChanged(options[index].value);
+        }
       },
-      child: Container(
-        height: AppControlSizes.buttonCompact,
-        padding: const EdgeInsets.symmetric(horizontal: 12),
-        alignment: Alignment.center,
-        decoration: BoxDecoration(
-          color: widget.active ? AppColors.greenSoft : AppColors.panelTint,
-          borderRadius: BorderRadius.circular(AppRadii.md),
-          border: Border.all(
-            color: borderColor,
-            width: _focused ? 2.0 : 1.0,
+      itemBuilder: (context) => [
+        for (var i = 0; i < options.length; i++) ...[
+          PopupMenuItem<int>(
+            value: i,
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+            child: Builder(
+              builder: (_) {
+                final option = options[i];
+                final selected = option.value == value;
+                return Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected ? AppColors.greenSoft : Colors.transparent,
+                    borderRadius: BorderRadius.circular(AppRadii.sm),
+                  ),
+                  child: Row(
+                    children: [
+                      SizedBox(
+                        width: 16,
+                        child: selected
+                            ? Icon(
+                                Icons.check_rounded,
+                                size: 15,
+                                color: AppColors.greenDeep,
+                              )
+                            : null,
+                      ),
+                      const SizedBox(width: 6),
+                      Expanded(
+                        child: Text(
+                          option.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontFamily: AppTypography.fontFamily,
+                            fontSize: 12.5,
+                            fontWeight: selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            color: selected
+                                ? AppColors.greenDeep
+                                : AppColors.ink,
+                          ),
+                        ),
+                      ),
+                      if (option.trailing != null) ...[
+                        const SizedBox(width: 12),
+                        Text(
+                          option.trailing!,
+                          style: TextStyle(
+                            fontFamily: AppTypography.fontFamily,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w500,
+                            color: selected
+                                ? AppColors.greenDeep
+                                : AppColors.muted,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
           ),
-        ),
-        child: widget.child,
+          if (options[i].dividerAfter && i != options.length - 1)
+            const PopupMenuDivider(height: 9),
+        ],
+      ],
+      child: AppDropdownTrigger(
+        label: label,
+        active: active,
+        compact: true,
+        tooltip: tooltip ?? label,
       ),
     );
   }

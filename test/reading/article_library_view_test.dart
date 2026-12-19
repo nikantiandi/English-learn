@@ -2,6 +2,7 @@ import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/presentation/article_library_view.dart';
 import 'package:bilisub_studio/theme.dart';
+import 'package:bilisub_studio/widgets/ui_primitives.dart';
 import 'package:drift/native.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -40,14 +41,15 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    Finder filterDropdowns() =>
-        find.byWidgetPredicate((widget) => widget is DropdownButton<String?>);
-    expect(filterDropdowns(), findsNWidgets(2));
-    await tester.tap(filterDropdowns().at(0));
+    final folderMenu = find.byKey(const ValueKey('reading-filter-folder'));
+    final tagMenu = find.byKey(const ValueKey('reading-filter-tag'));
+    expect(folderMenu, findsOneWidget);
+    expect(tagMenu, findsOneWidget);
+    await tester.tap(folderMenu);
     await tester.pumpAndSettle();
     await tester.tap(find.text('Science').last);
     await tester.pumpAndSettle();
-    await tester.tap(filterDropdowns().at(1));
+    await tester.tap(tagMenu);
     await tester.pumpAndSettle();
     await tester.tap(find.text('space').last);
     await tester.pumpAndSettle();
@@ -61,12 +63,8 @@ void main() {
 
     expect(find.text('Filtered article'), findsNothing);
     expect(tester.takeException(), isNull);
-    expect(
-      tester
-          .widgetList<DropdownButton<String?>>(filterDropdowns())
-          .every((dropdown) => dropdown.value == null),
-      isTrue,
-    );
+    expect(folderMenu, findsNothing);
+    expect(tagMenu, findsNothing);
     expect(reading.deletedArticles, hasLength(1));
 
     await tester.tap(find.text('撤销'));
@@ -74,6 +72,28 @@ void main() {
     expect(find.text('Filtered article'), findsOneWidget);
     expect(reading.articles.single.article.id, article.id);
     expect(reading.deletedArticles, isEmpty);
+    expect(
+      tester
+          .widget<AppDropdownTrigger>(
+            find.descendant(
+              of: folderMenu,
+              matching: find.byType(AppDropdownTrigger),
+            ),
+          )
+          .label,
+      'Science',
+    );
+    expect(
+      tester
+          .widget<AppDropdownTrigger>(
+            find.descendant(
+              of: tagMenu,
+              matching: find.byType(AppDropdownTrigger),
+            ),
+          )
+          .label,
+      'space',
+    );
   });
 
   testWidgets('批量管理支持移动文件夹、添加标签、删除与撤销', (tester) async {
@@ -262,5 +282,97 @@ void main() {
     await tester.pump(const Duration(seconds: 5));
     await tester.pumpAndSettle();
     expect(find.byType(SnackBar), findsNothing);
+  });
+
+  testWidgets('难度与排序筛选菜单与标签同行且支持筛选及重置', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: db);
+    addTearDown(reading.dispose);
+    addTearDown(db.close);
+    await reading.init();
+    await reading.importText(
+      title: 'Easy article',
+      content:
+          'This is a simple story. The cat sat on the mat. It is a sunny day.',
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: reading,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: ArticleLibraryView(
+              onImport: () {},
+              onDiscover: () {},
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final allChipRect = tester.getRect(find.text('有笔记'));
+    final difficultyMenu = find.byKey(const ValueKey('reading-filter-difficulty'));
+    final sortMenu = find.byKey(const ValueKey('reading-filter-sort'));
+    final difficultyRect = tester.getRect(difficultyMenu);
+    final sortRect = tester.getRect(sortMenu);
+
+    expect(difficultyRect.width, lessThan(200));
+    expect(sortRect.width, lessThan(200));
+    expect((difficultyRect.center.dy - allChipRect.center.dy).abs(), lessThan(4));
+    expect((sortRect.center.dy - allChipRect.center.dy).abs(), lessThan(4));
+
+    await tester.tap(difficultyMenu);
+    await tester.pumpAndSettle();
+    expect(find.text('四级基础'), findsOneWidget);
+    expect(find.text('四级 / 六级'), findsOneWidget);
+    expect(find.text('六级 / 考研'), findsOneWidget);
+    expect(find.text('考研 / 雅思'), findsOneWidget);
+    expect(find.text('难度待评估'), findsOneWidget);
+
+    await tester.tap(find.text('基础').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AppDropdownTrigger>(
+            find.descendant(
+              of: difficultyMenu,
+              matching: find.byType(AppDropdownTrigger),
+            ),
+          )
+          .active,
+      isTrue,
+    );
+
+    await tester.tap(difficultyMenu);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('全部难度').last);
+    await tester.pumpAndSettle();
+    expect(
+      tester
+          .widget<AppDropdownTrigger>(
+            find.descendant(
+              of: difficultyMenu,
+              matching: find.byType(AppDropdownTrigger),
+            ),
+          )
+          .active,
+      isFalse,
+    );
+    expect(
+      tester
+          .widget<AppDropdownTrigger>(
+            find.descendant(
+              of: difficultyMenu,
+              matching: find.byType(AppDropdownTrigger),
+            ),
+          )
+          .label,
+      '全部难度',
+    );
   });
 }

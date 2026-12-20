@@ -615,7 +615,10 @@ class StudyWordPopover extends StatelessWidget {
                         if (readingMode)
                           _MetaPill(
                             label:
-                                current.source == WordLookupSource.localWordbook
+                                current.source ==
+                                        WordLookupSource.localWordbook ||
+                                    current.source ==
+                                        WordLookupSource.offlineDictionary
                                 ? '离线词典'
                                 : '在线词典',
                             background: colors.panelTint,
@@ -629,6 +632,14 @@ class StudyWordPopover extends StatelessWidget {
                             background: colors.accentSoft,
                             foreground: colors.accent,
                             borderColor: colors.accentBorder,
+                          )
+                        else if (current.source ==
+                            WordLookupSource.offlineDictionary)
+                          _MetaPill(
+                            label: '离线词典',
+                            background: colors.panelTint,
+                            foreground: colors.muted,
+                            borderColor: colors.cardBorder,
                           )
                         else
                           _MetaPill(

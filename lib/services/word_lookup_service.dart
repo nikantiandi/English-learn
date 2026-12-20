@@ -5,6 +5,7 @@ import 'dart:typed_data';
 
 import '../domain/part_of_speech.dart';
 import 'app_http_client.dart';
+import 'offline_dictionary_service.dart';
 
 /// 英文句子切分后的片段，连续拼接可完全还原原句。
 class SentenceToken {
@@ -247,7 +248,12 @@ List<String> buildWordLookupCandidates(String raw) {
   return List<String>.unmodifiable(result);
 }
 
-enum WordLookupSource { localWordbook, onlineYoudao, onlineDictionary }
+enum WordLookupSource {
+  localWordbook,
+  offlineDictionary,
+  onlineYoudao,
+  onlineDictionary,
+}
 
 /// 本地积累本中已收藏词条的轻量查词数据。
 class LocalWordEntry {
@@ -495,28 +501,139 @@ WordLookupResult? parseFreeDictionaryApi(
   );
 }
 
-/// 实时查词服务：先查本地积累本，未命中再走在线词典兜底并缓存结果。
+enum _OnlineSource { youdaoJsonApi, youdaoSuggest, freeDictionary }
+
+class _CircuitState {
+  int consecutiveFailures = 0;
+  DateTime? openUntil;
+
+  bool isOpen(DateTime now) {
+    final until = openUntil;
+    if (until == null) return false;
+    if (!now.isBefore(until)) {
+      openUntil = null;
+      consecutiveFailures = 0;
+      return false;
+    }
+    return true;
+  }
+
+  void recordSuccess() {
+    consecutiveFailures = 0;
+    openUntil = null;
+  }
+
+  void recordFailure(DateTime now, Duration cooldown) {
+    consecutiveFailures++;
+    if (consecutiveFailures >= 2) {
+      openUntil = now.add(cooldown);
+    }
+  }
+}
+
+/// 实时查词服务：积累本 -> 内置离线词典 -> SQLite 持久化缓存 -> 在线词典竞速兜底。
 class WordLookupService {
   WordLookupService({
     this.localLookup,
+    this.localLookupSync,
+    this.offlineDictionary,
+    this.offlineLookup,
+    this.persistentCacheRead,
+    this.persistentCacheWrite,
     this.httpGet,
     this.httpClientFactory,
+    DateTime Function()? clock,
+    this.requestTimeout = const Duration(milliseconds: 2500),
+    this.hedgeDelay = const Duration(milliseconds: 900),
+    this.circuitBreakerCooldown = const Duration(seconds: 60),
     bool? disableNetwork,
-  }) : _disableNetwork =
+  }) : _clock = clock ?? DateTime.now,
+       _disableNetwork =
            disableNetwork ??
            (Platform.environment.containsKey('FLUTTER_TEST') &&
                httpGet == null);
 
   final Future<LocalWordEntry?> Function(List<String> normalizedCandidates)?
   localLookup;
+  final LocalWordEntry? Function(List<String> normalizedCandidates)?
+  localLookupSync;
+  final OfflineDictionary? offlineDictionary;
+  final Future<OfflineDictionaryEntry?> Function(
+    List<String> normalizedCandidates,
+  )?
+  offlineLookup;
+  final Future<WordLookupResult?> Function(List<String> normalizedCandidates)?
+  persistentCacheRead;
+  final Future<void> Function(String key, WordLookupResult result)?
+  persistentCacheWrite;
   final Future<String?> Function(Uri uri)? httpGet;
   final AppHttpClientFactory? httpClientFactory;
+  final DateTime Function() _clock;
+  final Duration requestTimeout;
+  final Duration hedgeDelay;
+  final Duration circuitBreakerCooldown;
   final bool _disableNetwork;
   static const _maxResponseBytes = 1024 * 1024;
+  static const _proxyConfigCacheTtl = Duration(seconds: 5);
 
   HttpClient? _client;
+  HttpClient? _pooledClient;
+  HttpProxyConfigSnapshot? _pooledProxyConfig;
+  DateTime? _pooledProxyConfigAt;
+  bool _disposed = false;
+
+  final Map<_OnlineSource, _CircuitState> _circuits = {
+    for (final source in _OnlineSource.values) source: _CircuitState(),
+  };
   final Map<String, WordLookupResult> _cache = {};
   final Map<String, Future<WordLookupResult?>> _inFlight = {};
+
+  /// 同步快速查词：命中内存缓存、积累本或已加载的离线词典时立即返回，避免加载闪烁。
+  WordLookupResult? peekSync(String rawWord) {
+    final key = normalizeLookupWord(rawWord);
+    if (key.isEmpty) return null;
+
+    final cached = _cache[key];
+    if (cached != null) return cached;
+
+    final candidates = buildWordLookupCandidates(rawWord);
+    if (candidates.isEmpty) return null;
+
+    if (localLookupSync != null) {
+      final detail = localLookupSync!(candidates);
+      if (detail != null) {
+        final mapped = _fromLocalDetail(rawWord, detail);
+        _cache[key] = mapped;
+        return mapped;
+      }
+    }
+
+    final dict = offlineDictionary;
+    if (dict != null && dict.isLoaded) {
+      final entry = dict.lookupSync(candidates);
+      if (entry != null) {
+        final mapped = _fromOfflineEntry(rawWord, entry);
+        _cache[key] = mapped;
+        return mapped;
+      }
+    }
+
+    return null;
+  }
+
+  /// 当生词收藏或取消收藏后，清除对应词条的内存缓存。
+  void invalidateWords(Iterable<String> lemmas) {
+    final targets = <String>{
+      for (final lemma in lemmas)
+        if (normalizeLookupWord(lemma).isNotEmpty) normalizeLookupWord(lemma),
+    };
+    if (targets.isEmpty) return;
+    _cache.removeWhere(
+      (key, value) =>
+          targets.contains(key) ||
+          targets.contains(normalizeLookupWord(value.lemma)),
+    );
+  }
 
   Future<WordLookupResult?> lookup(String rawWord) {
     final key = normalizeLookupWord(rawWord);
@@ -551,6 +668,7 @@ class WordLookupService {
     final candidates = buildWordLookupCandidates(rawWord);
     if (candidates.isEmpty) return null;
 
+    // 1. 本地积累本（最高优先级）
     if (localLookup != null) {
       final detail = await localLookup!(candidates);
       if (detail != null) {
@@ -558,86 +676,161 @@ class WordLookupService {
         _cache[key] = mapped;
         return mapped;
       }
+    } else if (localLookupSync != null) {
+      final detail = localLookupSync!(candidates);
+      if (detail != null) {
+        final mapped = _fromLocalDetail(rawWord, detail);
+        _cache[key] = mapped;
+        return mapped;
+      }
+    }
+
+    // 2. 内置离线词典
+    if (offlineLookup != null) {
+      final entry = await offlineLookup!(candidates);
+      if (entry != null) {
+        final mapped = _fromOfflineEntry(rawWord, entry);
+        _cache[key] = mapped;
+        return mapped;
+      }
+    } else if (offlineDictionary != null) {
+      final entry = await offlineDictionary!.lookup(candidates);
+      if (entry != null) {
+        final mapped = _fromOfflineEntry(rawWord, entry);
+        _cache[key] = mapped;
+        return mapped;
+      }
+    }
+
+    // 3. SQLite 持久化在线查词缓存
+    if (persistentCacheRead != null) {
+      try {
+        final persisted = await persistentCacheRead!(candidates);
+        if (persisted != null) {
+          final mapped = persisted.copyWith(query: rawWord);
+          _cache[key] = mapped;
+          return mapped;
+        }
+      } catch (_) {
+        // 持久化缓存读取失败时不阻断查词流程。
+      }
     }
 
     if (_disableNetwork) return null;
 
+    // 4. 在线词典兜底（带对冲竞速、原形候选并行与按源熔断）
     var hadNetworkError = false;
+    final now = _clock();
+    final allOpen = _OnlineSource.values.every(
+      (source) => _circuits[source]!.isOpen(now),
+    );
 
-    Future<String?> safeGet(Uri uri) async {
+    bool isEligible(_OnlineSource source) {
+      if (allOpen) return true;
+      return !_circuits[source]!.isOpen(_clock());
+    }
+
+    Future<String?> safeGet(_OnlineSource source, Uri uri) async {
       try {
-        return await _performGet(uri);
+        final body = await _performGet(uri);
+        _circuits[source]!.recordSuccess();
+        return body;
       } on WordLookupNetworkException {
         hadNetworkError = true;
+        _circuits[source]!.recordFailure(_clock(), circuitBreakerCooldown);
         return null;
       } on SocketException {
         hadNetworkError = true;
+        _circuits[source]!.recordFailure(_clock(), circuitBreakerCooldown);
         return null;
       } on TimeoutException {
         hadNetworkError = true;
+        _circuits[source]!.recordFailure(_clock(), circuitBreakerCooldown);
         return null;
       } on HttpException {
         hadNetworkError = true;
+        _circuits[source]!.recordFailure(_clock(), circuitBreakerCooldown);
         return null;
       }
     }
 
-    // 1. 有道完整词典（音标 + 中文释义 + 例句）
-    final jsonApiBody = await safeGet(
-      Uri.https('dict.youdao.com', '/jsonapi', {'q': key}),
-    );
-    if (jsonApiBody != null) {
-      final decoded = _tryDecodeMap(jsonApiBody);
-      if (decoded != null) {
-        final parsed = parseYoudaoJsonApi(rawWord, decoded);
-        if (parsed != null) {
-          _cache[key] = parsed;
-          return parsed;
-        }
-      }
+    Future<WordLookupResult?> fetchYoudaoJsonApi(String target) async {
+      final body = await safeGet(
+        _OnlineSource.youdaoJsonApi,
+        Uri.https('dict.youdao.com', '/jsonapi', {'q': target}),
+      );
+      if (body == null) return null;
+      final decoded = _tryDecodeMap(body);
+      if (decoded == null) return null;
+      return parseYoudaoJsonApi(rawWord, decoded);
     }
 
-    // 2. 有道联想轻量接口
-    final suggestBody = await safeGet(
-      Uri.https('dict.youdao.com', '/suggest', {
-        'num': '5',
-        'ver': '3.0',
-        'doctype': 'json',
-        'cache': 'false',
-        'le': 'en',
-        'q': key,
-      }),
-    );
-    if (suggestBody != null) {
-      final decoded = _tryDecodeMap(suggestBody);
-      if (decoded != null) {
-        final parsed = parseYoudaoSuggest(rawWord, decoded);
-        if (parsed != null) {
-          _cache[key] = parsed;
-          return parsed;
-        }
-      }
+    Future<WordLookupResult?> fetchYoudaoSuggest(String target) async {
+      final body = await safeGet(
+        _OnlineSource.youdaoSuggest,
+        Uri.https('dict.youdao.com', '/suggest', {
+          'num': '5',
+          'ver': '3.0',
+          'doctype': 'json',
+          'cache': 'false',
+          'le': 'en',
+          'q': target,
+        }),
+      );
+      if (body == null) return null;
+      final decoded = _tryDecodeMap(body);
+      if (decoded == null) return null;
+      return parseYoudaoSuggest(rawWord, decoded);
     }
 
-    // 3. Free Dictionary API 英文词典兜底（按需尝试原形与第二候选词形）
-    final dictTargets = <String>[
-      key,
-      if (candidates.length > 1 && candidates[1] != key) candidates[1],
-    ];
-    for (final target in dictTargets) {
-      final dictBody = await safeGet(
+    Future<WordLookupResult?> fetchFreeDictionary(String target) async {
+      final body = await safeGet(
+        _OnlineSource.freeDictionary,
         Uri.https(
           'api.dictionaryapi.dev',
           '/api/v2/entries/en/${Uri.encodeComponent(target)}',
         ),
       );
-      if (dictBody == null) continue;
-      final decoded = _tryDecodeList(dictBody);
-      if (decoded == null) continue;
-      final parsed = parseFreeDictionaryApi(rawWord, decoded);
-      if (parsed != null) {
-        _cache[key] = parsed;
-        return parsed;
+      if (body == null) return null;
+      final decoded = _tryDecodeList(body);
+      if (decoded == null) return null;
+      return parseFreeDictionaryApi(rawWord, decoded);
+    }
+
+    WordLookupResult? storeAndReturn(WordLookupResult parsed) {
+      _cache[key] = parsed;
+      unawaited(_writePersistentCache(key, parsed));
+      return parsed;
+    }
+
+    final secondCandidate =
+        candidates.length > 1 && candidates[1] != key ? candidates[1] : null;
+
+    // Tier A: 有道中文优先（jsonapi 超过 hedgeDelay 未返回时并行对冲 suggest）
+    final tierAResult = await _lookupTierA(
+      key: key,
+      secondCandidate: secondCandidate,
+      canUseJsonApi: isEligible(_OnlineSource.youdaoJsonApi),
+      canUseSuggest: isEligible(_OnlineSource.youdaoSuggest),
+      fetchJsonApi: fetchYoudaoJsonApi,
+      fetchSuggest: fetchYoudaoSuggest,
+    );
+    if (tierAResult != null) {
+      return storeAndReturn(tierAResult);
+    }
+
+    // Tier B: Free Dictionary 英文词典兜底（多个候选词形并行查询，优先 exact key）
+    if (isEligible(_OnlineSource.freeDictionary)) {
+      final dictTargets = <String>[
+        key,
+        ?secondCandidate,
+      ];
+      final dictResult = await _lookupFreeDictTargets(
+        dictTargets,
+        fetchFreeDictionary,
+      );
+      if (dictResult != null) {
+        return storeAndReturn(dictResult);
       }
     }
 
@@ -647,28 +840,176 @@ class WordLookupService {
     return null;
   }
 
+  Future<WordLookupResult?> _lookupTierA({
+    required String key,
+    required String? secondCandidate,
+    required bool canUseJsonApi,
+    required bool canUseSuggest,
+    required Future<WordLookupResult?> Function(String target) fetchJsonApi,
+    required Future<WordLookupResult?> Function(String target) fetchSuggest,
+  }) async {
+    if (!canUseJsonApi && !canUseSuggest) return null;
+    if (!canUseJsonApi) {
+      return fetchSuggest(key);
+    }
+
+    final completer = Completer<WordLookupResult?>();
+    Timer? hedgeTimer;
+    var suggestStarted = false;
+    var pending = 0;
+
+    void finish(WordLookupResult? value) {
+      hedgeTimer?.cancel();
+      hedgeTimer = null;
+      if (!completer.isCompleted) {
+        completer.complete(value);
+      }
+    }
+
+    void track(Future<WordLookupResult?> future, {bool onMissLaunch = false}) {
+      pending++;
+      future.then(
+        (result) {
+          pending--;
+          if (completer.isCompleted) return;
+          if (result != null) {
+            finish(result);
+            return;
+          }
+          if (onMissLaunch) {
+            hedgeTimer?.cancel();
+            hedgeTimer = null;
+            if (canUseSuggest && !suggestStarted) {
+              suggestStarted = true;
+              track(fetchSuggest(key));
+            }
+            if (secondCandidate != null) {
+              track(fetchJsonApi(secondCandidate));
+            }
+          }
+          if (pending == 0) {
+            finish(null);
+          }
+        },
+        onError: (Object _, StackTrace _) {
+          pending--;
+          if (!completer.isCompleted && pending == 0) {
+            finish(null);
+          }
+        },
+      );
+    }
+
+    if (canUseSuggest) {
+      hedgeTimer = Timer(hedgeDelay, () {
+        if (completer.isCompleted || suggestStarted) return;
+        suggestStarted = true;
+        track(fetchSuggest(key));
+      });
+    }
+
+    track(fetchJsonApi(key), onMissLaunch: true);
+    return completer.future;
+  }
+
+  Future<WordLookupResult?> _lookupFreeDictTargets(
+    List<String> targets,
+    Future<WordLookupResult?> Function(String target) fetch,
+  ) async {
+    if (targets.isEmpty) return null;
+    if (targets.length == 1) {
+      return fetch(targets.first);
+    }
+
+    final completer = Completer<WordLookupResult?>();
+    var remaining = targets.length;
+    for (final target in targets) {
+      fetch(target).then(
+        (result) {
+          remaining--;
+          if (completer.isCompleted) return;
+          if (result != null) {
+            completer.complete(result);
+          } else if (remaining == 0) {
+            completer.complete(null);
+          }
+        },
+        onError: (Object _, StackTrace _) {
+          remaining--;
+          if (!completer.isCompleted && remaining == 0) {
+            completer.complete(null);
+          }
+        },
+      );
+    }
+    return completer.future;
+  }
+
+  Future<void> _writePersistentCache(
+    String key,
+    WordLookupResult result,
+  ) async {
+    final writer = persistentCacheWrite;
+    if (writer == null) return;
+    try {
+      await writer(key, result);
+    } catch (_) {
+      // 写入缓存失败不影响本次查词结果。
+    }
+  }
+
+  Future<HttpClient> _acquireHttpClient() async {
+    final factory = httpClientFactory;
+    if (factory == null) {
+      return _client ??= HttpClient()..connectionTimeout = requestTimeout;
+    }
+    final now = _clock();
+    final existing = _pooledClient;
+    final lastChecked = _pooledProxyConfigAt;
+    if (existing != null &&
+        lastChecked != null &&
+        now.difference(lastChecked) < _proxyConfigCacheTtl) {
+      return existing;
+    }
+    final snapshot = await factory.resolveProxyConfig();
+    if (_disposed) {
+      throw const WordLookupNetworkException('查词服务已关闭');
+    }
+    _pooledProxyConfigAt = _clock();
+    if (existing != null && _pooledProxyConfig == snapshot) {
+      return existing;
+    }
+    final created = factory.createFromSnapshot(
+      snapshot,
+      connectionTimeout: requestTimeout,
+    );
+    _pooledClient = created;
+    _pooledProxyConfig = snapshot;
+    existing?.close(force: false);
+    return created;
+  }
+
   Future<String?> _performGet(Uri uri) async {
     if (httpGet != null) {
       return httpGet!(uri);
     }
-    HttpClient? ephemeralClient;
-    final client = httpClientFactory != null
-        ? (ephemeralClient = await httpClientFactory!.create(
-            connectionTimeout: const Duration(seconds: 4),
-          ))
-        : (_client ??= HttpClient()
-            ..connectionTimeout = const Duration(seconds: 4));
+    final deadline = DateTime.now().add(requestTimeout);
+    Duration remaining() {
+      final left = deadline.difference(DateTime.now());
+      if (left <= Duration.zero) {
+        throw TimeoutException('Word lookup timed out');
+      }
+      return left;
+    }
+
+    final client = await _acquireHttpClient();
     try {
-      final request = await client
-          .getUrl(uri)
-          .timeout(const Duration(seconds: 4));
+      final request = await client.getUrl(uri).timeout(remaining());
       request.headers.set(
         HttpHeaders.userAgentHeader,
         'EnglishLearn/1.0',
       );
-      final response = await request.close().timeout(
-        const Duration(seconds: 4),
-      );
+      final response = await request.close().timeout(remaining());
       if (response.statusCode == HttpStatus.notFound) {
         await response.drain<void>();
         return null;
@@ -680,7 +1021,7 @@ class WordLookupService {
         );
       }
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in response.timeout(const Duration(seconds: 4))) {
+      await for (final chunk in response.timeout(remaining())) {
         builder.add(chunk);
         if (builder.length > _maxResponseBytes) {
           throw const WordLookupNetworkException('在线词典响应内容过大');
@@ -693,8 +1034,6 @@ class WordLookupService {
       throw const WordLookupNetworkException('网络连接不可用，无法查询在线词典');
     } on HttpException catch (error) {
       throw WordLookupNetworkException('网络请求失败：${error.message}');
-    } finally {
-      ephemeralClient?.close(force: true);
     }
   }
 
@@ -712,7 +1051,27 @@ class WordLookupService {
     );
   }
 
+  WordLookupResult _fromOfflineEntry(
+    String query,
+    OfflineDictionaryEntry entry,
+  ) {
+    final def = entry.definition.trim();
+    return WordLookupResult(
+      query: query,
+      lemma: entry.lemma,
+      definition: def,
+      source: WordLookupSource.offlineDictionary,
+      pronunciation: entry.pronunciation,
+      partOfSpeech: canonicalPartOfSpeech(def),
+    );
+  }
+
   void dispose() {
+    _disposed = true;
+    _pooledClient?.close(force: true);
+    _pooledClient = null;
+    _pooledProxyConfig = null;
+    _pooledProxyConfigAt = null;
     _client?.close(force: true);
     _client = null;
   }

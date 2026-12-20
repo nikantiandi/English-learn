@@ -150,3 +150,22 @@ class ReadingCustomFeeds extends Table {
     {feedUrl},
   ];
 }
+
+class WordLookupCacheRows extends Table {
+  @override
+  String get tableName => 'word_lookup_cache';
+
+  TextColumn get key => text()();
+  TextColumn get lemma => text()();
+  TextColumn get definition => text()();
+  TextColumn get pronunciation => text().nullable()();
+  TextColumn get partOfSpeech =>
+      text().withDefault(const Constant('other'))();
+  TextColumn get example => text().nullable()();
+  TextColumn get exampleTranslation => text().nullable()();
+  TextColumn get source => text()();
+  TextColumn get updatedAt => text()();
+
+  @override
+  Set<Column> get primaryKey => {key};
+}

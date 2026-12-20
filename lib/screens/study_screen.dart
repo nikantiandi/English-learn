@@ -153,11 +153,24 @@ class _StudyScreenState extends State<StudyScreen> {
     } catch (_) {
       httpClientFactory = null;
     }
-    _ownsWordLookupService = widget.wordLookupService == null;
+    WordLookupService? sharedWordLookupService;
+    if (widget.wordLookupService == null) {
+      try {
+        sharedWordLookupService = context.read<WordLookupService>();
+      } catch (_) {
+        sharedWordLookupService = null;
+      }
+    }
+    _ownsWordLookupService =
+        widget.wordLookupService == null && sharedWordLookupService == null;
     _wordLookupService =
         widget.wordLookupService ??
+        sharedWordLookupService ??
         WordLookupService(
           localLookup: _reading?.lookupSavedWordByCandidates,
+          localLookupSync: _reading?.lookupSavedWordByCandidatesSync,
+          persistentCacheRead: _reading?.getCachedWordLookup,
+          persistentCacheWrite: _reading?.cacheWordLookup,
           httpClientFactory: httpClientFactory,
         );
     _mode = _app.preferences.mode;
@@ -1455,19 +1468,22 @@ class _StudyScreenState extends State<StudyScreen> {
     required bool pinned,
   }) async {
     final seq = ++_lookupRequestSeq;
+    final instant = _wordLookupService.peekSync(word);
     setState(() {
       _lookupLineIndex = lineIndex;
       _lookupTokenIndex = tokenIndex;
       _lookupQuery = word;
       _lookupAnchorGlobal = globalPosition;
       _lookupPinned = pinned;
-      _lookupLoading = true;
-      _lookupResult = null;
+      _lookupLoading = instant == null;
+      _lookupResult = instant;
       _lookupError = null;
       _lookupCanRetry = false;
-      _lookupSaved = false;
+      _lookupSaved =
+          instant != null && instant.source == WordLookupSource.localWordbook;
       _lookupSaving = false;
     });
+    if (instant != null) return;
 
     try {
       final result = await _wordLookupService.lookup(word);

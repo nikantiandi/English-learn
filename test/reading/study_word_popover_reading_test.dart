@@ -226,4 +226,46 @@ void main() {
       findsNothing,
     );
   });
+
+  testWidgets('离线内置词典来源在阅读与精听模式下均展示离线词典标签且允许收藏', (tester) async {
+    Widget buildPopover({required bool readingMode}) {
+      return MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'opens',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'opens',
+                lemma: 'open',
+                definition: 'v. 打开',
+                source: WordLookupSource.offlineDictionary,
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: readingMode,
+              onSpeak: () {},
+              onSave: () {},
+              onClose: () {},
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      );
+    }
+
+    await tester.pumpWidget(buildPopover(readingMode: true));
+    await tester.pumpAndSettle();
+    expect(find.text('离线词典'), findsOneWidget);
+    expect(find.text('+ 收藏到积累本'), findsOneWidget);
+
+    await tester.pumpWidget(buildPopover(readingMode: false));
+    await tester.pumpAndSettle();
+    expect(find.text('离线词典'), findsOneWidget);
+    expect(find.text('积累本'), findsNothing);
+    expect(find.text('+ 收藏到积累本'), findsOneWidget);
+  });
 }

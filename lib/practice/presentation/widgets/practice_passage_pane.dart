@@ -67,7 +67,16 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   @override
   void initState() {
     super.initState();
-    _ownsLookupService = widget.wordLookupService == null;
+    WordLookupService? sharedLookupService;
+    if (widget.wordLookupService == null) {
+      try {
+        sharedLookupService = context.read<WordLookupService>();
+      } catch (_) {
+        sharedLookupService = null;
+      }
+    }
+    _ownsLookupService =
+        widget.wordLookupService == null && sharedLookupService == null;
     final reading = _tryReadReading(context);
     AppHttpClientFactory? httpClientFactory;
     try {
@@ -77,10 +86,14 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     }
     _lookupService =
         widget.wordLookupService ??
+        sharedLookupService ??
         WordLookupService(
           localLookup: reading != null
               ? reading.lookupSavedWordByCandidates
               : (_) async => null,
+          localLookupSync: reading?.lookupSavedWordByCandidatesSync,
+          persistentCacheRead: reading?.getCachedWordLookup,
+          persistentCacheWrite: reading?.cacheWordLookup,
           httpClientFactory: httpClientFactory,
         );
   }
@@ -133,16 +146,19 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     Offset globalPosition,
   ) async {
     final seq = ++_lookupSeq;
+    final instant = _lookupService.peekSync(word);
     setState(() {
       _lookupQuery = word;
       _lookupSentenceContext = paragraphContext;
       _lookupAnchorGlobal = globalPosition;
-      _lookupLoading = true;
-      _lookupResult = null;
+      _lookupLoading = instant == null;
+      _lookupResult = instant;
       _lookupError = null;
-      _lookupSaved = false;
+      _lookupSaved =
+          instant != null && instant.source == WordLookupSource.localWordbook;
       _lookupSaving = false;
     });
+    if (instant != null) return;
 
     try {
       final result = await _lookupService.lookup(word);

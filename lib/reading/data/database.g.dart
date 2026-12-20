@@ -4304,6 +4304,590 @@ class ReadingCustomFeedsCompanion extends UpdateCompanion<ReadingCustomFeed> {
   }
 }
 
+class $WordLookupCacheRowsTable extends WordLookupCacheRows
+    with TableInfo<$WordLookupCacheRowsTable, WordLookupCacheRow> {
+  @override
+  final GeneratedDatabase attachedDatabase;
+  final String? _alias;
+  $WordLookupCacheRowsTable(this.attachedDatabase, [this._alias]);
+  static const VerificationMeta _keyMeta = const VerificationMeta('key');
+  @override
+  late final GeneratedColumn<String> key = GeneratedColumn<String>(
+    'key',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _lemmaMeta = const VerificationMeta('lemma');
+  @override
+  late final GeneratedColumn<String> lemma = GeneratedColumn<String>(
+    'lemma',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _definitionMeta = const VerificationMeta(
+    'definition',
+  );
+  @override
+  late final GeneratedColumn<String> definition = GeneratedColumn<String>(
+    'definition',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _pronunciationMeta = const VerificationMeta(
+    'pronunciation',
+  );
+  @override
+  late final GeneratedColumn<String> pronunciation = GeneratedColumn<String>(
+    'pronunciation',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _partOfSpeechMeta = const VerificationMeta(
+    'partOfSpeech',
+  );
+  @override
+  late final GeneratedColumn<String> partOfSpeech = GeneratedColumn<String>(
+    'part_of_speech',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+    defaultValue: const Constant('other'),
+  );
+  static const VerificationMeta _exampleMeta = const VerificationMeta(
+    'example',
+  );
+  @override
+  late final GeneratedColumn<String> example = GeneratedColumn<String>(
+    'example',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _exampleTranslationMeta =
+      const VerificationMeta('exampleTranslation');
+  @override
+  late final GeneratedColumn<String> exampleTranslation =
+      GeneratedColumn<String>(
+        'example_translation',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _sourceMeta = const VerificationMeta('source');
+  @override
+  late final GeneratedColumn<String> source = GeneratedColumn<String>(
+    'source',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAt = GeneratedColumn<String>(
+    'updated_at',
+    aliasedName,
+    false,
+    type: DriftSqlType.string,
+    requiredDuringInsert: true,
+  );
+  @override
+  List<GeneratedColumn> get $columns => [
+    key,
+    lemma,
+    definition,
+    pronunciation,
+    partOfSpeech,
+    example,
+    exampleTranslation,
+    source,
+    updatedAt,
+  ];
+  @override
+  String get aliasedName => _alias ?? actualTableName;
+  @override
+  String get actualTableName => $name;
+  static const String $name = 'word_lookup_cache';
+  @override
+  VerificationContext validateIntegrity(
+    Insertable<WordLookupCacheRow> instance, {
+    bool isInserting = false,
+  }) {
+    final context = VerificationContext();
+    final data = instance.toColumns(true);
+    if (data.containsKey('key')) {
+      context.handle(
+        _keyMeta,
+        key.isAcceptableOrUnknown(data['key']!, _keyMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_keyMeta);
+    }
+    if (data.containsKey('lemma')) {
+      context.handle(
+        _lemmaMeta,
+        lemma.isAcceptableOrUnknown(data['lemma']!, _lemmaMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_lemmaMeta);
+    }
+    if (data.containsKey('definition')) {
+      context.handle(
+        _definitionMeta,
+        definition.isAcceptableOrUnknown(data['definition']!, _definitionMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_definitionMeta);
+    }
+    if (data.containsKey('pronunciation')) {
+      context.handle(
+        _pronunciationMeta,
+        pronunciation.isAcceptableOrUnknown(
+          data['pronunciation']!,
+          _pronunciationMeta,
+        ),
+      );
+    }
+    if (data.containsKey('part_of_speech')) {
+      context.handle(
+        _partOfSpeechMeta,
+        partOfSpeech.isAcceptableOrUnknown(
+          data['part_of_speech']!,
+          _partOfSpeechMeta,
+        ),
+      );
+    }
+    if (data.containsKey('example')) {
+      context.handle(
+        _exampleMeta,
+        example.isAcceptableOrUnknown(data['example']!, _exampleMeta),
+      );
+    }
+    if (data.containsKey('example_translation')) {
+      context.handle(
+        _exampleTranslationMeta,
+        exampleTranslation.isAcceptableOrUnknown(
+          data['example_translation']!,
+          _exampleTranslationMeta,
+        ),
+      );
+    }
+    if (data.containsKey('source')) {
+      context.handle(
+        _sourceMeta,
+        source.isAcceptableOrUnknown(data['source']!, _sourceMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_sourceMeta);
+    }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    } else if (isInserting) {
+      context.missing(_updatedAtMeta);
+    }
+    return context;
+  }
+
+  @override
+  Set<GeneratedColumn> get $primaryKey => {key};
+  @override
+  WordLookupCacheRow map(Map<String, dynamic> data, {String? tablePrefix}) {
+    final effectivePrefix = tablePrefix != null ? '$tablePrefix.' : '';
+    return WordLookupCacheRow(
+      key: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}key'],
+      )!,
+      lemma: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}lemma'],
+      )!,
+      definition: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}definition'],
+      )!,
+      pronunciation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pronunciation'],
+      ),
+      partOfSpeech: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}part_of_speech'],
+      )!,
+      example: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}example'],
+      ),
+      exampleTranslation: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}example_translation'],
+      ),
+      source: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}source'],
+      )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at'],
+      )!,
+    );
+  }
+
+  @override
+  $WordLookupCacheRowsTable createAlias(String alias) {
+    return $WordLookupCacheRowsTable(attachedDatabase, alias);
+  }
+}
+
+class WordLookupCacheRow extends DataClass
+    implements Insertable<WordLookupCacheRow> {
+  final String key;
+  final String lemma;
+  final String definition;
+  final String? pronunciation;
+  final String partOfSpeech;
+  final String? example;
+  final String? exampleTranslation;
+  final String source;
+  final String updatedAt;
+  const WordLookupCacheRow({
+    required this.key,
+    required this.lemma,
+    required this.definition,
+    this.pronunciation,
+    required this.partOfSpeech,
+    this.example,
+    this.exampleTranslation,
+    required this.source,
+    required this.updatedAt,
+  });
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    map['key'] = Variable<String>(key);
+    map['lemma'] = Variable<String>(lemma);
+    map['definition'] = Variable<String>(definition);
+    if (!nullToAbsent || pronunciation != null) {
+      map['pronunciation'] = Variable<String>(pronunciation);
+    }
+    map['part_of_speech'] = Variable<String>(partOfSpeech);
+    if (!nullToAbsent || example != null) {
+      map['example'] = Variable<String>(example);
+    }
+    if (!nullToAbsent || exampleTranslation != null) {
+      map['example_translation'] = Variable<String>(exampleTranslation);
+    }
+    map['source'] = Variable<String>(source);
+    map['updated_at'] = Variable<String>(updatedAt);
+    return map;
+  }
+
+  WordLookupCacheRowsCompanion toCompanion(bool nullToAbsent) {
+    return WordLookupCacheRowsCompanion(
+      key: Value(key),
+      lemma: Value(lemma),
+      definition: Value(definition),
+      pronunciation: pronunciation == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pronunciation),
+      partOfSpeech: Value(partOfSpeech),
+      example: example == null && nullToAbsent
+          ? const Value.absent()
+          : Value(example),
+      exampleTranslation: exampleTranslation == null && nullToAbsent
+          ? const Value.absent()
+          : Value(exampleTranslation),
+      source: Value(source),
+      updatedAt: Value(updatedAt),
+    );
+  }
+
+  factory WordLookupCacheRow.fromJson(
+    Map<String, dynamic> json, {
+    ValueSerializer? serializer,
+  }) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return WordLookupCacheRow(
+      key: serializer.fromJson<String>(json['key']),
+      lemma: serializer.fromJson<String>(json['lemma']),
+      definition: serializer.fromJson<String>(json['definition']),
+      pronunciation: serializer.fromJson<String?>(json['pronunciation']),
+      partOfSpeech: serializer.fromJson<String>(json['partOfSpeech']),
+      example: serializer.fromJson<String?>(json['example']),
+      exampleTranslation: serializer.fromJson<String?>(
+        json['exampleTranslation'],
+      ),
+      source: serializer.fromJson<String>(json['source']),
+      updatedAt: serializer.fromJson<String>(json['updatedAt']),
+    );
+  }
+  @override
+  Map<String, dynamic> toJson({ValueSerializer? serializer}) {
+    serializer ??= driftRuntimeOptions.defaultSerializer;
+    return <String, dynamic>{
+      'key': serializer.toJson<String>(key),
+      'lemma': serializer.toJson<String>(lemma),
+      'definition': serializer.toJson<String>(definition),
+      'pronunciation': serializer.toJson<String?>(pronunciation),
+      'partOfSpeech': serializer.toJson<String>(partOfSpeech),
+      'example': serializer.toJson<String?>(example),
+      'exampleTranslation': serializer.toJson<String?>(exampleTranslation),
+      'source': serializer.toJson<String>(source),
+      'updatedAt': serializer.toJson<String>(updatedAt),
+    };
+  }
+
+  WordLookupCacheRow copyWith({
+    String? key,
+    String? lemma,
+    String? definition,
+    Value<String?> pronunciation = const Value.absent(),
+    String? partOfSpeech,
+    Value<String?> example = const Value.absent(),
+    Value<String?> exampleTranslation = const Value.absent(),
+    String? source,
+    String? updatedAt,
+  }) => WordLookupCacheRow(
+    key: key ?? this.key,
+    lemma: lemma ?? this.lemma,
+    definition: definition ?? this.definition,
+    pronunciation: pronunciation.present
+        ? pronunciation.value
+        : this.pronunciation,
+    partOfSpeech: partOfSpeech ?? this.partOfSpeech,
+    example: example.present ? example.value : this.example,
+    exampleTranslation: exampleTranslation.present
+        ? exampleTranslation.value
+        : this.exampleTranslation,
+    source: source ?? this.source,
+    updatedAt: updatedAt ?? this.updatedAt,
+  );
+  WordLookupCacheRow copyWithCompanion(WordLookupCacheRowsCompanion data) {
+    return WordLookupCacheRow(
+      key: data.key.present ? data.key.value : this.key,
+      lemma: data.lemma.present ? data.lemma.value : this.lemma,
+      definition: data.definition.present
+          ? data.definition.value
+          : this.definition,
+      pronunciation: data.pronunciation.present
+          ? data.pronunciation.value
+          : this.pronunciation,
+      partOfSpeech: data.partOfSpeech.present
+          ? data.partOfSpeech.value
+          : this.partOfSpeech,
+      example: data.example.present ? data.example.value : this.example,
+      exampleTranslation: data.exampleTranslation.present
+          ? data.exampleTranslation.value
+          : this.exampleTranslation,
+      source: data.source.present ? data.source.value : this.source,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
+    );
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WordLookupCacheRow(')
+          ..write('key: $key, ')
+          ..write('lemma: $lemma, ')
+          ..write('definition: $definition, ')
+          ..write('pronunciation: $pronunciation, ')
+          ..write('partOfSpeech: $partOfSpeech, ')
+          ..write('example: $example, ')
+          ..write('exampleTranslation: $exampleTranslation, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt')
+          ..write(')'))
+        .toString();
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    key,
+    lemma,
+    definition,
+    pronunciation,
+    partOfSpeech,
+    example,
+    exampleTranslation,
+    source,
+    updatedAt,
+  );
+  @override
+  bool operator ==(Object other) =>
+      identical(this, other) ||
+      (other is WordLookupCacheRow &&
+          other.key == this.key &&
+          other.lemma == this.lemma &&
+          other.definition == this.definition &&
+          other.pronunciation == this.pronunciation &&
+          other.partOfSpeech == this.partOfSpeech &&
+          other.example == this.example &&
+          other.exampleTranslation == this.exampleTranslation &&
+          other.source == this.source &&
+          other.updatedAt == this.updatedAt);
+}
+
+class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
+  final Value<String> key;
+  final Value<String> lemma;
+  final Value<String> definition;
+  final Value<String?> pronunciation;
+  final Value<String> partOfSpeech;
+  final Value<String?> example;
+  final Value<String?> exampleTranslation;
+  final Value<String> source;
+  final Value<String> updatedAt;
+  final Value<int> rowid;
+  const WordLookupCacheRowsCompanion({
+    this.key = const Value.absent(),
+    this.lemma = const Value.absent(),
+    this.definition = const Value.absent(),
+    this.pronunciation = const Value.absent(),
+    this.partOfSpeech = const Value.absent(),
+    this.example = const Value.absent(),
+    this.exampleTranslation = const Value.absent(),
+    this.source = const Value.absent(),
+    this.updatedAt = const Value.absent(),
+    this.rowid = const Value.absent(),
+  });
+  WordLookupCacheRowsCompanion.insert({
+    required String key,
+    required String lemma,
+    required String definition,
+    this.pronunciation = const Value.absent(),
+    this.partOfSpeech = const Value.absent(),
+    this.example = const Value.absent(),
+    this.exampleTranslation = const Value.absent(),
+    required String source,
+    required String updatedAt,
+    this.rowid = const Value.absent(),
+  }) : key = Value(key),
+       lemma = Value(lemma),
+       definition = Value(definition),
+       source = Value(source),
+       updatedAt = Value(updatedAt);
+  static Insertable<WordLookupCacheRow> custom({
+    Expression<String>? key,
+    Expression<String>? lemma,
+    Expression<String>? definition,
+    Expression<String>? pronunciation,
+    Expression<String>? partOfSpeech,
+    Expression<String>? example,
+    Expression<String>? exampleTranslation,
+    Expression<String>? source,
+    Expression<String>? updatedAt,
+    Expression<int>? rowid,
+  }) {
+    return RawValuesInsertable({
+      if (key != null) 'key': key,
+      if (lemma != null) 'lemma': lemma,
+      if (definition != null) 'definition': definition,
+      if (pronunciation != null) 'pronunciation': pronunciation,
+      if (partOfSpeech != null) 'part_of_speech': partOfSpeech,
+      if (example != null) 'example': example,
+      if (exampleTranslation != null) 'example_translation': exampleTranslation,
+      if (source != null) 'source': source,
+      if (updatedAt != null) 'updated_at': updatedAt,
+      if (rowid != null) 'rowid': rowid,
+    });
+  }
+
+  WordLookupCacheRowsCompanion copyWith({
+    Value<String>? key,
+    Value<String>? lemma,
+    Value<String>? definition,
+    Value<String?>? pronunciation,
+    Value<String>? partOfSpeech,
+    Value<String?>? example,
+    Value<String?>? exampleTranslation,
+    Value<String>? source,
+    Value<String>? updatedAt,
+    Value<int>? rowid,
+  }) {
+    return WordLookupCacheRowsCompanion(
+      key: key ?? this.key,
+      lemma: lemma ?? this.lemma,
+      definition: definition ?? this.definition,
+      pronunciation: pronunciation ?? this.pronunciation,
+      partOfSpeech: partOfSpeech ?? this.partOfSpeech,
+      example: example ?? this.example,
+      exampleTranslation: exampleTranslation ?? this.exampleTranslation,
+      source: source ?? this.source,
+      updatedAt: updatedAt ?? this.updatedAt,
+      rowid: rowid ?? this.rowid,
+    );
+  }
+
+  @override
+  Map<String, Expression> toColumns(bool nullToAbsent) {
+    final map = <String, Expression>{};
+    if (key.present) {
+      map['key'] = Variable<String>(key.value);
+    }
+    if (lemma.present) {
+      map['lemma'] = Variable<String>(lemma.value);
+    }
+    if (definition.present) {
+      map['definition'] = Variable<String>(definition.value);
+    }
+    if (pronunciation.present) {
+      map['pronunciation'] = Variable<String>(pronunciation.value);
+    }
+    if (partOfSpeech.present) {
+      map['part_of_speech'] = Variable<String>(partOfSpeech.value);
+    }
+    if (example.present) {
+      map['example'] = Variable<String>(example.value);
+    }
+    if (exampleTranslation.present) {
+      map['example_translation'] = Variable<String>(exampleTranslation.value);
+    }
+    if (source.present) {
+      map['source'] = Variable<String>(source.value);
+    }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<String>(updatedAt.value);
+    }
+    if (rowid.present) {
+      map['rowid'] = Variable<int>(rowid.value);
+    }
+    return map;
+  }
+
+  @override
+  String toString() {
+    return (StringBuffer('WordLookupCacheRowsCompanion(')
+          ..write('key: $key, ')
+          ..write('lemma: $lemma, ')
+          ..write('definition: $definition, ')
+          ..write('pronunciation: $pronunciation, ')
+          ..write('partOfSpeech: $partOfSpeech, ')
+          ..write('example: $example, ')
+          ..write('exampleTranslation: $exampleTranslation, ')
+          ..write('source: $source, ')
+          ..write('updatedAt: $updatedAt, ')
+          ..write('rowid: $rowid')
+          ..write(')'))
+        .toString();
+  }
+}
+
 abstract class _$ReadingDatabase extends GeneratedDatabase {
   _$ReadingDatabase(QueryExecutor e) : super(e);
   $ReadingDatabaseManager get managers => $ReadingDatabaseManager(this);
@@ -4324,6 +4908,8 @@ abstract class _$ReadingDatabase extends GeneratedDatabase {
       $ReadingSettingsRowsTable(this);
   late final $ReadingCustomFeedsTable readingCustomFeeds =
       $ReadingCustomFeedsTable(this);
+  late final $WordLookupCacheRowsTable wordLookupCacheRows =
+      $WordLookupCacheRowsTable(this);
   @override
   Iterable<TableInfo<Table, Object?>> get allTables =>
       allSchemaEntities.whereType<TableInfo<Table, Object?>>();
@@ -4337,6 +4923,7 @@ abstract class _$ReadingDatabase extends GeneratedDatabase {
     readingAiCacheRows,
     readingSettingsRows,
     readingCustomFeeds,
+    wordLookupCacheRows,
   ];
   @override
   StreamQueryUpdateRules get streamUpdateRules => const StreamQueryUpdateRules([
@@ -7337,6 +7924,317 @@ typedef $$ReadingCustomFeedsTableProcessedTableManager =
       ReadingCustomFeed,
       PrefetchHooks Function()
     >;
+typedef $$WordLookupCacheRowsTableCreateCompanionBuilder =
+    WordLookupCacheRowsCompanion Function({
+      required String key,
+      required String lemma,
+      required String definition,
+      Value<String?> pronunciation,
+      Value<String> partOfSpeech,
+      Value<String?> example,
+      Value<String?> exampleTranslation,
+      required String source,
+      required String updatedAt,
+      Value<int> rowid,
+    });
+typedef $$WordLookupCacheRowsTableUpdateCompanionBuilder =
+    WordLookupCacheRowsCompanion Function({
+      Value<String> key,
+      Value<String> lemma,
+      Value<String> definition,
+      Value<String?> pronunciation,
+      Value<String> partOfSpeech,
+      Value<String?> example,
+      Value<String?> exampleTranslation,
+      Value<String> source,
+      Value<String> updatedAt,
+      Value<int> rowid,
+    });
+
+class $$WordLookupCacheRowsTableFilterComposer
+    extends Composer<_$ReadingDatabase, $WordLookupCacheRowsTable> {
+  $$WordLookupCacheRowsTableFilterComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnFilters<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get lemma => $composableBuilder(
+    column: $table.lemma,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get definition => $composableBuilder(
+    column: $table.definition,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pronunciation => $composableBuilder(
+    column: $table.pronunciation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get partOfSpeech => $composableBuilder(
+    column: $table.partOfSpeech,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get example => $composableBuilder(
+    column: $table.example,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get exampleTranslation => $composableBuilder(
+    column: $table.exampleTranslation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnFilters(column),
+  );
+}
+
+class $$WordLookupCacheRowsTableOrderingComposer
+    extends Composer<_$ReadingDatabase, $WordLookupCacheRowsTable> {
+  $$WordLookupCacheRowsTableOrderingComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  ColumnOrderings<String> get key => $composableBuilder(
+    column: $table.key,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get lemma => $composableBuilder(
+    column: $table.lemma,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get definition => $composableBuilder(
+    column: $table.definition,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pronunciation => $composableBuilder(
+    column: $table.pronunciation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get partOfSpeech => $composableBuilder(
+    column: $table.partOfSpeech,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get example => $composableBuilder(
+    column: $table.example,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get exampleTranslation => $composableBuilder(
+    column: $table.exampleTranslation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get source => $composableBuilder(
+    column: $table.source,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get updatedAt => $composableBuilder(
+    column: $table.updatedAt,
+    builder: (column) => ColumnOrderings(column),
+  );
+}
+
+class $$WordLookupCacheRowsTableAnnotationComposer
+    extends Composer<_$ReadingDatabase, $WordLookupCacheRowsTable> {
+  $$WordLookupCacheRowsTableAnnotationComposer({
+    required super.$db,
+    required super.$table,
+    super.joinBuilder,
+    super.$addJoinBuilderToRootComposer,
+    super.$removeJoinBuilderFromRootComposer,
+  });
+  GeneratedColumn<String> get key =>
+      $composableBuilder(column: $table.key, builder: (column) => column);
+
+  GeneratedColumn<String> get lemma =>
+      $composableBuilder(column: $table.lemma, builder: (column) => column);
+
+  GeneratedColumn<String> get definition => $composableBuilder(
+    column: $table.definition,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pronunciation => $composableBuilder(
+    column: $table.pronunciation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get partOfSpeech => $composableBuilder(
+    column: $table.partOfSpeech,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get example =>
+      $composableBuilder(column: $table.example, builder: (column) => column);
+
+  GeneratedColumn<String> get exampleTranslation => $composableBuilder(
+    column: $table.exampleTranslation,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get source =>
+      $composableBuilder(column: $table.source, builder: (column) => column);
+
+  GeneratedColumn<String> get updatedAt =>
+      $composableBuilder(column: $table.updatedAt, builder: (column) => column);
+}
+
+class $$WordLookupCacheRowsTableTableManager
+    extends
+        RootTableManager<
+          _$ReadingDatabase,
+          $WordLookupCacheRowsTable,
+          WordLookupCacheRow,
+          $$WordLookupCacheRowsTableFilterComposer,
+          $$WordLookupCacheRowsTableOrderingComposer,
+          $$WordLookupCacheRowsTableAnnotationComposer,
+          $$WordLookupCacheRowsTableCreateCompanionBuilder,
+          $$WordLookupCacheRowsTableUpdateCompanionBuilder,
+          (
+            WordLookupCacheRow,
+            BaseReferences<
+              _$ReadingDatabase,
+              $WordLookupCacheRowsTable,
+              WordLookupCacheRow
+            >,
+          ),
+          WordLookupCacheRow,
+          PrefetchHooks Function()
+        > {
+  $$WordLookupCacheRowsTableTableManager(
+    _$ReadingDatabase db,
+    $WordLookupCacheRowsTable table,
+  ) : super(
+        TableManagerState(
+          db: db,
+          table: table,
+          createFilteringComposer: () =>
+              $$WordLookupCacheRowsTableFilterComposer($db: db, $table: table),
+          createOrderingComposer: () =>
+              $$WordLookupCacheRowsTableOrderingComposer(
+                $db: db,
+                $table: table,
+              ),
+          createComputedFieldComposer: () =>
+              $$WordLookupCacheRowsTableAnnotationComposer(
+                $db: db,
+                $table: table,
+              ),
+          updateCompanionCallback:
+              ({
+                Value<String> key = const Value.absent(),
+                Value<String> lemma = const Value.absent(),
+                Value<String> definition = const Value.absent(),
+                Value<String?> pronunciation = const Value.absent(),
+                Value<String> partOfSpeech = const Value.absent(),
+                Value<String?> example = const Value.absent(),
+                Value<String?> exampleTranslation = const Value.absent(),
+                Value<String> source = const Value.absent(),
+                Value<String> updatedAt = const Value.absent(),
+                Value<int> rowid = const Value.absent(),
+              }) => WordLookupCacheRowsCompanion(
+                key: key,
+                lemma: lemma,
+                definition: definition,
+                pronunciation: pronunciation,
+                partOfSpeech: partOfSpeech,
+                example: example,
+                exampleTranslation: exampleTranslation,
+                source: source,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          createCompanionCallback:
+              ({
+                required String key,
+                required String lemma,
+                required String definition,
+                Value<String?> pronunciation = const Value.absent(),
+                Value<String> partOfSpeech = const Value.absent(),
+                Value<String?> example = const Value.absent(),
+                Value<String?> exampleTranslation = const Value.absent(),
+                required String source,
+                required String updatedAt,
+                Value<int> rowid = const Value.absent(),
+              }) => WordLookupCacheRowsCompanion.insert(
+                key: key,
+                lemma: lemma,
+                definition: definition,
+                pronunciation: pronunciation,
+                partOfSpeech: partOfSpeech,
+                example: example,
+                exampleTranslation: exampleTranslation,
+                source: source,
+                updatedAt: updatedAt,
+                rowid: rowid,
+              ),
+          withReferenceMapper: (p0) => p0
+              .map(
+                (e) => (
+                  e.readTable<$WordLookupCacheRowsTable, WordLookupCacheRow>(
+                    table,
+                  ),
+                  BaseReferences<
+                    _$ReadingDatabase,
+                    $WordLookupCacheRowsTable,
+                    WordLookupCacheRow
+                  >(db, table, e),
+                ),
+              )
+              .toList(),
+          prefetchHooksCallback: null,
+        ),
+      );
+}
+
+typedef $$WordLookupCacheRowsTableProcessedTableManager =
+    ProcessedTableManager<
+      _$ReadingDatabase,
+      $WordLookupCacheRowsTable,
+      WordLookupCacheRow,
+      $$WordLookupCacheRowsTableFilterComposer,
+      $$WordLookupCacheRowsTableOrderingComposer,
+      $$WordLookupCacheRowsTableAnnotationComposer,
+      $$WordLookupCacheRowsTableCreateCompanionBuilder,
+      $$WordLookupCacheRowsTableUpdateCompanionBuilder,
+      (
+        WordLookupCacheRow,
+        BaseReferences<
+          _$ReadingDatabase,
+          $WordLookupCacheRowsTable,
+          WordLookupCacheRow
+        >,
+      ),
+      WordLookupCacheRow,
+      PrefetchHooks Function()
+    >;
 
 class $ReadingDatabaseManager {
   final _$ReadingDatabase _db;
@@ -7357,4 +8255,6 @@ class $ReadingDatabaseManager {
       $$ReadingSettingsRowsTableTableManager(_db, _db.readingSettingsRows);
   $$ReadingCustomFeedsTableTableManager get readingCustomFeeds =>
       $$ReadingCustomFeedsTableTableManager(_db, _db.readingCustomFeeds);
+  $$WordLookupCacheRowsTableTableManager get wordLookupCacheRows =>
+      $$WordLookupCacheRowsTableTableManager(_db, _db.wordLookupCacheRows);
 }

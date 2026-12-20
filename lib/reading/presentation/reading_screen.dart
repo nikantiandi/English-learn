@@ -95,11 +95,24 @@ class _ReadingScreenState extends State<ReadingScreen>
     } catch (_) {
       httpClientFactory = null;
     }
-    _ownsLookupService = widget.lookupService == null;
+    WordLookupService? sharedLookupService;
+    if (widget.lookupService == null) {
+      try {
+        sharedLookupService = context.read<WordLookupService>();
+      } catch (_) {
+        sharedLookupService = null;
+      }
+    }
+    _ownsLookupService =
+        widget.lookupService == null && sharedLookupService == null;
     _lookupService =
         widget.lookupService ??
+        sharedLookupService ??
         WordLookupService(
           localLookup: _controller.lookupSavedWordByCandidates,
+          localLookupSync: _controller.lookupSavedWordByCandidatesSync,
+          persistentCacheRead: _controller.getCachedWordLookup,
+          persistentCacheWrite: _controller.cacheWordLookup,
           httpClientFactory: httpClientFactory,
         );
     final ttsService = widget.ttsService ?? SystemReadingTtsService();

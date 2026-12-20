@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
 import 'package:uuid/uuid.dart';
 
+import '../../services/word_lookup_service.dart';
 import '../../source_identity.dart';
 import '../data/database.dart' as db;
 import 'reading_backup.dart';
@@ -1204,6 +1205,79 @@ class ReadingRepository {
             createdAt: DateTime.now().toUtc().toIso8601String(),
           ),
         );
+  }
+
+  /// 从 SQLite 读取持久化在线查词缓存，按候选词优先级返回首个命中结果。
+  Future<WordLookupResult?> getCachedWordLookup(
+    List<String> normalizedCandidates,
+  ) async {
+    final keys = normalizedCandidates
+        .map(normalizeLookupWord)
+        .where((key) => key.isNotEmpty)
+        .toSet()
+        .toList(growable: false);
+    if (keys.isEmpty) return null;
+    final rows = await (_db.select(
+      _db.wordLookupCacheRows,
+    )..where((table) => table.key.isIn(keys))).get();
+    if (rows.isEmpty) return null;
+    final byKey = {for (final row in rows) row.key: row};
+    for (final key in keys) {
+      final row = byKey[key];
+      if (row == null) continue;
+      final source = row.source == WordLookupSource.onlineDictionary.name
+          ? WordLookupSource.onlineDictionary
+          : WordLookupSource.onlineYoudao;
+      return WordLookupResult(
+        query: key,
+        lemma: row.lemma,
+        definition: row.definition,
+        source: source,
+        pronunciation: row.pronunciation,
+        partOfSpeech: row.partOfSpeech,
+        example: row.example,
+        exampleTranslation: row.exampleTranslation,
+      );
+    }
+    return null;
+  }
+
+  /// 将在线查词结果持久化写入 SQLite（仅缓存 onlineYoudao / onlineDictionary）。
+  Future<void> cacheWordLookup(
+    String normalizedKey,
+    WordLookupResult result,
+  ) async {
+    if (result.source != WordLookupSource.onlineYoudao &&
+        result.source != WordLookupSource.onlineDictionary) {
+      return;
+    }
+    final keys = <String>{
+      if (normalizeLookupWord(normalizedKey).isNotEmpty)
+        normalizeLookupWord(normalizedKey),
+      if (normalizeLookupWord(result.lemma).isNotEmpty)
+        normalizeLookupWord(result.lemma),
+    };
+    if (keys.isEmpty) return;
+    final now = DateTime.now().toUtc().toIso8601String();
+    await _db.batch((batch) {
+      for (final key in keys) {
+        batch.insert(
+          _db.wordLookupCacheRows,
+          db.WordLookupCacheRowsCompanion.insert(
+            key: key,
+            lemma: result.lemma,
+            definition: result.definition,
+            pronunciation: Value(result.pronunciation),
+            partOfSpeech: Value(result.partOfSpeech),
+            example: Value(result.example),
+            exampleTranslation: Value(result.exampleTranslation),
+            source: result.source.name,
+            updatedAt: now,
+          ),
+          mode: InsertMode.insertOrReplace,
+        );
+      }
+    });
   }
 
   Future<List<ReadingCustomFeed>> listCustomFeeds() async {

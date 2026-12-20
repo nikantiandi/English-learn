@@ -538,7 +538,16 @@ class ReadingController extends ChangeNotifier {
     forceRefresh: forceRefresh,
   );
 
+  void Function(Set<String> changedLemmas)? _onSavedLemmasChanged;
+
+  void attachSavedWordChangeListener(
+    void Function(Set<String> changedLemmas)? listener,
+  ) {
+    _onSavedLemmasChanged = listener;
+  }
+
   void _rebuildSavedWordIndex() {
+    final previousLemmas = savedLemmaSet;
     final meanings = <String, SavedWordContext>{};
     for (final entry in savedWords) {
       meanings.putIfAbsent(
@@ -546,8 +555,18 @@ class ReadingController extends ChangeNotifier {
         () => entry.word,
       );
     }
-    savedLemmaSet = Set<String>.unmodifiable(meanings.keys);
+    final nextLemmas = Set<String>.unmodifiable(meanings.keys);
+    savedLemmaSet = nextLemmas;
     savedWordMeanings = Map<String, SavedWordContext>.unmodifiable(meanings);
+    final changed = <String>{
+      for (final lemma in previousLemmas)
+        if (!nextLemmas.contains(lemma)) lemma,
+      for (final lemma in nextLemmas)
+        if (!previousLemmas.contains(lemma)) lemma,
+    };
+    if (changed.isNotEmpty) {
+      _onSavedLemmasChanged?.call(changed);
+    }
   }
 
   SavedWordContext? savedWordFor(String word) {
@@ -572,10 +591,10 @@ class ReadingController extends ChangeNotifier {
     return null;
   }
 
-  /// 供精听、阅读、考研练习三处查词服务复用的本地积累本离线查询。
-  Future<LocalWordEntry?> lookupSavedWordByCandidates(
+  /// 同步查询本地积累本（供 `WordLookupService.peekSync` 快速命中）。
+  LocalWordEntry? lookupSavedWordByCandidatesSync(
     List<String> normalizedCandidates,
-  ) async {
+  ) {
     for (final candidate in normalizedCandidates) {
       final key = normalizeReadingLemma(candidate);
       if (key.isEmpty) continue;
@@ -593,6 +612,25 @@ class ReadingController extends ChangeNotifier {
       }
     }
     return null;
+  }
+
+  /// 供精听、阅读、考研练习三处查词服务复用的本地积累本离线查询。
+  Future<LocalWordEntry?> lookupSavedWordByCandidates(
+    List<String> normalizedCandidates,
+  ) async {
+    return lookupSavedWordByCandidatesSync(normalizedCandidates);
+  }
+
+  /// 读取 SQLite 持久化在线查词缓存。
+  Future<WordLookupResult?> getCachedWordLookup(
+    List<String> normalizedCandidates,
+  ) {
+    return _repository.getCachedWordLookup(normalizedCandidates);
+  }
+
+  /// 写入 SQLite 持久化在线查词缓存。
+  Future<void> cacheWordLookup(String normalizedKey, WordLookupResult result) {
+    return _repository.cacheWordLookup(normalizedKey, result);
   }
 
   List<SavedWordEntry> _enrichSavedWords(

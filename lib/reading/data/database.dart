@@ -19,6 +19,7 @@ part 'database.g.dart';
     ReadingAiCacheRows,
     ReadingSettingsRows,
     ReadingCustomFeeds,
+    WordLookupCacheRows,
   ],
 )
 class ReadingDatabase extends _$ReadingDatabase {
@@ -27,7 +28,7 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 8;
+  int get schemaVersion => 9;
 
   static const _indexes = [
     'CREATE INDEX IF NOT EXISTS idx_reading_articles_updated '
@@ -94,6 +95,9 @@ class ReadingDatabase extends _$ReadingDatabase {
         }
         if (from < 8) {
           await _migrateSavedWordsToUnifiedNotebook();
+        }
+        if (from < 9) {
+          await m.createTable(wordLookupCacheRows);
         }
       },
       beforeOpen: (details) async {

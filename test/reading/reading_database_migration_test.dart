@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
@@ -80,7 +81,7 @@ const _v4Statements = [
 ];
 
 void main() {
-  test('v4 reading.sqlite 无损迁移到 v8 并保留旧数据', () async {
+  test('v4 reading.sqlite 无损迁移到 v9 并保留旧数据', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-',
     );
@@ -140,7 +141,7 @@ void main() {
     addTearDown(db.close);
     final repository = ReadingRepository(db);
 
-    expect(db.schemaVersion, 8);
+    expect(db.schemaVersion, 9);
     expect((await repository.getArticle('article-1'))?.title, 'Legacy article');
     final annotation = (await repository.listAnnotations('article-1')).single;
     expect(annotation.selectedText, 'returns tomorrow');
@@ -206,9 +207,47 @@ void main() {
       customFeedColumns.map((row) => row.read<String>('name')),
       containsAll(['id', 'title', 'feed_url', 'site_url', 'category']),
     );
+    final cacheColumns = await db
+        .customSelect('PRAGMA table_info(word_lookup_cache)')
+        .get();
+    expect(
+      cacheColumns.map((row) => row.read<String>('name')),
+      containsAll([
+        'key',
+        'lemma',
+        'definition',
+        'pronunciation',
+        'part_of_speech',
+        'example',
+        'example_translation',
+        'source',
+        'updated_at',
+      ]),
+    );
+
+    await repository.cacheWordLookup(
+      'opens',
+      const WordLookupResult(
+        query: 'opens',
+        lemma: 'open',
+        definition: 'v. 打开；adj. 开放的',
+        source: WordLookupSource.onlineYoudao,
+        pronunciation: '/ˈoʊpən/',
+        partOfSpeech: 'v.',
+        example: 'Open the door.',
+        exampleTranslation: '打开门。',
+      ),
+    );
+    final cachedByQuery = await repository.getCachedWordLookup(['opens']);
+    expect(cachedByQuery, isNotNull);
+    expect(cachedByQuery!.lemma, 'open');
+    expect(cachedByQuery.source, WordLookupSource.onlineYoudao);
+    expect(cachedByQuery.example, 'Open the door.');
+    final cachedByLemma = await repository.getCachedWordLookup(['open']);
+    expect(cachedByLemma?.definition, 'v. 打开；adj. 开放的');
   });
 
-  test('v6 reading.sqlite 增量迁移到 v8 并补充软删除与多来源生词字段', () async {
+  test('v6 reading.sqlite 增量迁移到 v9 并补充软删除、多来源生词与查词缓存表', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-v6-',
     );
@@ -239,7 +278,7 @@ void main() {
     final db = ReadingDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final repository = ReadingRepository(db);
-    expect(db.schemaVersion, 8);
+    expect(db.schemaVersion, 9);
     expect((await repository.getArticle('article-v6'))?.title, 'Version six');
     final columns = await db
         .customSelect('PRAGMA table_info(reading_articles)')
@@ -247,6 +286,13 @@ void main() {
     expect(
       columns.map((row) => row.read<String>('name')),
       contains('deleted_at'),
+    );
+    final cacheColumns = await db
+        .customSelect('PRAGMA table_info(word_lookup_cache)')
+        .get();
+    expect(
+      cacheColumns.map((row) => row.read<String>('name')),
+      containsAll(['key', 'lemma', 'definition', 'source', 'updated_at']),
     );
   });
 

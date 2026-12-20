@@ -1,6 +1,10 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilisub_studio/models.dart';
+import 'package:bilisub_studio/services/app_http_client.dart';
+import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -216,5 +220,417 @@ void main() {
         throwsA(isA<WordLookupNetworkException>()),
       );
     });
+
+    test('离线词典优先于持久化缓存与在线请求', () async {
+      var cacheReads = 0;
+      var httpCalls = 0;
+      final service = WordLookupService(
+        localLookup: (_) async => null,
+        offlineLookup: (candidates) async => candidates.contains('open')
+            ? const OfflineDictionaryEntry(
+                lemma: 'open',
+                definition: 'v. 打开',
+                pronunciation: '/ˈoʊpən/',
+              )
+            : null,
+        persistentCacheRead: (_) async {
+          cacheReads++;
+          return null;
+        },
+        httpGet: (_) async {
+          httpCalls++;
+          return null;
+        },
+      );
+
+      final result = await service.lookup('opens');
+      expect(result, isNotNull);
+      expect(result!.source, WordLookupSource.offlineDictionary);
+      expect(result.lemma, 'open');
+      expect(result.pronunciation, '/ˈoʊpən/');
+      expect(cacheReads, 0);
+      expect(httpCalls, 0);
+    });
+
+    test('持久化缓存命中跳过联网，在线命中时异步回写持久化缓存', () async {
+      var httpCalls = 0;
+      final written = <String, WordLookupResult>{};
+      final service = WordLookupService(
+        localLookup: (_) async => null,
+        persistentCacheRead: (candidates) async {
+          if (candidates.contains('persisted')) {
+            return const WordLookupResult(
+              query: 'persisted',
+              lemma: 'persisted',
+              definition: 'adj. 持久化的',
+              source: WordLookupSource.onlineYoudao,
+            );
+          }
+          return null;
+        },
+        persistentCacheWrite: (key, result) async {
+          written[key] = result;
+        },
+        httpGet: (uri) async {
+          httpCalls++;
+          if (uri.host == 'dict.youdao.com' && uri.path == '/jsonapi') {
+            return jsonEncode({
+              'ec': {
+                'word': [
+                  {
+                    'return-phrase': {
+                      'l': {'i': 'nebulous'},
+                    },
+                    'trs': [
+                      {
+                        'tr': [
+                          {
+                            'l': {
+                              'i': ['adj. 模糊的'],
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            });
+          }
+          return null;
+        },
+      );
+
+      final fromCache = await service.lookup('Persisted');
+      expect(fromCache, isNotNull);
+      expect(fromCache!.query, 'Persisted');
+      expect(fromCache.source, WordLookupSource.onlineYoudao);
+      expect(httpCalls, 0);
+
+      final fromOnline = await service.lookup('nebulous');
+      expect(fromOnline?.definition, 'adj. 模糊的');
+      expect(httpCalls, 1);
+      await Future<void>.delayed(Duration.zero);
+      expect(written['nebulous']?.definition, 'adj. 模糊的');
+    });
+
+    test('peekSync 即时命中积累本或已加载离线词典，且 invalidateWords 清除缓存', () async {
+      var saved = true;
+      final service = WordLookupService(
+        localLookupSync: (candidates) =>
+            saved && candidates.contains('focus')
+                ? const LocalWordEntry(
+                    id: 'w1',
+                    lemma: 'focus',
+                    definition: 'n. 焦点',
+                  )
+                : null,
+        offlineLookup: (candidates) async => candidates.contains('focus')
+            ? const OfflineDictionaryEntry(
+                lemma: 'focus',
+                definition: 'v. 聚焦（离线词典）',
+              )
+            : null,
+      );
+
+      final first = service.peekSync('focus');
+      expect(first?.source, WordLookupSource.localWordbook);
+      expect(first?.definition, 'n. 焦点');
+
+      saved = false;
+      // 未失效前仍命中内存缓存
+      expect(service.peekSync('focus')?.source, WordLookupSource.localWordbook);
+
+      service.invalidateWords(['focus']);
+      expect(service.peekSync('focus'), isNull);
+
+      final afterInvalidate = await service.lookup('focus');
+      expect(afterInvalidate?.source, WordLookupSource.offlineDictionary);
+      expect(afterInvalidate?.definition, 'v. 聚焦（离线词典）');
+    });
+
+    test('jsonapi 超过 hedgeDelay 未返回时并行对冲 suggest 并提前返回', () async {
+      final jsonApiCompleter = Completer<String?>();
+      final requestedPaths = <String>[];
+      final service = WordLookupService(
+        localLookup: (_) async => null,
+        hedgeDelay: const Duration(milliseconds: 30),
+        httpGet: (uri) {
+          requestedPaths.add('${uri.host}${uri.path}');
+          if (uri.path == '/jsonapi') {
+            return jsonApiCompleter.future;
+          }
+          if (uri.path == '/suggest') {
+            return Future.value(
+              jsonEncode({
+                'data': {
+                  'entries': [
+                    {'entry': 'swift', 'explain': 'adj. 迅速的'},
+                  ],
+                },
+              }),
+            );
+          }
+          return Future.value(null);
+        },
+      );
+
+      final result = await service.lookup('swift');
+      expect(result, isNotNull);
+      expect(result!.definition, 'adj. 迅速的');
+      expect(requestedPaths, [
+        'dict.youdao.com/jsonapi',
+        'dict.youdao.com/suggest',
+      ]);
+      jsonApiCompleter.complete(null);
+    });
+
+    test('连续失败 2 次触发按源熔断并在冷却期后恢复', () async {
+      var now = DateTime.utc(2026, 12, 20, 12);
+      var jsonApiCalls = 0;
+      var suggestCalls = 0;
+      final service = WordLookupService(
+        localLookup: (_) async => null,
+        clock: () => now,
+        circuitBreakerCooldown: const Duration(seconds: 60),
+        httpGet: (uri) async {
+          if (uri.path == '/jsonapi') {
+            jsonApiCalls++;
+            if (now.isBefore(DateTime.utc(2026, 12, 20, 12, 2))) {
+              throw const SocketException('jsonapi down');
+            }
+            return jsonEncode({
+              'ec': {
+                'word': [
+                  {
+                    'return-phrase': {
+                      'l': {'i': uri.queryParameters['q']},
+                    },
+                    'trs': [
+                      {
+                        'tr': [
+                          {
+                            'l': {
+                              'i': ['n. 已恢复'],
+                            },
+                          },
+                        ],
+                      },
+                    ],
+                  },
+                ],
+              },
+            });
+          }
+          if (uri.path == '/suggest') {
+            suggestCalls++;
+            return jsonEncode({
+              'data': {
+                'entries': [
+                  {
+                    'entry': uri.queryParameters['q'],
+                    'explain': 'n. 联想兜底',
+                  },
+                ],
+              },
+            });
+          }
+          return null;
+        },
+      );
+
+      await service.lookup('alpha');
+      await service.lookup('beta');
+      expect(jsonApiCalls, 2);
+      expect(suggestCalls, 2);
+
+      // 冷却期内应跳过 jsonapi
+      final duringCooldown = await service.lookup('gamma');
+      expect(duringCooldown?.definition, 'n. 联想兜底');
+      expect(jsonApiCalls, 2);
+      expect(suggestCalls, 3);
+
+      // 冷却期结束后恢复请求 jsonapi
+      now = now.add(const Duration(minutes: 2));
+      final afterCooldown = await service.lookup('delta');
+      expect(afterCooldown?.definition, 'n. 已恢复');
+      expect(jsonApiCalls, 3);
+    });
+
+    test('全部在线源熔断时仍强制探测以支持网络恢复', () async {
+      var calls = 0;
+      final now = DateTime.utc(2026, 12, 20, 12);
+      final service = WordLookupService(
+        localLookup: (_) async => null,
+        clock: () => now,
+        httpGet: (_) async {
+          calls++;
+          throw const SocketException('offline');
+        },
+      );
+
+      await expectLater(
+        () => service.lookup('one'),
+        throwsA(isA<WordLookupNetworkException>()),
+      );
+      await expectLater(
+        () => service.lookup('two'),
+        throwsA(isA<WordLookupNetworkException>()),
+      );
+      final callsAfterTwo = calls;
+      await expectLater(
+        () => service.lookup('three'),
+        throwsA(isA<WordLookupNetworkException>()),
+      );
+      expect(calls, greaterThan(callsAfterTwo));
+    });
+
+    test('Free Dictionary 对变形词并行查询原形与变形候选', () async {
+      final seenUrls = <String>[];
+      final service = WordLookupService(
+        localLookup: (_) async => null,
+        httpGet: (uri) async {
+          seenUrls.add('${uri.host}${uri.path}');
+          if (uri.host == 'dict.youdao.com') return '{}';
+          if (uri.path.endsWith('/walks')) {
+            await Future<void>.delayed(const Duration(milliseconds: 25));
+            return null;
+          }
+          if (uri.path.endsWith('/walk')) {
+            return jsonEncode([
+              {
+                'word': 'walk',
+                'meanings': [
+                  {
+                    'partOfSpeech': 'verb',
+                    'definitions': [
+                      {'definition': 'Move at a regular pace by lifting feet.'},
+                    ],
+                  },
+                ],
+              },
+            ]);
+          }
+          return null;
+        },
+      );
+
+      final result = await service.lookup('walks');
+      expect(result, isNotNull);
+      expect(result!.lemma, 'walk');
+      expect(
+        seenUrls,
+        containsAll([
+          'api.dictionaryapi.dev/api/v2/entries/en/walks',
+          'api.dictionaryapi.dev/api/v2/entries/en/walk',
+        ]),
+      );
+      service.dispose();
+    });
+
+    test('池化 HttpClient 在代理配置不变时复用并在变更后重建', () async {
+      final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+      addTearDown(() => server.close(force: true));
+      server.listen((req) async {
+        req.response.statusCode = HttpStatus.notFound;
+        await req.response.close();
+      });
+
+      var proxyMode = ProxyMode.custom;
+      var proxyUrl = 'http://127.0.0.1:${server.port}';
+      var createCalls = 0;
+      var resolveCalls = 0;
+      var now = DateTime.utc(2026, 12, 20, 12);
+      final factory = _CountingHttpClientFactory(
+        onResolve: () {
+          resolveCalls++;
+          return (
+            proxyMode: proxyMode,
+            rawProxyUrl: proxyUrl,
+            bypassCnDirect: false,
+          );
+        },
+        onCreate: (snapshot, timeout) {
+          createCalls++;
+          final client = HttpClient()..connectionTimeout = timeout;
+          client.findProxy = (_) => 'PROXY 127.0.0.1:${server.port}';
+          return client;
+        },
+      );
+
+      final service = WordLookupService(
+        httpClientFactory: factory,
+        clock: () => now,
+        disableNetwork: false,
+        requestTimeout: const Duration(seconds: 2),
+        circuitBreakerCooldown: Duration.zero,
+      );
+      addTearDown(service.dispose);
+
+      Future<void> probe(String word) async {
+        try {
+          await service.lookup(word);
+        } on WordLookupNetworkException {
+          // 本地mock server 对 HTTPS CONNECT 返回 404 会触发隧道异常，仅用于验证池化行为。
+        }
+      }
+
+      await probe('alphaonly');
+      expect(createCalls, 1);
+
+      // 5s TTL 内应直接复用同一个 HttpClient，不重新读取配置
+      await probe('betaonly');
+      expect(createCalls, 1);
+      expect(resolveCalls, 1);
+
+      // 超过 TTL 但代理配置未变：重新检查快照但仍复用旧 HttpClient
+      now = now.add(const Duration(seconds: 10));
+      await probe('gammaonly');
+      expect(resolveCalls, 2);
+      expect(createCalls, 1);
+
+      // 超过 TTL 且代理配置变化：重建 HttpClient
+      now = now.add(const Duration(seconds: 10));
+      proxyMode = ProxyMode.none;
+      proxyUrl = '';
+      await probe('deltaonly');
+      expect(resolveCalls, 3);
+      expect(createCalls, 2);
+    });
   });
+}
+
+class _CountingHttpClientFactory extends AppHttpClientFactory {
+  _CountingHttpClientFactory({
+    required this.onResolve,
+    required this.onCreate,
+  }) : super(
+         downloadSettingsLoader: () async => const DownloadSettings(
+           proxyMode: ProxyMode.none,
+           proxyUrl: '',
+           bypassCnDirect: false,
+           cookieMode: CookieMode.none,
+           cookieBrowser: 'edge',
+           cookieFile: '',
+         ),
+         rawProxyUrlLoader: () async => '',
+       );
+
+  final HttpProxyConfigSnapshot Function() onResolve;
+  final HttpClient Function(
+    HttpProxyConfigSnapshot snapshot,
+    Duration connectionTimeout,
+  )
+  onCreate;
+
+  @override
+  Future<HttpProxyConfigSnapshot> resolveProxyConfig() async => onResolve();
+
+  @override
+  HttpClient createFromSnapshot(
+    HttpProxyConfigSnapshot snapshot, {
+    Duration connectionTimeout = const Duration(seconds: 15),
+  }) {
+    return onCreate(snapshot, connectionTimeout);
+  }
 }

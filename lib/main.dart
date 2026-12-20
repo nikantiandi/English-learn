@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 import 'dart:ui' show PlatformDispatcher;
 
 import 'package:material_ui/material_ui.dart';
@@ -25,11 +26,13 @@ import 'services/app_logger.dart';
 import 'services/check_in_store.dart';
 import 'services/config_repository.dart';
 import 'services/download_settings_store.dart';
+import 'services/offline_dictionary_service.dart';
 import 'services/pipeline_service.dart';
 import 'services/preferences_service.dart';
 import 'services/secret_store.dart';
 import 'services/update_controller.dart';
 import 'services/update_service.dart';
+import 'services/word_lookup_service.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
 import 'widgets/startup_splash.dart';
@@ -144,11 +147,16 @@ class _BiliSubAppState extends State<BiliSubApp> {
   late final BiliSubAiModelStore _aiModelStore;
   late final BiliSubDownloadSettingsStore _downloadSettingsStore;
   late final AppHttpClientFactory _httpClientFactory;
+  late final OfflineDictionary _offlineDictionary;
   late final PipelineService _pipelineService;
 
   @override
   void initState() {
     super.initState();
+    _offlineDictionary = OfflineDictionary();
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _offlineDictionary.warmUp();
+    }
     _configRepository =
         widget.configRepository ?? ConfigRepository(widget.config.configFile);
     _secretStore = widget.secretStore ?? FlutterSecureSecretStore();
@@ -244,6 +252,29 @@ class _BiliSubAppState extends State<BiliSubApp> {
             onReadingCheckIn: (_) =>
                 context.read<AppState>().recordCheckIn(CheckInSource.reading),
           )..init(),
+        ),
+        Provider<WordLookupService>(
+          create: (context) {
+            final reading = context.read<ReadingController>();
+            final service = WordLookupService(
+              localLookup: reading.lookupSavedWordByCandidates,
+              localLookupSync: reading.lookupSavedWordByCandidatesSync,
+              offlineDictionary: _offlineDictionary,
+              persistentCacheRead: reading.getCachedWordLookup,
+              persistentCacheWrite: reading.cacheWordLookup,
+              httpClientFactory: _httpClientFactory,
+            );
+            reading.attachSavedWordChangeListener(service.invalidateWords);
+            return service;
+          },
+          dispose: (context, service) {
+            try {
+              context.read<ReadingController>().attachSavedWordChangeListener(
+                null,
+              );
+            } catch (_) {}
+            service.dispose();
+          },
         ),
       ],
       child: Selector<AppState, AppThemeStyle>(

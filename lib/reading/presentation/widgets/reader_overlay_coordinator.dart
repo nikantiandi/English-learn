@@ -447,27 +447,31 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     _lookupParagraphIndex = paragraphIndex;
     _lookupTokenIndex = tokenIndex >= 0 ? tokenIndex : null;
     _lookupAnchor = globalPosition;
-    _lookupLoading = cachedWord == null;
-    _lookupResult = cachedWord == null
-        ? null
-        : WordLookupResult(
+    final instantResult = cachedWord != null
+        ? WordLookupResult(
             query: word,
             lemma: cachedWord.lemma,
             definition: cachedWord.definition,
             pronunciation: cachedWord.pronunciation,
             source: WordLookupSource.localWordbook,
             example: activeSaved?.sentence ?? _lookupSentence,
-          );
+          )
+        : _lookupService.peekSync(word);
+    _lookupLoading = instantResult == null;
+    _lookupResult = instantResult;
     _lookupError = null;
-    _lookupSaved = activeSaved != null;
+    final savedForInstant = instantResult == null
+        ? activeSaved
+        : (activeSaved ?? _controller.activeSavedWordFor(instantResult.lemma));
+    _lookupSaved = savedForInstant != null;
     _lookupSaving = false;
-    _lookupContextMeaning = activeSaved?.contextMeaning;
+    _lookupContextMeaning = savedForInstant?.contextMeaning;
     _lookupContextLoading = false;
     _lookupContextError = null;
-    _lookupContextSaved = activeSaved?.contextMeaning?.isNotEmpty == true;
+    _lookupContextSaved = savedForInstant?.contextMeaning?.isNotEmpty == true;
     _notify();
     _insertLookupOverlay();
-    if (cachedWord != null) return;
+    if (instantResult != null) return;
     try {
       final result = await _lookupService.lookup(word);
       if (_disposed || seq != _lookupSeq) return;

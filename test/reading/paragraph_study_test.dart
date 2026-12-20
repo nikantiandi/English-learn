@@ -263,6 +263,51 @@ void main() {
       // 第 0 段可视重叠 100..150 = 50px，第 1 段 220..440 = 220px
       expect(focused, 1);
     });
+
+    test('滚动到顶部且标题较高把第 1 段推到锚点下方时仍聚焦第 1 段', () {
+      final focused = resolveFocusedParagraphIndex(
+        viewportTop: 0,
+        viewportHeight: 800,
+        offsets: const {0: 170, 1: 310, 2: 430},
+        extents: const {0: 120, 1: 100, 2: 240},
+        fallback: 0,
+      );
+      expect(focused, 0);
+    });
+
+    test('顶部轻微滚动且锚点仍在标题区内时聚焦第 1 段而非最长段', () {
+      final focused = resolveFocusedParagraphIndex(
+        viewportTop: 30,
+        viewportHeight: 800,
+        offsets: const {0: 170, 1: 310, 2: 430},
+        extents: const {0: 120, 1: 100, 2: 240},
+        fallback: 0,
+      );
+      expect(focused, 0);
+    });
+
+    test('顶部且标题和第 1 段都较短时仍聚焦第 1 段', () {
+      final focused = resolveFocusedParagraphIndex(
+        viewportTop: 0,
+        viewportHeight: 800,
+        offsets: const {0: 40, 1: 85},
+        extents: const {0: 40, 1: 200},
+        fallback: 0,
+      );
+      expect(focused, 0);
+    });
+
+    test('锚点落在段间距时优先取锚点下方首个可见段落', () {
+      final focused = resolveFocusedParagraphIndex(
+        viewportTop: 100,
+        viewportHeight: 700,
+        offsets: const {0: 0, 1: 240, 2: 340},
+        extents: const {0: 160, 1: 80, 2: 320},
+        fallback: 0,
+      );
+      // anchorY = 220 落在第 0 与第 1 段间隙中，首个位于锚点下方的段落是第 1 段
+      expect(focused, 1);
+    });
   });
 
   group('ReadingController paragraph study & Q&A', () {
@@ -468,6 +513,85 @@ void main() {
           .where((item) => item.kind == ReadingAnnotationKind.note)
           .single;
       expect(note.note, contains('【精读追问】拆解最难的一句'));
+    });
+
+    testWidgets('顶部打开精读栏聚焦第 1 段且绿色竖条不遮挡正文', (tester) async {
+      final ai = _StudyFakeAiService();
+      final controller = await _createController(ai);
+      final article = await controller.importText(
+        title:
+            'ICC seeks arrest of two senior officials for crimes against humanity',
+        content: [
+          'The court unsealed arrest warrants on Thursday for two senior officials.',
+          'Both men are accused of committing serious crimes over several years.',
+          'The crimes were allegedly committed at a detention centre known as '
+              'Boleita and other clandestine sites in the capital and surrounding '
+              'areas, at a time when both men were key figures in the feared '
+              'directorate general of military counterintelligence, regarded by '
+              'many international organisations as one of the main arms of the '
+              'repressive apparatus.',
+        ].join('\n\n'),
+      );
+      await controller.openArticle(article.id);
+      await _pumpReader(tester, controller, article, size: const Size(1080, 800));
+
+      await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
+      await tester.pumpAndSettle();
+
+      expect(find.text('第 1 / 3 段'), findsOneWidget);
+      final barFinder = find.byKey(const ValueKey('reading-paragraph-focus-bar-0'));
+      expect(barFinder, findsOneWidget);
+      expect(
+        find.byKey(const ValueKey('reading-paragraph-focus-bar-2')),
+        findsNothing,
+      );
+
+      final readerRect = tester.getRect(
+        find.byKey(const ValueKey('reader-scroll-view')),
+      );
+      final barRect = tester.getRect(barFinder);
+      final textRect = tester.getRect(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('reading-paragraph-0')),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      expect(barRect.right, lessThanOrEqualTo(textRect.left - 6));
+      expect(barRect.left, greaterThanOrEqualTo(readerRect.left));
+    });
+
+    testWidgets('窄屏打开精读栏时绿色竖条仍位于正文左侧且不遮挡文字', (tester) async {
+      final ai = _StudyFakeAiService();
+      final controller = await _createController(ai);
+      final article = await controller.importText(
+        title: 'Narrow layout focus indicator test',
+        content: 'First paragraph text for narrow screen.\n\nSecond paragraph.',
+      );
+      await controller.openArticle(article.id);
+      await _pumpReader(tester, controller, article, size: const Size(480, 800));
+
+      await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
+      await tester.pumpAndSettle();
+
+      final barFinder = find.byKey(const ValueKey('reading-paragraph-focus-bar-0'));
+      expect(barFinder, findsOneWidget);
+
+      final readerRect = tester.getRect(
+        find.byKey(const ValueKey('reader-scroll-view')),
+      );
+      final barRect = tester.getRect(barFinder);
+      final textRect = tester.getRect(
+        find
+            .descendant(
+              of: find.byKey(const ValueKey('reading-paragraph-0')),
+              matching: find.byType(RichText),
+            )
+            .first,
+      );
+      expect(barRect.right, lessThanOrEqualTo(textRect.left - 6));
+      expect(barRect.left, greaterThanOrEqualTo(readerRect.left));
     });
   });
 }

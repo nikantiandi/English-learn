@@ -18,11 +18,31 @@ int resolveFocusedParagraphIndex({
   final viewportBottom = viewportTop + effectiveHeight;
 
   final indices = offsets.keys.toList()..sort();
+  if (viewportTop <= 0.5) {
+    for (final index in indices) {
+      final offset = offsets[index];
+      final extent = extents[index];
+      if (offset == null || extent == null || extent <= 0) continue;
+      if (offset < viewportBottom && offset + extent > viewportTop) {
+        return index;
+      }
+    }
+  }
+
   for (final index in indices) {
     final offset = offsets[index];
     final extent = extents[index];
     if (offset == null || extent == null || extent <= 0) continue;
     if (offset <= anchorY && offset + extent > anchorY) {
+      return index;
+    }
+  }
+
+  for (final index in indices) {
+    final offset = offsets[index];
+    final extent = extents[index];
+    if (offset == null || extent == null || extent <= 0) continue;
+    if (offset >= anchorY && offset < viewportBottom) {
       return index;
     }
   }

@@ -301,28 +301,43 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
               focusMode: widget.focusMode,
             );
             final content = _buildContent();
+            final contentBlock = widget.isToolsFocused && !widget.focusMode
+                ? Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      content,
+                      Positioned(
+                        top: 3,
+                        bottom: 24,
+                        left: -12,
+                        width: 3,
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            key: ValueKey(
+                              'reading-paragraph-focus-bar-${widget.index}',
+                            ),
+                            decoration: BoxDecoration(
+                              color: widget.colors.accent.withValues(
+                                alpha: 0.72,
+                              ),
+                              borderRadius: BorderRadius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  )
+                : content;
             final positionedContent = Padding(
               padding: EdgeInsets.only(left: layout.contentLeft),
               child: Align(
                 alignment: Alignment.topLeft,
-                child: SizedBox(width: layout.contentWidth, child: content),
+                child: SizedBox(
+                  width: layout.contentWidth,
+                  child: contentBlock,
+                ),
               ),
             );
-            final focusIndicator = widget.isToolsFocused
-                ? Positioned(
-                    top: 3,
-                    bottom: 24,
-                    left: math.max(0.0, layout.contentLeft - 10),
-                    width: 3,
-                    child: DecoratedBox(
-                      key: ValueKey('reading-paragraph-focus-bar-${widget.index}'),
-                      decoration: BoxDecoration(
-                        color: widget.colors.accent.withValues(alpha: 0.72),
-                        borderRadius: BorderRadius.circular(2),
-                      ),
-                    ),
-                  )
-                : null;
             if (widget.focusMode) {
               return positionedContent;
             }
@@ -330,33 +345,28 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
             final actionsLeft = layout.actionsLeft;
             if (actionsLeft != null) {
               return Stack(
+                clipBehavior: Clip.none,
                 children: [
                   positionedContent,
-                  ?focusIndicator,
                   Positioned(top: 0, left: actionsLeft, child: actions),
                 ],
               );
             }
-            return Stack(
-              children: [
-                Padding(
-                  padding: EdgeInsets.only(left: layout.contentLeft),
-                  child: Align(
-                    alignment: Alignment.topLeft,
-                    child: SizedBox(
-                      width: layout.contentWidth,
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Align(alignment: Alignment.centerRight, child: actions),
-                          content,
-                        ],
-                      ),
-                    ),
+            return Padding(
+              padding: EdgeInsets.only(left: layout.contentLeft),
+              child: Align(
+                alignment: Alignment.topLeft,
+                child: SizedBox(
+                  width: layout.contentWidth,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      Align(alignment: Alignment.centerRight, child: actions),
+                      contentBlock,
+                    ],
                   ),
                 ),
-                ?focusIndicator,
-              ],
+              ),
             );
           },
         ),

@@ -10,6 +10,7 @@ import '../../practice/services/practice_ai_service.dart';
 import '../data/reading_repository.dart';
 import '../domain/article_organization.dart';
 import '../domain/models.dart';
+import '../domain/paragraph_study.dart';
 import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
 import '../services/reading_ai_service.dart';
@@ -326,6 +327,118 @@ class ReadingAiCoordinator {
 
   Future<String?> getCachedSentenceAnalysis(String text) =>
       _repository.getCachedAi('analyze', text.trim());
+
+  Future<ParagraphStudyReport?> getCachedParagraphStudy(
+    String paragraph,
+  ) async {
+    final trimmed = paragraph.trim();
+    if (trimmed.isEmpty) return null;
+    final cached = await _repository.getCachedAi('paragraph-study-v1', trimmed);
+    if (cached == null) return null;
+    return ParagraphStudyReport.tryParse(cached);
+  }
+
+  Future<Map<String, ParagraphStudyReport>> getCachedParagraphStudiesBatch(
+    Iterable<String> paragraphs,
+  ) async {
+    final cachedMap = await _repository.getCachedAiBatch(
+      'paragraph-study-v1',
+      paragraphs.map((item) => item.trim()).where((item) => item.isNotEmpty),
+    );
+    final result = <String, ParagraphStudyReport>{};
+    for (final entry in cachedMap.entries) {
+      final parsed = ParagraphStudyReport.tryParse(entry.value);
+      if (parsed != null) {
+        result[entry.key] = parsed;
+      }
+    }
+    return result;
+  }
+
+  Future<ParagraphStudyReport> analyzeParagraph(
+    String paragraph, {
+    String? articleTitle,
+    String? previousContext,
+    bool forceRefresh = false,
+    AiCancelToken? cancelToken,
+  }) async {
+    final trimmed = paragraph.trim();
+    if (trimmed.isEmpty) throw ArgumentError('没有可精读的段落');
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    if (!forceRefresh) {
+      final cached = await getCachedParagraphStudy(trimmed);
+      if (cancelToken?.isCancelled == true) {
+        throw const AiCancelledException();
+      }
+      if (cached != null) return cached;
+    }
+    final service = _service;
+    if (service == null) {
+      throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
+    }
+    final resolvedTitle =
+        articleTitle?.trim().isNotEmpty == true
+            ? articleTitle!.trim()
+            : _activeArticle?.call()?.title;
+    final result = await service.analyzeParagraph(
+      paragraph: trimmed,
+      articleTitle: resolvedTitle,
+      previousContext: previousContext,
+      cancelToken: cancelToken,
+    );
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    await _repository.cacheAi(
+      'paragraph-study-v1',
+      trimmed,
+      jsonEncode(result.toJson()),
+    );
+    _onAiCacheChanged?.call();
+    return result;
+  }
+
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
+    final trimmedParagraph = paragraph.trim();
+    final trimmedQuestion = question.trim();
+    if (trimmedParagraph.isEmpty || trimmedQuestion.isEmpty) {
+      throw ArgumentError('请输入想追问的问题');
+    }
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    final service = _service;
+    if (service == null) {
+      throw StateError('请先在「设置 → 基础设置」配置 AI 模型');
+    }
+    final resolvedTitle =
+        articleTitle?.trim().isNotEmpty == true
+            ? articleTitle!.trim()
+            : _activeArticle?.call()?.title;
+    final result = await service.askAboutParagraph(
+      paragraph: trimmedParagraph,
+      question: trimmedQuestion,
+      articleTitle: resolvedTitle,
+      previousContext: previousContext,
+      history: history,
+      onPartial: onPartial,
+      cancelToken: cancelToken,
+    );
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    return result;
+  }
 
   Future<Map<String, String>> getCachedTranslationsBatch(
     Iterable<String> texts,

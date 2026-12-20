@@ -4,6 +4,7 @@ import '../../practice/services/practice_ai_service.dart';
 import '../domain/article_organization.dart';
 import '../domain/context_meaning.dart';
 import '../domain/models.dart';
+import '../domain/paragraph_study.dart';
 import '../domain/reading_guide.dart';
 
 class ReadingAiAvailability {
@@ -37,6 +38,21 @@ abstract interface class ReadingAiService {
   });
   Future<String> analyzeSentence(
     String text, {
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  });
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  });
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
     void Function(String partial)? onPartial,
     AiCancelToken? cancelToken,
   });
@@ -165,6 +181,125 @@ class OpenAiReadingAiService implements ReadingAiService {
           '3. 地道中文译文\n'
           '4. 核心考点提示（1 句）',
       userPrompt: text,
+      onPartial: onPartial,
+      cancelToken: cancelToken,
+    );
+    return content.trim();
+  }
+
+  @override
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  }) async {
+    final title = articleTitle?.trim() ?? '';
+    final prev = previousContext?.trim() ?? '';
+    final userPrompt = [
+      if (title.isNotEmpty) '文章标题：$title',
+      if (prev.isNotEmpty) '上文语境（仅供理解逻辑衔接与指代，不需分析）：$prev',
+      '',
+      '【当前待精读段落】',
+      paragraph,
+    ].join('\n').trim();
+    final content = await delegate.completeText(
+      systemPrompt:
+          '你是专注备考（考研/雅思/托福）的英语语法与长难句精读老师。'
+          '请针对当前段落输出结构化 JSON 精读报告。\n\n'
+          '要求：\n'
+          '1. 严格返回合法 JSON 对象，不要 Markdown 代码块或任何额外文字；'
+          '所有字段值均为纯文本，禁止使用 **、*、# 等 Markdown 符号。\n'
+          '2. discourse_role：2–6 字概括本段功能（如“观点提出”“反证推导”“举例论证”“让步转折”“细节展开”）。\n'
+          '3. logic_summary：1–2 句简体中文概括本段主旨、论证逻辑及关键代词/名词指代，直接给结论，不写客套话。\n'
+          '4. difficult_sentences：只挑选本段真正具有复杂语法结构的 0–2 句'
+          '（如多从句嵌套、非谓语作状语/定语、倒装、强调、省略、分隔结构、虚拟语气、长定语/同位语）；'
+          '若本段句式都比较简单，请直接返回空数组 []，切忌硬凑短简单句。\n'
+          '   - sentence：原句全文（必须逐字摘自当前段落）。\n'
+          '   - clause_tags：1–3 个简短语法标签（如“定语从句”“宾语从句”“非谓语”“倒装”“插入语”“条件虚拟”）。\n'
+          '   - backbone：清晰提取主干并标注主谓宾或主系表（如“主语 the study + 谓语 suggests + 宾语 that从句”）。\n'
+          '   - modifiers：字符串数组，逐层拆解从句、非谓语、介词短语、插入语及其修饰对象。\n'
+          '   - translation：准确贴合语法层次的备考标准简体中文译文。\n'
+          '   - exam_point：1 句精准的考点提醒或易错避坑提示。\n'
+          '5. key_expressions：挑选 2–4 个最值得积累的考点词块、熟词僻义、固定搭配或逻辑信号词；\n'
+          '   - phrase：英文原词或短语。\n'
+          '   - tag：2–5 字类别（如“熟词僻义”“固定搭配”“逻辑词”“高频词块”）。\n'
+          '   - meaning：本段语境下的精准中文释义。\n'
+          '   - usage_note：1 句极简语法搭配或辨析提示。\n\n'
+          '返回格式：\n'
+          '{\n'
+          '  "discourse_role": "论证功能",\n'
+          '  "logic_summary": "本段逻辑与指代概括",\n'
+          '  "difficult_sentences": [\n'
+          '    {\n'
+          '      "sentence": "原文长难句",\n'
+          '      "clause_tags": ["语法标签"],\n'
+          '      "backbone": "句子主干（标明主谓宾/主系表）",\n'
+          '      "modifiers": ["修饰成分拆解"],\n'
+          '      "translation": "精准译文",\n'
+          '      "exam_point": "考点/避坑提示"\n'
+          '    }\n'
+          '  ],\n'
+          '  "key_expressions": [\n'
+          '    {\n'
+          '      "phrase": "expression",\n'
+          '      "tag": "熟词僻义",\n'
+          '      "meaning": "语境义",\n'
+          '      "usage_note": "用法提示"\n'
+          '    }\n'
+          '  ]\n'
+          '}',
+      userPrompt: userPrompt,
+      temperature: 0.2,
+      cancelToken: cancelToken,
+    );
+    final report = ParagraphStudyReport.tryParse(content);
+    if (report == null || report.isEmpty) {
+      throw const FormatException('AI 返回的段落精读格式无效，请重试');
+    }
+    return report;
+  }
+
+  @override
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
+    final title = articleTitle?.trim() ?? '';
+    final prev = previousContext?.trim() ?? '';
+    final recentHistory = history.length <= 3
+        ? history
+        : history.sublist(history.length - 3);
+    final userPrompt = [
+      if (title.isNotEmpty) '文章标题：$title',
+      if (prev.isNotEmpty) '上文语境：$prev',
+      '【当前段落】',
+      paragraph,
+      if (recentHistory.isNotEmpty) ...[
+        '',
+        '【此前追问】',
+        for (final turn in recentHistory) ...[
+          '问：${turn.question}',
+          '答：${turn.answer}',
+        ],
+      ],
+      '',
+      '【当前问题】',
+      question,
+    ].join('\n');
+    final content = await delegate.completeText(
+      systemPrompt:
+          '你是备考（考研/雅思/托福）英语语法与精读助教。'
+          '请紧扣当前段落直接用简体中文回答用户的追问（语法结构、成分关系、代词指代、熟词僻义、译文处理或行文逻辑）。'
+          '要求：分点清晰、直击重点、不写客套话、尽量控制在 280 字内。'
+          '不要使用 Markdown 代码块或 # 标题符号。',
+      userPrompt: userPrompt,
+      temperature: 0.2,
       onPartial: onPartial,
       cancelToken: cancelToken,
     );

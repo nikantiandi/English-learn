@@ -20,6 +20,7 @@ import 'widgets/reader_toolbar.dart';
 import 'widgets/reader_tts_bar.dart';
 import 'widgets/reader_overlay_coordinator.dart';
 import 'widgets/reader_edit_dialogs.dart';
+import 'widgets/reader_navigation.dart';
 import 'widgets/reader_navigation_controller.dart';
 import 'widgets/reader_workspace.dart';
 import 'widgets/reader_tools_panel_controller.dart';
@@ -346,14 +347,14 @@ class _ReadingScreenState extends State<ReadingScreen>
     if (!_scrollController.hasClients) {
       return _activityTracker.latestParagraphIndex;
     }
-    final pixels = _scrollController.position.pixels;
-    for (var index = 0; index < _paragraphs.length; index++) {
-      final offset = _paragraphOffsets[index];
-      final extent = _paragraphExtents[index];
-      if (offset == null || extent == null) continue;
-      if (offset + extent > pixels) return index;
-    }
-    return _activityTracker.latestParagraphIndex;
+    final position = _scrollController.position;
+    return resolveFocusedParagraphIndex(
+      viewportTop: position.pixels,
+      viewportHeight: position.viewportDimension,
+      offsets: _paragraphOffsets,
+      extents: _paragraphExtents,
+      fallback: _activityTracker.latestParagraphIndex,
+    );
   }
 
   double _estimateParagraphOffset(int index) {
@@ -584,6 +585,23 @@ class _ReadingScreenState extends State<ReadingScreen>
       onEditWord: _editWord,
       onSpeak: (text) => unawaited(_speechCoordinator.speakShort(text)),
       onPlayParagraph: (index) => unawaited(_speechCoordinator.playFrom(index, 0)),
+      isPinned: _toolsPanelController.isPinned,
+      onStepParagraph: (delta) {
+        final target = _toolsPanelController.stepParagraph(
+          delta,
+          _paragraphs.length,
+        );
+        if (target != null) {
+          unawaited(_scrollToParagraph(target));
+        }
+      },
+      onTogglePin: () {
+        if (_toolsPanelController.isPinned) {
+          _toolsPanelController.unpinAll();
+        } else {
+          _toolsPanelController.pinCurrent();
+        }
+      },
     );
     final callbacks = ReaderWorkspaceCallbacks(
       onScrollNotification: _onScrollNotification,
@@ -672,6 +690,10 @@ class _ReadingScreenState extends State<ReadingScreen>
                 toolsPanelWidth: _toolsPanelController.panelWidth,
                 focusedParagraphIndex:
                     _toolsPanelController.focusedParagraphIndex,
+                focusedParagraphIndices:
+                    _toolsPanelController.selectedParagraphs.isEmpty
+                    ? [_toolsPanelController.focusedParagraphIndex]
+                    : _toolsPanelController.selectedParagraphs,
                 toolsTabIndex: _toolsPanelController.tabIndex,
                 toolsPanel: toolsPanel,
                 showSearch: _navigation.showSearch,

@@ -1,6 +1,48 @@
+import 'dart:math' as math;
+
 import 'reader_toc_panel.dart';
 
 typedef ReaderSearchMatch = ({int paragraphIndex, int occurrenceIndex});
+
+/// 根据视口上半区阅读锚点与可视占比计算当前聚焦段落，避免上一段末尾残留一行仍占焦点。
+int resolveFocusedParagraphIndex({
+  required double viewportTop,
+  required double viewportHeight,
+  required Map<int, double> offsets,
+  required Map<int, double> extents,
+  required int fallback,
+}) {
+  if (offsets.isEmpty || extents.isEmpty) return fallback;
+  final effectiveHeight = viewportHeight > 0 ? viewportHeight : 0.0;
+  final anchorY = viewportTop + math.min(120.0, effectiveHeight * 0.25);
+  final viewportBottom = viewportTop + effectiveHeight;
+
+  final indices = offsets.keys.toList()..sort();
+  for (final index in indices) {
+    final offset = offsets[index];
+    final extent = extents[index];
+    if (offset == null || extent == null || extent <= 0) continue;
+    if (offset <= anchorY && offset + extent > anchorY) {
+      return index;
+    }
+  }
+
+  int? bestIndex;
+  var bestOverlap = 0.0;
+  for (final index in indices) {
+    final offset = offsets[index];
+    final extent = extents[index];
+    if (offset == null || extent == null || extent <= 0) continue;
+    final overlapStart = math.max(offset, viewportTop);
+    final overlapEnd = math.min(offset + extent, viewportBottom);
+    final overlap = overlapEnd - overlapStart;
+    if (overlap > bestOverlap) {
+      bestOverlap = overlap;
+      bestIndex = index;
+    }
+  }
+  return bestIndex ?? fallback;
+}
 
 List<ReaderSearchMatch> findReaderSearchMatches(
   List<String> paragraphs,

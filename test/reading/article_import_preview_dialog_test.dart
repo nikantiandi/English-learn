@@ -5,6 +5,7 @@ import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/domain/paragraph_study.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/presentation/article_import_preview_dialog.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
@@ -80,6 +81,25 @@ class _TestOrganizeAiService implements ReadingAiService {
   @override
   Future<String> analyzeSentence(
     String text, {
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async => '';
+
+  @override
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  }) async => const ParagraphStudyReport(logicSummary: '');
+
+  @override
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
     void Function(String partial)? onPartial,
     AiCancelToken? cancelToken,
   }) async => '';

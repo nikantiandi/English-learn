@@ -24,6 +24,7 @@ import 'package:bilisub_studio/reading/data/database.dart'
     hide ReadingArticle;
 import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/domain/paragraph_study.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/presentation/reading_screen.dart';
 import 'package:bilisub_studio/reading/presentation/reading_tools_sheet.dart';
@@ -191,6 +192,28 @@ class _FakeReadingAiService implements ReadingAiService {
     void Function(String partial)? onPartial,
     AiCancelToken? cancelToken,
   }) async => '分析：$text';
+
+  @override
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  }) async => ParagraphStudyReport(
+    logicSummary: '逻辑：$paragraph',
+    discourseRole: '观点提出',
+  );
+
+  @override
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async => '解答：$question';
 
   @override
   Future<String> explainWordInContext({

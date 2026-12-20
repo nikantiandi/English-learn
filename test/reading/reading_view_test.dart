@@ -6,6 +6,7 @@ import 'package:bilisub_studio/reading/data/database.dart' hide ReadingArticle;
 import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/article_source.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/domain/paragraph_study.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/presentation/article_import_preview_dialog.dart';
 import 'package:bilisub_studio/reading/presentation/reader_colors.dart';
@@ -113,6 +114,28 @@ class _FakeReadingAiService implements ReadingAiService {
     void Function(String partial)? onPartial,
     AiCancelToken? cancelToken,
   }) async => '分析：$text';
+
+  @override
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  }) async => ParagraphStudyReport(
+    logicSummary: '逻辑：$paragraph',
+    discourseRole: '观点提出',
+  );
+
+  @override
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async => '解答：$question';
 
   @override
   Future<String> explainWordInContext({
@@ -1437,15 +1460,44 @@ void main() {
       await tester.tap(tools.at(index));
       await tester.pumpAndSettle();
     }
-    final first = find.text('第 1 段 · 逐句精读');
-    final second = find.text('第 2 段 · 逐句精读');
+    final first = find.text('第 1 段 · 段落精读');
+    final second = find.text('第 2 段 · 段落精读');
     expect(second, findsOneWidget);
     expect(first, findsOneWidget);
     expect(tester.getTopLeft(second).dy, lessThan(tester.getTopLeft(first).dy));
-    await tester.tap(find.text('收藏句子').last);
+    final listScrollable = find
+        .descendant(
+          of: find.byKey(const ValueKey('reading-tools-analysis-1')),
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    final expandFirst = find.byKey(const ValueKey('paragraph-sentences-toggle-0'));
+    await tester.dragUntilVisible(
+      expandFirst,
+      listScrollable,
+      const Offset(0, -250),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(expandFirst);
+    await tester.pumpAndSettle();
+    final saveSentence = find.byTooltip('收藏句子').last;
+    await tester.dragUntilVisible(
+      saveSentence,
+      listScrollable,
+      const Offset(0, -200),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(saveSentence);
     await tester.pumpAndSettle();
     expect(reading.activeAnnotations.single.paragraphIndex, 0);
-    await tester.tap(find.byTooltip('移出精读').first);
+    final removeFirst = find.byTooltip('移出精读').first;
+    await tester.dragUntilVisible(
+      removeFirst,
+      listScrollable,
+      const Offset(0, 250),
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(removeFirst);
     await tester.pumpAndSettle();
     expect(second, findsNothing);
     expect(first, findsOneWidget);
@@ -1467,13 +1519,19 @@ void main() {
     await _pumpReader(tester, reading, article);
     await tester.tap(find.byKey(const ValueKey('reading-toggle-tools')));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('收藏句子'));
+    final expandZero = find.byKey(const ValueKey('paragraph-sentences-toggle-0'));
+    await tester.ensureVisible(expandZero);
+    await tester.tap(expandZero);
+    await tester.pumpAndSettle();
+    final saveBtn = find.byTooltip('收藏句子');
+    await tester.ensureVisible(saveBtn);
+    await tester.tap(saveBtn);
     await tester.pumpAndSettle();
     expect(reading.activeAnnotations, hasLength(2));
-    await tester.tap(find.text('取消收藏'));
+    await tester.tap(find.byTooltip('取消收藏'));
     await tester.pumpAndSettle();
     expect(reading.activeAnnotations.single.paragraphIndex, 1);
-    expect(find.text('收藏句子'), findsOneWidget);
+    expect(find.byTooltip('收藏句子'), findsOneWidget);
   });
 
   testWidgets('右侧精读栏替代底部弹窗并回显缓存分析与导读', (tester) async {

@@ -77,6 +77,7 @@ class ReaderWorkspace extends StatelessWidget {
     required this.showTools,
     required this.toolsPanelWidth,
     required this.focusedParagraphIndex,
+    this.focusedParagraphIndices = const [],
     required this.toolsTabIndex,
     required this.toolsPanel,
     required this.showSearch,
@@ -104,6 +105,7 @@ class ReaderWorkspace extends StatelessWidget {
   final bool showTools;
   final double toolsPanelWidth;
   final int focusedParagraphIndex;
+  final List<int> focusedParagraphIndices;
   final int toolsTabIndex;
   final Widget toolsPanel;
   final bool showSearch;
@@ -251,6 +253,15 @@ class ReaderWorkspace extends StatelessWidget {
                                   savedLemmas: savedLemmas,
                                   highlightSavedWords:
                                       settings.highlightSavedWords,
+                                  isToolsFocused:
+                                      showTools &&
+                                      toolsTabIndex == 0 &&
+                                      (focusedParagraphIndices.isNotEmpty
+                                          ? focusedParagraphIndices.contains(
+                                              paragraphIndex,
+                                            )
+                                          : focusedParagraphIndex ==
+                                                paragraphIndex),
                                   selectionKey: overlayCoordinator
                                       .selectionKeyFor(paragraphIndex),
                                   onWordHoverEnter:
@@ -416,18 +427,19 @@ class ReaderWorkspace extends StatelessWidget {
         final overlayPanelWidth = math
             .min(panelWidth, math.max(0.0, constraints.maxWidth - 24.0))
             .toDouble();
-        const horizontalPadding = 56.0;
         const resizerWidth = 8.0;
-        final reservedWidth =
-            panelWidth +
-            resizerWidth +
-            horizontalPadding +
-            ReaderColumnLayout.actionsTrack;
-        if (constraints.maxWidth - reservedWidth < 600.0) {
+        if (constraints.maxWidth - panelWidth - resizerWidth < 580.0) {
           return Stack(
             children: [
               Positioned.fill(child: reader),
-              if (showTools)
+              if (showTools) ...[
+                Positioned.fill(
+                  child: GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: callbacks.onCloseTools,
+                    child: const ColoredBox(color: Color(0x24000000)),
+                  ),
+                ),
                 Positioned(
                   top: 0,
                   bottom: 0,
@@ -446,6 +458,7 @@ class ReaderWorkspace extends StatelessWidget {
                     child: toolsPanel,
                   ),
                 ),
+              ],
             ],
           );
         }

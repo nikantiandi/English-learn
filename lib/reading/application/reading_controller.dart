@@ -12,6 +12,7 @@ import '../domain/article_organization.dart';
 import '../domain/article_source.dart';
 import '../domain/article_difficulty.dart';
 import '../domain/models.dart';
+import '../domain/paragraph_study.dart';
 import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
 import '../services/article_fetch_service.dart';
@@ -449,6 +450,45 @@ class ReadingController extends ChangeNotifier {
 
   Future<String?> getCachedSentenceAnalysis(String text) =>
       _aiCoordinator.getCachedSentenceAnalysis(text);
+
+  Future<ParagraphStudyReport?> getCachedParagraphStudy(String paragraph) =>
+      _aiCoordinator.getCachedParagraphStudy(paragraph);
+
+  Future<Map<String, ParagraphStudyReport>> getCachedParagraphStudiesBatch(
+    Iterable<String> paragraphs,
+  ) => _aiCoordinator.getCachedParagraphStudiesBatch(paragraphs);
+
+  Future<ParagraphStudyReport> analyzeParagraph(
+    String paragraph, {
+    String? articleTitle,
+    String? previousContext,
+    bool forceRefresh = false,
+    AiCancelToken? cancelToken,
+  }) => _aiCoordinator.analyzeParagraph(
+    paragraph,
+    articleTitle: articleTitle,
+    previousContext: previousContext,
+    forceRefresh: forceRefresh,
+    cancelToken: cancelToken,
+  );
+
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) => _aiCoordinator.askAboutParagraph(
+    paragraph: paragraph,
+    question: question,
+    articleTitle: articleTitle,
+    previousContext: previousContext,
+    history: history,
+    onPartial: onPartial,
+    cancelToken: cancelToken,
+  );
 
   Future<Map<String, String>> getCachedTranslationsBatch(
     Iterable<String> texts,
@@ -1097,6 +1137,33 @@ class ReadingController extends ChangeNotifier {
       );
     }
     await _reloadActiveArticle();
+  }
+
+  /// 将 AI 追问解答等新内容追加到段落笔记末尾，避免覆盖用户原有笔记。
+  Future<void> appendParagraphNote({
+    required String articleId,
+    required int paragraphIndex,
+    required String paragraphText,
+    required String content,
+  }) async {
+    final trimmed = content.trim();
+    if (trimmed.isEmpty) return;
+    final existing = activeAnnotations
+        .where(
+          (item) =>
+              item.articleId == articleId &&
+              item.paragraphIndex == paragraphIndex &&
+              item.kind == ReadingAnnotationKind.note,
+        )
+        .firstOrNull;
+    final previous = existing?.note?.trim() ?? '';
+    final merged = previous.isEmpty ? trimmed : '$previous\n\n$trimmed';
+    await saveNote(
+      articleId: articleId,
+      paragraphIndex: paragraphIndex,
+      paragraphText: paragraphText,
+      note: merged,
+    );
   }
 
   Future<void> deleteAnnotation(String id) async {

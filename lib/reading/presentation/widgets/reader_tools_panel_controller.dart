@@ -21,6 +21,7 @@ class ReaderToolsPanelController extends ChangeNotifier {
   double? get dragWidth => _dragWidth;
   double get panelWidth => _dragWidth ?? _width;
   List<int> get selectedParagraphs => _selectedParagraphs;
+  bool get isPinned => _selectedParagraphs.isNotEmpty;
   int get focusedParagraphIndex => _selectedParagraphs.isEmpty
       ? _visibleParagraphIndex
       : _selectedParagraphs.first;
@@ -44,6 +45,35 @@ class ReaderToolsPanelController extends ChangeNotifier {
   void removeParagraph(int index) {
     _selectedParagraphs = _selectedParagraphs.where((i) => i != index).toList();
     notifyListeners();
+  }
+
+  void pinCurrent() {
+    _selectedParagraphs = [_visibleParagraphIndex];
+    notifyListeners();
+  }
+
+  void unpinAll() {
+    if (_selectedParagraphs.isEmpty) return;
+    _selectedParagraphs = const [];
+    notifyListeners();
+  }
+
+  int? stepParagraph(int delta, int totalParagraphs) {
+    if (totalParagraphs <= 0) return null;
+    final current = focusedParagraphIndex;
+    final target = (current + delta).clamp(0, totalParagraphs - 1);
+    if (target == current) return null;
+    _visibleParagraphIndex = target;
+    if (_selectedParagraphs.length == 1) {
+      _selectedParagraphs = [target];
+    } else if (_selectedParagraphs.length > 1) {
+      _selectedParagraphs = [
+        target,
+        ..._selectedParagraphs.where((i) => i != target),
+      ];
+    }
+    notifyListeners();
+    return target;
   }
 
   void close() {

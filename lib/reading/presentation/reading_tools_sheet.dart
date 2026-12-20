@@ -3,19 +3,22 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../../practice/services/practice_ai_service.dart';
 import '../../theme.dart';
+import '../../widgets/study_word_popover.dart';
 import '../../widgets/ui_primitives.dart';
 import '../application/reading_ai_coordinator.dart';
 import '../application/reading_controller.dart';
 import '../domain/context_meaning.dart';
 import '../domain/models.dart';
+import '../domain/paragraph_study.dart';
 import '../domain/reading_guide.dart';
 import '../domain/text_utils.dart';
-import '../../widgets/study_word_popover.dart';
 import 'reader_colors.dart';
+import 'widgets/paragraph_study_section.dart';
 import 'widgets/sentence_analysis_view.dart';
 
-/// 桌面端右侧精读分栏，整合逐句分析、全文导读与本篇积累。
+/// 桌面端右侧精读分栏，整合段落级备考语法精读、追问笔记、全文导读与本篇积累。
 class ReadingToolsPanel extends StatefulWidget {
   const ReadingToolsPanel({
     super.key,
@@ -34,6 +37,9 @@ class ReadingToolsPanel extends StatefulWidget {
     required this.onEditWord,
     required this.onSpeak,
     this.onPlayParagraph,
+    this.isPinned = false,
+    this.onStepParagraph,
+    this.onTogglePin,
   });
 
   final ReadingArticle article;
@@ -63,6 +69,9 @@ class ReadingToolsPanel extends StatefulWidget {
   final ValueChanged<SavedWordContext> onEditWord;
   final ValueChanged<String> onSpeak;
   final ValueChanged<int>? onPlayParagraph;
+  final bool isPinned;
+  final ValueChanged<int>? onStepParagraph;
+  final VoidCallback? onTogglePin;
 
   @override
   State<ReadingToolsPanel> createState() => _ReadingToolsPanelState();
@@ -71,12 +80,31 @@ class ReadingToolsPanel extends StatefulWidget {
 class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     with SingleTickerProviderStateMixin {
   late final TabController _tabController;
+  final _qaInputController = TextEditingController();
+
+  // 段落级备考精读报告状态
+  final Map<String, ParagraphStudyReport> _paragraphStudies = {};
+  final Map<String, String> _paragraphStudyErrors = {};
+  final Set<String> _paragraphStudyLoading = {};
+  final Map<String, AiCancelToken> _paragraphStudyTokens = {};
+
+  // 段落级追问状态
+  final Map<int, List<ParagraphQaEntry>> _qaHistory = {};
+  final Map<int, AiCancelToken> _qaTokens = {};
+  final Set<int> _qaLoading = {};
+
+  // 逐句细查折叠与缓存状态
+  final Map<int, bool> _sentencesExpandedOverride = {};
+  final Set<String> _collapsedTranslations = {};
+  final Set<String> _collapsedAnalyses = {};
   final Map<String, String> _translations = {};
   final Map<String, String> _translationErrors = {};
   final Set<String> _translationLoading = {};
   final Map<String, String> _analyses = {};
   final Map<String, String> _analysisErrors = {};
   final Set<String> _analysisLoading = {};
+
+  // 导读自测状态
   final Map<int, int> _selectedAnswers = {};
   final Set<int> _revealedAnswers = {};
 
@@ -89,7 +117,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
       vsync: this,
     )..addListener(_onTabChanged);
     WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) unawaited(_loadCachedSentenceData());
+      if (mounted) unawaited(_loadCachedParagraphAndSentenceData());
     });
   }
 
@@ -101,17 +129,27 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
       _tabController.animateTo(widget.tabIndex.clamp(0, 2));
     }
     if (oldWidget.article.id != widget.article.id) {
+      _cancelAllTokens();
       _selectedAnswers.clear();
       _revealedAnswers.clear();
+      _paragraphStudies.clear();
+      _paragraphStudyErrors.clear();
+      _paragraphStudyLoading.clear();
+      _qaHistory.clear();
+      _qaLoading.clear();
+      _qaInputController.clear();
+      _sentencesExpandedOverride.clear();
+      _collapsedTranslations.clear();
+      _collapsedAnalyses.clear();
       _translationErrors.clear();
       _analysisErrors.clear();
     }
     if (oldWidget.article.id != widget.article.id ||
         oldWidget.article.content != widget.article.content) {
-      unawaited(_loadCachedSentenceData());
+      unawaited(_loadCachedParagraphAndSentenceData());
     } else if (oldWidget.selectedParagraphs != widget.selectedParagraphs ||
         oldWidget.focusedParagraphIndex != widget.focusedParagraphIndex) {
-      unawaited(_loadCachedSentenceData(oldWidget.analysisIndices));
+      unawaited(_loadCachedParagraphAndSentenceData(oldWidget.analysisIndices));
     }
   }
 
@@ -120,31 +158,68 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     widget.onTabChanged(_tabController.index);
   }
 
+  void _cancelAllTokens() {
+    for (final token in _paragraphStudyTokens.values) {
+      token.cancel();
+    }
+    _paragraphStudyTokens.clear();
+    for (final token in _qaTokens.values) {
+      token.cancel();
+    }
+    _qaTokens.clear();
+  }
+
   @override
   void dispose() {
+    _cancelAllTokens();
+    _qaInputController.dispose();
     _tabController.removeListener(_onTabChanged);
     _tabController.dispose();
     super.dispose();
   }
 
-  Future<void> _loadCachedSentenceData([List<int> previous = const []]) async {
+  Future<void> _loadCachedParagraphAndSentenceData([
+    List<int> previous = const [],
+  ]) async {
     final controller = context.read<ReadingController>();
     final articleId = widget.article.id;
-    final sentences = [
+    final indices = [
       for (final index in widget.analysisIndices)
-        if (!previous.contains(index))
-          ...splitReadingSentences(widget.paragraphs[index]),
+        if (!previous.contains(index) &&
+            index >= 0 &&
+            index < widget.paragraphs.length)
+          index,
     ];
-    if (sentences.isEmpty) return;
+    if (indices.isEmpty) return;
+    final paragraphs = [for (final index in indices) widget.paragraphs[index]];
+    final sentences = [
+      for (final paragraph in paragraphs) ...splitReadingSentences(paragraph),
+    ];
     final results = await Future.wait([
-      controller.getCachedTranslationsBatch(sentences),
-      controller.getCachedSentenceAnalysesBatch(sentences),
+      controller.getCachedParagraphStudiesBatch(paragraphs),
+      if (sentences.isNotEmpty)
+        controller.getCachedTranslationsBatch(sentences)
+      else
+        Future.value(const <String, String>{}),
+      if (sentences.isNotEmpty)
+        controller.getCachedSentenceAnalysesBatch(sentences)
+      else
+        Future.value(const <String, String>{}),
     ]);
     if (!mounted || widget.article.id != articleId) return;
-    final cachedTranslations = results[0];
-    final cachedAnalyses = results[1];
-    if (cachedTranslations.isEmpty && cachedAnalyses.isEmpty) return;
+    final cachedStudies = results[0] as Map<String, ParagraphStudyReport>;
+    final cachedTranslations = results[1] as Map<String, String>;
+    final cachedAnalyses = results[2] as Map<String, String>;
+    if (cachedStudies.isEmpty &&
+        cachedTranslations.isEmpty &&
+        cachedAnalyses.isEmpty) {
+      return;
+    }
     setState(() {
+      for (final paragraph in paragraphs) {
+        final study = cachedStudies[paragraph.trim()];
+        if (study != null) _paragraphStudies[paragraph] = study;
+      }
       for (final sentence in sentences) {
         final key = sentence.trim();
         final translation = cachedTranslations[key];
@@ -155,14 +230,12 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     });
   }
 
-  Future<void> _translateParagraph(
-    int paragraphIndex, {
-    bool forceRefresh = false,
-  }) async {
-    await context.read<ReadingController>().translateParagraph(
-      paragraphIndex,
-      widget.paragraphs[paragraphIndex],
-      forceRefresh: forceRefresh,
+  String? _previousParagraphContext(int paragraphIndex) {
+    if (paragraphIndex <= 0 || paragraphIndex - 1 >= widget.paragraphs.length) {
+      return null;
+    }
+    return ReadingAiCoordinator.extractTrailingContext(
+      widget.paragraphs[paragraphIndex - 1],
     );
   }
 
@@ -176,13 +249,190 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
         sentences.sublist(0, sentenceIndex).join(' '),
       );
     }
+    return _previousParagraphContext(paragraphIndex);
+  }
 
-    if (paragraphIndex > 0 && paragraphIndex - 1 < widget.paragraphs.length) {
-      return ReadingAiCoordinator.extractTrailingContext(
-        widget.paragraphs[paragraphIndex - 1],
+  Future<void> _analyzeParagraph(
+    int paragraphIndex, {
+    bool forceRefresh = false,
+  }) async {
+    final paragraph = widget.paragraphs[paragraphIndex];
+    final articleId = widget.article.id;
+    _paragraphStudyTokens[paragraph]?.cancel();
+    final cancelToken = AiCancelToken();
+    _paragraphStudyTokens[paragraph] = cancelToken;
+    setState(() {
+      _paragraphStudyLoading.add(paragraph);
+      _paragraphStudyErrors.remove(paragraph);
+      if (forceRefresh) _paragraphStudies.remove(paragraph);
+    });
+    try {
+      final report = await context.read<ReadingController>().analyzeParagraph(
+        paragraph,
+        articleTitle: widget.article.title,
+        previousContext: _previousParagraphContext(paragraphIndex),
+        forceRefresh: forceRefresh,
+        cancelToken: cancelToken,
       );
+      if (!mounted || widget.article.id != articleId) return;
+      setState(() => _paragraphStudies[paragraph] = report);
+    } on AiCancelledException {
+      // 用户主动取消，保持原状态。
+    } catch (error) {
+      if (!mounted || widget.article.id != articleId) return;
+      setState(() => _paragraphStudyErrors[paragraph] = '$error');
+    } finally {
+      if (identical(_paragraphStudyTokens[paragraph], cancelToken)) {
+        _paragraphStudyTokens.remove(paragraph);
+      }
+      if (mounted && widget.article.id == articleId) {
+        setState(() => _paragraphStudyLoading.remove(paragraph));
+      }
     }
-    return null;
+  }
+
+  void _cancelAnalyzeParagraph(int paragraphIndex) {
+    final paragraph = widget.paragraphs[paragraphIndex];
+    _paragraphStudyTokens[paragraph]?.cancel();
+    _paragraphStudyTokens.remove(paragraph);
+    if (mounted) {
+      setState(() => _paragraphStudyLoading.remove(paragraph));
+    }
+  }
+
+  Future<void> _askAboutParagraph(int paragraphIndex, String question) async {
+    final trimmed = question.trim();
+    if (trimmed.isEmpty ||
+        paragraphIndex < 0 ||
+        paragraphIndex >= widget.paragraphs.length) {
+      return;
+    }
+    final paragraph = widget.paragraphs[paragraphIndex];
+    final articleId = widget.article.id;
+    _qaTokens[paragraphIndex]?.cancel();
+    final cancelToken = AiCancelToken();
+    _qaTokens[paragraphIndex] = cancelToken;
+
+    final existing = List<ParagraphQaEntry>.of(
+      _qaHistory[paragraphIndex] ?? const [],
+    );
+    final priorHistory = [
+      for (final item in existing)
+        if (!item.loading && item.error == null && item.answer.isNotEmpty)
+          (question: item.question, answer: item.answer),
+    ];
+    final entryIndex = existing.length;
+    existing.add(ParagraphQaEntry(question: trimmed, loading: true));
+    setState(() {
+      _qaHistory[paragraphIndex] = existing;
+      _qaLoading.add(paragraphIndex);
+    });
+
+    try {
+      final answer = await context.read<ReadingController>().askAboutParagraph(
+        paragraph: paragraph,
+        question: trimmed,
+        articleTitle: widget.article.title,
+        previousContext: _previousParagraphContext(paragraphIndex),
+        history: priorHistory,
+        onPartial: (partial) {
+          if (!mounted || widget.article.id != articleId) return;
+          final list = _qaHistory[paragraphIndex];
+          if (list == null || entryIndex >= list.length) return;
+          setState(() {
+            list[entryIndex] = list[entryIndex].copyWith(answer: partial);
+          });
+        },
+        cancelToken: cancelToken,
+      );
+      if (!mounted || widget.article.id != articleId) return;
+      final list = _qaHistory[paragraphIndex];
+      if (list == null || entryIndex >= list.length) return;
+      setState(() {
+        list[entryIndex] = list[entryIndex].copyWith(
+          answer: answer,
+          loading: false,
+        );
+      });
+    } on AiCancelledException {
+      if (!mounted || widget.article.id != articleId) return;
+      final list = _qaHistory[paragraphIndex];
+      if (list != null && entryIndex < list.length) {
+        setState(() {
+          if (list[entryIndex].answer.isEmpty) {
+            list.removeAt(entryIndex);
+          } else {
+            list[entryIndex] = list[entryIndex].copyWith(loading: false);
+          }
+        });
+      }
+    } catch (error) {
+      if (!mounted || widget.article.id != articleId) return;
+      final list = _qaHistory[paragraphIndex];
+      if (list != null && entryIndex < list.length) {
+        setState(() {
+          list[entryIndex] = list[entryIndex].copyWith(
+            loading: false,
+            error: '$error',
+          );
+        });
+      }
+    } finally {
+      if (identical(_qaTokens[paragraphIndex], cancelToken)) {
+        _qaTokens.remove(paragraphIndex);
+      }
+      if (mounted && widget.article.id == articleId) {
+        setState(() => _qaLoading.remove(paragraphIndex));
+      }
+    }
+  }
+
+  void _cancelQa(int paragraphIndex) {
+    _qaTokens[paragraphIndex]?.cancel();
+    _qaTokens.remove(paragraphIndex);
+    if (mounted) {
+      setState(() => _qaLoading.remove(paragraphIndex));
+    }
+  }
+
+  Future<void> _saveQaToNote(
+    int paragraphIndex,
+    int entryIndex,
+    ParagraphQaEntry entry,
+  ) async {
+    if (entry.answer.trim().isEmpty) return;
+    final articleId = widget.article.id;
+    final content = '【精读追问】${entry.question}\n${entry.answer.trim()}';
+    await context.read<ReadingController>().appendParagraphNote(
+      articleId: articleId,
+      paragraphIndex: paragraphIndex,
+      paragraphText: widget.paragraphs[paragraphIndex],
+      content: content,
+    );
+    if (!mounted || widget.article.id != articleId) return;
+    final list = _qaHistory[paragraphIndex];
+    if (list != null && entryIndex < list.length) {
+      setState(() {
+        list[entryIndex] = list[entryIndex].copyWith(savedToNote: true);
+      });
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(
+        content: Text('已追加到本段笔记与「本篇积累」'),
+        behavior: SnackBarBehavior.floating,
+      ),
+    );
+  }
+
+  Future<void> _translateParagraph(
+    int paragraphIndex, {
+    bool forceRefresh = false,
+  }) async {
+    await context.read<ReadingController>().translateParagraph(
+      paragraphIndex,
+      widget.paragraphs[paragraphIndex],
+      forceRefresh: forceRefresh,
+    );
   }
 
   Future<void> _translateSentence(
@@ -191,6 +441,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     bool forceRefresh = false,
   }) async {
     setState(() {
+      _collapsedTranslations.remove(sentence);
       _translationLoading.add(sentence);
       _translationErrors.remove(sentence);
       if (forceRefresh) _translations.remove(sentence);
@@ -223,6 +474,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     bool forceRefresh = false,
   }) async {
     setState(() {
+      _collapsedAnalyses.remove(sentence);
       _analysisLoading.add(sentence);
       _analysisErrors.remove(sentence);
       if (forceRefresh) _analyses.remove(sentence);
@@ -248,17 +500,20 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     }
   }
 
-  Future<void> _toggleSentence(
+  Future<void> _togglePhrase(
     int paragraphIndex,
-    String sentence,
-    ReadingAnnotation? saved,
-  ) async {
+    String text,
+    ReadingAnnotation? saved, {
+    String? meaning,
+    String savedMessage = '已收藏到「本篇积累」',
+  }) async {
     final controller = context.read<ReadingController>();
     if (saved == null) {
       await controller.savePhrase(
         articleId: widget.article.id,
         paragraphIndex: paragraphIndex,
-        text: sentence,
+        text: text,
+        meaning: meaning,
       );
     } else {
       await controller.deleteAnnotation(saved.id);
@@ -266,7 +521,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text(saved == null ? '句子已收藏到本篇短语与句子' : '已取消收藏'),
+        content: Text(saved == null ? savedMessage : '已取消收藏'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -287,6 +542,16 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     } catch (_) {
       // 错误状态由 ReadingController 保留并在面板中展示。
     }
+  }
+
+  bool _hasCachedSentenceData(List<String> sentences) {
+    for (final sentence in sentences) {
+      if (_translations.containsKey(sentence) ||
+          _analyses.containsKey(sentence)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   @override
@@ -380,14 +645,113 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
 
   Widget _buildAnalysisTab(ReadingController controller) {
     final indices = widget.analysisIndices;
-    return ListView.builder(
-      key: ValueKey('reading-tools-analysis-${widget.focusedParagraphIndex}'),
-      padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
-      itemCount: indices.length,
-      itemBuilder: (context, i) => Column(
-        key: ValueKey(indices[i]),
-        crossAxisAlignment: CrossAxisAlignment.stretch,
-        children: _buildParagraph(controller, indices[i]),
+    final total = widget.paragraphs.length;
+    final focusedIndex = total == 0
+        ? 0
+        : widget.focusedParagraphIndex.clamp(0, total - 1);
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        if (total > 0) _buildParagraphNavBar(focusedIndex, total),
+        Expanded(
+          child: ListView.builder(
+            key: ValueKey('reading-tools-analysis-$focusedIndex'),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 20),
+            itemCount: indices.length,
+            itemBuilder: (context, i) => Column(
+              key: ValueKey(indices[i]),
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                if (i > 0)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 14),
+                    child: Divider(height: 1, color: widget.colors.border),
+                  ),
+                ..._buildParagraph(controller, indices[i]),
+              ],
+            ),
+          ),
+        ),
+        if (total > 0)
+          ParagraphQaComposer(
+            paragraphIndex: focusedIndex,
+            controller: _qaInputController,
+            loading: _qaLoading.contains(focusedIndex),
+            colors: widget.colors,
+            onSubmit: (question) =>
+                unawaited(_askAboutParagraph(focusedIndex, question)),
+            onCancel: () => _cancelQa(focusedIndex),
+          ),
+      ],
+    );
+  }
+
+  Widget _buildParagraphNavBar(int focusedIndex, int total) {
+    final canPrev = focusedIndex > 0 && widget.onStepParagraph != null;
+    final canNext = focusedIndex < total - 1 && widget.onStepParagraph != null;
+    return Container(
+      padding: const EdgeInsets.fromLTRB(8, 6, 8, 6),
+      decoration: BoxDecoration(
+        color: widget.colors.panelTint,
+        border: Border(bottom: BorderSide(color: widget.colors.cardBorder)),
+      ),
+      child: Row(
+        children: [
+          AppIconButton(
+            key: const ValueKey('reading-tools-prev-paragraph'),
+            tooltip: '上一段',
+            onPressed: canPrev ? () => widget.onStepParagraph!(-1) : null,
+            icon: Icons.chevron_left,
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 18,
+            color: widget.colors.secondary,
+            focusRingColor: widget.colors.focusRing,
+          ),
+          Expanded(
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              onTap: () => widget.onJump(focusedIndex),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 4),
+                child: Text(
+                  '第 ${focusedIndex + 1} / $total 段',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: widget.colors.text,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ),
+            ),
+          ),
+          AppIconButton(
+            key: const ValueKey('reading-tools-next-paragraph'),
+            tooltip: '下一段',
+            onPressed: canNext ? () => widget.onStepParagraph!(1) : null,
+            icon: Icons.chevron_right,
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 18,
+            color: widget.colors.secondary,
+            focusRingColor: widget.colors.focusRing,
+          ),
+          if (widget.onTogglePin != null) ...[
+            const SizedBox(width: 2),
+            AppIconButton(
+              key: const ValueKey('reading-tools-toggle-pin'),
+              tooltip: widget.isPinned ? '切回跟随滚动' : '锁定当前段',
+              onPressed: widget.onTogglePin,
+              icon: widget.isPinned ? Icons.push_pin : Icons.push_pin_outlined,
+              size: AppControlSizes.iconButtonCompact,
+              iconSize: 15,
+              color: widget.isPinned
+                  ? widget.colors.accent
+                  : widget.colors.muted,
+              focusRingColor: widget.colors.focusRing,
+            ),
+          ],
+        ],
       ),
     );
   }
@@ -396,7 +760,8 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     ReadingController controller,
     int paragraphIndex,
   ) {
-    final sentences = splitReadingSentences(widget.paragraphs[paragraphIndex]);
+    final paragraph = widget.paragraphs[paragraphIndex];
+    final sentences = splitReadingSentences(paragraph);
     final singleSentence = sentences.length == 1;
     final paragraphTranslation = controller.activeTranslations[paragraphIndex];
     final paragraphStreaming = controller.streamingTranslations[paragraphIndex];
@@ -408,16 +773,27 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
         paragraphLoading && paragraphStreaming?.trim().isNotEmpty == true
         ? paragraphStreaming
         : paragraphTranslation;
+    final sentencesExpanded =
+        _sentencesExpandedOverride[paragraphIndex] ??
+        _hasCachedSentenceData(sentences);
+
     return [
       Row(
         children: [
           Expanded(
-            child: Text(
-              '第 ${paragraphIndex + 1} 段 · 逐句精读',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: widget.colors.text,
+            child: InkWell(
+              borderRadius: BorderRadius.circular(AppRadii.sm),
+              onTap: () => widget.onJump(paragraphIndex),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 2),
+                child: Text(
+                  '第 ${paragraphIndex + 1} 段 · 段落精读',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: widget.colors.text,
+                  ),
+                ),
               ),
             ),
           ),
@@ -438,7 +814,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               if (playParagraph != null) {
                 playParagraph(paragraphIndex);
               } else {
-                widget.onSpeak(widget.paragraphs[paragraphIndex]);
+                widget.onSpeak(paragraph);
               }
             },
             icon: Icons.volume_up_outlined,
@@ -479,26 +855,104 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               ? null
               : () => _translateParagraph(paragraphIndex, forceRefresh: true),
         ),
-        const SizedBox(height: 14),
+        const SizedBox(height: 12),
       ],
-      for (var i = 0; i < sentences.length; i++)
-        _buildSentenceCard(
-          controller,
+      ParagraphStudyCard(
+        paragraphIndex: paragraphIndex,
+        report: _paragraphStudies[paragraph],
+        loading: _paragraphStudyLoading.contains(paragraph),
+        error: _paragraphStudyErrors[paragraph],
+        colors: widget.colors,
+        savedLemmas: controller.savedLemmaSet,
+        highlightSavedWords: controller.settings.highlightSavedWords,
+        onGenerate: ({forceRefresh = false}) =>
+            unawaited(_analyzeParagraph(paragraphIndex, forceRefresh: forceRefresh)),
+        onCancel: () => _cancelAnalyzeParagraph(paragraphIndex),
+        onSpeak: widget.onSpeak,
+        onWordTap: (word, position, {sentence}) => widget.onWordTap(
           paragraphIndex,
-          sentences[i],
-          singleSentence: singleSentence,
-          paragraphTranslation: displayedParagraphTranslation,
-          paragraphLoading: paragraphLoading,
-          previousContext: _previousSentenceContext(
-            paragraphIndex,
-            sentences,
-            i,
+          -1,
+          word,
+          position,
+          sentence: sentence,
+        ),
+        savedAnnotationFor: (text) =>
+            controller.savedPhraseFor(widget.article.id, paragraphIndex, text),
+        onTogglePhrase: (text, saved, {meaning}) => unawaited(
+          _togglePhrase(paragraphIndex, text, saved, meaning: meaning),
+        ),
+      ),
+      const SizedBox(height: 12),
+      // 可折叠的「逐句细查」区域
+      InkWell(
+        key: ValueKey('paragraph-sentences-toggle-$paragraphIndex'),
+        borderRadius: BorderRadius.circular(9),
+        onTap: () => setState(() {
+          _sentencesExpandedOverride[paragraphIndex] = !sentencesExpanded;
+        }),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+          decoration: BoxDecoration(
+            color: widget.colors.panelTint,
+            borderRadius: BorderRadius.circular(9),
+            border: Border.all(color: widget.colors.cardBorder),
+          ),
+          child: Row(
+            children: [
+              Icon(
+                sentencesExpanded
+                    ? Icons.keyboard_arrow_down
+                    : Icons.keyboard_arrow_right,
+                size: 18,
+                color: widget.colors.secondary,
+              ),
+              const SizedBox(width: 4),
+              Expanded(
+                child: Text(
+                  '逐句细查（共 ${sentences.length} 句）',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: widget.colors.secondary,
+                  ),
+                ),
+              ),
+              Text(
+                sentencesExpanded ? '收起' : '展开',
+                style: TextStyle(fontSize: 11.5, color: widget.colors.muted),
+              ),
+            ],
           ),
         ),
+      ),
+      if (sentencesExpanded) ...[
+        const SizedBox(height: 8),
+        for (var i = 0; i < sentences.length; i++)
+          _buildCompactSentenceCard(
+            controller,
+            paragraphIndex,
+            sentences[i],
+            singleSentence: singleSentence,
+            paragraphTranslation: displayedParagraphTranslation,
+            paragraphLoading: paragraphLoading,
+            previousContext: _previousSentenceContext(
+              paragraphIndex,
+              sentences,
+              i,
+            ),
+          ),
+      ],
+      ParagraphQaSection(
+        paragraphIndex: paragraphIndex,
+        entries: _qaHistory[paragraphIndex] ?? const [],
+        colors: widget.colors,
+        onSaveNote: (entryIndex, entry) =>
+            unawaited(_saveQaToNote(paragraphIndex, entryIndex, entry)),
+      ),
     ];
   }
 
-  Widget _buildSentenceCard(
+  Widget _buildCompactSentenceCard(
     ReadingController controller,
     int paragraphIndex,
     String sentence, {
@@ -523,26 +977,20 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           );
 
     final analysisLoading = _analysisLoading.contains(sentence);
+    final translationCollapsed = _collapsedTranslations.contains(sentence);
+    final analysisCollapsed = _collapsedAnalyses.contains(sentence);
     final saved = controller.savedPhraseFor(
       widget.article.id,
       paragraphIndex,
       sentence,
     );
-    final actionButtonStyle = TextButton.styleFrom(
-      minimumSize: const Size(0, AppControlSizes.buttonCompact),
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-      textStyle: const TextStyle(
-        fontFamily: AppTypography.fontFamily,
-        fontSize: 12.5,
-        fontWeight: FontWeight.w500,
-      ),
-    );
+
     return Container(
-      margin: const EdgeInsets.only(bottom: 10),
-      padding: const EdgeInsets.all(12),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.fromLTRB(11, 9, 8, 9),
       decoration: BoxDecoration(
         color: widget.colors.panel,
-        borderRadius: BorderRadius.circular(11),
+        borderRadius: BorderRadius.circular(10),
         border: Border.all(color: widget.colors.border),
       ),
       child: Column(
@@ -551,8 +999,8 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           InteractiveSentenceText(
             text: sentence,
             style: TextStyle(
-              fontSize: 13.5,
-              height: 1.65,
+              fontSize: 13,
+              height: 1.55,
               color: widget.colors.text,
             ),
             enabled: true,
@@ -566,42 +1014,86 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               sentence: sentence,
             ),
           ),
-          const SizedBox(height: 6),
-          Wrap(
-            spacing: 4,
-            runSpacing: 4,
+          const SizedBox(height: 4),
+          Row(
             children: [
-              TextButton.icon(
-                style: actionButtonStyle,
+              const Spacer(),
+              AppIconButton(
+                tooltip: '朗读',
                 onPressed: () => widget.onSpeak(sentence),
-                icon: const Icon(Icons.volume_up_outlined, size: 15),
-                label: const Text('朗读'),
+                icon: Icons.volume_up_outlined,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                color: widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
               ),
-              TextButton.icon(
-                style: actionButtonStyle,
-                onPressed: translationLoading ? null : translate,
-                icon: const Icon(Icons.translate, size: 15),
-                label: Text(translationLoading ? '翻译中…' : '翻译句子'),
+              AppIconButton(
+                tooltip: translation != null
+                    ? (translationCollapsed ? '展开译文' : '收起译文')
+                    : '翻译句子',
+                onPressed: translationLoading
+                    ? null
+                    : translation != null
+                    ? () => setState(() {
+                        if (translationCollapsed) {
+                          _collapsedTranslations.remove(sentence);
+                        } else {
+                          _collapsedTranslations.add(sentence);
+                        }
+                      })
+                    : () => unawaited(translate()),
+                icon: Icons.translate,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                loading: translationLoading,
+                color: translation != null && !translationCollapsed
+                    ? widget.colors.accent
+                    : widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
               ),
-              TextButton.icon(
-                style: actionButtonStyle,
+              AppIconButton(
+                tooltip: analysis != null
+                    ? (analysisCollapsed ? '展开难句分析' : '收起难句分析')
+                    : '难句分析',
                 onPressed: analysisLoading
                     ? null
-                    : () => _analyzeSentence(sentence),
-                icon: const Icon(Icons.account_tree_outlined, size: 15),
-                label: Text(analysisLoading ? '分析中…' : '难句分析'),
+                    : analysis != null
+                    ? () => setState(() {
+                        if (analysisCollapsed) {
+                          _collapsedAnalyses.remove(sentence);
+                        } else {
+                          _collapsedAnalyses.add(sentence);
+                        }
+                      })
+                    : () => unawaited(_analyzeSentence(sentence)),
+                icon: Icons.account_tree_outlined,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                loading: analysisLoading,
+                color: analysis != null && !analysisCollapsed
+                    ? widget.colors.accent
+                    : widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
               ),
-              TextButton.icon(
-                style: actionButtonStyle,
-                onPressed: () =>
-                    _toggleSentence(paragraphIndex, sentence, saved),
-                icon: Icon(
-                  saved != null
-                      ? Icons.bookmark_remove_outlined
-                      : Icons.bookmark_add_outlined,
-                  size: 15,
+              AppIconButton(
+                tooltip: saved != null ? '取消收藏' : '收藏句子',
+                onPressed: () => unawaited(
+                  _togglePhrase(
+                    paragraphIndex,
+                    sentence,
+                    saved,
+                    savedMessage: '句子已收藏到本篇短语与句子',
+                  ),
                 ),
-                label: Text(saved != null ? '取消收藏' : '收藏句子'),
+                icon: saved != null
+                    ? Icons.bookmark
+                    : Icons.bookmark_add_outlined,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                color: saved != null
+                    ? widget.colors.accent
+                    : widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
               ),
             ],
           ),
@@ -612,14 +1104,14 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               colors: widget.colors,
             ),
           ],
-          if (translation != null) ...[
+          if (translation != null && !translationCollapsed) ...[
             const SizedBox(height: 6),
             _TranslationCard(
               text: translation,
               colors: widget.colors,
               onRefresh: translationLoading
                   ? null
-                  : () => translate(forceRefresh: true),
+                  : () => unawaited(translate(forceRefresh: true)),
             ),
           ],
           if (_analysisErrors[sentence] != null) ...[
@@ -629,14 +1121,16 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               colors: widget.colors,
             ),
           ],
-          if (analysis != null) ...[
+          if (analysis != null && !analysisCollapsed) ...[
             const SizedBox(height: 6),
             _AnalysisCard(
               text: analysis,
               colors: widget.colors,
               onRefresh: analysisLoading
                   ? null
-                  : () => _analyzeSentence(sentence, forceRefresh: true),
+                  : () => unawaited(
+                      _analyzeSentence(sentence, forceRefresh: true),
+                    ),
             ),
           ],
         ],
@@ -929,7 +1423,10 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                   style: TextStyle(fontSize: 13, color: widget.colors.text),
                 ),
                 subtitle: Text(
-                  '第 ${annotation.paragraphIndex + 1} 段',
+                  '第 ${annotation.paragraphIndex + 1} 段'
+                  '${annotation.meaning?.isNotEmpty == true ? ' · ${annotation.meaning}' : ''}',
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
                   style: TextStyle(fontSize: 12, color: widget.colors.muted),
                 ),
                 onTap: () => widget.onJump(annotation.paragraphIndex),

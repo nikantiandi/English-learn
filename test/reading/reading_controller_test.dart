@@ -7,6 +7,7 @@ import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/domain/article_organization.dart';
 import 'package:bilisub_studio/reading/domain/article_source.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/domain/paragraph_study.dart';
 import 'package:bilisub_studio/reading/domain/reading_guide.dart';
 import 'package:bilisub_studio/reading/services/article_fetch_service.dart';
 import 'package:bilisub_studio/reading/services/reading_ai_service.dart';
@@ -50,6 +51,8 @@ class _FakeReadingAiService implements ReadingAiService {
 
   int translateCalls = 0;
   int analyzeCalls = 0;
+  int paragraphStudyCalls = 0;
+  int askCalls = 0;
   int contextCalls = 0;
   int guideCalls = 0;
   final List<({String text, String? articleTitle, String? previousContext})>
@@ -82,6 +85,35 @@ class _FakeReadingAiService implements ReadingAiService {
     analyzeCalls++;
     onPartial?.call('分析：');
     return '分析：$text';
+  }
+
+  @override
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  }) async {
+    paragraphStudyCalls++;
+    return ParagraphStudyReport(
+      logicSummary: '逻辑：$paragraph',
+      discourseRole: '观点提出',
+    );
+  }
+
+  @override
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
+    askCalls++;
+    onPartial?.call('解答：');
+    return '解答：$question';
   }
 
   @override
@@ -233,6 +265,25 @@ class _ControlledReadingAiService implements ReadingAiService {
     void Function(String partial)? onPartial,
     AiCancelToken? cancelToken,
   }) async => '分析：$text';
+
+  @override
+  Future<ParagraphStudyReport> analyzeParagraph({
+    required String paragraph,
+    String? articleTitle,
+    String? previousContext,
+    AiCancelToken? cancelToken,
+  }) async => ParagraphStudyReport(logicSummary: '逻辑：$paragraph');
+
+  @override
+  Future<String> askAboutParagraph({
+    required String paragraph,
+    required String question,
+    String? articleTitle,
+    String? previousContext,
+    List<({String question, String answer})> history = const [],
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async => '解答：$question';
 
   @override
   Future<String> explainWordInContext({

@@ -218,6 +218,7 @@ class ReaderParagraphBlock extends StatefulWidget {
     required this.annotations,
     this.savedLemmas = const {},
     this.highlightSavedWords = true,
+    this.isToolsFocused = false,
     this.selectionKey,
     this.onWordHoverEnter,
     this.onWordHoverExit,
@@ -253,6 +254,7 @@ class ReaderParagraphBlock extends StatefulWidget {
   final List<ReadingAnnotation> annotations;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
+  final bool isToolsFocused;
   final GlobalKey<SelectionAreaState>? selectionKey;
   final void Function(int tokenIndex, String word, Offset position)?
   onWordHoverEnter;
@@ -306,6 +308,21 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
                 child: SizedBox(width: layout.contentWidth, child: content),
               ),
             );
+            final focusIndicator = widget.isToolsFocused
+                ? Positioned(
+                    top: 3,
+                    bottom: 24,
+                    left: math.max(0.0, layout.contentLeft - 10),
+                    width: 3,
+                    child: DecoratedBox(
+                      key: ValueKey('reading-paragraph-focus-bar-${widget.index}'),
+                      decoration: BoxDecoration(
+                        color: widget.colors.accent.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  )
+                : null;
             if (widget.focusMode) {
               return positionedContent;
             }
@@ -315,25 +332,31 @@ class _ReaderParagraphBlockState extends State<ReaderParagraphBlock> {
               return Stack(
                 children: [
                   positionedContent,
+                  ?focusIndicator,
                   Positioned(top: 0, left: actionsLeft, child: actions),
                 ],
               );
             }
-            return Padding(
-              padding: EdgeInsets.only(left: layout.contentLeft),
-              child: Align(
-                alignment: Alignment.topLeft,
-                child: SizedBox(
-                  width: layout.contentWidth,
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Align(alignment: Alignment.centerRight, child: actions),
-                      content,
-                    ],
+            return Stack(
+              children: [
+                Padding(
+                  padding: EdgeInsets.only(left: layout.contentLeft),
+                  child: Align(
+                    alignment: Alignment.topLeft,
+                    child: SizedBox(
+                      width: layout.contentWidth,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Align(alignment: Alignment.centerRight, child: actions),
+                          content,
+                        ],
+                      ),
+                    ),
                   ),
                 ),
-              ),
+                ?focusIndicator,
+              ],
             );
           },
         ),

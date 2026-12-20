@@ -524,7 +524,7 @@ class StudyWordPopover extends StatelessWidget {
           onExit: (_) => onPointerExit(),
           child: Container(
             width: popoverWidth,
-            constraints: BoxConstraints(maxHeight: readingMode ? 360 : 290),
+            constraints: BoxConstraints(maxHeight: readingMode ? 390 : 310),
             decoration: BoxDecoration(
               color: colors.panel,
               borderRadius: BorderRadius.circular(AppRadii.lg),
@@ -648,6 +648,27 @@ class StudyWordPopover extends StatelessWidget {
                             foreground: colors.muted,
                             borderColor: colors.cardBorder,
                           ),
+                        if (current.examTags.isNotEmpty)
+                          _MetaPill(
+                            label: current.examTags.join(' · '),
+                            background: colors.panelTint,
+                            foreground: colors.secondary,
+                            borderColor: colors.cardBorder,
+                          ),
+                        if (current.collinsStars > 0)
+                          _MetaPill(
+                            label: '柯林斯 ★${current.collinsStars}',
+                            background: colors.accentSoft,
+                            foreground: colors.accent,
+                            borderColor: colors.accentBorder,
+                          ),
+                        if (current.isOxford3000)
+                          _MetaPill(
+                            label: '牛津3000',
+                            background: colors.panelTint,
+                            foreground: colors.secondary,
+                            borderColor: colors.cardBorder,
+                          ),
                       ],
                     ),
                   ),
@@ -763,6 +784,32 @@ class StudyWordPopover extends StatelessWidget {
           ),
           lineSpacing: 3,
         ),
+        if (current.wordForms.isNotEmpty) ...[
+          const SizedBox(height: 6),
+          Text.rich(
+            TextSpan(
+              children: [
+                TextSpan(
+                  text: '词形  ',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    fontWeight: FontWeight.w600,
+                    color: colors.secondary,
+                  ),
+                ),
+                TextSpan(
+                  text: current.wordForms.join(' · '),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    height: 1.45,
+                    color: colors.muted,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
         if (hasExample) ...[
           const SizedBox(height: 8),
           Container(
@@ -778,7 +825,7 @@ class StudyWordPopover extends StatelessWidget {
               children: [
                 Text(
                   current.example!,
-                  maxLines: 2,
+                  maxLines: 3,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
@@ -791,7 +838,7 @@ class StudyWordPopover extends StatelessWidget {
                   const SizedBox(height: 2),
                   Text(
                     current.exampleTranslation!,
-                    maxLines: 2,
+                    maxLines: 3,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       fontSize: 12,
@@ -802,6 +849,14 @@ class StudyWordPopover extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+        ],
+        if (current.englishDefinition != null &&
+            current.englishDefinition!.trim().isNotEmpty) ...[
+          const SizedBox(height: 8),
+          _EnglishDefinitionSection(
+            definition: current.englishDefinition!.trim(),
+            colors: colors,
           ),
         ],
         if (readingMode && onExplainContext != null) ...[
@@ -900,6 +955,86 @@ class StudyWordPopover extends StatelessWidget {
               ),
             ),
           ],
+        ],
+      ],
+    );
+  }
+}
+
+class _EnglishDefinitionSection extends StatefulWidget {
+  const _EnglishDefinitionSection({
+    required this.definition,
+    required this.colors,
+  });
+
+  final String definition;
+  final ReaderColors colors;
+
+  @override
+  State<_EnglishDefinitionSection> createState() =>
+      _EnglishDefinitionSectionState();
+}
+
+class _EnglishDefinitionSectionState extends State<_EnglishDefinitionSection> {
+  var _expanded = false;
+
+  @override
+  void didUpdateWidget(covariant _EnglishDefinitionSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.definition != widget.definition) {
+      _expanded = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        InkWell(
+          key: const ValueKey('study-word-toggle-en-def'),
+          onTap: () => setState(() => _expanded = !_expanded),
+          borderRadius: BorderRadius.circular(6),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+            child: Text(
+              _expanded ? '收起英英释义 ▴' : '英英释义 ▾',
+              style: TextStyle(
+                fontSize: 11.5,
+                fontWeight: FontWeight.w600,
+                color: colors.accent,
+              ),
+            ),
+          ),
+        ),
+        if (_expanded) ...[
+          const SizedBox(height: 4),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+            decoration: BoxDecoration(
+              color: colors.panelTint,
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: colors.cardBorder),
+            ),
+            child: DefinitionLinesView(
+              definition: widget.definition,
+              bodyStyle: TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                color: colors.secondary,
+              ),
+              tagStyle: TextStyle(
+                fontSize: 11,
+                height: 1.55,
+                fontWeight: FontWeight.w600,
+                color: colors.accent,
+              ),
+              lineSpacing: 2,
+            ),
+          ),
         ],
       ],
     );

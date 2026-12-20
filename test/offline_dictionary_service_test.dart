@@ -1,91 +1,335 @@
-import 'dart:convert';
 import 'dart:io';
 import 'dart:typed_data';
 
 import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
-Uint8List _gzipTsv(String tsv) {
-  return Uint8List.fromList(gzip.encode(utf8.encode(tsv)));
+sqlite.Database _createTestDb() {
+  final db = sqlite.sqlite3.openInMemory();
+  db.execute('''
+    CREATE TABLE entries (
+      key TEXT PRIMARY KEY,
+      word TEXT NOT NULL,
+      phonetic TEXT,
+      translation TEXT NOT NULL,
+      en_definition TEXT,
+      tags TEXT,
+      collins INTEGER NOT NULL DEFAULT 0,
+      oxford INTEGER NOT NULL DEFAULT 0,
+      exchange TEXT,
+      example TEXT,
+      example_zh TEXT
+    ) WITHOUT ROWID
+  ''');
+  db.execute('''
+    CREATE TABLE lemmas (
+      inflected TEXT PRIMARY KEY,
+      lemma TEXT NOT NULL
+    ) WITHOUT ROWID
+  ''');
+  db.execute(
+    'INSERT INTO entries '
+    '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      'open',
+      'open',
+      'ˈəupən',
+      'v. 打开\\nadj. 开着的',
+      'v. cause to open or to become open',
+      'zk gk',
+      5,
+      1,
+      'p:opened/d:opened/i:opening/3:opens',
+      'Open the window, please.',
+      '请打开窗户。',
+    ],
+  );
+  db.execute(
+    'INSERT INTO entries '
+    '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      'opens',
+      'opens',
+      null,
+      'open的第三人称单数',
+      null,
+      null,
+      0,
+      0,
+      '0:open/1:3',
+      null,
+      null,
+    ],
+  );
+  db.execute(
+    'INSERT INTO entries '
+    '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      'combination',
+      'combination',
+      '/ˌkɒmbɪˈneɪʃn/',
+      'n. 组合',
+      null,
+      'cet4 cet6 ky toefl',
+      3,
+      1,
+      's:combinations',
+      null,
+      null,
+    ],
+  );
+  db.execute(
+    'INSERT INTO lemmas (inflected, lemma) VALUES (?, ?)',
+    ['opens', 'open'],
+  );
+  return db;
+}
+
+Uint8List _buildGzippedTestDbBytes(Directory tempDir) {
+  final file = File(p.join(tempDir.path, 'src_fixture.sqlite'));
+  final db = sqlite.sqlite3.open(file.path);
+  db.execute('''
+    CREATE TABLE entries (
+      key TEXT PRIMARY KEY,
+      word TEXT NOT NULL,
+      phonetic TEXT,
+      translation TEXT NOT NULL,
+      en_definition TEXT,
+      tags TEXT,
+      collins INTEGER NOT NULL DEFAULT 0,
+      oxford INTEGER NOT NULL DEFAULT 0,
+      exchange TEXT,
+      example TEXT,
+      example_zh TEXT
+    ) WITHOUT ROWID
+  ''');
+  db.execute('''
+    CREATE TABLE lemmas (
+      inflected TEXT PRIMARY KEY,
+      lemma TEXT NOT NULL
+    ) WITHOUT ROWID
+  ''');
+  db.execute(
+    'INSERT INTO entries '
+    '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      'open',
+      'open',
+      'ˈoʊpən',
+      'v. 打开\\nadj. 开着的',
+      'v. move to permit access',
+      'zk gk',
+      5,
+      1,
+      'p:opened/d:opened/i:opening/3:opens',
+      'The shop opens at nine.',
+      '商店九点开门。',
+    ],
+  );
+  db.execute(
+    'INSERT INTO lemmas (inflected, lemma) VALUES (?, ?)',
+    ['opens', 'open'],
+  );
+  db.close();
+  return Uint8List.fromList(gzip.encode(file.readAsBytesSync()));
 }
 
 void main() {
-  group('OfflineDictionary', () {
-    test('解析 gzipped TSV、支持词形重定向、音标格式化与换行反转义', () async {
-      const tsv =
-          'E\topen\tˈoʊpən\tv. 打开\\nadj. 开着的\n'
-          'E\topens\t\topen的第三人称单数\n'
-          'L\topens\topen\n'
-          'E\tcombination\t/ˌkɒmbɪˈneɪʃn/\tn. 组合\n';
-      final dict = OfflineDictionary(
-        assetLoader: () async => _gzipTsv(tsv),
+  group('ECDICT 字段格式化', () {
+    test('parseEcdictTags 按固定顺序去重并映射中文标签', () {
+      expect(
+        parseEcdictTags('gre cet4 unknown zk cet4 ielts ky'),
+        ['中考', '四级', '考研', '雅思', 'GRE'],
       );
+      expect(parseEcdictTags(null), isEmpty);
+      expect(parseEcdictTags('   '), isEmpty);
+    });
 
-      expect(dict.isLoaded, isFalse);
-      expect(dict.lookupSync(['open']), isNull);
+    test('parseEcdictWordForms 合并相同过去式与过去分词并忽略 0/1 标记', () {
+      expect(
+        parseEcdictWordForms('0:open/1:3/p:opened/d:opened/i:opening/3:opens'),
+        ['三单 opens', '过去式/分词 opened', '现在分词 opening'],
+      );
+      expect(
+        parseEcdictWordForms('p:went/d:gone/i:going/3:goes'),
+        ['三单 goes', '过去式 went', '过去分词 gone', '现在分词 going'],
+      );
+      expect(
+        parseEcdictWordForms('s:books/r:bigger/t:biggest'),
+        ['复数 books', '比较级 bigger', '最高级 biggest'],
+      );
+      expect(parseEcdictWordForms(null), isEmpty);
+    });
+  });
 
-      final open = await dict.lookup(['open']);
+  group('OfflineDictionary (SQLite)', () {
+    test('fromDatabase 支持词形重定向、音标格式化与完整元数据', () {
+      final db = _createTestDb();
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      expect(dict.isLoaded, isTrue);
+
+      final open = dict.lookupSync(['open']);
       expect(open, isNotNull);
       expect(open!.lemma, 'open');
-      expect(open.pronunciation, '/ˈoʊpən/');
+      expect(open.pronunciation, '/ˈəupən/');
       expect(open.definition, 'v. 打开\nadj. 开着的');
-      expect(dict.isLoaded, isTrue);
+      expect(open.englishDefinition, 'v. cause to open or to become open');
+      expect(open.examTags, ['中考', '高考']);
+      expect(open.collinsStars, 5);
+      expect(open.isOxford3000, isTrue);
+      expect(open.wordForms, ['三单 opens', '过去式/分词 opened', '现在分词 opening']);
+      expect(open.example, 'Open the window, please.');
+      expect(open.exampleTranslation, '请打开窗户。');
 
       // 重定向应优先于存根词条
       final opens = dict.lookupSync(['opens']);
       expect(opens, isNotNull);
       expect(opens!.lemma, 'open');
-      expect(opens.definition, 'v. 打开\nadj. 开着的');
+      expect(opens.collinsStars, 5);
 
       // 已有斜杠的音标不重复包裹
       final combo = dict.lookupSync(['combination']);
       expect(combo?.pronunciation, '/ˌkɒmbɪˈneɪʃn/');
     });
 
-    test('资源缺失或损坏时静默降级为空索引', () async {
+    test('解压 gzipped SQLite、清理旧版本并自愈损坏文件', () async {
+      final tempDir = await Directory.systemTemp.createTemp('offline-dict-');
+      final dictDir = Directory(p.join(tempDir.path, 'dictionary'))
+        ..createSync(recursive: true);
+      final staleFile = File(p.join(dictDir.path, 'offline_dict_v0.sqlite'))
+        ..writeAsStringSync('stale');
+      final activeDbFile = File(p.join(dictDir.path, 'offline_dict_v1.sqlite'))
+        ..writeAsStringSync('corrupted-not-sqlite');
+      final gzBytes = _buildGzippedTestDbBytes(tempDir);
+
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      expect(dict.isLoaded, isFalse);
+      final opens = await dict.lookup(['opens']);
+      expect(opens, isNotNull);
+      expect(opens!.lemma, 'open');
+      expect(opens.example, 'The shop opens at nine.');
+      expect(opens.exampleTranslation, '商店九点开门。');
+      expect(dict.isLoaded, isTrue);
+      expect(staleFile.existsSync(), isFalse);
+      expect(activeDbFile.existsSync(), isTrue);
+    });
+
+    test('资源缺失或损坏时静默降级为不可用状态', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-err-',
+      );
       final dict = OfflineDictionary(
         assetLoader: () async => throw Exception('missing asset'),
+        storageDirectory: tempDir.path,
       );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
 
       final hit = await dict.lookup(['open']);
       expect(hit, isNull);
       expect(dict.isLoaded, isTrue);
     });
 
-    test('真实内置 ecdict_core.tsv.gz 冒烟测试', () async {
-      final file = File('assets/dictionary/ecdict_core.tsv.gz');
+    test('真实内置 offline_dict.sqlite.gz 冒烟测试', () async {
+      final file = File('assets/dictionary/offline_dict.sqlite.gz');
       expect(file.existsSync(), isTrue);
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-real-',
+      );
       final bytes = await file.readAsBytes();
       final dict = OfflineDictionary(
         assetLoader: () async => bytes,
+        storageDirectory: tempDir.path,
       );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
 
       final opens = await dict.lookup(buildWordLookupCandidates('opens'));
       expect(opens, isNotNull);
       expect(opens!.lemma.toLowerCase(), 'open');
       expect(opens.pronunciation, isNotNull);
       expect(opens.definition, isNotEmpty);
+      expect(opens.englishDefinition, isNotEmpty);
+      expect(opens.examTags, isNotEmpty);
+      expect(opens.wordForms, isNotEmpty);
+      expect(opens.example, isNotEmpty);
+      expect(opens.exampleTranslation, isNotEmpty);
 
       final worn = await dict.lookup(buildWordLookupCandidates('worn'));
       expect(worn, isNotNull);
       expect(worn!.definition, isNotEmpty);
+      expect(worn.englishDefinition, isNotEmpty);
+      expect(worn.examTags, isNotEmpty);
+      expect(worn.wordForms, isNotEmpty);
 
       final combination = await dict.lookup(
         buildWordLookupCandidates('combination'),
       );
       expect(combination, isNotNull);
       expect(combination!.lemma.toLowerCase(), 'combination');
+      expect(combination.englishDefinition, isNotEmpty);
+      expect(combination.examTags, isNotEmpty);
+      expect(combination.wordForms, isNotEmpty);
+      expect(combination.example, isNotEmpty);
+      expect(combination.exampleTranslation, isNotEmpty);
 
       final dials = await dict.lookup(buildWordLookupCandidates('dials'));
       expect(dials, isNotNull);
       expect(dials!.lemma.toLowerCase(), 'dial');
+      expect(dials.englishDefinition, isNotEmpty);
+      expect(dials.examTags, isNotEmpty);
+      expect(dials.wordForms, isNotEmpty);
 
       final guarantee = await dict.lookup(
         buildWordLookupCandidates('guarantee'),
       );
       expect(guarantee, isNotNull);
       expect(guarantee!.lemma.toLowerCase(), 'guarantee');
+      expect(guarantee.englishDefinition, isNotEmpty);
+      expect(guarantee.examTags, isNotEmpty);
+      expect(guarantee.wordForms, isNotEmpty);
+      expect(guarantee.example, isNotEmpty);
+      expect(guarantee.exampleTranslation, isNotEmpty);
+
+      final mitigate = await dict.lookup(buildWordLookupCandidates('mitigate'));
+      expect(mitigate, isNotNull);
+      expect(mitigate!.lemma.toLowerCase(), 'mitigate');
+      expect(mitigate.englishDefinition, isNotEmpty);
+      expect(mitigate.examTags, isNotEmpty);
+      expect(mitigate.wordForms, isNotEmpty);
+
+      final resilient = await dict.lookup(
+        buildWordLookupCandidates('resilient'),
+      );
+      expect(resilient, isNotNull);
+      expect(resilient!.lemma.toLowerCase(), 'resilient');
+      expect(resilient.englishDefinition, isNotEmpty);
+      expect(resilient.examTags, isNotEmpty);
     });
   });
 }

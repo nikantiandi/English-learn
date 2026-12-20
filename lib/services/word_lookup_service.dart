@@ -296,6 +296,11 @@ class WordLookupResult {
     this.example,
     this.exampleTranslation,
     this.localWordId,
+    this.englishDefinition,
+    this.examTags = const [],
+    this.collinsStars = 0,
+    this.isOxford3000 = false,
+    this.wordForms = const [],
   });
 
   final String query;
@@ -307,6 +312,11 @@ class WordLookupResult {
   final String? example;
   final String? exampleTranslation;
   final String? localWordId;
+  final String? englishDefinition;
+  final List<String> examTags;
+  final int collinsStars;
+  final bool isOxford3000;
+  final List<String> wordForms;
 
   WordLookupResult copyWith({
     String? query,
@@ -318,6 +328,11 @@ class WordLookupResult {
     String? example,
     String? exampleTranslation,
     String? localWordId,
+    String? englishDefinition,
+    List<String>? examTags,
+    int? collinsStars,
+    bool? isOxford3000,
+    List<String>? wordForms,
   }) {
     return WordLookupResult(
       query: query ?? this.query,
@@ -329,6 +344,11 @@ class WordLookupResult {
       example: example ?? this.example,
       exampleTranslation: exampleTranslation ?? this.exampleTranslation,
       localWordId: localWordId ?? this.localWordId,
+      englishDefinition: englishDefinition ?? this.englishDefinition,
+      examTags: examTags ?? this.examTags,
+      collinsStars: collinsStars ?? this.collinsStars,
+      isOxford3000: isOxford3000 ?? this.isOxford3000,
+      wordForms: wordForms ?? this.wordForms,
     );
   }
 }
@@ -1038,16 +1058,28 @@ class WordLookupService {
   }
 
   WordLookupResult _fromLocalDetail(String query, LocalWordEntry entry) {
+    final hasSavedExample = entry.example?.trim().isNotEmpty == true;
+    final dict = offlineDictionary;
+    final enrichment = (dict != null && dict.isLoaded)
+        ? dict.lookupSync(buildWordLookupCandidates(entry.lemma))
+        : null;
     return WordLookupResult(
       query: query,
       lemma: entry.lemma,
       definition: entry.definition.trim(),
       source: WordLookupSource.localWordbook,
-      pronunciation: entry.pronunciation,
+      pronunciation: entry.pronunciation ?? enrichment?.pronunciation,
       partOfSpeech: entry.partOfSpeech,
-      example: entry.example,
-      exampleTranslation: entry.exampleTranslation,
+      example: hasSavedExample ? entry.example : enrichment?.example,
+      exampleTranslation: hasSavedExample
+          ? entry.exampleTranslation
+          : enrichment?.exampleTranslation,
       localWordId: entry.id,
+      englishDefinition: enrichment?.englishDefinition,
+      examTags: enrichment?.examTags ?? const [],
+      collinsStars: enrichment?.collinsStars ?? 0,
+      isOxford3000: enrichment?.isOxford3000 ?? false,
+      wordForms: enrichment?.wordForms ?? const [],
     );
   }
 
@@ -1063,6 +1095,13 @@ class WordLookupService {
       source: WordLookupSource.offlineDictionary,
       pronunciation: entry.pronunciation,
       partOfSpeech: canonicalPartOfSpeech(def),
+      example: entry.example,
+      exampleTranslation: entry.exampleTranslation,
+      englishDefinition: entry.englishDefinition,
+      examTags: entry.examTags,
+      collinsStars: entry.collinsStars,
+      isOxford3000: entry.isOxford3000,
+      wordForms: entry.wordForms,
     );
   }
 

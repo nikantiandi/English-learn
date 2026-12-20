@@ -187,6 +187,12 @@ class _BiliSubAppState extends State<BiliSubApp> {
   }
 
   @override
+  void dispose() {
+    _offlineDictionary.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     return MultiProvider(
       providers: [

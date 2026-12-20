@@ -7,6 +7,7 @@ import 'package:bilisub_studio/services/app_http_client.dart';
 import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 void main() {
   group('tokenizeEnglishSentence', () {
@@ -250,6 +251,96 @@ void main() {
       expect(result.pronunciation, '/ˈoʊpən/');
       expect(cacheReads, 0);
       expect(httpCalls, 0);
+    });
+
+    test('离线词典丰富字段透传且可为已收藏积累本词条补全元数据', () async {
+      final db = sqlite.sqlite3.openInMemory();
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          'anchor',
+          'anchor',
+          'ˈæŋkər',
+          'n. 锚',
+          'n. a mechanical device that prevents a vessel from moving',
+          'cet4 ky',
+          3,
+          1,
+          's:anchors/p:anchored/d:anchored/i:anchoring/3:anchors',
+          'Drop the anchor.',
+          '抛锚。',
+        ],
+      );
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      final serviceOffline = WordLookupService(
+        localLookup: (_) async => null,
+        offlineDictionary: dict,
+      );
+      final offlineRes = await serviceOffline.lookup('anchor');
+      expect(offlineRes, isNotNull);
+      expect(offlineRes!.source, WordLookupSource.offlineDictionary);
+      expect(
+        offlineRes.englishDefinition,
+        'n. a mechanical device that prevents a vessel from moving',
+      );
+      expect(offlineRes.examTags, ['四级', '考研']);
+      expect(offlineRes.collinsStars, 3);
+      expect(offlineRes.isOxford3000, isTrue);
+      expect(offlineRes.wordForms, contains('复数 anchors'));
+      expect(offlineRes.example, 'Drop the anchor.');
+      expect(offlineRes.exampleTranslation, '抛锚。');
+
+      final serviceLocal = WordLookupService(
+        localLookup: (_) async => const LocalWordEntry(
+          id: 'saved-1',
+          lemma: 'anchor',
+          definition: 'n. 我的自定义释义',
+        ),
+        offlineDictionary: dict,
+      );
+      final localRes = await serviceLocal.lookup('anchor');
+      expect(localRes, isNotNull);
+      expect(localRes!.source, WordLookupSource.localWordbook);
+      expect(localRes.localWordId, 'saved-1');
+      expect(localRes.definition, 'n. 我的自定义释义');
+      expect(localRes.examTags, ['四级', '考研']);
+      expect(localRes.collinsStars, 3);
+      expect(localRes.isOxford3000, isTrue);
+      expect(localRes.wordForms, contains('复数 anchors'));
+      expect(
+        localRes.englishDefinition,
+        'n. a mechanical device that prevents a vessel from moving',
+      );
+      expect(localRes.example, 'Drop the anchor.');
+      expect(localRes.exampleTranslation, '抛锚。');
     });
 
     test('持久化缓存命中跳过联网，在线命中时异步回写持久化缓存', () async {

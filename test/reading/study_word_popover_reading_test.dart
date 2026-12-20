@@ -268,4 +268,76 @@ void main() {
     expect(find.text('积累本'), findsNothing);
     expect(find.text('+ 收藏到积累本'), findsOneWidget);
   });
+
+  testWidgets('展示考试标签、柯林斯星级、牛津3000、词形、双语例句及可折叠英英释义', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'guarantee',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'guarantee',
+                lemma: 'guarantee',
+                definition: 'n. 担保，保证书\nvt. 保证，担保',
+                source: WordLookupSource.offlineDictionary,
+                pronunciation: '/ˌɡærənˈtiː/',
+                examTags: ['高考', '四级', '六级', '考研'],
+                collinsStars: 4,
+                isOxford3000: true,
+                wordForms: ['复数 guarantees', '过去式/分词 guaranteed'],
+                example: "I can't guarantee that that's going to happen.",
+                exampleTranslation: '我不能确保这一切会发生。',
+                englishDefinition:
+                    'n. a written assurance that a product will meet specifications',
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: true,
+              onSpeak: () {},
+              onSave: () {},
+              onClose: () {},
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('高考 · 四级 · 六级 · 考研'), findsOneWidget);
+    expect(find.text('柯林斯 ★4'), findsOneWidget);
+    expect(find.text('牛津3000'), findsOneWidget);
+    expect(find.textContaining('词形'), findsOneWidget);
+    expect(find.textContaining('复数 guarantees'), findsOneWidget);
+    expect(
+      find.text("I can't guarantee that that's going to happen."),
+      findsOneWidget,
+    );
+    expect(find.text('我不能确保这一切会发生。'), findsOneWidget);
+    expect(find.text('英英释义 ▾'), findsOneWidget);
+    expect(
+      find.textContaining('a written assurance that a product will meet'),
+      findsNothing,
+    );
+
+    final toggle = find.byKey(const ValueKey('study-word-toggle-en-def'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    expect(find.text('收起英英释义 ▴'), findsOneWidget);
+    expect(
+      find.textContaining('a written assurance that a product will meet'),
+      findsOneWidget,
+    );
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('英英释义 ▾'), findsOneWidget);
+  });
 }

@@ -340,4 +340,99 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('英英释义 ▾'), findsOneWidget);
   });
+
+  testWidgets('注释上方整个头部区域可拖动，且不影响按钮点击与下方释义区', (tester) async {
+    var totalDelta = Offset.zero;
+    var speakCalls = 0;
+    var closeCalls = 0;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'campaign',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'campaign',
+                lemma: 'campaign',
+                definition: 'n. 战役，运动，竞选运动',
+                pronunciation: "/kæm'pein/",
+                source: WordLookupSource.offlineDictionary,
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: true,
+              onDragUpdate: (details) => totalDelta += details.delta,
+              onSpeak: () => speakCalls++,
+              onSave: () {},
+              onClose: () => closeCalls++,
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('study-word-drag-handle')), findsOneWidget);
+
+    await tester.drag(find.text('campaign'), const Offset(30, 15));
+    await tester.pump();
+    expect(totalDelta.dx, greaterThan(0));
+    expect(totalDelta.dy, greaterThan(0));
+
+    totalDelta = Offset.zero;
+    await tester.drag(find.text('离线词典'), const Offset(20, 10));
+    await tester.pump();
+    expect(totalDelta.dx, greaterThan(0));
+    expect(totalDelta.dy, greaterThan(0));
+
+    totalDelta = Offset.zero;
+    await tester.drag(find.textContaining('战役'), const Offset(25, 20));
+    await tester.pump();
+    expect(totalDelta, Offset.zero);
+
+    await tester.tap(find.byKey(const ValueKey('study-word-speak')));
+    await tester.tap(find.byKey(const ValueKey('study-word-close')));
+    expect(speakCalls, 1);
+    expect(closeCalls, 1);
+  });
+
+  testWidgets('未提供 onDragUpdate 时不挂载拖拽手势区域', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'campaign',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'campaign',
+                lemma: 'campaign',
+                definition: 'n. 战役',
+                source: WordLookupSource.offlineDictionary,
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: true,
+              onSpeak: () {},
+              onSave: () {},
+              onClose: () {},
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('study-word-drag-handle')), findsNothing);
+  });
 }

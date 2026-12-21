@@ -972,6 +972,36 @@ void main() {
     expect(find.byType(StudyWordPopover), findsNothing);
   });
 
+  testWidgets('阅读查词浮层可从头部区域直接拖动且无顶部灰色拖动条', (tester) async {
+    final reading = await _createReading();
+    final article = await reading.importText(
+      content: 'A reader opened the window.',
+      title: 'Drag lookup',
+    );
+    await reading.openArticle(article.id);
+    await _pumpReader(
+      tester,
+      reading,
+      article,
+      lookupService: _lookupServiceFor('reader'),
+    );
+
+    await _tapWord(tester, 'reader');
+    final popover = find.byType(StudyWordPopover);
+    expect(popover, findsOneWidget);
+    final beforeRect = tester.getRect(popover);
+
+    await tester.drag(
+      find.byKey(const ValueKey('study-word-drag-handle')),
+      const Offset(80, 50),
+    );
+    await tester.pumpAndSettle();
+
+    final afterRect = tester.getRect(popover);
+    expect(afterRect.left, greaterThan(beforeRect.left + 40));
+    expect(afterRect.top, greaterThan(beforeRect.top + 20));
+  });
+
   testWidgets('深色主题统一应用到阅读背景和查词浮层', (tester) async {
     final reading = await _createReading();
     await reading.updateSettings(

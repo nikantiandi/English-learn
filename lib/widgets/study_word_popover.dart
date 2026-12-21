@@ -470,6 +470,7 @@ class StudyWordPopover extends StatelessWidget {
     this.contextMeaningSaved = false,
     this.onExplainContext,
     this.onSaveContextMeaning,
+    this.onDragUpdate,
     required this.onClose,
     required this.onPointerEnter,
     required this.onPointerExit,
@@ -494,6 +495,7 @@ class StudyWordPopover extends StatelessWidget {
   final bool contextMeaningSaved;
   final VoidCallback? onExplainContext;
   final VoidCallback? onSaveContextMeaning;
+  final GestureDragUpdateCallback? onDragUpdate;
   final VoidCallback onClose;
   final VoidCallback onPointerEnter;
   final VoidCallback onPointerExit;
@@ -509,6 +511,140 @@ class StudyWordPopover extends StatelessWidget {
     final showRootTag =
         current != null &&
         current.lemma.trim().toLowerCase() != query.trim().toLowerCase();
+
+    final header = Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Padding(
+          padding: const EdgeInsets.fromLTRB(13, 10, 8, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        title,
+                        style: TextStyle(
+                          fontSize: 16,
+                          fontWeight: FontWeight.w700,
+                          color: colors.text,
+                        ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                    if (current?.pronunciation != null &&
+                        current!.pronunciation!.isNotEmpty) ...[
+                      const SizedBox(width: 7),
+                      Flexible(
+                        child: Text(
+                          current.pronunciation!,
+                          style: TextStyle(
+                            fontSize: 12,
+                            color: colors.muted,
+                            fontFamily: 'Consolas',
+                          ),
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                    ],
+                    const SizedBox(width: 4),
+                    _PopoverIconButton(
+                      key: const ValueKey('study-word-speak'),
+                      icon: Icons.volume_up_rounded,
+                      tooltip: '朗读单词',
+                      colors: colors,
+                      onTap: onSpeak,
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 4),
+              _PopoverIconButton(
+                key: const ValueKey('study-word-close'),
+                icon: Icons.close_rounded,
+                tooltip: '关闭 (Esc)',
+                colors: colors,
+                onTap: onClose,
+              ),
+            ],
+          ),
+        ),
+        if (current != null)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(13, 0, 13, 6),
+            child: Wrap(
+              spacing: 6,
+              runSpacing: 4,
+              children: [
+                if (showRootTag)
+                  _MetaPill(
+                    label: '原形 ${current.lemma}',
+                    background: colors.panelTint,
+                    foreground: colors.secondary,
+                    borderColor: colors.cardBorder,
+                  ),
+                if (readingMode)
+                  _MetaPill(
+                    label:
+                        current.source == WordLookupSource.localWordbook ||
+                            current.source == WordLookupSource.offlineDictionary
+                        ? '离线词典'
+                        : '在线词典',
+                    background: colors.panelTint,
+                    foreground: colors.muted,
+                    borderColor: colors.cardBorder,
+                  )
+                else if (current.source == WordLookupSource.localWordbook)
+                  _MetaPill(
+                    label: '积累本',
+                    background: colors.accentSoft,
+                    foreground: colors.accent,
+                    borderColor: colors.accentBorder,
+                  )
+                else if (current.source == WordLookupSource.offlineDictionary)
+                  _MetaPill(
+                    label: '离线词典',
+                    background: colors.panelTint,
+                    foreground: colors.muted,
+                    borderColor: colors.cardBorder,
+                  )
+                else
+                  _MetaPill(
+                    label: '在线词典',
+                    background: colors.panelTint,
+                    foreground: colors.muted,
+                    borderColor: colors.cardBorder,
+                  ),
+                if (current.examTags.isNotEmpty)
+                  _MetaPill(
+                    label: current.examTags.join(' · '),
+                    background: colors.panelTint,
+                    foreground: colors.secondary,
+                    borderColor: colors.cardBorder,
+                  ),
+                if (current.collinsStars > 0)
+                  _MetaPill(
+                    label: '柯林斯 ★${current.collinsStars}',
+                    background: colors.accentSoft,
+                    foreground: colors.accent,
+                    borderColor: colors.accentBorder,
+                  ),
+                if (current.isOxford3000)
+                  _MetaPill(
+                    label: '牛津3000',
+                    background: colors.panelTint,
+                    foreground: colors.secondary,
+                    borderColor: colors.cardBorder,
+                  ),
+              ],
+            ),
+          ),
+      ],
+    );
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -541,137 +677,13 @@ class StudyWordPopover extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(13, 10, 8, 6),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: Row(
-                          children: [
-                            Flexible(
-                              child: Text(
-                                title,
-                                style: TextStyle(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w700,
-                                  color: colors.text,
-                                ),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                              ),
-                            ),
-                            if (current?.pronunciation != null &&
-                                current!.pronunciation!.isNotEmpty) ...[
-                              const SizedBox(width: 7),
-                              Flexible(
-                                child: Text(
-                                  current.pronunciation!,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: colors.muted,
-                                    fontFamily: 'Consolas',
-                                  ),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                ),
-                              ),
-                            ],
-                            const SizedBox(width: 4),
-                            _PopoverIconButton(
-                              key: const ValueKey('study-word-speak'),
-                              icon: Icons.volume_up_rounded,
-                              tooltip: '朗读单词',
-                              colors: colors,
-                              onTap: onSpeak,
-                            ),
-                          ],
-                        ),
-                      ),
-                      const SizedBox(width: 4),
-                      _PopoverIconButton(
-                        key: const ValueKey('study-word-close'),
-                        icon: Icons.close_rounded,
-                        tooltip: '关闭 (Esc)',
-                        colors: colors,
-                        onTap: onClose,
-                      ),
-                    ],
-                  ),
-                ),
-                if (current != null)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(13, 0, 13, 6),
-                    child: Wrap(
-                      spacing: 6,
-                      runSpacing: 4,
-                      children: [
-                        if (showRootTag)
-                          _MetaPill(
-                            label: '原形 ${current.lemma}',
-                            background: colors.panelTint,
-                            foreground: colors.secondary,
-                            borderColor: colors.cardBorder,
-                          ),
-                        if (readingMode)
-                          _MetaPill(
-                            label:
-                                current.source ==
-                                        WordLookupSource.localWordbook ||
-                                    current.source ==
-                                        WordLookupSource.offlineDictionary
-                                ? '离线词典'
-                                : '在线词典',
-                            background: colors.panelTint,
-                            foreground: colors.muted,
-                            borderColor: colors.cardBorder,
-                          )
-                        else if (current.source ==
-                            WordLookupSource.localWordbook)
-                          _MetaPill(
-                            label: '积累本',
-                            background: colors.accentSoft,
-                            foreground: colors.accent,
-                            borderColor: colors.accentBorder,
-                          )
-                        else if (current.source ==
-                            WordLookupSource.offlineDictionary)
-                          _MetaPill(
-                            label: '离线词典',
-                            background: colors.panelTint,
-                            foreground: colors.muted,
-                            borderColor: colors.cardBorder,
-                          )
-                        else
-                          _MetaPill(
-                            label: '在线词典',
-                            background: colors.panelTint,
-                            foreground: colors.muted,
-                            borderColor: colors.cardBorder,
-                          ),
-                        if (current.examTags.isNotEmpty)
-                          _MetaPill(
-                            label: current.examTags.join(' · '),
-                            background: colors.panelTint,
-                            foreground: colors.secondary,
-                            borderColor: colors.cardBorder,
-                          ),
-                        if (current.collinsStars > 0)
-                          _MetaPill(
-                            label: '柯林斯 ★${current.collinsStars}',
-                            background: colors.accentSoft,
-                            foreground: colors.accent,
-                            borderColor: colors.accentBorder,
-                          ),
-                        if (current.isOxford3000)
-                          _MetaPill(
-                            label: '牛津3000',
-                            background: colors.panelTint,
-                            foreground: colors.secondary,
-                            borderColor: colors.cardBorder,
-                          ),
-                      ],
-                    ),
-                  ),
+                if (onDragUpdate != null)
+                  _PopoverDragRegion(
+                    onDragUpdate: onDragUpdate!,
+                    child: header,
+                  )
+                else
+                  header,
                 Divider(height: 1, color: colors.cardBorder),
                 Flexible(
                   child: Semantics(
@@ -957,6 +969,41 @@ class StudyWordPopover extends StatelessWidget {
           ],
         ],
       ],
+    );
+  }
+}
+
+class _PopoverDragRegion extends StatefulWidget {
+  const _PopoverDragRegion({
+    required this.onDragUpdate,
+    required this.child,
+  });
+
+  final GestureDragUpdateCallback onDragUpdate;
+  final Widget child;
+
+  @override
+  State<_PopoverDragRegion> createState() => _PopoverDragRegionState();
+}
+
+class _PopoverDragRegionState extends State<_PopoverDragRegion> {
+  bool _dragging = false;
+
+  @override
+  Widget build(BuildContext context) {
+    return MouseRegion(
+      cursor: _dragging
+          ? SystemMouseCursors.grabbing
+          : SystemMouseCursors.grab,
+      child: GestureDetector(
+        key: const ValueKey('study-word-drag-handle'),
+        behavior: HitTestBehavior.opaque,
+        onPanStart: (_) => setState(() => _dragging = true),
+        onPanUpdate: widget.onDragUpdate,
+        onPanEnd: (_) => setState(() => _dragging = false),
+        onPanCancel: () => setState(() => _dragging = false),
+        child: widget.child,
+      ),
     );
   }
 }

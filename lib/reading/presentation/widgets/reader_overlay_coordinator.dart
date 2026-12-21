@@ -519,7 +519,8 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
             _DraggableOverlayCard(
               initial: position,
               colors: _colors(),
-              child: Material(
+              showTopHandle: false,
+              builder: (context, onDragUpdate) => Material(
                 color: Colors.transparent,
                 child: StudyWordPopover(
                   query: _lookupQuery ?? '',
@@ -542,6 +543,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
                   contextMeaningSaved: _lookupContextSaved,
                   onExplainContext: _explainLookupContext,
                   onSaveContextMeaning: _saveLookupContextMeaning,
+                  onDragUpdate: onDragUpdate,
                   onRetry: _lookupQuery == null
                       ? null
                       : () => _onWordTap(

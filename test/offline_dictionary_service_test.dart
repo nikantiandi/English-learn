@@ -369,6 +369,77 @@ void main() {
 
       final accss = await dict.lookup(buildWordLookupCandidates('accss'));
       expect(accss, isNull);
+
+      // v3 第二优先级：高频短语、补全例句与音标、去噪与破除重复例句
+      final takeOff = await dict.lookup(buildWordLookupCandidates('take   off'));
+      expect(takeOff, isNotNull);
+      expect(takeOff!.lemma, 'take off');
+      expect(takeOff.definition, contains('起飞'));
+      expect(takeOff.pronunciation, isNotNull);
+      expect(takeOff.example, isNotEmpty);
+
+      final inTermsOf = await dict.lookup(
+        buildWordLookupCandidates('in terms of'),
+      );
+      expect(inTermsOf?.definition, contains('就……而言'));
+
+      final lookForwardTo = await dict.lookup(
+        buildWordLookupCandidates('look forward to'),
+      );
+      expect(lookForwardTo?.definition, contains('期待'));
+
+      final ml = await dict.lookup(
+        buildWordLookupCandidates('machine learning'),
+      );
+      expect(ml?.definition, contains('机器学习'));
+
+      final download = await dict.lookup(buildWordLookupCandidates('download'));
+      expect(download?.definition, contains('下载'));
+      expect(download?.definition, isNot(contains('下栽')));
+      expect(download?.pronunciation, isNotNull);
+
+      final flowers = await dict.lookup(buildWordLookupCandidates('flowers'));
+      expect(flowers?.definition, contains('花朵'));
+      expect(flowers?.definition, isNot(contains('月经')));
+      expect(flowers?.pronunciation, isNotNull);
+
+      final laptop = await dict.lookup(buildWordLookupCandidates('laptop'));
+      expect(laptop?.definition, contains('笔记本电脑'));
+      expect(laptop?.pronunciation, isNotNull);
+
+      final online = await dict.lookup(buildWordLookupCandidates('online'));
+      expect(online?.definition, contains('在线的'));
+      expect(online?.pronunciation, isNotNull);
+
+      final stressful = await dict.lookup(
+        buildWordLookupCandidates('stressful'),
+      );
+      expect(stressful?.definition, contains('充满压力的'));
+      expect(stressful?.pronunciation, isNotNull);
+
+      final baruch = await dict.lookup(buildWordLookupCandidates('baruch'));
+      expect(baruch?.definition, isNot(startsWith('n. n.')));
+
+      final cluttered = await dict.lookup(
+        buildWordLookupCandidates('cluttered'),
+      );
+      expect(cluttered?.example, isNot(contains('Tom and Mary')));
+
+      final acceptable = await dict.lookup(
+        buildWordLookupCandidates('acceptable'),
+      );
+      expect(acceptable?.example, isNotEmpty);
+      expect(acceptable?.exampleTranslation, isNotEmpty);
+
+      final dvd = await dict.lookup(buildWordLookupCandidates('dvd'));
+      expect(dvd?.pronunciation, contains('diː'));
+      expect(dvd?.example, isNotEmpty);
+
+      final isEntry = await dict.lookup(buildWordLookupCandidates('is'));
+      expect(isEntry?.example, isNot(contains('Muiriel')));
+
+      final theEntry = await dict.lookup(buildWordLookupCandidates('the'));
+      expect(theEntry?.example, isNot(contains('long term')));
     });
   });
 }

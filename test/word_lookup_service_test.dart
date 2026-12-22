@@ -34,6 +34,8 @@ void main() {
       expect(buildWordLookupCandidates('children'), contains('child'));
       expect(buildWordLookupCandidates("Alice’s"), contains('alice'));
       expect(buildWordLookupCandidates("don't"), contains('do'));
+      expect(buildWordLookupCandidates('  take   off  '), contains('take off'));
+      expect(normalizeLookupWord('Look\tForward   To'), 'look forward to');
     });
   });
 

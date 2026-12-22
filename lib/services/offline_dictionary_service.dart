@@ -173,7 +173,7 @@ class OfflineDictionary {
 
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
-  static const String defaultVersionTag = 'v2';
+  static const String defaultVersionTag = 'v3';
 
   final Future<Uint8List> Function()? _assetLoader;
   final String assetPath;

@@ -44,7 +44,11 @@ List<SentenceToken> tokenizeEnglishSentence(String text) {
 
 /// 查词用词形归一：去空白、小写、统一弯撇号、清理首尾撇号/连字符与 `'s` 所有格。
 String normalizeLookupWord(String raw) {
-  var value = raw.trim().toLowerCase().replaceAll('’', "'");
+  var value = raw
+      .trim()
+      .toLowerCase()
+      .replaceAll('’', "'")
+      .replaceAll(RegExp(r'\s+'), ' ');
   value = value.replaceAll(RegExp(r"^['\-]+|['\-]+$"), '');
   if (value.endsWith("'s") && value.length > 3) {
     value = value.substring(0, value.length - 2);

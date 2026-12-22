@@ -330,6 +330,45 @@ void main() {
       expect(resilient!.lemma.toLowerCase(), 'resilient');
       expect(resilient.englishDefinition, isNotEmpty);
       expect(resilient.examTags, isNotEmpty);
+
+      // v2 清洗与增补回归断言
+      final aEntry = await dict.lookup(buildWordLookupCandidates('a'));
+      expect(aEntry, isNotNull);
+      expect(aEntry!.definition, isNot(contains(r'\r')));
+      expect(aEntry.definition, isNot(contains('[计]')));
+      expect(aEntry.definition, contains('不定冠词'));
+
+      final being = await dict.lookup(buildWordLookupCandidates('being'));
+      expect(being, isNotNull);
+      expect(being!.lemma.toLowerCase(), 'being');
+      expect(being.definition, contains('生物'));
+
+      final abbreviate = await dict.lookup(
+        buildWordLookupCandidates('abbreviate'),
+      );
+      expect(abbreviate?.exampleTranslation, contains('科学幻想'));
+      expect(abbreviate?.exampleTranslation, isNot(contains('科學')));
+
+      final lockdown = await dict.lookup(buildWordLookupCandidates('lockdown'));
+      expect(lockdown?.pronunciation, contains('ˈlɒkdaʊn'));
+      expect(lockdown?.definition, contains('封控'));
+
+      final smartphone = await dict.lookup(
+        buildWordLookupCandidates('smartphone'),
+      );
+      expect(smartphone?.definition, contains('智能手机'));
+      expect(smartphone?.example, isNotEmpty);
+
+      final emoji = await dict.lookup(buildWordLookupCandidates('emoji'));
+      expect(emoji?.definition, contains('表情符号'));
+
+      final ai = await dict.lookup(buildWordLookupCandidates('ai'));
+      expect(ai?.definition, contains('人工智能'));
+      expect(ai?.definition, isNot(contains('[化]')));
+      expect(ai?.example, contains('AI'));
+
+      final accss = await dict.lookup(buildWordLookupCandidates('accss'));
+      expect(accss, isNull);
     });
   });
 }

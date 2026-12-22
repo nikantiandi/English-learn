@@ -8,6 +8,7 @@ import '../services/article_fetch_service.dart';
 import '../../theme.dart';
 import '../../widgets/ui_primitives.dart';
 import 'article_import_preview_dialog.dart';
+import 'widgets/article_source_badge.dart';
 
 enum _SourceAccessFilter { all, free, subscription }
 
@@ -668,22 +669,47 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   ],
                 ),
                 const SizedBox(height: 8),
-                Text(
-                  source.displayTitle,
-                  style: TextStyle(
-                    fontSize: 20,
-                    fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  [
-                    source.title,
-                    source.readingTag,
-                    if (feed != null) '已加载 ${feed.items.length} 篇',
-                  ].join(' · '),
-                  style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                Row(
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    ArticleSourceBadge(
+                      key: ValueKey('reading-source-detail-badge-${source.id}'),
+                      source: source,
+                      size: 48,
+                    ),
+                    const SizedBox(width: 14),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            source.displayTitle,
+                            style: TextStyle(
+                              fontSize: 20,
+                              fontWeight: FontWeight.w600,
+                              color: AppColors.ink,
+                            ),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                          const SizedBox(height: 4),
+                          Text(
+                            [
+                              source.title,
+                              source.readingTag,
+                              if (feed != null) '已加载 ${feed.items.length} 篇',
+                            ].join(' · '),
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                            ),
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
                 const SizedBox(height: 10),
                 Text(
@@ -838,20 +864,12 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
               Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    width: 40,
-                    height: 40,
-                    decoration: BoxDecoration(
-                      color: AppColors.greenSoft,
-                      borderRadius: BorderRadius.circular(11),
-                    ),
-                    child: Icon(
-                      Icons.menu_book_outlined,
-                      size: 19,
-                      color: AppColors.greenDeep,
-                    ),
+                  ArticleSourceBadge(
+                    key: ValueKey('reading-source-badge-${source.id}'),
+                    source: source,
+                    size: 42,
                   ),
-                  const SizedBox(width: 10),
+                  const SizedBox(width: 11),
                   Expanded(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.start,
@@ -968,61 +986,68 @@ class _CustomFeedCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      margin: const EdgeInsets.only(bottom: 8),
-      decoration: BoxDecoration(
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 8),
+      child: Material(
         color: AppColors.panel,
-        borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
-      ),
-      child: ListTile(
-        dense: true,
-        leading: Icon(Icons.rss_feed, color: AppColors.greenDeep),
-        title: Text(
-          feed.title,
-          style: TextStyle(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(10),
+          side: BorderSide(color: AppColors.cardBorder),
+        ),
+        clipBehavior: Clip.antiAlias,
+        child: ListTile(
+          dense: true,
+          leading: ArticleSourceBadge(
+            key: ValueKey('reading-custom-feed-badge-${feed.id}'),
+            source: feed.toArticleSource(),
+            size: 36,
           ),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        subtitle: Text(
-          feed.feedUrl,
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
-          maxLines: 1,
-          overflow: TextOverflow.ellipsis,
-        ),
-        onTap: onOpen,
-        trailing: Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            AppIconButton(
-              tooltip: '刷新',
-              onPressed: onRefresh,
-              icon: Icons.refresh,
-              size: AppControlSizes.iconButtonCompact,
-              iconSize: 16,
-              iconColor: AppColors.muted,
+          title: Text(
+            feed.title,
+            style: TextStyle(
+              fontSize: 13.5,
+              fontWeight: FontWeight.w600,
+              color: AppColors.ink,
             ),
-            AppIconButton(
-              tooltip: '编辑',
-              onPressed: onEdit,
-              icon: Icons.edit_outlined,
-              size: AppControlSizes.iconButtonCompact,
-              iconSize: 16,
-              iconColor: AppColors.muted,
-            ),
-            AppIconButton(
-              tooltip: '删除',
-              onPressed: onDelete,
-              icon: Icons.delete_outline,
-              size: AppControlSizes.iconButtonCompact,
-              iconSize: 16,
-              danger: true,
-            ),
-          ],
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          subtitle: Text(
+            feed.feedUrl,
+            style: TextStyle(fontSize: 12, color: AppColors.muted),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+          onTap: onOpen,
+          trailing: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              AppIconButton(
+                tooltip: '刷新',
+                onPressed: onRefresh,
+                icon: Icons.refresh,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 16,
+                iconColor: AppColors.muted,
+              ),
+              AppIconButton(
+                tooltip: '编辑',
+                onPressed: onEdit,
+                icon: Icons.edit_outlined,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 16,
+                iconColor: AppColors.muted,
+              ),
+              AppIconButton(
+                tooltip: '删除',
+                onPressed: onDelete,
+                icon: Icons.delete_outline,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 16,
+                danger: true,
+              ),
+            ],
+          ),
         ),
       ),
     );

@@ -440,6 +440,45 @@ void main() {
 
       final theEntry = await dict.lookup(buildWordLookupCandidates('the'));
       expect(theEntry?.example, isNot(contains('long term')));
+
+      // v4 第三优先级：英/美双音标、多义项例句表、a. -> adj. 统一、IPA 规范与修错
+      final schedule = await dict.lookup(buildWordLookupCandidates('schedule'));
+      expect(schedule?.pronunciationUk, '/ˈʃedjuːl/');
+      expect(schedule?.pronunciationUs, '/ˈskedʒuːl/');
+
+      final ask = await dict.lookup(buildWordLookupCandidates('ask'));
+      expect(ask?.pronunciationUk, '/ɑːsk/');
+      expect(ask?.pronunciationUs, '/æsk/');
+
+      final takeOffDual = await dict.lookup(
+        buildWordLookupCandidates('take off'),
+      );
+      expect(takeOffDual?.pronunciationUk, '/teɪk ɒf/');
+      expect(takeOffDual?.pronunciationUs, '/teɪk ɔːf/');
+
+      final bank = await dict.lookup(buildWordLookupCandidates('bank'));
+      expect(bank?.examples.length, greaterThanOrEqualTo(3));
+      expect(bank?.examples.first.senseLabel, 'n. 银行');
+      expect(bank?.examples[1].senseLabel, 'n. 河岸');
+      expect(bank?.example, bank?.examples.first.en);
+
+      final able = await dict.lookup(buildWordLookupCandidates('able'));
+      expect(able?.definition, startsWith('adj. '));
+      expect(able?.definition, isNot(startsWith('a. ')));
+
+      final abhor = await dict.lookup(buildWordLookupCandidates('abhor'));
+      expect(abhor?.pronunciation, '/əbˈhɔː/');
+      expect(abhor?.pronunciation, isNot(contains('ɒː')));
+
+      final damosel = await dict.lookup(buildWordLookupCandidates('damosel'));
+      expect(damosel?.pronunciation, isNot(contains('?')));
+
+      final circumrotation = await dict.lookup(
+        buildWordLookupCandidates('circumrotation'),
+      );
+      expect(circumrotation?.pronunciation, isNot(contains(r'\')));
+      expect(circumrotation?.pronunciationUk, '/ˌsɜːkəmrəʊˈteɪʃən/');
+      expect(circumrotation?.pronunciationUs, '/ˌsɜːrkəmroʊˈteɪʃən/');
     });
   });
 }

@@ -1,3 +1,4 @@
+import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/study_word_popover.dart';
@@ -434,5 +435,85 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.byKey(const ValueKey('study-word-drag-handle')), findsNothing);
+  });
+
+  testWidgets('展示英美双音标与按义项分组的多例句折叠区', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Center(
+            child: StudyWordPopover(
+              query: 'bank',
+              loading: false,
+              result: const WordLookupResult(
+                query: 'bank',
+                lemma: 'bank',
+                definition: 'n. 银行；河岸\nv. 依赖',
+                pronunciation: '/ˈʃedjuːl/',
+                pronunciationUk: '/ˈʃedjuːl/',
+                pronunciationUs: '/ˈskedʒuːl/',
+                source: WordLookupSource.offlineDictionary,
+                examples: [
+                  DictionaryExample(
+                    pos: 'n.',
+                    sense: '银行',
+                    en: 'She deposited part of her salary in the bank.',
+                    zh: '她把一部分薪水存进了银行。',
+                    source: 'curated',
+                  ),
+                  DictionaryExample(
+                    pos: 'n.',
+                    sense: '河岸',
+                    en: 'We sat on the grassy bank watching the boats go by.',
+                    zh: '我们坐在长满草的河岸上看着船只驶过。',
+                    source: 'curated',
+                  ),
+                ],
+              ),
+              error: null,
+              saved: false,
+              saving: false,
+              readingMode: true,
+              onSpeak: () {},
+              onSave: () {},
+              onClose: () {},
+              onPointerEnter: () {},
+              onPointerExit: () {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('英'), findsOneWidget);
+    expect(find.text('/ˈʃedjuːl/'), findsOneWidget);
+    expect(find.text('美'), findsOneWidget);
+    expect(find.text('/ˈskedʒuːl/'), findsOneWidget);
+    expect(find.text('n. 银行'), findsOneWidget);
+    expect(
+      find.text('She deposited part of her salary in the bank.'),
+      findsOneWidget,
+    );
+    expect(find.text('更多例句 (1) ▾'), findsOneWidget);
+    expect(find.text('n. 河岸'), findsNothing);
+
+    final toggle = find.byKey(const ValueKey('study-word-toggle-more-examples'));
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    expect(find.text('收起例句 ▴'), findsOneWidget);
+    expect(find.text('n. 河岸'), findsOneWidget);
+    expect(
+      find.text('We sat on the grassy bank watching the boats go by.'),
+      findsOneWidget,
+    );
+
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+    expect(find.text('更多例句 (1) ▾'), findsOneWidget);
+    expect(find.text('n. 河岸'), findsNothing);
   });
 }

@@ -4,6 +4,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/offline_dictionary_service.dart';
 import '../services/word_lookup_service.dart';
 import '../theme.dart';
 import '../reading/domain/context_meaning.dart';
@@ -535,8 +536,10 @@ class StudyWordPopover extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (current?.pronunciation != null &&
-                        current!.pronunciation!.isNotEmpty) ...[
+                    if (current != null &&
+                        !current.hasDualPronunciation &&
+                        current.pronunciation != null &&
+                        current.pronunciation!.isNotEmpty) ...[
                       const SizedBox(width: 7),
                       Flexible(
                         child: Text(
@@ -573,6 +576,27 @@ class StudyWordPopover extends StatelessWidget {
             ],
           ),
         ),
+        if (current != null && current.hasDualPronunciation)
+          Padding(
+            padding: const EdgeInsets.fromLTRB(13, 0, 13, 6),
+            child: Wrap(
+              spacing: 10,
+              runSpacing: 3,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                _PhoneticChip(
+                  label: '英',
+                  ipa: current.pronunciationUk!,
+                  colors: colors,
+                ),
+                _PhoneticChip(
+                  label: '美',
+                  ipa: current.pronunciationUs!,
+                  colors: colors,
+                ),
+              ],
+            ),
+          ),
         if (current != null)
           Padding(
             padding: const EdgeInsets.fromLTRB(13, 0, 13, 6),
@@ -779,8 +803,11 @@ class StudyWordPopover extends StatelessWidget {
       );
     }
 
+    final examples = current.examples;
+    final hasExamples = examples.isNotEmpty;
     final hasExample =
-        current.example != null && current.example!.trim().isNotEmpty;
+        hasExamples ||
+        (current.example != null && current.example!.trim().isNotEmpty);
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       mainAxisSize: MainAxisSize.min,
@@ -824,43 +851,16 @@ class StudyWordPopover extends StatelessWidget {
         ],
         if (hasExample) ...[
           const SizedBox(height: 8),
-          Container(
-            width: double.infinity,
-            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-            decoration: BoxDecoration(
-              color: colors.panelTint,
-              borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: colors.cardBorder),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Text(
-                  current.example!,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    height: 1.45,
-                    color: colors.secondary,
-                  ),
-                ),
-                if (current.exampleTranslation != null &&
-                    current.exampleTranslation!.trim().isNotEmpty) ...[
-                  const SizedBox(height: 2),
-                  Text(
-                    current.exampleTranslation!,
-                    maxLines: 3,
-                    overflow: TextOverflow.ellipsis,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.45,
-                      color: colors.muted,
+          _ExamplesSection(
+            examples: hasExamples
+                ? examples
+                : [
+                    DictionaryExample(
+                      en: current.example!,
+                      zh: current.exampleTranslation,
                     ),
-                  ),
-                ],
-              ],
-            ),
+                  ],
+            colors: colors,
           ),
         ],
         if (current.englishDefinition != null &&
@@ -969,6 +969,185 @@ class StudyWordPopover extends StatelessWidget {
           ],
         ],
       ],
+    );
+  }
+}
+
+class _PhoneticChip extends StatelessWidget {
+  const _PhoneticChip({
+    required this.label,
+    required this.ipa,
+    required this.colors,
+  });
+
+  final String label;
+  final String ipa;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          label,
+          style: TextStyle(
+            fontSize: 11,
+            fontWeight: FontWeight.w600,
+            color: colors.accent,
+          ),
+        ),
+        const SizedBox(width: 4),
+        Flexible(
+          child: Text(
+            ipa,
+            style: TextStyle(
+              fontSize: 11.5,
+              color: colors.muted,
+              fontFamily: 'Consolas',
+            ),
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _ExamplesSection extends StatefulWidget {
+  const _ExamplesSection({
+    required this.examples,
+    required this.colors,
+  });
+
+  final List<DictionaryExample> examples;
+  final ReaderColors colors;
+
+  @override
+  State<_ExamplesSection> createState() => _ExamplesSectionState();
+}
+
+class _ExamplesSectionState extends State<_ExamplesSection> {
+  var _expanded = false;
+
+  @override
+  void didUpdateWidget(covariant _ExamplesSection oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.examples != widget.examples) {
+      _expanded = false;
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = widget.colors;
+    final primary = widget.examples.first;
+    final extras = widget.examples.length > 1
+        ? widget.examples.sublist(1)
+        : const <DictionaryExample>[];
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        _ExampleCard(example: primary, colors: colors),
+        if (extras.isNotEmpty) ...[
+          const SizedBox(height: 4),
+          InkWell(
+            key: const ValueKey('study-word-toggle-more-examples'),
+            onTap: () => setState(() => _expanded = !_expanded),
+            borderRadius: BorderRadius.circular(6),
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 2, horizontal: 2),
+              child: Text(
+                _expanded ? '收起例句 ▴' : '更多例句 (${extras.length}) ▾',
+                style: TextStyle(
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.accent,
+                ),
+              ),
+            ),
+          ),
+          if (_expanded) ...[
+            for (final item in extras) ...[
+              const SizedBox(height: 5),
+              _ExampleCard(example: item, colors: colors),
+            ],
+          ],
+        ],
+      ],
+    );
+  }
+}
+
+class _ExampleCard extends StatelessWidget {
+  const _ExampleCard({
+    required this.example,
+    required this.colors,
+  });
+
+  final DictionaryExample example;
+  final ReaderColors colors;
+
+  @override
+  Widget build(BuildContext context) {
+    final senseLabel = example.senseLabel;
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
+      decoration: BoxDecoration(
+        color: colors.panelTint,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: colors.cardBorder),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (senseLabel.isNotEmpty) ...[
+            Container(
+              margin: const EdgeInsets.only(bottom: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 1),
+              decoration: BoxDecoration(
+                color: colors.accentSoft,
+                borderRadius: BorderRadius.circular(4),
+              ),
+              child: Text(
+                senseLabel,
+                style: TextStyle(
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  color: colors.accent,
+                ),
+              ),
+            ),
+          ],
+          Text(
+            example.en,
+            maxLines: 3,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 12.5,
+              height: 1.45,
+              color: colors.secondary,
+            ),
+          ),
+          if (example.zh != null && example.zh!.trim().isNotEmpty) ...[
+            const SizedBox(height: 2),
+            Text(
+              example.zh!,
+              maxLines: 3,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                fontSize: 12,
+                height: 1.45,
+                color: colors.muted,
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

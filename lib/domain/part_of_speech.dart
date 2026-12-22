@@ -7,6 +7,7 @@ const _posAliases = <String, String>{
   'vlink': 'v.',
   'verb': 'v.',
   'adj': 'adj.',
+  'a': 'adj.',
   'adjective': 'adj.',
   'adv': 'adv.',
   'adverb': 'adv.',

@@ -296,9 +296,12 @@ class WordLookupResult {
     required this.definition,
     required this.source,
     this.pronunciation,
+    this.pronunciationUk,
+    this.pronunciationUs,
     this.partOfSpeech = 'other',
     this.example,
     this.exampleTranslation,
+    this.examples = const [],
     this.localWordId,
     this.englishDefinition,
     this.examTags = const [],
@@ -312,9 +315,12 @@ class WordLookupResult {
   final String definition;
   final WordLookupSource source;
   final String? pronunciation;
+  final String? pronunciationUk;
+  final String? pronunciationUs;
   final String partOfSpeech;
   final String? example;
   final String? exampleTranslation;
+  final List<DictionaryExample> examples;
   final String? localWordId;
   final String? englishDefinition;
   final List<String> examTags;
@@ -322,15 +328,25 @@ class WordLookupResult {
   final bool isOxford3000;
   final List<String> wordForms;
 
+  bool get hasDualPronunciation =>
+      pronunciationUk != null &&
+      pronunciationUs != null &&
+      pronunciationUk!.trim().isNotEmpty &&
+      pronunciationUs!.trim().isNotEmpty &&
+      pronunciationUk!.trim() != pronunciationUs!.trim();
+
   WordLookupResult copyWith({
     String? query,
     String? lemma,
     String? definition,
     WordLookupSource? source,
     String? pronunciation,
+    String? pronunciationUk,
+    String? pronunciationUs,
     String? partOfSpeech,
     String? example,
     String? exampleTranslation,
+    List<DictionaryExample>? examples,
     String? localWordId,
     String? englishDefinition,
     List<String>? examTags,
@@ -344,9 +360,12 @@ class WordLookupResult {
       definition: definition ?? this.definition,
       source: source ?? this.source,
       pronunciation: pronunciation ?? this.pronunciation,
+      pronunciationUk: pronunciationUk ?? this.pronunciationUk,
+      pronunciationUs: pronunciationUs ?? this.pronunciationUs,
       partOfSpeech: partOfSpeech ?? this.partOfSpeech,
       example: example ?? this.example,
       exampleTranslation: exampleTranslation ?? this.exampleTranslation,
+      examples: examples ?? this.examples,
       localWordId: localWordId ?? this.localWordId,
       englishDefinition: englishDefinition ?? this.englishDefinition,
       examTags: examTags ?? this.examTags,
@@ -372,8 +391,9 @@ WordLookupResult? parseYoudaoJsonApi(
   final lemma = _firstNonEmptyString(returnPhrase?['i']) ?? query.trim();
   final usphone = _firstNonEmptyString(firstWord['usphone']);
   final ukphone = _firstNonEmptyString(firstWord['ukphone']);
-  final rawPhone = usphone ?? ukphone;
-  final pronunciation = rawPhone == null ? null : _formatIpa(rawPhone);
+  final formattedUs = usphone == null ? null : _formatIpa(usphone);
+  final formattedUk = ukphone == null ? null : _formatIpa(ukphone);
+  final pronunciation = formattedUs ?? formattedUk;
 
   final defLines = <String>[];
   final rawTrs = firstWord['trs'];
@@ -390,18 +410,23 @@ WordLookupResult? parseYoudaoJsonApi(
   if (defLines.isEmpty) return null;
   final definition = defLines.join('\n');
 
-  String? example;
-  String? exampleTranslation;
+  final examples = <DictionaryExample>[];
   final sentPairs = _asMap(json['blng_sents_part'])?['sentence-pair'];
-  if (sentPairs is List && sentPairs.isNotEmpty) {
-    final firstPair = _asMap(sentPairs.first);
-    if (firstPair != null) {
-      example = _stripHtmlTags(_firstNonEmptyString(firstPair['sentence']));
-      exampleTranslation = _stripHtmlTags(
-        _firstNonEmptyString(firstPair['sentence-translation']),
+  if (sentPairs is List) {
+    for (final rawPair in sentPairs) {
+      if (examples.length >= 3) break;
+      final pair = _asMap(rawPair);
+      if (pair == null) continue;
+      final en = _stripHtmlTags(_firstNonEmptyString(pair['sentence']));
+      if (en == null) continue;
+      final zh = _stripHtmlTags(
+        _firstNonEmptyString(pair['sentence-translation']),
       );
+      examples.add(DictionaryExample(en: en, zh: zh, source: 'youdao'));
     }
   }
+  final example = examples.isNotEmpty ? examples.first.en : null;
+  final exampleTranslation = examples.isNotEmpty ? examples.first.zh : null;
 
   return WordLookupResult(
     query: query,
@@ -409,9 +434,14 @@ WordLookupResult? parseYoudaoJsonApi(
     definition: definition,
     source: WordLookupSource.onlineYoudao,
     pronunciation: pronunciation,
+    pronunciationUk: formattedUk,
+    pronunciationUs: formattedUs,
     partOfSpeech: canonicalPartOfSpeech(definition),
     example: example,
     exampleTranslation: exampleTranslation,
+    examples: examples.isEmpty
+        ? const []
+        : List<DictionaryExample>.unmodifiable(examples),
   );
 }
 
@@ -1067,17 +1097,23 @@ class WordLookupService {
     final enrichment = (dict != null && dict.isLoaded)
         ? dict.lookupSync(buildWordLookupCandidates(entry.lemma))
         : null;
+    final examples = hasSavedExample
+        ? const <DictionaryExample>[]
+        : (enrichment?.examples ?? const <DictionaryExample>[]);
     return WordLookupResult(
       query: query,
       lemma: entry.lemma,
       definition: entry.definition.trim(),
       source: WordLookupSource.localWordbook,
       pronunciation: entry.pronunciation ?? enrichment?.pronunciation,
+      pronunciationUk: enrichment?.pronunciationUk,
+      pronunciationUs: enrichment?.pronunciationUs,
       partOfSpeech: entry.partOfSpeech,
       example: hasSavedExample ? entry.example : enrichment?.example,
       exampleTranslation: hasSavedExample
           ? entry.exampleTranslation
           : enrichment?.exampleTranslation,
+      examples: examples,
       localWordId: entry.id,
       englishDefinition: enrichment?.englishDefinition,
       examTags: enrichment?.examTags ?? const [],
@@ -1098,9 +1134,12 @@ class WordLookupService {
       definition: def,
       source: WordLookupSource.offlineDictionary,
       pronunciation: entry.pronunciation,
+      pronunciationUk: entry.pronunciationUk,
+      pronunciationUs: entry.pronunciationUs,
       partOfSpeech: canonicalPartOfSpeech(def),
       example: entry.example,
       exampleTranslation: entry.exampleTranslation,
+      examples: entry.examples,
       englishDefinition: entry.englishDefinition,
       examTags: entry.examTags,
       collinsStars: entry.collinsStars,

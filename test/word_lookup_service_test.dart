@@ -48,6 +48,7 @@ void main() {
               'return-phrase': {
                 'l': {'i': 'beautiful'},
               },
+              'ukphone': 'ˈbjuːtɪfl',
               'usphone': "'bjutɪfl",
               'trs': [
                 {
@@ -69,6 +70,10 @@ void main() {
               'sentence': 'What a <b>beautiful</b> day!',
               'sentence-translation': '多么美好的一天！',
             },
+            {
+              'sentence': 'She sang a beautiful song.',
+              'sentence-translation': '她唱了一首动听的歌。',
+            },
           ],
         },
       });
@@ -76,10 +81,15 @@ void main() {
       expect(parsed, isNotNull);
       expect(parsed!.lemma, 'beautiful');
       expect(parsed.pronunciation, "/'bjutɪfl/");
+      expect(parsed.pronunciationUk, '/ˈbjuːtɪfl/');
+      expect(parsed.pronunciationUs, "/'bjutɪfl/");
       expect(parsed.definition, 'adj. 美丽的，漂亮的；极好的');
       expect(parsed.partOfSpeech, 'adj.');
       expect(parsed.example, 'What a beautiful day!');
       expect(parsed.exampleTranslation, '多么美好的一天！');
+      expect(parsed.examples.length, 2);
+      expect(parsed.examples[1].en, 'She sang a beautiful song.');
+      expect(parsed.examples[1].zh, '她唱了一首动听的歌。');
       expect(parsed.source, WordLookupSource.onlineYoudao);
     });
 
@@ -262,6 +272,8 @@ void main() {
           key TEXT PRIMARY KEY,
           word TEXT NOT NULL,
           phonetic TEXT,
+          phonetic_uk TEXT,
+          phonetic_us TEXT,
           translation TEXT NOT NULL,
           en_definition TEXT,
           tags TEXT,
@@ -273,6 +285,18 @@ void main() {
         ) WITHOUT ROWID
       ''');
       db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'curated',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      db.execute('''
         CREATE TABLE lemmas (
           inflected TEXT PRIMARY KEY,
           lemma TEXT NOT NULL
@@ -280,11 +304,13 @@ void main() {
       ''');
       db.execute(
         'INSERT INTO entries '
-        '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
-        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+        '(key, word, phonetic, phonetic_uk, phonetic_us, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
         [
           'anchor',
           'anchor',
+          'ˈæŋkə(r)',
+          'ˈæŋkə(r)',
           'ˈæŋkər',
           'n. 锚',
           'n. a mechanical device that prevents a vessel from moving',
@@ -294,6 +320,29 @@ void main() {
           's:anchors/p:anchored/d:anchored/i:anchoring/3:anchors',
           'Drop the anchor.',
           '抛锚。',
+        ],
+      );
+      db.execute(
+        'INSERT INTO examples '
+        '(id, entry_key, pos, sense, en, zh, source, sort_order) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          1,
+          'anchor',
+          'n.',
+          '锚',
+          'Drop the anchor.',
+          '抛锚。',
+          'curated',
+          0,
+          2,
+          'anchor',
+          'v.',
+          '固定/支撑',
+          'She anchored the news broadcast.',
+          '她主持了新闻播报。',
+          'curated',
+          1,
         ],
       );
       final dict = OfflineDictionary.fromDatabase(db);
@@ -309,6 +358,11 @@ void main() {
       final offlineRes = await serviceOffline.lookup('anchor');
       expect(offlineRes, isNotNull);
       expect(offlineRes!.source, WordLookupSource.offlineDictionary);
+      expect(offlineRes.pronunciationUk, '/ˈæŋkə(r)/');
+      expect(offlineRes.pronunciationUs, '/ˈæŋkər/');
+      expect(offlineRes.hasDualPronunciation, isTrue);
+      expect(offlineRes.examples.length, 2);
+      expect(offlineRes.examples[1].senseLabel, 'v. 固定/支撑');
       expect(
         offlineRes.englishDefinition,
         'n. a mechanical device that prevents a vessel from moving',
@@ -333,6 +387,9 @@ void main() {
       expect(localRes!.source, WordLookupSource.localWordbook);
       expect(localRes.localWordId, 'saved-1');
       expect(localRes.definition, 'n. 我的自定义释义');
+      expect(localRes.pronunciationUk, '/ˈæŋkə(r)/');
+      expect(localRes.pronunciationUs, '/ˈæŋkər/');
+      expect(localRes.examples.length, 2);
       expect(localRes.examTags, ['四级', '考研']);
       expect(localRes.collinsStars, 3);
       expect(localRes.isOxford3000, isTrue);

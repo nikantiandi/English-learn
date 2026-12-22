@@ -8,15 +8,43 @@ import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 import 'app_paths.dart';
 
+/// 离线词典或在线词典中的单条双语例句（支持按词性与义项分组）。
+class DictionaryExample {
+  const DictionaryExample({
+    required this.en,
+    this.zh,
+    this.pos,
+    this.sense,
+    this.source = 'tatoeba',
+  });
+
+  final String en;
+  final String? zh;
+  final String? pos;
+  final String? sense;
+  final String source;
+
+  /// 例如 `n. 银行`、`v.` 或 `银行`；都为空时返回空串。
+  String get senseLabel {
+    final p = pos?.trim() ?? '';
+    final s = sense?.trim() ?? '';
+    if (p.isNotEmpty && s.isNotEmpty) return '$p $s';
+    return p.isNotEmpty ? p : s;
+  }
+}
+
 /// 离线内置词典查词结果。
 class OfflineDictionaryEntry {
   const OfflineDictionaryEntry({
     required this.lemma,
     required this.definition,
     this.pronunciation,
+    this.pronunciationUk,
+    this.pronunciationUs,
     this.englishDefinition,
     this.example,
     this.exampleTranslation,
+    this.examples = const [],
     this.examTags = const [],
     this.collinsStars = 0,
     this.isOxford3000 = false,
@@ -26,9 +54,12 @@ class OfflineDictionaryEntry {
   final String lemma;
   final String definition;
   final String? pronunciation;
+  final String? pronunciationUk;
+  final String? pronunciationUs;
   final String? englishDefinition;
   final String? example;
   final String? exampleTranslation;
+  final List<DictionaryExample> examples;
   final List<String> examTags;
   final int collinsStars;
   final bool isOxford3000;
@@ -173,7 +204,7 @@ class OfflineDictionary {
 
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
-  static const String defaultVersionTag = 'v3';
+  static const String defaultVersionTag = 'v4';
 
   final Future<Uint8List> Function()? _assetLoader;
   final String assetPath;
@@ -184,6 +215,8 @@ class OfflineDictionary {
   sqlite.Database? _db;
   sqlite.PreparedStatement? _entryStmt;
   sqlite.PreparedStatement? _lemmaStmt;
+  sqlite.PreparedStatement? _examplesStmt;
+  bool _hasDualPhonetics = false;
   bool _ownsDb = true;
   bool _loaded = false;
   bool _disposed = false;
@@ -221,14 +254,36 @@ class OfflineDictionary {
   }
 
   bool _prepareStatements(sqlite.Database db) {
+    final columns = <String>{
+      for (final row in db.select('PRAGMA table_info(entries)'))
+        if (row['name'] is String) row['name'] as String,
+    };
+    _hasDualPhonetics =
+        columns.contains('phonetic_uk') && columns.contains('phonetic_us');
+
     _entryStmt = db.prepare(
-      'SELECT word, phonetic, translation, en_definition, tags, collins, '
-      'oxford, exchange, example, example_zh '
-      'FROM entries WHERE key = ? LIMIT 1',
+      _hasDualPhonetics
+          ? 'SELECT key, word, phonetic, phonetic_uk, phonetic_us, translation, '
+                'en_definition, tags, collins, oxford, exchange, example, example_zh '
+                'FROM entries WHERE key = ? LIMIT 1'
+          : 'SELECT key, word, phonetic, translation, en_definition, tags, '
+                'collins, oxford, exchange, example, example_zh '
+                'FROM entries WHERE key = ? LIMIT 1',
     );
     _lemmaStmt = db.prepare(
       'SELECT lemma FROM lemmas WHERE inflected = ? LIMIT 1',
     );
+    final hasExamplesTable = db
+        .select(
+          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'examples' LIMIT 1",
+        )
+        .isNotEmpty;
+    _examplesStmt = hasExamplesTable
+        ? db.prepare(
+            'SELECT pos, sense, en, zh, source FROM examples '
+            'WHERE entry_key = ? ORDER BY sort_order ASC, id ASC LIMIT 8',
+          )
+        : null;
     return true;
   }
 
@@ -392,12 +447,28 @@ class OfflineDictionary {
     if (word == null || rawDef == null) return null;
 
     final rawPhone = _nullIfBlank(row['phonetic']);
+    final rawPhoneUk = _hasDualPhonetics
+        ? _nullIfBlank(row['phonetic_uk'])
+        : null;
+    final rawPhoneUs = _hasDualPhonetics
+        ? _nullIfBlank(row['phonetic_us'])
+        : null;
+    final formattedUk = rawPhoneUk == null ? null : _formatIpa(rawPhoneUk);
+    final formattedUs = rawPhoneUs == null ? null : _formatIpa(rawPhoneUs);
+    final formattedPrimary =
+        formattedUk ??
+        formattedUs ??
+        (rawPhone == null ? null : _formatIpa(rawPhone));
+
     final rawEnDef = _nullIfBlank(row['en_definition'])?.replaceAll(
       r'\n',
       '\n',
     );
     final rawExample = _nullIfBlank(row['example']);
     final rawExampleZh = _nullIfBlank(row['example_zh']);
+    final entryKey = _nullIfBlank(row['key']) ?? word.toLowerCase();
+    final examples = _loadExamples(entryKey, rawExample, rawExampleZh);
+
     final collinsValue = row['collins'];
     final oxfordValue = row['oxford'];
     final collinsStars = collinsValue is int
@@ -408,15 +479,56 @@ class OfflineDictionary {
     return OfflineDictionaryEntry(
       lemma: word,
       definition: rawDef,
-      pronunciation: rawPhone == null ? null : _formatIpa(rawPhone),
+      pronunciation: formattedPrimary,
+      pronunciationUk: formattedUk,
+      pronunciationUs: formattedUs,
       englishDefinition: rawEnDef,
-      example: rawExample,
-      exampleTranslation: rawExampleZh,
+      example: examples.isNotEmpty ? examples.first.en : rawExample,
+      exampleTranslation: examples.isNotEmpty
+          ? (examples.first.zh ?? rawExampleZh)
+          : rawExampleZh,
+      examples: examples,
       examTags: parseEcdictTags(_nullIfBlank(row['tags'])),
       collinsStars: collinsStars,
       isOxford3000: isOxford3000,
       wordForms: parseEcdictWordForms(_nullIfBlank(row['exchange'])),
     );
+  }
+
+  List<DictionaryExample> _loadExamples(
+    String entryKey,
+    String? fallbackEn,
+    String? fallbackZh,
+  ) {
+    final stmt = _examplesStmt;
+    if (stmt != null) {
+      try {
+        final rows = stmt.select([entryKey]);
+        if (rows.isNotEmpty) {
+          final result = <DictionaryExample>[];
+          for (final exRow in rows) {
+            final en = _nullIfBlank(exRow['en']);
+            if (en == null) continue;
+            result.add(
+              DictionaryExample(
+                en: en,
+                zh: _nullIfBlank(exRow['zh']),
+                pos: _nullIfBlank(exRow['pos']),
+                sense: _nullIfBlank(exRow['sense']),
+                source: _nullIfBlank(exRow['source']) ?? 'tatoeba',
+              ),
+            );
+          }
+          if (result.isNotEmpty) return List<DictionaryExample>.unmodifiable(result);
+        }
+      } catch (_) {}
+    }
+    if (fallbackEn != null) {
+      return List<DictionaryExample>.unmodifiable([
+        DictionaryExample(en: fallbackEn, zh: fallbackZh),
+      ]);
+    }
+    return const [];
   }
 
   void _closeDbResources() {
@@ -428,6 +540,11 @@ class OfflineDictionary {
       _lemmaStmt?.close();
     } catch (_) {}
     _lemmaStmt = null;
+    try {
+      _examplesStmt?.close();
+    } catch (_) {}
+    _examplesStmt = null;
+    _hasDualPhonetics = false;
     if (_ownsDb) {
       try {
         _db?.close();

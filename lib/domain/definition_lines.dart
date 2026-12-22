@@ -51,6 +51,7 @@ const _posTokens = <String>[
   'pl',
   'n',
   'v',
+  'a',
   'int',
 ];
 

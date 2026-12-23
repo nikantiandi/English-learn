@@ -56,3 +56,9 @@ app.*.map.json
 *.p12
 /installer/backend/
 *.bak-overlay
+
+# Personal cloud service local runtime & secrets
+/cloud/.venv/
+/cloud/data/
+/cloud/.env
+/cloud/**/__pycache__/

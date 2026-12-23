@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>English-learn · 个人云复习站</title>
+  <link rel="stylesheet" href="/static/styles.css" />
+</head>
+<body>
+  <div id="login-view" class="login-shell hidden">
+    <div class="login-card">
+      <div class="brand-badge">EL</div>
+      <h1>English-learn</h1>
+      <p class="subtitle">个人云端复习站 · 请输入你的访问密钥</p>
+      <form id="login-form">
+        <label class="field-label" for="token-input">个人访问密钥 (Token)</label>
+        <input
+          id="token-input"
+          type="password"
+          autocomplete="current-password"
+          placeholder="粘贴服务器生成的访问密钥"
+          required
+        />
+        <div id="login-error" class="error-banner hidden"></div>
+        <button id="login-btn" type="submit" class="btn-primary full-width">进入复习站</button>
+      </form>
+      <p class="hint">登录凭证保存在 HttpOnly Cookie 中，仅你本人可访问学习数据与音频。</p>
+    </div>
+  </div>
+
+  <div id="app-shell" class="app-shell hidden">
+    <header class="topbar">
+      <div class="topbar-left">
+        <span class="brand-dot">EL</span>
+        <div>
+          <div class="topbar-title">English-learn 云复习</div>
+          <div id="sync-subtitle" class="topbar-sub">正在加载云端状态…</div>
+        </div>
+      </div>
+      <div class="topbar-actions">
+        <button id="btn-refresh" class="icon-btn" title="刷新数据" aria-label="刷新">↻</button>
+        <button id="btn-theme" class="icon-btn" title="切换深浅色" aria-label="切换主题">◐</button>
+        <button id="btn-logout" class="icon-btn" title="退出登录" aria-label="退出">⎋</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- 1. 概览 -->
+      <section id="tab-overview" class="tab-panel active"></section>
+
+      <!-- 2. 生词本 -->
+      <section id="tab-vocab" class="tab-panel">
+        <div class="toolbar-stack">
+          <div class="search-row">
+            <input id="vocab-search" type="search" placeholder="搜索生词、释义、例句或笔记…" />
+          </div>
+          <div class="chip-row">
+            <button class="chip active" data-vocab-kind="words">生词</button>
+            <button class="chip" data-vocab-kind="annotations">短语与笔记</button>
+            <span class="chip-sep"></span>
+            <button class="chip active" data-vocab-src="all">全部来源</button>
+            <button class="chip" data-vocab-src="listening">精听</button>
+            <button class="chip" data-vocab-src="reading">阅读</button>
+            <button class="chip" data-vocab-src="practice">练习</button>
+            <span class="chip-sep"></span>
+            <button id="btn-flashcard" class="chip">闪卡遮义：关</button>
+          </div>
+        </div>
+        <div id="vocab-list" class="card-list"></div>
+      </section>
+
+      <!-- 3. 错题本 -->
+      <section id="tab-wrong" class="tab-panel">
+        <div class="toolbar-stack">
+          <div class="chip-row">
+            <button class="chip active" data-wrong-status="active">待复习</button>
+            <button class="chip" data-wrong-status="mastered">已掌握</button>
+            <button class="chip" data-wrong-status="all">全部错题</button>
+          </div>
+        </div>
+        <div id="wrong-list" class="card-list"></div>
+      </section>
+
+      <!-- 4. 精听 -->
+      <section id="tab-listening" class="tab-panel">
+        <div id="episodes-list-view">
+          <div id="episodes-list" class="card-list"></div>
+        </div>
+        <div id="episode-player-view" class="hidden">
+          <div class="player-sticky">
+            <div class="player-header-row">
+              <button id="btn-back-episodes" class="chip">← 返回列表</button>
+              <div id="player-title" class="player-title"></div>
+            </div>
+            <audio id="audio-el" controls preload="metadata"></audio>
+            <div class="player-controls-row">
+              <button id="btn-prev-sent" class="chip">上一句</button>
+              <button id="btn-next-sent" class="chip">下一句</button>
+              <button id="btn-loop-sent" class="chip">单句循环：关</button>
+              <button id="btn-mode-sent" class="chip">模式：中英</button>
+              <button id="btn-speed-sent" class="chip">1.0x</button>
+              <button id="btn-star-only" class="chip hidden">仅看难句</button>
+            </div>
+          </div>
+          <div id="sentences-list" class="sentences-list"></div>
+        </div>
+      </section>
+    </main>
+
+    <nav class="bottom-nav" aria-label="主导航">
+      <button class="nav-item active" data-tab="overview">
+        <span class="nav-icon">◎</span>
+        <span>概览</span>
+      </button>
+      <button class="nav-item" data-tab="vocab">
+        <span class="nav-icon">Aa</span>
+        <span>生词</span>
+      </button>
+      <button class="nav-item" data-tab="wrong">
+        <span class="nav-icon">✕</span>
+        <span>错题</span>
+      </button>
+      <button class="nav-item" data-tab="listening">
+        <span class="nav-icon">♫</span>
+        <span>精听</span>
+      </button>
+    </nav>
+  </div>
+
+  <div id="toast" class="toast hidden"></div>
+  <script src="/static/app.js"></script>
+</body>
+</html>

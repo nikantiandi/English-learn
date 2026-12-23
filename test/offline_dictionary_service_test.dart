@@ -165,6 +165,15 @@ void main() {
         parseEcdictWordForms('s:books/r:bigger/t:biggest'),
         ['复数 books', '比较级 bigger', '最高级 biggest'],
       );
+      expect(
+        parseEcdictWordForms('s:frescoes/f:frescos'),
+        ['复数 frescoes', '复数 frescos'],
+      );
+      expect(
+        parseEcdictWordForms('s:yens/f:yen'),
+        ['复数 yens', '复数 yen'],
+      );
+      expect(parseEcdictWordForms('s:frescoes/f:frescoes'), ['复数 frescoes']);
       expect(parseEcdictWordForms(null), isEmpty);
     });
   });
@@ -479,6 +488,125 @@ void main() {
       expect(circumrotation?.pronunciation, isNot(contains(r'\')));
       expect(circumrotation?.pronunciationUk, '/ˌsɜːkəmrəʊˈteɪʃən/');
       expect(circumrotation?.pronunciationUs, '/ˌsɜːrkəmroʊˈteɪʃən/');
+
+      // v5 P0：同形词不再被词形重定向遮蔽
+      final leaves = await dict.lookup(buildWordLookupCandidates('leaves'));
+      expect(leaves?.lemma, 'leaves');
+      expect(leaves?.definition, contains('leaf 的复数'));
+      expect(leaves?.definition, contains('leave 的第三人称单数'));
+      expect(leaves?.pronunciationUk, '/liːvz/');
+
+      final lives = await dict.lookup(buildWordLookupCandidates('lives'));
+      expect(lives?.lemma, 'lives');
+      expect(lives?.definition, contains('life 的复数'));
+      expect(lives?.definition, contains('live 的第三人称单数'));
+
+      final axes = await dict.lookup(buildWordLookupCandidates('axes'));
+      expect(axes?.lemma, 'axes');
+      expect(axes?.definition, contains('axis 的复数'));
+
+      final abode = await dict.lookup(buildWordLookupCandidates('abode'));
+      expect(abode?.lemma, 'abode');
+      expect(abode?.definition, contains('住所'));
+
+      final known = await dict.lookup(buildWordLookupCandidates('known'));
+      expect(known?.lemma, 'known');
+      expect(known?.definition, contains('已知的'));
+
+      final spent = await dict.lookup(buildWordLookupCandidates('spent'));
+      expect(spent?.lemma, 'spent');
+      expect(spent?.definition, contains('精疲力竭'));
+
+      final analyses = await dict.lookup(buildWordLookupCandidates('analyses'));
+      expect(analyses?.lemma, 'analyses');
+      expect(analyses?.definition, contains('analysis 的复数'));
+
+      final bathed = await dict.lookup(buildWordLookupCandidates('bathed'));
+      expect(bathed?.lemma, 'bathe');
+      final feeding = await dict.lookup(buildWordLookupCandidates('feeding'));
+      expect(feeding?.lemma, 'feed');
+
+      // v5 P0：核心词条与音标修复
+      final affordable = await dict.lookup(
+        buildWordLookupCandidates('affordable'),
+      );
+      expect(affordable?.definition, contains('买得起的'));
+      expect(affordable?.pronunciationUk, '/əˈfɔːdəbl/');
+      expect(affordable?.pronunciationUs, '/əˈfɔːrdəbl/');
+
+      final mills = await dict.lookup(buildWordLookupCandidates('mills'));
+      expect(mills?.definition, contains('磨坊'));
+      expect(mills?.definition, contains('米尔斯'));
+
+      final rivers = await dict.lookup(buildWordLookupCandidates('rivers'));
+      expect(rivers?.definition, contains('河流'));
+      expect(rivers?.pronunciationUk, '/ˈrɪvəz/');
+
+      final tours = await dict.lookup(buildWordLookupCandidates('tours'));
+      expect(tours?.definition, contains('旅行'));
+
+      final discography = await dict.lookup(
+        buildWordLookupCandidates('discography'),
+      );
+      expect(discography?.definition, contains('唱片目录'));
+      expect(discography?.definition, isNot(startsWith('[医]')));
+
+      final overriding = await dict.lookup(
+        buildWordLookupCandidates('overriding'),
+      );
+      expect(overriding?.definition, contains('首要的'));
+
+      final genre = await dict.lookup(buildWordLookupCandidates('genre'));
+      expect(genre?.pronunciationUk, '/ˈʒɒnrə/');
+      expect(genre?.pronunciationUs, '/ˈʒɑːnrə/');
+
+      final squirrel = await dict.lookup(
+        buildWordLookupCandidates('squirrel'),
+      );
+      expect(squirrel?.pronunciationUk, '/ˈskwɪrəl/');
+      expect(squirrel?.pronunciationUs, '/ˈskwɜːrəl/');
+
+      final colonel = await dict.lookup(buildWordLookupCandidates('colonel'));
+      expect(colonel?.pronunciationUk, '/ˈkɜːnəl/');
+      expect(colonel?.pronunciationUs, '/ˈkɜːrnəl/');
+
+      final unsubstantiated = await dict.lookup(
+        buildWordLookupCandidates('unsubstantiated'),
+      );
+      expect(unsubstantiated?.pronunciationUk, '/ˌʌnsəbˈstænʃieɪtɪd/');
+
+      // v5 P0：格式与重复清理
+      final wifi = await dict.lookup(buildWordLookupCandidates('wifi'));
+      expect(wifi?.lemma, 'Wi-Fi');
+      expect(wifi?.examples.length, greaterThanOrEqualTo(2));
+
+      final noPain = await dict.lookup(
+        buildWordLookupCandidates('no pain, no gain'),
+      );
+      expect(noPain?.lemma, 'no pain, no gain');
+      expect(noPain?.definition, contains('没有付出就没有收获'));
+      final noPainAlias = await dict.lookup(
+        buildWordLookupCandidates('no pain no gain'),
+      );
+      expect(noPainAlias?.lemma, 'no pain, no gain');
+
+      final courtMartial = await dict.lookup(
+        buildWordLookupCandidates('court-martial'),
+      );
+      expect(courtMartial?.wordForms, contains('复数 courts-martial'));
+
+      final asdf = await dict.lookup(buildWordLookupCandidates('asdfghjkl'));
+      expect(asdf?.englishDefinition, isNot(contains(r'\r')));
+
+      final cover = await dict.lookup(buildWordLookupCandidates('cover'));
+      expect(cover?.definition, contains('借口'));
+      expect(cover?.definition, isNot(contains('藉口')));
+
+      final arrant = await dict.lookup(buildWordLookupCandidates('arrant'));
+      expect(arrant?.definition, contains('声名狼藉'));
+
+      final amin = await dict.lookup(buildWordLookupCandidates('amin'));
+      expect(amin?.definition, contains('乌干达'));
     });
   });
 }

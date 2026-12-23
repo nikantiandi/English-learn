@@ -117,6 +117,10 @@ List<String> parseEcdictWordForms(String? raw) {
   }
 
   add('复数', byCode['s']);
+  final irregularPlural = byCode['f'];
+  if (irregularPlural != null && irregularPlural != byCode['s']) {
+    add('复数', irregularPlural);
+  }
   add('三单', byCode['3']);
   final past = byCode['p'];
   final pastParticiple = byCode['d'];
@@ -204,7 +208,7 @@ class OfflineDictionary {
 
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
-  static const String defaultVersionTag = 'v4';
+  static const String defaultVersionTag = 'v5';
 
   final Future<Uint8List> Function()? _assetLoader;
   final String assetPath;

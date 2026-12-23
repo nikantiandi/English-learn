@@ -195,99 +195,295 @@ const _contractionLemmas = <String, String>{
   "she'd": 'she',
 };
 
-/// 按优先级生成原形候选列表（精确形式优先，随后不规则变形、缩略词与规则词尾还原）。
-List<String> buildWordLookupCandidates(String raw) {
-  final base = normalizeLookupWord(raw);
-  if (base.isEmpty) return const [];
+final _dottedAbbreviationPattern = RegExp(r'^(?:[a-z]{1,3}\.){2,}$');
 
-  final result = <String>[];
-  void add(String candidate) {
+/// 点分缩写去点后会与无关常用词/词条冲突的列表（按去点后的小写形式匹配）。
+const _ambiguousDotStrippedAbbreviations = <String>{
+  'ad',
+  'am',
+  'eg',
+  'id',
+  'ie',
+  'ma',
+  'pm',
+  'ps',
+  'rip',
+  'un',
+  'us',
+  'who',
+  // Common 2-letter English words that should never be hit by stripping dots.
+  'an',
+  'as',
+  'at',
+  'be',
+  'by',
+  'do',
+  'go',
+  'he',
+  'if',
+  'in',
+  'is',
+  'it',
+  'me',
+  'my',
+  'no',
+  'of',
+  'on',
+  'or',
+  'so',
+  'to',
+  'up',
+  'we',
+};
+
+/// 去掉连字符后会变成语义不同的另一个常用词的复合词，避免误合并。
+const _ambiguousHyphenJoinedForms = <String>{
+  'a-side',
+  'co-op',
+  're-cover',
+  're-create',
+  're-form',
+  're-lay',
+  're-mark',
+  're-pair',
+  're-present',
+  're-press',
+  're-sent',
+  're-serve',
+  're-sign',
+  're-sort',
+  're-store',
+  're-treat',
+};
+
+({List<String> exact, List<String> heuristic}) _partitionLookupCandidates(
+  String raw,
+) {
+  final base = normalizeLookupWord(raw);
+  if (base.isEmpty) {
+    return (exact: const [], heuristic: const []);
+  }
+
+  final exact = <String>[];
+  final heuristic = <String>[];
+  final seen = <String>{};
+
+  void addExact(String candidate) {
     final cleaned = candidate.trim();
-    if (cleaned.isNotEmpty && !result.contains(cleaned)) {
-      result.add(cleaned);
+    if (cleaned.isNotEmpty && seen.add(cleaned)) {
+      exact.add(cleaned);
     }
   }
 
-  add(base);
+  void addHeuristic(String candidate) {
+    final cleaned = candidate.trim();
+    if (cleaned.isNotEmpty && seen.add(cleaned)) {
+      heuristic.add(cleaned);
+    }
+  }
+
+  addExact(base);
+
+  // 点分缩写（Ph.D. -> phd, U.S.A. -> usa, M.D. -> md, B.C. -> bc），
+  // 但拦截去点后会与无关常用词冲突的缩写（如 A.D. -> ad, a.m. -> am, u.s. -> us）。
+  if (_dottedAbbreviationPattern.hasMatch(base)) {
+    final dotStripped = base.replaceAll('.', '');
+    if (dotStripped.length >= 2 &&
+        !_ambiguousDotStrippedAbbreviations.contains(dotStripped)) {
+      addExact(dotStripped);
+    }
+  }
+
+  // 连字符复合词不按 '-' 拆分子词（避免 self-driving 误中 self、e-book 误中 book），
+  // 仅在安全时补充去连字符的合并形式（如 e-book -> ebook, non-profit -> nonprofit）。
+  if (base.contains('-') &&
+      !base.contains(' ') &&
+      !_ambiguousHyphenJoinedForms.contains(base)) {
+    final joined = base.replaceAll('-', '');
+    if (joined.length >= 2) {
+      addExact(joined);
+    }
+  }
 
   final irregular = _irregularLemmas[base];
-  if (irregular != null) add(irregular);
+  if (irregular != null) addHeuristic(irregular);
 
   final contraction = _contractionLemmas[base];
   if (contraction != null) {
-    add(contraction);
+    addHeuristic(contraction);
     final expandedIrregular = _irregularLemmas[contraction];
-    if (expandedIrregular != null) add(expandedIrregular);
-  }
-
-  // 含连字符的复合词，附带拆开后的片段兜底。
-  if (base.contains('-')) {
-    for (final part in base.split('-')) {
-      if (part.length >= 2) add(part);
-    }
+    if (expandedIrregular != null) addHeuristic(expandedIrregular);
   }
 
   // 规则复数 / 第三人称单数 / 过去式 / 进行时 / 比较级 / 副词还原
   if (base.endsWith('ies') && base.length > 4) {
-    add('${base.substring(0, base.length - 3)}y');
+    addHeuristic('${base.substring(0, base.length - 3)}y');
   }
   if (base.endsWith('ied') && base.length > 4) {
-    add('${base.substring(0, base.length - 3)}y');
+    addHeuristic('${base.substring(0, base.length - 3)}y');
   }
   if (base.endsWith('es') && base.length > 3) {
-    add(base.substring(0, base.length - 2));
-    add(base.substring(0, base.length - 1));
+    addHeuristic(base.substring(0, base.length - 2));
+    addHeuristic(base.substring(0, base.length - 1));
   } else if (base.endsWith('s') && !base.endsWith('ss') && base.length > 2) {
-    add(base.substring(0, base.length - 1));
+    addHeuristic(base.substring(0, base.length - 1));
   }
 
   if (base.endsWith('ing') && base.length > 5) {
     final stem = base.substring(0, base.length - 3);
-    add(stem);
-    add('${stem}e');
+    addHeuristic(stem);
+    addHeuristic('${stem}e');
     if (stem.length >= 3 && stem[stem.length - 1] == stem[stem.length - 2]) {
-      add(stem.substring(0, stem.length - 1));
+      addHeuristic(stem.substring(0, stem.length - 1));
     }
   }
 
   if (base.endsWith('ed') && base.length > 4) {
     final stem = base.substring(0, base.length - 2);
-    add(stem);
-    add(base.substring(0, base.length - 1));
+    addHeuristic(stem);
+    addHeuristic(base.substring(0, base.length - 1));
     if (stem.length >= 3 && stem[stem.length - 1] == stem[stem.length - 2]) {
-      add(stem.substring(0, stem.length - 1));
+      addHeuristic(stem.substring(0, stem.length - 1));
     }
   }
 
   if (base.endsWith('ier') && base.length > 4) {
-    add('${base.substring(0, base.length - 3)}y');
+    addHeuristic('${base.substring(0, base.length - 3)}y');
   } else if (base.endsWith('er') && base.length > 4) {
     final stem = base.substring(0, base.length - 2);
-    add(stem);
-    add('${stem}e');
+    addHeuristic(stem);
+    addHeuristic('${stem}e');
     if (stem.length >= 3 && stem[stem.length - 1] == stem[stem.length - 2]) {
-      add(stem.substring(0, stem.length - 1));
+      addHeuristic(stem.substring(0, stem.length - 1));
     }
   }
 
   if (base.endsWith('iest') && base.length > 5) {
-    add('${base.substring(0, base.length - 4)}y');
+    addHeuristic('${base.substring(0, base.length - 4)}y');
   } else if (base.endsWith('est') && base.length > 5) {
     final stem = base.substring(0, base.length - 3);
-    add(stem);
-    add('${stem}e');
+    addHeuristic(stem);
+    addHeuristic('${stem}e');
     if (stem.length >= 3 && stem[stem.length - 1] == stem[stem.length - 2]) {
-      add(stem.substring(0, stem.length - 1));
+      addHeuristic(stem.substring(0, stem.length - 1));
     }
   }
 
   if (base.endsWith('ily') && base.length > 4) {
-    add('${base.substring(0, base.length - 3)}y');
+    addHeuristic('${base.substring(0, base.length - 3)}y');
   } else if (base.endsWith('ly') && base.length > 4) {
-    add(base.substring(0, base.length - 2));
+    addHeuristic(base.substring(0, base.length - 2));
   }
 
-  return List<String>.unmodifiable(result);
+  return (
+    exact: List<String>.unmodifiable(exact),
+    heuristic: List<String>.unmodifiable(heuristic),
+  );
+}
+
+/// 按优先级生成原形候选列表（精确形式优先，随后不规则变形、缩略词与规则词尾还原）。
+List<String> buildWordLookupCandidates(String raw) {
+  final partitioned = _partitionLookupCandidates(raw);
+  if (partitioned.exact.isEmpty) return const [];
+  if (partitioned.heuristic.isEmpty) return partitioned.exact;
+  return List<String>.unmodifiable([
+    ...partitioned.exact,
+    ...partitioned.heuristic,
+  ]);
+}
+
+String _normalizeExampleKey(String text) =>
+    text.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+
+/// 合并主语境例句（如积累本收藏原句或当前阅读句）与词典多义项例句：
+/// - 若存在主语境例句，将其置于首位并保留其余词典例句，避免保存与重载前后表现不一致；
+/// - 若主语境例句与某条词典例句文本相同，自动去重并保留词典的词性/义项标注。
+List<DictionaryExample> mergeWordLookupExamples({
+  String? primaryExample,
+  String? primaryTranslation,
+  List<DictionaryExample> dictionaryExamples = const [],
+  String? fallbackExample,
+  String? fallbackTranslation,
+  String? primarySense = '收藏例句',
+  String primarySource = 'saved',
+}) {
+  final baseExamples = <DictionaryExample>[];
+  final seenBase = <String>{};
+
+  void addBase(DictionaryExample item) {
+    final trimmedEn = item.en.trim();
+    if (trimmedEn.isEmpty) return;
+    final key = _normalizeExampleKey(trimmedEn);
+    if (!seenBase.add(key)) return;
+    final trimmedZh = item.zh?.trim();
+    baseExamples.add(
+      DictionaryExample(
+        en: trimmedEn,
+        zh: (trimmedZh != null && trimmedZh.isNotEmpty) ? trimmedZh : null,
+        pos: item.pos,
+        sense: item.sense,
+        source: item.source,
+      ),
+    );
+  }
+
+  for (final item in dictionaryExamples) {
+    addBase(item);
+  }
+  if (baseExamples.isEmpty) {
+    final fallbackEn = fallbackExample?.trim();
+    if (fallbackEn != null && fallbackEn.isNotEmpty) {
+      final fallbackZh = fallbackTranslation?.trim();
+      addBase(
+        DictionaryExample(
+          en: fallbackEn,
+          zh: (fallbackZh != null && fallbackZh.isNotEmpty)
+              ? fallbackZh
+              : null,
+        ),
+      );
+    }
+  }
+
+  final primaryEn = primaryExample?.trim();
+  if (primaryEn == null || primaryEn.isEmpty) {
+    return baseExamples.isEmpty
+        ? const []
+        : List<DictionaryExample>.unmodifiable(baseExamples);
+  }
+
+  final primaryZhRaw = primaryTranslation?.trim();
+  final primaryZh = (primaryZhRaw != null && primaryZhRaw.isNotEmpty)
+      ? primaryZhRaw
+      : null;
+  final primaryKey = _normalizeExampleKey(primaryEn);
+
+  DictionaryExample? matchedBase;
+  final remaining = <DictionaryExample>[];
+  for (final item in baseExamples) {
+    if (matchedBase == null && _normalizeExampleKey(item.en) == primaryKey) {
+      matchedBase = item;
+    } else {
+      remaining.add(item);
+    }
+  }
+
+  final lead = matchedBase != null
+      ? DictionaryExample(
+          en: matchedBase.en,
+          zh: matchedBase.zh ?? primaryZh,
+          pos: matchedBase.pos,
+          sense: matchedBase.sense,
+          source: matchedBase.source,
+        )
+      : DictionaryExample(
+          en: primaryEn,
+          zh: primaryZh,
+          sense: primarySense,
+          source: primarySource,
+        );
+
+  return List<DictionaryExample>.unmodifiable([lead, ...remaining]);
 }
 
 enum WordLookupSource {
@@ -707,33 +903,96 @@ class WordLookupService {
     if (key.isEmpty) return null;
 
     final cached = _cacheGet(key);
-    if (cached != null) return cached;
+    if (cached != null) {
+      return cached.query == rawWord ? cached : cached.copyWith(query: rawWord);
+    }
 
-    final candidates = buildWordLookupCandidates(rawWord);
-    if (candidates.isEmpty) return null;
+    final partitioned = _partitionLookupCandidates(rawWord);
+    final exactCandidates = partitioned.exact;
+    final heuristicCandidates = partitioned.heuristic;
+    if (exactCandidates.isEmpty) return null;
 
+    final dict = offlineDictionary;
+
+    // 1a. 本地积累本精确匹配
     if (localLookupSync != null) {
-      final detail = localLookupSync!(candidates);
-      if (detail != null) {
-        final dict = offlineDictionary;
+      final exactLocal = localLookupSync!(exactCandidates);
+      if (exactLocal != null) {
         if (dict != null && !dict.isLoaded) {
           // 离线词典尚未加载：交给异步 lookup 等待加载并补全音标/例句/词形，
           // 避免把未补全的结果写入缓存。
           return null;
         }
-        final mapped = _fromLocalDetail(rawWord, detail);
+        final mapped = _fromLocalDetail(rawWord, exactLocal);
         _cachePut(key, mapped);
         return mapped;
       }
     }
 
-    final dict = offlineDictionary;
-    if (dict != null && dict.isLoaded) {
-      final entry = dict.lookupSync(candidates);
-      if (entry != null) {
-        final mapped = _fromOfflineEntry(rawWord, entry);
+    // 若离线词典尚未加载或仅有异步 offlineLookup，不得跳过离线精确匹配而直接走启发式词尾匹配。
+    if (dict != null && !dict.isLoaded) return null;
+    if (dict == null && offlineLookup != null) return null;
+
+    // 1b. 已加载离线词典精确匹配与权威 lemmas 词形归并
+    if (dict != null) {
+      final exactOffline = dict.lookupSync(exactCandidates);
+      if (exactOffline != null) {
+        if (localLookupSync != null) {
+          final resolvedLemmaKey = normalizeLookupWord(exactOffline.lemma);
+          if (resolvedLemmaKey.isNotEmpty &&
+              !exactCandidates.contains(resolvedLemmaKey)) {
+            final localByLemma = localLookupSync!([resolvedLemmaKey]);
+            if (localByLemma != null) {
+              final mapped = _buildLocalResult(
+                rawWord,
+                localByLemma,
+                exactOffline,
+              );
+              _cachePut(key, mapped);
+              return mapped;
+            }
+          }
+        }
+        final mapped = _fromOfflineEntry(rawWord, exactOffline);
         _cachePut(key, mapped);
         return mapped;
+      }
+    }
+
+    // 2. 启发式词形兜底（仅在精确匹配与离线词典均未命中时尝试）
+    if (heuristicCandidates.isNotEmpty) {
+      if (localLookupSync != null) {
+        final stemLocal = localLookupSync!(heuristicCandidates);
+        if (stemLocal != null) {
+          final mapped = _fromLocalDetail(rawWord, stemLocal);
+          _cachePut(key, mapped);
+          return mapped;
+        }
+      }
+      if (dict != null) {
+        final stemOffline = dict.lookupSync(heuristicCandidates);
+        if (stemOffline != null) {
+          if (localLookupSync != null) {
+            final resolvedLemmaKey = normalizeLookupWord(stemOffline.lemma);
+            if (resolvedLemmaKey.isNotEmpty &&
+                !exactCandidates.contains(resolvedLemmaKey) &&
+                !heuristicCandidates.contains(resolvedLemmaKey)) {
+              final localByLemma = localLookupSync!([resolvedLemmaKey]);
+              if (localByLemma != null) {
+                final mapped = _buildLocalResult(
+                  rawWord,
+                  localByLemma,
+                  stemOffline,
+                );
+                _cachePut(key, mapped);
+                return mapped;
+              }
+            }
+          }
+          final mapped = _fromOfflineEntry(rawWord, stemOffline);
+          _cachePut(key, mapped);
+          return mapped;
+        }
       }
     }
 
@@ -759,7 +1018,11 @@ class WordLookupService {
     if (key.isEmpty) return Future.value(null);
 
     final cached = _cacheGet(key);
-    if (cached != null) return Future.value(cached);
+    if (cached != null) {
+      return Future.value(
+        cached.query == rawWord ? cached : cached.copyWith(query: rawWord),
+      );
+    }
 
     final pending = _inFlight[key];
     if (pending != null) return pending;
@@ -778,46 +1041,124 @@ class WordLookupService {
       _cachePut(queryKey, result);
     }
     final lemmaKey = normalizeLookupWord(result.lemma);
-    if (lemmaKey.isNotEmpty) {
-      _cachePut(lemmaKey, result);
+    if (lemmaKey.isNotEmpty && lemmaKey != queryKey) {
+      _cachePut(lemmaKey, result.copyWith(query: result.lemma));
     }
   }
 
-  Future<WordLookupResult?> _performLookup(String rawWord, String key) async {
-    final candidates = buildWordLookupCandidates(rawWord);
+  Future<LocalWordEntry?> _queryLocalAsync(List<String> candidates) async {
     if (candidates.isEmpty) return null;
-
-    // 1. 本地积累本（最高优先级）
     if (localLookup != null) {
-      final detail = await localLookup!(candidates);
-      if (detail != null) {
-        final mapped = await _fromLocalDetailAsync(rawWord, detail);
-        _cachePut(key, mapped);
-        return mapped;
-      }
-    } else if (localLookupSync != null) {
-      final detail = localLookupSync!(candidates);
-      if (detail != null) {
-        final mapped = await _fromLocalDetailAsync(rawWord, detail);
-        _cachePut(key, mapped);
-        return mapped;
-      }
+      return localLookup!(candidates);
     }
+    if (localLookupSync != null) {
+      return localLookupSync!(candidates);
+    }
+    return null;
+  }
 
-    // 2. 内置离线词典
+  Future<OfflineDictionaryEntry?> _queryOfflineAsync(
+    List<String> candidates,
+  ) async {
+    if (candidates.isEmpty) return null;
     if (offlineLookup != null) {
-      final entry = await offlineLookup!(candidates);
-      if (entry != null) {
-        final mapped = _fromOfflineEntry(rawWord, entry);
+      return offlineLookup!(candidates);
+    }
+    if (offlineDictionary != null) {
+      return offlineDictionary!.lookup(candidates);
+    }
+    return null;
+  }
+
+  Future<WordLookupResult?> _performLookup(String rawWord, String key) async {
+    final partitioned = _partitionLookupCandidates(rawWord);
+    final exactCandidates = partitioned.exact;
+    final heuristicCandidates = partitioned.heuristic;
+    if (exactCandidates.isEmpty) return null;
+    final candidates = heuristicCandidates.isEmpty
+        ? exactCandidates
+        : <String>[...exactCandidates, ...heuristicCandidates];
+    final hasOffline = offlineLookup != null || offlineDictionary != null;
+    final hasLocal = localLookup != null || localLookupSync != null;
+
+    if (!hasOffline) {
+      // 无离线词典时仅需一次本地查询（精确候选在前，启发式候选在后）。
+      if (hasLocal) {
+        final detail = await _queryLocalAsync(candidates);
+        if (detail != null) {
+          final mapped = await _fromLocalDetailAsync(rawWord, detail);
+          _cachePut(key, mapped);
+          return mapped;
+        }
+      }
+    } else {
+      // 1a. 本地积累本精确匹配
+      if (hasLocal) {
+        final exactLocal = await _queryLocalAsync(exactCandidates);
+        if (exactLocal != null) {
+          final mapped = await _fromLocalDetailAsync(rawWord, exactLocal);
+          _cachePut(key, mapped);
+          return mapped;
+        }
+      }
+
+      // 1b. 内置离线词典精确匹配与权威 lemmas 词形归并
+      final exactOffline = await _queryOfflineAsync(exactCandidates);
+      if (exactOffline != null) {
+        if (hasLocal) {
+          final resolvedLemmaKey = normalizeLookupWord(exactOffline.lemma);
+          if (resolvedLemmaKey.isNotEmpty &&
+              !exactCandidates.contains(resolvedLemmaKey)) {
+            final localByLemma = await _queryLocalAsync([resolvedLemmaKey]);
+            if (localByLemma != null) {
+              final mapped = _buildLocalResult(
+                rawWord,
+                localByLemma,
+                exactOffline,
+              );
+              _cachePut(key, mapped);
+              return mapped;
+            }
+          }
+        }
+        final mapped = _fromOfflineEntry(rawWord, exactOffline);
         _cachePut(key, mapped);
         return mapped;
       }
-    } else if (offlineDictionary != null) {
-      final entry = await offlineDictionary!.lookup(candidates);
-      if (entry != null) {
-        final mapped = _fromOfflineEntry(rawWord, entry);
-        _cachePut(key, mapped);
-        return mapped;
+
+      // 2. 启发式词形兜底（仅在精确匹配与离线词典均未命中时尝试）
+      if (heuristicCandidates.isNotEmpty) {
+        if (hasLocal) {
+          final stemLocal = await _queryLocalAsync(heuristicCandidates);
+          if (stemLocal != null) {
+            final mapped = await _fromLocalDetailAsync(rawWord, stemLocal);
+            _cachePut(key, mapped);
+            return mapped;
+          }
+        }
+        final stemOffline = await _queryOfflineAsync(heuristicCandidates);
+        if (stemOffline != null) {
+          if (hasLocal) {
+            final resolvedLemmaKey = normalizeLookupWord(stemOffline.lemma);
+            if (resolvedLemmaKey.isNotEmpty &&
+                !exactCandidates.contains(resolvedLemmaKey) &&
+                !heuristicCandidates.contains(resolvedLemmaKey)) {
+              final localByLemma = await _queryLocalAsync([resolvedLemmaKey]);
+              if (localByLemma != null) {
+                final mapped = _buildLocalResult(
+                  rawWord,
+                  localByLemma,
+                  stemOffline,
+                );
+                _cachePut(key, mapped);
+                return mapped;
+              }
+            }
+          }
+          final mapped = _fromOfflineEntry(rawWord, stemOffline);
+          _cachePut(key, mapped);
+          return mapped;
+        }
       }
     }
 
@@ -1192,10 +1533,14 @@ class WordLookupService {
     LocalWordEntry entry,
     OfflineDictionaryEntry? enrichment,
   ) {
+    final mergedExamples = mergeWordLookupExamples(
+      primaryExample: entry.example,
+      primaryTranslation: entry.exampleTranslation,
+      dictionaryExamples: enrichment?.examples ?? const <DictionaryExample>[],
+      fallbackExample: enrichment?.example,
+      fallbackTranslation: enrichment?.exampleTranslation,
+    );
     final hasSavedExample = entry.example?.trim().isNotEmpty == true;
-    final examples = hasSavedExample
-        ? const <DictionaryExample>[]
-        : (enrichment?.examples ?? const <DictionaryExample>[]);
     return WordLookupResult(
       query: query,
       lemma: entry.lemma,
@@ -1205,11 +1550,15 @@ class WordLookupService {
       pronunciationUk: enrichment?.pronunciationUk,
       pronunciationUs: enrichment?.pronunciationUs,
       partOfSpeech: entry.partOfSpeech,
-      example: hasSavedExample ? entry.example : enrichment?.example,
-      exampleTranslation: hasSavedExample
-          ? entry.exampleTranslation
-          : enrichment?.exampleTranslation,
-      examples: examples,
+      example: mergedExamples.isNotEmpty
+          ? mergedExamples.first.en
+          : (hasSavedExample ? entry.example : enrichment?.example),
+      exampleTranslation: mergedExamples.isNotEmpty
+          ? mergedExamples.first.zh
+          : (hasSavedExample
+                ? entry.exampleTranslation
+                : enrichment?.exampleTranslation),
+      examples: mergedExamples,
       localWordId: entry.id,
       englishDefinition: enrichment?.englishDefinition,
       examTags: enrichment?.examTags ?? const [],

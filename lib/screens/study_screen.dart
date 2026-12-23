@@ -1568,11 +1568,23 @@ class _StudyScreenState extends State<StudyScreen> {
         sentenceTranslation: exampleTranslation,
         paragraphIndex: lineIdx ?? 0,
       );
+      final mergedExamples = mergeWordLookupExamples(
+        primaryExample: example,
+        primaryTranslation: exampleTranslation,
+        dictionaryExamples: result.examples
+            .where((item) => item.source != 'saved')
+            .toList(growable: false),
+        fallbackExample: result.example,
+        fallbackTranslation: result.exampleTranslation,
+      );
       final updated = result.copyWith(
         source: WordLookupSource.localWordbook,
         localWordId: saved.id,
-        example: example,
-        exampleTranslation: exampleTranslation,
+        example: mergedExamples.isNotEmpty ? mergedExamples.first.en : example,
+        exampleTranslation: mergedExamples.isNotEmpty
+            ? mergedExamples.first.zh
+            : exampleTranslation,
+        examples: mergedExamples,
       );
       _wordLookupService.putCache(updated);
       if (_disposed || !mounted) return;

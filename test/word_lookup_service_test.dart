@@ -210,6 +210,76 @@ void main() {
       expect(buildWordLookupCandidates('U.S.').first, 'u.s.');
       expect(buildWordLookupCandidates('e.g.').first, 'e.g.');
     });
+
+    test('连字符复合词不拆分子词，仅安全补充合并变体', () {
+      const unlistedCompounds = <String, List<String>>{
+        'self-driving': ['self', 'driving'],
+        'eco-friendly': ['eco', 'friendly'],
+        'e-book': ['book'],
+        'data-driven': ['data', 'driven'],
+        'ai-powered': ['ai', 'powered'],
+        'cloud-based': ['cloud', 'based'],
+        'long-awaited': ['long', 'awaited'],
+        'anti-aging': ['anti', 'aging'],
+        'problem-solving': ['problem', 'solving'],
+        'well-known': ['well', 'known'],
+      };
+      for (final entry in unlistedCompounds.entries) {
+        final candidates = buildWordLookupCandidates(entry.key);
+        expect(candidates.first, entry.key);
+        for (final forbiddenSubword in entry.value) {
+          expect(
+            candidates,
+            isNot(contains(forbiddenSubword)),
+            reason: '${entry.key} 不应误拆出子词 $forbiddenSubword',
+          );
+        }
+      }
+
+      // 安全合并变体（如 e-book -> ebook, non-profit -> nonprofit）
+      expect(
+        buildWordLookupCandidates('e-book'),
+        containsAllInOrder(['e-book', 'ebook']),
+      );
+      expect(
+        buildWordLookupCandidates('non-profit'),
+        containsAllInOrder(['non-profit', 'nonprofit']),
+      );
+      // 去掉连字符会变成其他词的同形异义词不生成合并变体
+      expect(buildWordLookupCandidates('re-cover'), isNot(contains('recover')));
+      expect(buildWordLookupCandidates('re-sign'), isNot(contains('resign')));
+      expect(buildWordLookupCandidates('co-op'), isNot(contains('coop')));
+    });
+
+    test('点分缩写补充去点候选并拦截与常用词冲突的缩写', () {
+      expect(
+        buildWordLookupCandidates('Ph.D.'),
+        containsAllInOrder(['ph.d.', 'phd']),
+      );
+      expect(
+        buildWordLookupCandidates('U.S.A.'),
+        containsAllInOrder(['u.s.a.', 'usa']),
+      );
+      expect(
+        buildWordLookupCandidates('M.D.'),
+        containsAllInOrder(['m.d.', 'md']),
+      );
+      expect(
+        buildWordLookupCandidates('B.C.'),
+        containsAllInOrder(['b.c.', 'bc']),
+      );
+
+      // 歧义缩写去点后会命中无关常见词，必须拦截
+      expect(buildWordLookupCandidates('A.D.'), isNot(contains('ad')));
+      expect(buildWordLookupCandidates('a.m.'), isNot(contains('am')));
+      expect(buildWordLookupCandidates('p.m.'), isNot(contains('pm')));
+      expect(buildWordLookupCandidates('U.S.'), isNot(contains('us')));
+      expect(buildWordLookupCandidates('i.e.'), isNot(contains('ie')));
+      expect(buildWordLookupCandidates('e.g.'), isNot(contains('eg')));
+      expect(buildWordLookupCandidates('M.A.'), isNot(contains('ma')));
+      expect(buildWordLookupCandidates('R.I.P.'), isNot(contains('rip')));
+      expect(buildWordLookupCandidates('W.H.O.'), isNot(contains('who')));
+    });
   });
 
   group('在线词典解析', () {
@@ -990,6 +1060,492 @@ void main() {
       await probe('deltaonly');
       expect(resolveCalls, 3);
       expect(createCalls, 2);
+    });
+
+    test('未收录连字符复合词不误中子词而回落在线，安全合并词可命中离线词典', () async {
+      final db = sqlite.sqlite3.openInMemory();
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'curated',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      for (final row in [
+        ('self', 'self', 'n. 自己'),
+        ('driving', 'driving', 'n. 驾驶'),
+        ('book', 'book', 'n. 书'),
+        ('ebook', 'ebook', 'n. 电子书'),
+        ('eco', 'eco', 'adj. 生态的'),
+      ]) {
+        db.execute(
+          'INSERT INTO entries (key, word, translation) VALUES (?, ?, ?)',
+          [row.$1, row.$2, row.$3],
+        );
+      }
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      final requestedOnline = <String>[];
+      final service = WordLookupService(
+        localLookupSync: (candidates) {
+          if (candidates.contains('self')) {
+            return const LocalWordEntry(
+              id: 'saved-self',
+              lemma: 'self',
+              definition: 'n. 自己（已收藏）',
+            );
+          }
+          return null;
+        },
+        offlineDictionary: dict,
+        httpGet: (uri) async {
+          if (uri.host == 'dict.youdao.com' && uri.path == '/jsonapi') {
+            final q = uri.queryParameters['q'] ?? '';
+            requestedOnline.add(q);
+            if (q == 'self-driving') {
+              return jsonEncode({
+                'ec': {
+                  'word': [
+                    {
+                      'return-phrase': {
+                        'l': {'i': 'self-driving'},
+                      },
+                      'trs': [
+                        {
+                          'tr': [
+                            {
+                              'l': {
+                                'i': ['adj. 自动驾驶的'],
+                              },
+                            },
+                          ],
+                        },
+                      ],
+                    },
+                  ],
+                },
+              });
+            }
+          }
+          return null;
+        },
+      );
+
+      // self-driving 不应误中本地或离线的 self / driving，应回落在线词典
+      expect(service.peekSync('self-driving'), isNull);
+      final selfDriving = await service.lookup('self-driving');
+      expect(selfDriving, isNotNull);
+      expect(selfDriving!.source, WordLookupSource.onlineYoudao);
+      expect(selfDriving.lemma, 'self-driving');
+      expect(selfDriving.definition, 'adj. 自动驾驶的');
+      expect(requestedOnline, ['self-driving']);
+
+      // e-book 可通过安全合并变体命中 ebook，而非误中 book
+      final ebook = await service.lookup('e-book');
+      expect(ebook, isNotNull);
+      expect(ebook!.source, WordLookupSource.offlineDictionary);
+      expect(ebook.lemma, 'ebook');
+      expect(ebook.definition, 'n. 电子书');
+    });
+
+    test('点分缩写可命中离线词典，A.D. 等歧义缩写不误中 ad', () async {
+      final db = sqlite.sqlite3.openInMemory();
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'curated',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      for (final row in [
+        ('phd', 'PhD', 'abbr. 哲学博士学位'),
+        ('usa', 'USA', 'n. 美国'),
+        ('md', 'MD', 'abbr. 医学博士'),
+        ('bc', 'BC', 'abbr. 公元前'),
+        ('ad', 'ad', 'n. 广告'),
+        ('am', 'am', 'v. 是（be 的第一人称单数）'),
+        ('us', 'us', 'pron. 我们'),
+      ]) {
+        db.execute(
+          'INSERT INTO entries (key, word, translation) VALUES (?, ?, ?)',
+          [row.$1, row.$2, row.$3],
+        );
+      }
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      final service = WordLookupService(
+        offlineDictionary: dict,
+        disableNetwork: true,
+      );
+
+      expect((await service.lookup('Ph.D.'))?.lemma, 'PhD');
+      expect((await service.lookup('U.S.A.'))?.lemma, 'USA');
+      expect((await service.lookup('M.D.'))?.lemma, 'MD');
+      expect((await service.lookup('B.C.'))?.lemma, 'BC');
+
+      // 歧义缩写去点会被拦截，不会误中 ad / am / us
+      expect(await service.lookup('A.D.'), isNull);
+      expect(await service.lookup('a.m.'), isNull);
+      expect(await service.lookup('U.S.'), isNull);
+    });
+
+    test('精确匹配与离线词典词形归并优先于启发式词尾剥离，避免误中积累本短词', () async {
+      final db = sqlite.sqlite3.openInMemory();
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          phonetic_uk TEXT,
+          phonetic_us TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'curated',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      for (final row in [
+        ('offer', 'offer', 'v. 提供；主动提出'),
+        ('early', 'early', 'adj. 早期的；早的'),
+        ('apply', 'apply', 'v. 申请；应用'),
+        ('evening', 'evening', 'n. 傍晚；晚上'),
+        ('news', 'news', 'n. 新闻；消息'),
+        ('united', 'united', 'adj. 联合的；团结的'),
+        ('better', 'better', 'adj. 更好的'),
+        ('well-known', 'well-known', 'adj. 众所周知的'),
+        ('anchor', 'anchor', 'n. 锚'),
+      ]) {
+        db.execute(
+          'INSERT INTO entries (key, word, phonetic_uk, phonetic_us, translation, tags, collins, oxford) '
+          'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+          [row.$1, row.$2, 'uk', 'us', row.$3, 'cet4', 3, 1],
+        );
+      }
+      db.execute(
+        'INSERT INTO lemmas (inflected, lemma) VALUES (?, ?)',
+        ['anchored', 'anchor'],
+      );
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      final savedWords = <String, LocalWordEntry>{
+        for (final w in [
+          'off',
+          'ear',
+          'app',
+          'even',
+          'new',
+          'unit',
+          'bet',
+          'well',
+          'anchor',
+        ])
+          w: LocalWordEntry(
+            id: 'saved:$w',
+            lemma: w,
+            definition: '已收藏：$w',
+          ),
+      };
+      LocalWordEntry? findSaved(List<String> candidates) {
+        for (final c in candidates) {
+          final hit = savedWords[c];
+          if (hit != null) return hit;
+        }
+        return null;
+      }
+
+      final service = WordLookupService(
+        localLookup: (candidates) async => findSaved(candidates),
+        localLookupSync: findSaved,
+        offlineDictionary: dict,
+        disableNetwork: true,
+      );
+
+      for (final word in [
+        'offer',
+        'early',
+        'apply',
+        'evening',
+        'news',
+        'united',
+        'better',
+        'well-known',
+      ]) {
+        final synced = service.peekSync(word);
+        expect(synced, isNotNull, reason: 'peekSync($word) 应命中离线词典');
+        expect(
+          synced!.source,
+          WordLookupSource.offlineDictionary,
+          reason: '$word 不应误中积累本启发式短词',
+        );
+        expect(synced.lemma, word);
+
+        service.invalidateWords([word]);
+        final asyncRes = await service.lookup(word);
+        expect(asyncRes, isNotNull);
+        expect(asyncRes!.source, WordLookupSource.offlineDictionary);
+        expect(asyncRes.lemma, word);
+      }
+
+      // 离线词典 lemmas 表权威归并（anchored -> anchor）仍应命中用户已收藏的 anchor 并带离线补全
+      final anchoredSync = service.peekSync('anchored');
+      expect(anchoredSync, isNotNull);
+      expect(anchoredSync!.source, WordLookupSource.localWordbook);
+      expect(anchoredSync.lemma, 'anchor');
+      expect(anchoredSync.definition, '已收藏：anchor');
+      expect(anchoredSync.examTags, ['四级']);
+
+      service.invalidateWords(['anchor', 'anchored']);
+      final anchoredAsync = await service.lookup('anchored');
+      expect(anchoredAsync, isNotNull);
+      expect(anchoredAsync!.source, WordLookupSource.localWordbook);
+      expect(anchoredAsync.lemma, 'anchor');
+      expect(anchoredAsync.collinsStars, 3);
+
+      // 无 lemmas 记录的未收录规则变形（anchoring）仍可在精确未命中后走启发式命中已收藏原形
+      final anchoring = await service.lookup('anchoring');
+      expect(anchoring, isNotNull);
+      expect(anchoring!.source, WordLookupSource.localWordbook);
+      expect(anchoring.lemma, 'anchor');
+    });
+
+    test('putCache 写入 lemmaKey 时不泄漏屈折词的 query', () async {
+      final service = WordLookupService(
+        localLookup: (candidates) async => candidates.contains('run')
+            ? const LocalWordEntry(
+                id: 'saved-run',
+                lemma: 'run',
+                definition: 'v. 跑',
+              )
+            : null,
+        disableNetwork: true,
+      );
+
+      service.putCache(
+        const WordLookupResult(
+          query: 'running',
+          lemma: 'run',
+          definition: 'v. 跑',
+          source: WordLookupSource.localWordbook,
+          localWordId: 'saved-run',
+        ),
+      );
+
+      final runningHit = service.peekSync('running');
+      expect(runningHit?.query, 'running');
+      expect(runningHit?.lemma, 'run');
+
+      final lemmaPeek = service.peekSync('run');
+      expect(lemmaPeek, isNotNull);
+      expect(lemmaPeek!.query, 'run');
+      expect(lemmaPeek.lemma, 'run');
+
+      final lemmaAsync = await service.lookup('run');
+      expect(lemmaAsync?.query, 'run');
+
+      // 查询其他变形词也不应带上旧屈折 query
+      final otherInflection = await service.lookup('runs');
+      expect(otherInflection?.query, 'runs');
+      expect(otherInflection?.lemma, 'run');
+    });
+
+    test('积累本词条同时保留收藏原句与离线词典多义项例句并自动去重', () async {
+      final db = sqlite.sqlite3.openInMemory();
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          phonetic_uk TEXT,
+          phonetic_us TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'curated',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      db.execute(
+        'INSERT INTO entries (key, word, translation, example, example_zh) '
+        'VALUES (?, ?, ?, ?, ?)',
+        ['anchor', 'anchor', 'n. 锚', 'Drop the anchor.', '抛锚。'],
+      );
+      db.execute(
+        'INSERT INTO examples (id, entry_key, pos, sense, en, zh, source, sort_order) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          1,
+          'anchor',
+          'n.',
+          '锚',
+          'Drop the anchor.',
+          '抛锚。',
+          'curated',
+          0,
+          2,
+          'anchor',
+          'v.',
+          '固定/支撑',
+          'She anchored the news broadcast.',
+          '她主持了新闻播报。',
+          'curated',
+          1,
+        ],
+      );
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      final serviceWithContext = WordLookupService(
+        localLookup: (_) async => const LocalWordEntry(
+          id: 'saved-1',
+          lemma: 'anchor',
+          definition: 'n. 锚',
+          example: 'The ship lowered its anchor at dusk.',
+          exampleTranslation: '船在黄昏时放下了锚。',
+        ),
+        offlineDictionary: dict,
+        disableNetwork: true,
+      );
+      final res = await serviceWithContext.lookup('anchor');
+      expect(res, isNotNull);
+      expect(res!.example, 'The ship lowered its anchor at dusk.');
+      expect(res.exampleTranslation, '船在黄昏时放下了锚。');
+      expect(res.examples, hasLength(3));
+      expect(res.examples[0].en, 'The ship lowered its anchor at dusk.');
+      expect(res.examples[0].zh, '船在黄昏时放下了锚。');
+      expect(res.examples[0].source, 'saved');
+      expect(res.examples[1].en, 'Drop the anchor.');
+      expect(res.examples[1].senseLabel, 'n. 锚');
+      expect(res.examples[2].en, 'She anchored the news broadcast.');
+      expect(res.examples[2].senseLabel, 'v. 固定/支撑');
+
+      // 若收藏句与词典某条原句相同，自动去重且保留词典词性/义项标注
+      final serviceDuplicate = WordLookupService(
+        localLookup: (_) async => const LocalWordEntry(
+          id: 'saved-2',
+          lemma: 'anchor',
+          definition: 'n. 锚',
+          example: 'Drop the anchor.',
+        ),
+        offlineDictionary: dict,
+        disableNetwork: true,
+      );
+      final dedup = await serviceDuplicate.lookup('anchor');
+      expect(dedup, isNotNull);
+      expect(dedup!.examples, hasLength(2));
+      expect(dedup.examples[0].en, 'Drop the anchor.');
+      expect(dedup.examples[0].senseLabel, 'n. 锚');
+      expect(dedup.examples[0].zh, '抛锚。');
+      expect(dedup.examples[1].en, 'She anchored the news broadcast.');
     });
   });
 }

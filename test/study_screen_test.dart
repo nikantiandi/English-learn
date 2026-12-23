@@ -12,18 +12,21 @@ import 'package:bilisub_studio/screens/study_screen.dart';
 import 'package:bilisub_studio/services/ai_model_store.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/services/listening_progress_service.dart';
+import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/preferences_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
+import 'package:sqlite3/sqlite3.dart' as sqlite;
 
 class _MemoryCheckInStore extends CheckInStore {
   @override
@@ -751,6 +754,194 @@ void main() {
     expect(savedEntry!.sourceType, SavedWordSourceType.listening);
     expect(savedEntry.word.sentence, 'First sentence here.');
     expect(savedEntry.word.sentenceTranslation, '第一句翻译。');
+  });
+
+  testWidgets('精听页收藏离线词典单词后与清空缓存重载后均同时展示收藏原句与词典多义项例句', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1440, 900));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final dictDb = sqlite.sqlite3.openInMemory();
+    dictDb.execute('''
+      CREATE TABLE entries (
+        key TEXT PRIMARY KEY,
+        word TEXT NOT NULL,
+        phonetic TEXT,
+        phonetic_uk TEXT,
+        phonetic_us TEXT,
+        translation TEXT NOT NULL,
+        en_definition TEXT,
+        tags TEXT,
+        collins INTEGER NOT NULL DEFAULT 0,
+        oxford INTEGER NOT NULL DEFAULT 0,
+        exchange TEXT,
+        example TEXT,
+        example_zh TEXT
+      ) WITHOUT ROWID
+    ''');
+    dictDb.execute('''
+      CREATE TABLE lemmas (
+        inflected TEXT PRIMARY KEY,
+        lemma TEXT NOT NULL
+      ) WITHOUT ROWID
+    ''');
+    dictDb.execute('''
+      CREATE TABLE examples (
+        id INTEGER PRIMARY KEY,
+        entry_key TEXT NOT NULL,
+        pos TEXT,
+        sense TEXT,
+        en TEXT NOT NULL,
+        zh TEXT,
+        source TEXT NOT NULL DEFAULT 'curated',
+        sort_order INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
+    dictDb.execute(
+      'INSERT INTO entries (key, word, phonetic_uk, phonetic_us, translation, example, example_zh) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?)',
+      [
+        'sentence',
+        'sentence',
+        'ˈsentəns',
+        'ˈsentəns',
+        'n. 句子；判决',
+        'Read the sentence aloud.',
+        '大声朗读这个句子。',
+      ],
+    );
+    dictDb.execute(
+      'INSERT INTO examples (id, entry_key, pos, sense, en, zh, source, sort_order) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        1,
+        'sentence',
+        'n.',
+        '句子',
+        'Read the sentence aloud.',
+        '大声朗读这个句子。',
+        'curated',
+        0,
+        2,
+        'sentence',
+        'n.',
+        '判决',
+        'He served a five-year sentence.',
+        '他服了五年徒刑。',
+        'curated',
+        1,
+      ],
+    );
+    final dict = OfflineDictionary.fromDatabase(dictDb);
+    addTearDown(() {
+      dict.dispose();
+      dictDb.close();
+    });
+
+    final state = createState();
+    state.openEpisode(episode);
+    final reading = ReadingController(
+      db: reading_db.ReadingDatabase(NativeDatabase.memory()),
+    );
+    addTearDown(reading.dispose);
+    await reading.init();
+
+    final lookupService = WordLookupService(
+      localLookup: reading.lookupSavedWordByCandidates,
+      localLookupSync: reading.lookupSavedWordByCandidatesSync,
+      offlineDictionary: dict,
+      disableNetwork: true,
+    );
+    addTearDown(lookupService.dispose);
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: state),
+          ChangeNotifierProvider<ReadingController>.value(value: reading),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Builder(
+            builder: (context) => MediaQuery(
+              data: MediaQuery.of(context).copyWith(disableAnimations: true),
+              child: Scaffold(
+                body: StudyScreen(wordLookupService: lookupService),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final sentenceFinder = find.text('First sentence here.');
+    final richTextFinder = find.descendant(
+      of: sentenceFinder,
+      matching: find.byType(RichText),
+    );
+    final paragraph = tester.renderObject<RenderParagraph>(richTextFinder);
+    const targetWord = 'sentence';
+    final start = 'First sentence here.'.indexOf(targetWord);
+    final boxes = paragraph.getBoxesForSelection(
+      TextSelection(baseOffset: start, extentOffset: start + targetWord.length),
+    );
+    expect(boxes, isNotEmpty);
+    final wordTapPos = paragraph.localToGlobal(boxes.first.toRect().center);
+    await tester.tapAt(wordTapPos);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('study-word-popover')), findsOneWidget);
+    expect(find.text('Read the sentence aloud.'), findsOneWidget);
+    expect(find.text('更多例句 (1) ▾'), findsOneWidget);
+
+    // 收藏后：首条显示当前精听原句，同时保留 2 条离线词典多义项例句
+    await tester.tap(find.byKey(const ValueKey('study-word-save')));
+    await tester.pumpAndSettle();
+
+    final popover = find.byKey(const ValueKey('study-word-popover'));
+    expect(
+      find.descendant(of: popover, matching: find.text('First sentence here.')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: popover, matching: find.text('第一句翻译。')),
+      findsOneWidget,
+    );
+    expect(find.text('更多例句 (2) ▾'), findsOneWidget);
+
+    final moreToggle = find.byKey(
+      const ValueKey('study-word-toggle-more-examples'),
+    );
+    await tester.ensureVisible(moreToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(moreToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Read the sentence aloud.'), findsOneWidget);
+    expect(find.text('He served a five-year sentence.'), findsOneWidget);
+
+    // 关闭浮层并清空内存缓存，模拟重启后重新点击已收藏单词，展示结果必须完全一致
+    await tester.sendKeyEvent(LogicalKeyboardKey.escape);
+    await tester.pumpAndSettle();
+    lookupService.invalidateWords(['sentence']);
+
+    await tester.tapAt(wordTapPos);
+    await tester.pumpAndSettle();
+
+    expect(
+      find.descendant(of: popover, matching: find.text('First sentence here.')),
+      findsOneWidget,
+    );
+    expect(
+      find.descendant(of: popover, matching: find.text('第一句翻译。')),
+      findsOneWidget,
+    );
+    expect(find.text('更多例句 (2) ▾'), findsOneWidget);
+    await tester.ensureVisible(moreToggle);
+    await tester.pumpAndSettle();
+    await tester.tap(moreToggle);
+    await tester.pumpAndSettle();
+    expect(find.text('Read the sentence aloud.'), findsOneWidget);
+    expect(find.text('He served a five-year sentence.'), findsOneWidget);
   });
 
   testWidgets('鼠标悬停英文单词自动弹出释义卡，关闭实时查词后不再拦截点击', (tester) async {

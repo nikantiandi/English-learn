@@ -423,6 +423,58 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     );
   }
 
+  SavedWordContext? _activeSavedWordByLemma(String lemma) {
+    final target = normalizeReadingLemma(lemma);
+    if (target.isEmpty) return null;
+    for (final item in _controller.activeSavedWords) {
+      if (normalizeReadingLemma(item.lemma) == target) {
+        return item;
+      }
+    }
+    return null;
+  }
+
+  WordLookupResult _applyActiveArticleContext(
+    WordLookupResult result,
+    SavedWordContext? savedInArticle,
+  ) {
+    if (result.source != WordLookupSource.localWordbook &&
+        savedInArticle == null) {
+      return result;
+    }
+    final activeSentence = savedInArticle?.sentence.trim();
+    final hasActiveSentence =
+        activeSentence != null && activeSentence.isNotEmpty;
+    final contextSentence = hasActiveSentence
+        ? activeSentence
+        : _lookupSentence?.trim();
+    final contextTranslation = hasActiveSentence
+        ? savedInArticle?.sentenceTranslation
+        : null;
+    if (contextSentence == null || contextSentence.isEmpty) {
+      return result;
+    }
+    final dictionaryExamples = result.examples
+        .where((item) => item.source != 'saved')
+        .toList(growable: false);
+    final mergedExamples = mergeWordLookupExamples(
+      primaryExample: contextSentence,
+      primaryTranslation: contextTranslation,
+      dictionaryExamples: dictionaryExamples,
+      primarySense: savedInArticle != null ? '收藏例句' : '当前语境',
+      primarySource: 'saved',
+    );
+    return result.copyWith(
+      example: mergedExamples.isNotEmpty
+          ? mergedExamples.first.en
+          : contextSentence,
+      exampleTranslation: mergedExamples.isNotEmpty
+          ? mergedExamples.first.zh
+          : contextTranslation,
+      examples: mergedExamples,
+    );
+  }
+
   Future<void> onWordTap(
     BuildContext context,
     int paragraphIndex,
@@ -447,22 +499,18 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     _lookupParagraphIndex = paragraphIndex;
     _lookupTokenIndex = tokenIndex >= 0 ? tokenIndex : null;
     _lookupAnchor = globalPosition;
-    final instantResult = cachedWord != null
-        ? WordLookupResult(
-            query: word,
-            lemma: cachedWord.lemma,
-            definition: cachedWord.definition,
-            pronunciation: cachedWord.pronunciation,
-            source: WordLookupSource.localWordbook,
-            example: activeSaved?.sentence ?? _lookupSentence,
-          )
-        : _lookupService.peekSync(word);
+
+    final instantRaw = _lookupService.peekSync(word);
+    final savedForInstant = instantRaw == null
+        ? null
+        : _activeSavedWordByLemma(instantRaw.lemma);
+    final instantResult = instantRaw == null
+        ? null
+        : _applyActiveArticleContext(instantRaw, savedForInstant);
+
     _lookupLoading = instantResult == null;
     _lookupResult = instantResult;
     _lookupError = null;
-    final savedForInstant = instantResult == null
-        ? activeSaved
-        : (activeSaved ?? _controller.activeSavedWordFor(instantResult.lemma));
     _lookupSaved = savedForInstant != null;
     _lookupSaving = false;
     _lookupContextMeaning = savedForInstant?.contextMeaning;
@@ -473,20 +521,66 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
     _insertLookupOverlay();
     if (instantResult != null) return;
     try {
-      final result = await _lookupService.lookup(word);
+      final lookedUp = await _lookupService.lookup(word);
       if (_disposed || seq != _lookupSeq) return;
-      _lookupLoading = false;
-      _lookupResult = result;
-      final savedInArticle = result == null
+      final resolved =
+          lookedUp ??
+          (cachedWord != null
+              ? WordLookupResult(
+                  query: word,
+                  lemma: cachedWord.lemma,
+                  definition: cachedWord.definition,
+                  pronunciation: cachedWord.pronunciation,
+                  source: WordLookupSource.localWordbook,
+                  example: activeSaved?.sentence ?? _lookupSentence,
+                  exampleTranslation: activeSaved?.sentenceTranslation,
+                )
+              : null);
+      final savedInArticle = resolved == null
           ? null
-          : _controller.activeSavedWordFor(result.lemma);
+          : _activeSavedWordByLemma(resolved.lemma);
+      final finalResult = resolved == null
+          ? null
+          : _applyActiveArticleContext(resolved, savedInArticle);
+      _lookupLoading = false;
+      _lookupResult = finalResult;
       _lookupSaved = savedInArticle != null;
       _lookupContextMeaning = savedInArticle?.contextMeaning;
       _lookupContextSaved = savedInArticle?.contextMeaning?.isNotEmpty == true;
-      _lookupError = result == null ? '暂未查到 “$word” 的释义' : null;
+      _lookupError = finalResult == null ? '暂未查到 “$word” 的释义' : null;
       _markLookupNeedsBuild();
     } catch (error) {
       if (_disposed || seq != _lookupSeq) return;
+      final exactCached =
+          cachedWord != null &&
+              normalizeReadingLemma(cachedWord.lemma) ==
+                  normalizeLookupWord(word)
+          ? cachedWord
+          : null;
+      if (exactCached != null) {
+        final savedInArticle = _activeSavedWordByLemma(exactCached.lemma);
+        final fallback = _applyActiveArticleContext(
+          WordLookupResult(
+            query: word,
+            lemma: exactCached.lemma,
+            definition: exactCached.definition,
+            pronunciation: exactCached.pronunciation,
+            source: WordLookupSource.localWordbook,
+            example: savedInArticle?.sentence ?? _lookupSentence,
+            exampleTranslation: savedInArticle?.sentenceTranslation,
+          ),
+          savedInArticle,
+        );
+        _lookupLoading = false;
+        _lookupResult = fallback;
+        _lookupSaved = savedInArticle != null;
+        _lookupContextMeaning = savedInArticle?.contextMeaning;
+        _lookupContextSaved =
+            savedInArticle?.contextMeaning?.isNotEmpty == true;
+        _lookupError = null;
+        _markLookupNeedsBuild();
+        return;
+      }
       _lookupLoading = false;
       _lookupError = '查词失败：$error';
       _markLookupNeedsBuild();
@@ -578,7 +672,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   Future<void> _unsaveLookupWord() async {
     final result = _lookupResult;
     if (result == null || _lookupSaving) return;
-    final saved = _controller.activeSavedWordFor(result.lemma);
+    final saved = _activeSavedWordByLemma(result.lemma);
     if (saved == null) return;
     final seq = _lookupSeq;
     _lookupSaving = true;
@@ -601,6 +695,7 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
   Future<void> _saveLookupWord() async {
     final result = _lookupResult;
     if (result == null || _lookupSaving || _lookupSaved) return;
+    final seq = _lookupSeq;
     _lookupSaving = true;
     _markLookupNeedsBuild();
     try {
@@ -610,13 +705,23 @@ class ReaderOverlayCoordinator extends ChangeNotifier {
         paragraphIndex: _lookupParagraphIndex,
         contextMeaning: _lookupContextMeaning,
       );
-      if (_disposed) return;
+      if (_disposed || seq != _lookupSeq) return;
+      final savedInArticle = _activeSavedWordByLemma(result.lemma);
+      if (_lookupResult == result) {
+        _lookupResult = _applyActiveArticleContext(
+          result.copyWith(
+            source: WordLookupSource.localWordbook,
+            localWordId: savedInArticle?.id,
+          ),
+          savedInArticle,
+        );
+      }
       _lookupSaving = false;
       _lookupSaved = true;
       _lookupContextSaved = _lookupContextMeaning?.isNotEmpty == true;
       _markLookupNeedsBuild();
     } catch (error) {
-      if (_disposed) return;
+      if (_disposed || seq != _lookupSeq) return;
       _lookupSaving = false;
       _markLookupNeedsBuild();
       _showMessage('收藏到积累本失败：$error');

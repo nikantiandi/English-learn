@@ -16,7 +16,10 @@ class SentenceToken {
 }
 
 final _englishWordPattern = RegExp(
-  r"[A-Za-z]+(?:['’][A-Za-z]+)*(?:-[A-Za-z]+)*",
+  // Dotted abbreviations (U.S., e.g., a.m., Ph.D.) first, then words that may
+  // contain digits or hyphens but must include at least one letter
+  // (3D, MP3, 5G, COVID-19, Wi-Fi). Pure numbers are left as plain text.
+  r"(?:[A-Za-z]{1,3}\.){2,}|[A-Za-z0-9]*[A-Za-z][A-Za-z0-9]*(?:['’][A-Za-z]+)*(?:-[A-Za-z0-9]+)*",
 );
 
 /// 把英文句子拆成「普通标点/空白」与「可查词的英文单词」片段。
@@ -43,6 +46,9 @@ List<SentenceToken> tokenizeEnglishSentence(String text) {
 }
 
 /// 查词用词形归一：去空白、小写、统一弯撇号、清理首尾撇号/连字符与 `'s` 所有格。
+///
+/// 已知缩略词（it's / that's / there's ...）保留 `'s`，以便命中独立词条；
+/// 其他 `'s` 形式（student's、mother's）仍按所有格剥离。
 String normalizeLookupWord(String raw) {
   var value = raw
       .trim()
@@ -50,7 +56,9 @@ String normalizeLookupWord(String raw) {
       .replaceAll('’', "'")
       .replaceAll(RegExp(r'\s+'), ' ');
   value = value.replaceAll(RegExp(r"^['\-]+|['\-]+$"), '');
-  if (value.endsWith("'s") && value.length > 3) {
+  if (value.endsWith("'s") &&
+      value.length > 3 &&
+      !_contractionLemmas.containsKey(value)) {
     value = value.substring(0, value.length - 2);
   }
   return value.trim();
@@ -145,9 +153,26 @@ const _contractionLemmas = <String, String>{
   "hadn't": 'had',
   "doesn't": 'does',
   "didn't": 'did',
+  "couldn't": 'could',
+  "wouldn't": 'would',
+  "shouldn't": 'should',
+  "mustn't": 'must',
+  "needn't": 'need',
+  "mightn't": 'might',
+  "oughtn't": 'ought',
+  "shan't": 'shall',
   "i'm": 'i',
   "it's": 'it',
   "that's": 'that',
+  "he's": 'he',
+  "she's": 'she',
+  "what's": 'what',
+  "who's": 'who',
+  "there's": 'there',
+  "here's": 'here',
+  "how's": 'how',
+  "where's": 'where',
+  "let's": 'let',
   "we're": 'we',
   "they're": 'they',
   "you're": 'you',
@@ -155,6 +180,19 @@ const _contractionLemmas = <String, String>{
   "you've": 'you',
   "we've": 'we',
   "they've": 'they',
+  "i'll": 'i',
+  "you'll": 'you',
+  "we'll": 'we',
+  "they'll": 'they',
+  "he'll": 'he',
+  "she'll": 'she',
+  "it'll": 'it',
+  "i'd": 'i',
+  "you'd": 'you',
+  "we'd": 'we',
+  "they'd": 'they',
+  "he'd": 'he',
+  "she'd": 'she',
 };
 
 /// 按优先级生成原形候选列表（精确形式优先，随后不规则变形、缩略词与规则词尾还原）。

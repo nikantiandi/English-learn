@@ -849,6 +849,93 @@ void main() {
 
       final amin = await dict.lookup(buildWordLookupCandidates('amin'));
       expect(amin?.definition, contains('乌干达'));
+
+      // v6 P2：现代词与缩写
+      final threeD = await dict.lookup(buildWordLookupCandidates('3D'));
+      expect(threeD?.lemma, '3D');
+      expect(threeD?.definition, contains('三维'));
+      expect(threeD?.pronunciationUk, '/ˌθriː ˈdiː/');
+      expect(threeD?.examples, isNotEmpty);
+
+      final mp3 = await dict.lookup(buildWordLookupCandidates('MP3'));
+      expect(mp3?.lemma, 'MP3');
+      expect(mp3?.definition, contains('MP3 音频格式'));
+
+      final covid = await dict.lookup(buildWordLookupCandidates('COVID-19'));
+      expect(covid?.lemma, 'COVID-19');
+      expect(covid?.definition, contains('冠状病毒'));
+      expect(covid?.pronunciationUs, '/ˌkoʊvɪd naɪnˈtiːn/');
+
+      final fiveG = await dict.lookup(buildWordLookupCandidates('5G'));
+      expect(fiveG?.lemma, '5G');
+      expect(fiveG?.definition, contains('第五代移动通信'));
+
+      final us = await dict.lookup(buildWordLookupCandidates('U.S.'));
+      expect(us?.lemma, 'U.S.');
+      expect(us?.definition, contains('美国'));
+
+      final eg = await dict.lookup(buildWordLookupCandidates('e.g.'));
+      expect(eg?.lemma, 'e.g.');
+      expect(eg?.definition, contains('例如'));
+
+      // v6 P2：缩略词
+      final mustnt = await dict.lookup(buildWordLookupCandidates("mustn't"));
+      expect(mustnt?.lemma, "mustn't");
+      expect(mustnt?.definition, contains('不可以'));
+      expect(mustnt?.pronunciationUk, '/ˈmʌsnt/');
+
+      final neednt = await dict.lookup(buildWordLookupCandidates("needn't"));
+      expect(neednt?.lemma, "needn't");
+      expect(neednt?.definition, contains('不必'));
+
+      final theres = await dict.lookup(buildWordLookupCandidates("there's"));
+      expect(theres?.lemma, "there's");
+      expect(theres?.definition, contains('有'));
+
+      final its = await dict.lookup(buildWordLookupCandidates("it's"));
+      expect(its?.lemma, "it's");
+      expect(its?.definition, contains('it is'));
+
+      // v6 P2：纯变形词形补全与现有词条现代义
+      final accidents = await dict.lookup(
+        buildWordLookupCandidates('accidents'),
+      );
+      expect(accidents?.lemma, 'accident');
+
+      final abandoned = await dict.lookup(
+        buildWordLookupCandidates('abandoned'),
+      );
+      expect(abandoned?.lemma, 'abandoned');
+      expect(abandoned?.definition, contains('被抛弃'));
+
+      final startup = await dict.lookup(buildWordLookupCandidates('startup'));
+      expect(startup?.definition, contains('初创公司'));
+      expect(startup?.pronunciationUk, '/ˈstɑːtʌp/');
+
+      final offline = await dict.lookup(buildWordLookupCandidates('offline'));
+      expect(offline?.definition, contains('离线'));
+      expect(offline?.pronunciationUk, '/ˌɒfˈlaɪn/');
+
+      final python = await dict.lookup(buildWordLookupCandidates('python'));
+      expect(python?.definition, contains('Python'));
+
+      final vr = await dict.lookup(buildWordLookupCandidates('vr'));
+      expect(vr?.pronunciationUk, '/ˌviːˈɑː(r)/');
+
+      final email = await dict.lookup(buildWordLookupCandidates('e-mail'));
+      expect(email?.lemma, 'email');
+      expect(email?.examples.length, greaterThanOrEqualTo(2));
+
+      // v6 P2：核心例句与多义例句
+      final inspire = await dict.lookup(buildWordLookupCandidates('inspire'));
+      expect(inspire?.example, contains('inspired'));
+      expect(inspire?.exampleTranslation, contains('激励'));
+
+      final take = await dict.lookup(buildWordLookupCandidates('take'));
+      expect(take?.examples.length, greaterThanOrEqualTo(3));
+      expect(take?.examples.first.pos, 'v.');
+      expect(take?.examples.first.sense, '拿/取');
+      expect(take?.examples.first.en, contains('take a pen'));
     });
   });
 }

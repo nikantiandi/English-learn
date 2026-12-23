@@ -119,6 +119,50 @@ void main() {
         ["Don't", 'worry', "it's", 'a', 'well-known', 'fast-paced', 'example', 'OK'],
       );
     });
+
+    test('识别数字字母混合词与点分缩写，纯数字仍作普通文本', () {
+      const sentence =
+          'In 2024, 3D printing, MP3 files and 5G phones spread across the U.S. '
+          'and the U.K. (e.g. today).';
+      final tokens = tokenizeEnglishSentence(sentence);
+
+      expect(tokens.map((t) => t.text).join(), sentence);
+      expect(
+        tokens.where((t) => t.isWord).map((t) => t.text).toList(),
+        [
+          'In',
+          '3D',
+          'printing',
+          'MP3',
+          'files',
+          'and',
+          '5G',
+          'phones',
+          'spread',
+          'across',
+          'the',
+          'U.S.',
+          'and',
+          'the',
+          'U.K.',
+          'e.g.',
+          'today',
+        ],
+      );
+      expect(
+        tokens.where((t) => t.isWord).map((t) => t.text),
+        isNot(contains('2024')),
+      );
+
+      const hyphenated = 'COVID-19 and Wi-Fi are common terms.';
+      expect(
+        tokenizeEnglishSentence(hyphenated)
+            .where((t) => t.isWord)
+            .map((t) => t.text)
+            .toList(),
+        ['COVID-19', 'and', 'Wi-Fi', 'are', 'common', 'terms'],
+      );
+    });
   });
 
   group('buildWordLookupCandidates', () {
@@ -133,6 +177,38 @@ void main() {
       expect(buildWordLookupCandidates("don't"), contains('do'));
       expect(buildWordLookupCandidates('  take   off  '), contains('take off'));
       expect(normalizeLookupWord('Look\tForward   To'), 'look forward to');
+    });
+
+    test('保留 it\'s / that\'s 等缩略词本身并补全缺失缩略词映射', () {
+      expect(normalizeLookupWord("it's"), "it's");
+      expect(normalizeLookupWord("That’s"), "that's");
+      expect(normalizeLookupWord("student's"), 'student');
+      expect(
+        buildWordLookupCandidates("it's"),
+        containsAllInOrder(["it's", 'it']),
+      );
+      expect(
+        buildWordLookupCandidates("that's"),
+        containsAllInOrder(["that's", 'that']),
+      );
+      expect(
+        buildWordLookupCandidates("there's"),
+        containsAllInOrder(["there's", 'there']),
+      );
+      expect(buildWordLookupCandidates("mustn't"), contains('must'));
+      expect(buildWordLookupCandidates("needn't"), contains('need'));
+      expect(buildWordLookupCandidates("mightn't"), contains('might'));
+      expect(buildWordLookupCandidates("oughtn't"), contains('ought'));
+      expect(buildWordLookupCandidates("shan't"), contains('shall'));
+    });
+
+    test('现代词与点分缩写归一为小写词条 key', () {
+      expect(buildWordLookupCandidates('3D').first, '3d');
+      expect(buildWordLookupCandidates('MP3').first, 'mp3');
+      expect(buildWordLookupCandidates('5G').first, '5g');
+      expect(buildWordLookupCandidates('COVID-19').first, 'covid-19');
+      expect(buildWordLookupCandidates('U.S.').first, 'u.s.');
+      expect(buildWordLookupCandidates('e.g.').first, 'e.g.');
     });
   });
 

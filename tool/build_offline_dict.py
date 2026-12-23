@@ -8,6 +8,7 @@ Stages (each stage validates its input version and is safe to resume):
     v2 -> v3  enrich_offline_dict_v3.enrich_dictionary
     v3 -> v4  upgrade_offline_dict_v4.upgrade_database
     v4 -> v5  fix_offline_dict_v5.fix_database
+    v5 -> v6  enhance_offline_dict_v6.enhance_database
 
 Running this script on an already up-to-date dictionary is a no-op that only
 runs verification. Verification checks schema tables, `meta.version` against
@@ -27,6 +28,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import clean_offline_dict
+import enhance_offline_dict_v6
 import enrich_offline_dict_v3
 import fix_offline_dict_v5
 import upgrade_offline_dict_v4
@@ -44,8 +46,8 @@ DART_SERVICE = (
     / "offline_dictionary_service.dart"
 )
 
-TARGET_VERSION = fix_offline_dict_v5.TARGET_VERSION
-SCHEMA_VERSION = fix_offline_dict_v5.SCHEMA_VERSION
+TARGET_VERSION = enhance_offline_dict_v6.TARGET_VERSION
+SCHEMA_VERSION = enhance_offline_dict_v6.SCHEMA_VERSION
 
 REQUIRED_TABLES = ("entries", "lemmas", "examples", "meta")
 
@@ -54,6 +56,7 @@ STAGES = (
     ("v3", {"v2"}, lambda path: enrich_offline_dict_v3.enrich_dictionary(path)),
     ("v4", {"v3"}, lambda path: upgrade_offline_dict_v4.upgrade_database(path)),
     ("v5", {"v4"}, lambda path: fix_offline_dict_v5.fix_database(path)),
+    ("v6", {"v5"}, lambda path: enhance_offline_dict_v6.enhance_database(path)),
 )
 
 
@@ -170,7 +173,7 @@ def verify_dictionary(gz_path: Path, expected_version: str) -> dict[str, int]:
     return counts
 
 
-VERSION_ORDER = ("v1", "v2", "v3", "v4", "v5")
+VERSION_ORDER = ("v1", "v2", "v3", "v4", "v5", "v6")
 
 
 def _normalize_version(version: str | None) -> str:

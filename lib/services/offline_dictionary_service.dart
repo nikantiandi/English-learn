@@ -225,7 +225,7 @@ class OfflineDictionary {
 
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
-  static const String defaultVersionTag = 'v5';
+  static const String defaultVersionTag = 'v6';
   static const Set<String> _requiredTables = {
     'entries',
     'lemmas',

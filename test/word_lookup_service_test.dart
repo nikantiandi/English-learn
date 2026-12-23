@@ -1,13 +1,110 @@
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/services/app_http_client.dart';
 import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
+
+Future<Uint8List> _buildGzippedOfflineDict(Directory tempDir) async {
+  final file = File(p.join(tempDir.path, 'fixture.sqlite'));
+  if (file.existsSync()) file.deleteSync();
+  final db = sqlite.sqlite3.open(file.path);
+  db.execute('''
+    CREATE TABLE entries (
+      key TEXT PRIMARY KEY,
+      word TEXT NOT NULL,
+      phonetic TEXT,
+      phonetic_uk TEXT,
+      phonetic_us TEXT,
+      translation TEXT NOT NULL,
+      en_definition TEXT,
+      tags TEXT,
+      collins INTEGER NOT NULL DEFAULT 0,
+      oxford INTEGER NOT NULL DEFAULT 0,
+      exchange TEXT,
+      example TEXT,
+      example_zh TEXT
+    ) WITHOUT ROWID
+  ''');
+  db.execute('''
+    CREATE TABLE lemmas (
+      inflected TEXT PRIMARY KEY,
+      lemma TEXT NOT NULL
+    ) WITHOUT ROWID
+  ''');
+  db.execute('''
+    CREATE TABLE examples (
+      id INTEGER PRIMARY KEY,
+      entry_key TEXT NOT NULL,
+      pos TEXT,
+      sense TEXT,
+      en TEXT NOT NULL,
+      zh TEXT,
+      source TEXT NOT NULL DEFAULT 'curated',
+      sort_order INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
+  db.execute('''
+    CREATE TABLE meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    ) WITHOUT ROWID
+  ''');
+  db.execute(
+    "INSERT INTO meta (key, value) VALUES ('version', 'v1'), ('schema_version', '4')",
+  );
+  db.execute(
+    'INSERT INTO entries '
+    '(key, word, phonetic, phonetic_uk, phonetic_us, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      'anchor',
+      'anchor',
+      'ˈæŋkə(r)',
+      'ˈæŋkə(r)',
+      'ˈæŋkər',
+      'n. 锚',
+      'n. a mechanical device that prevents a vessel from moving',
+      'cet4 ky',
+      3,
+      1,
+      's:anchors/p:anchored/d:anchored/i:anchoring/3:anchors',
+      'Drop the anchor.',
+      '抛锚。',
+    ],
+  );
+  db.execute(
+    'INSERT INTO examples '
+    '(id, entry_key, pos, sense, en, zh, source, sort_order) '
+    'VALUES (?, ?, ?, ?, ?, ?, ?, ?), (?, ?, ?, ?, ?, ?, ?, ?)',
+    [
+      1,
+      'anchor',
+      'n.',
+      '锚',
+      'Drop the anchor.',
+      '抛锚。',
+      'curated',
+      0,
+      2,
+      'anchor',
+      'v.',
+      '固定/支撑',
+      'She anchored the news broadcast.',
+      '她主持了新闻播报。',
+      'curated',
+      1,
+    ],
+  );
+  db.close();
+  return Uint8List.fromList(gzip.encode(file.readAsBytesSync()));
+}
 
 void main() {
   group('tokenizeEnglishSentence', () {
@@ -400,6 +497,77 @@ void main() {
       );
       expect(localRes.example, 'Drop the anchor.');
       expect(localRes.exampleTranslation, '抛锚。');
+    });
+
+    test('本地收藏词条在离线词典未加载时异步补全字段', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'word-lookup-enrich-',
+      );
+      final gzBytes = await _buildGzippedOfflineDict(tempDir);
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+      expect(dict.isLoaded, isFalse);
+
+      final service = WordLookupService(
+        localLookup: (_) async => const LocalWordEntry(
+          id: 'saved-anchor',
+          lemma: 'anchor',
+          definition: 'n. 我的自定义释义',
+        ),
+        offlineDictionary: dict,
+      );
+      // 词典未加载时 peekSync 不返回未补全结果，交给异步 lookup 补全。
+      expect(service.peekSync('anchor'), isNull);
+      final result = await service.lookup('anchor');
+      expect(result, isNotNull);
+      expect(result!.source, WordLookupSource.localWordbook);
+      expect(result.definition, 'n. 我的自定义释义');
+      expect(dict.isLoaded, isTrue);
+      expect(service.peekSync('anchor')?.source, WordLookupSource.localWordbook);
+      expect(result.pronunciationUk, '/ˈæŋkə(r)/');
+      expect(result.pronunciationUs, '/ˈæŋkər/');
+      expect(result.examTags, ['四级', '考研']);
+      expect(result.examples, hasLength(2));
+      expect(result.wordForms, contains('复数 anchors'));
+    });
+
+    test('内存缓存按 LRU 淘汰超出容量的词条', () async {
+      final calls = <String, int>{};
+      final service = WordLookupService(
+        cacheCapacity: 2,
+        localLookup: (candidates) async {
+          final word = candidates.first;
+          calls[word] = (calls[word] ?? 0) + 1;
+          return LocalWordEntry(
+            id: 'w:$word',
+            lemma: word,
+            definition: 'n. $word',
+          );
+        },
+      );
+
+      await service.lookup('alpha');
+      await service.lookup('beta');
+      // 再次访问 alpha，使其成为最近使用；beta 成为最久未使用
+      await service.lookup('alpha');
+      expect(calls['alpha'], 1);
+
+      await service.lookup('gamma');
+      expect(calls['gamma'], 1);
+
+      // alpha 仍在缓存中
+      await service.lookup('alpha');
+      expect(calls['alpha'], 1);
+      // beta 已被淘汰，需要重新查询
+      await service.lookup('beta');
+      expect(calls['beta'], 2);
     });
 
     test('持久化缓存命中跳过联网，在线命中时异步回写持久化缓存', () async {

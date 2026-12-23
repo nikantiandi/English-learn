@@ -574,6 +574,15 @@ def fix_database(gz_path: Path) -> dict[str, int]:
         conn.row_factory = sqlite3.Row
         try:
             cur = conn.cursor()
+            version_row = cur.execute(
+                "SELECT value FROM meta WHERE key = 'version'"
+            ).fetchone()
+            current_version = version_row[0] if version_row else None
+            if current_version != "v4":
+                raise RuntimeError(
+                    f"fix_offline_dict_v5.py expects a v4 dictionary, got "
+                    f"{current_version!r}; run build_offline_dict.py instead"
+                )
             keys = {row[0] for row in cur.execute("SELECT key FROM entries")}
             stats["entries"] = len(keys)
 

@@ -233,6 +233,19 @@ def upgrade_database(gz_path: Path) -> dict[str, int]:
         try:
             src_cur = src.cursor()
             dst_cur = dst.cursor()
+            try:
+                version_row = src_cur.execute(
+                    "SELECT value FROM meta WHERE key = 'version'"
+                ).fetchone()
+            except sqlite3.OperationalError:
+                version_row = None
+            current_version = version_row[0] if version_row else None
+            if current_version != "v3":
+                raise RuntimeError(
+                    f"upgrade_offline_dict_v4.py expects a v3 dictionary, got "
+                    f"{current_version!r}; run build_offline_dict.py to apply only "
+                    "the missing stages"
+                )
 
             dst_cur.execute("""
                 CREATE TABLE entries (
@@ -295,6 +308,18 @@ def upgrade_database(gz_path: Path) -> dict[str, int]:
                         "collins, oxford, exchange, example, example_zh FROM entries"
                     ).fetchall()
                 ]
+
+            entry_keys = {row[0] for row in existing_entries}
+            for label, mapping in (
+                ("CURATED_DUAL_PHONETICS", CURATED_DUAL_PHONETICS),
+                ("CURATED_PHONETIC_FIXES", CURATED_PHONETIC_FIXES),
+                ("CURATED_MULTI_EXAMPLES", CURATED_MULTI_EXAMPLES),
+            ):
+                missing = sorted(set(mapping) - entry_keys)
+                if missing:
+                    raise AssertionError(
+                        f"{label} keys missing from entries: {missing}"
+                    )
 
             entry_rows = []
             example_rows = []
@@ -444,14 +469,20 @@ def upgrade_database(gz_path: Path) -> dict[str, int]:
             src.close()
             dst.close()
 
-        # Write deterministic gzipped output (level 9, mtime=0)
+        # Write deterministic gzipped output (level 9, mtime=0) atomically.
         raw_size = os.path.getsize(tmp_out_path)
-        with open(tmp_out_path, "rb") as f_in, open(gz_path, "wb") as f_raw:
-            with gzip.GzipFile(
-                filename="", mode="wb", compresslevel=9, mtime=0, fileobj=f_raw
-            ) as f_gz:
-                f_gz.write(f_in.read())
-        gz_size = os.path.getsize(gz_path)
+        gz_tmp = gz_path.with_name(gz_path.name + ".tmp")
+        try:
+            with open(tmp_out_path, "rb") as f_in, open(gz_tmp, "wb") as f_raw:
+                with gzip.GzipFile(
+                    filename="", mode="wb", compresslevel=9, mtime=0, fileobj=f_raw
+                ) as f_gz:
+                    f_gz.write(f_in.read())
+            gz_size = os.path.getsize(gz_tmp)
+            os.replace(gz_tmp, gz_path)
+        finally:
+            if os.path.exists(gz_tmp):
+                os.remove(gz_tmp)
         stats["raw_bytes"] = raw_size
         stats["gz_bytes"] = gz_size
         return stats

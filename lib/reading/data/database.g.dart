@@ -4350,6 +4350,28 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
     type: DriftSqlType.string,
     requiredDuringInsert: false,
   );
+  static const VerificationMeta _pronunciationUkMeta = const VerificationMeta(
+    'pronunciationUk',
+  );
+  @override
+  late final GeneratedColumn<String> pronunciationUk = GeneratedColumn<String>(
+    'pronunciation_uk',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _pronunciationUsMeta = const VerificationMeta(
+    'pronunciationUs',
+  );
+  @override
+  late final GeneratedColumn<String> pronunciationUs = GeneratedColumn<String>(
+    'pronunciation_us',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _partOfSpeechMeta = const VerificationMeta(
     'partOfSpeech',
   );
@@ -4384,6 +4406,78 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
         type: DriftSqlType.string,
         requiredDuringInsert: false,
       );
+  static const VerificationMeta _englishDefinitionMeta = const VerificationMeta(
+    'englishDefinition',
+  );
+  @override
+  late final GeneratedColumn<String> englishDefinition =
+      GeneratedColumn<String>(
+        'english_definition',
+        aliasedName,
+        true,
+        type: DriftSqlType.string,
+        requiredDuringInsert: false,
+      );
+  static const VerificationMeta _examTagsMeta = const VerificationMeta(
+    'examTags',
+  );
+  @override
+  late final GeneratedColumn<String> examTags = GeneratedColumn<String>(
+    'exam_tags',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _collinsStarsMeta = const VerificationMeta(
+    'collinsStars',
+  );
+  @override
+  late final GeneratedColumn<int> collinsStars = GeneratedColumn<int>(
+    'collins_stars',
+    aliasedName,
+    false,
+    type: DriftSqlType.int,
+    requiredDuringInsert: false,
+    defaultValue: const Constant(0),
+  );
+  static const VerificationMeta _isOxford3000Meta = const VerificationMeta(
+    'isOxford3000',
+  );
+  @override
+  late final GeneratedColumn<bool> isOxford3000 = GeneratedColumn<bool>(
+    'is_oxford3000',
+    aliasedName,
+    false,
+    type: DriftSqlType.bool,
+    requiredDuringInsert: false,
+    defaultConstraints: GeneratedColumn.constraintIsAlways(
+      'CHECK ("is_oxford3000" IN (0, 1))',
+    ),
+    defaultValue: const Constant(false),
+  );
+  static const VerificationMeta _wordFormsMeta = const VerificationMeta(
+    'wordForms',
+  );
+  @override
+  late final GeneratedColumn<String> wordForms = GeneratedColumn<String>(
+    'word_forms',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
+  static const VerificationMeta _examplesMeta = const VerificationMeta(
+    'examples',
+  );
+  @override
+  late final GeneratedColumn<String> examples = GeneratedColumn<String>(
+    'examples',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   static const VerificationMeta _sourceMeta = const VerificationMeta('source');
   @override
   late final GeneratedColumn<String> source = GeneratedColumn<String>(
@@ -4410,9 +4504,17 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
     lemma,
     definition,
     pronunciation,
+    pronunciationUk,
+    pronunciationUs,
     partOfSpeech,
     example,
     exampleTranslation,
+    englishDefinition,
+    examTags,
+    collinsStars,
+    isOxford3000,
+    wordForms,
+    examples,
     source,
     updatedAt,
   ];
@@ -4461,6 +4563,24 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
         ),
       );
     }
+    if (data.containsKey('pronunciation_uk')) {
+      context.handle(
+        _pronunciationUkMeta,
+        pronunciationUk.isAcceptableOrUnknown(
+          data['pronunciation_uk']!,
+          _pronunciationUkMeta,
+        ),
+      );
+    }
+    if (data.containsKey('pronunciation_us')) {
+      context.handle(
+        _pronunciationUsMeta,
+        pronunciationUs.isAcceptableOrUnknown(
+          data['pronunciation_us']!,
+          _pronunciationUsMeta,
+        ),
+      );
+    }
     if (data.containsKey('part_of_speech')) {
       context.handle(
         _partOfSpeechMeta,
@@ -4483,6 +4603,51 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
           data['example_translation']!,
           _exampleTranslationMeta,
         ),
+      );
+    }
+    if (data.containsKey('english_definition')) {
+      context.handle(
+        _englishDefinitionMeta,
+        englishDefinition.isAcceptableOrUnknown(
+          data['english_definition']!,
+          _englishDefinitionMeta,
+        ),
+      );
+    }
+    if (data.containsKey('exam_tags')) {
+      context.handle(
+        _examTagsMeta,
+        examTags.isAcceptableOrUnknown(data['exam_tags']!, _examTagsMeta),
+      );
+    }
+    if (data.containsKey('collins_stars')) {
+      context.handle(
+        _collinsStarsMeta,
+        collinsStars.isAcceptableOrUnknown(
+          data['collins_stars']!,
+          _collinsStarsMeta,
+        ),
+      );
+    }
+    if (data.containsKey('is_oxford3000')) {
+      context.handle(
+        _isOxford3000Meta,
+        isOxford3000.isAcceptableOrUnknown(
+          data['is_oxford3000']!,
+          _isOxford3000Meta,
+        ),
+      );
+    }
+    if (data.containsKey('word_forms')) {
+      context.handle(
+        _wordFormsMeta,
+        wordForms.isAcceptableOrUnknown(data['word_forms']!, _wordFormsMeta),
+      );
+    }
+    if (data.containsKey('examples')) {
+      context.handle(
+        _examplesMeta,
+        examples.isAcceptableOrUnknown(data['examples']!, _examplesMeta),
       );
     }
     if (data.containsKey('source')) {
@@ -4526,6 +4691,14 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
         DriftSqlType.string,
         data['${effectivePrefix}pronunciation'],
       ),
+      pronunciationUk: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pronunciation_uk'],
+      ),
+      pronunciationUs: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}pronunciation_us'],
+      ),
       partOfSpeech: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}part_of_speech'],
@@ -4537,6 +4710,30 @@ class $WordLookupCacheRowsTable extends WordLookupCacheRows
       exampleTranslation: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
         data['${effectivePrefix}example_translation'],
+      ),
+      englishDefinition: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}english_definition'],
+      ),
+      examTags: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}exam_tags'],
+      ),
+      collinsStars: attachedDatabase.typeMapping.read(
+        DriftSqlType.int,
+        data['${effectivePrefix}collins_stars'],
+      )!,
+      isOxford3000: attachedDatabase.typeMapping.read(
+        DriftSqlType.bool,
+        data['${effectivePrefix}is_oxford3000'],
+      )!,
+      wordForms: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}word_forms'],
+      ),
+      examples: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}examples'],
       ),
       source: attachedDatabase.typeMapping.read(
         DriftSqlType.string,
@@ -4561,9 +4758,17 @@ class WordLookupCacheRow extends DataClass
   final String lemma;
   final String definition;
   final String? pronunciation;
+  final String? pronunciationUk;
+  final String? pronunciationUs;
   final String partOfSpeech;
   final String? example;
   final String? exampleTranslation;
+  final String? englishDefinition;
+  final String? examTags;
+  final int collinsStars;
+  final bool isOxford3000;
+  final String? wordForms;
+  final String? examples;
   final String source;
   final String updatedAt;
   const WordLookupCacheRow({
@@ -4571,9 +4776,17 @@ class WordLookupCacheRow extends DataClass
     required this.lemma,
     required this.definition,
     this.pronunciation,
+    this.pronunciationUk,
+    this.pronunciationUs,
     required this.partOfSpeech,
     this.example,
     this.exampleTranslation,
+    this.englishDefinition,
+    this.examTags,
+    required this.collinsStars,
+    required this.isOxford3000,
+    this.wordForms,
+    this.examples,
     required this.source,
     required this.updatedAt,
   });
@@ -4586,12 +4799,32 @@ class WordLookupCacheRow extends DataClass
     if (!nullToAbsent || pronunciation != null) {
       map['pronunciation'] = Variable<String>(pronunciation);
     }
+    if (!nullToAbsent || pronunciationUk != null) {
+      map['pronunciation_uk'] = Variable<String>(pronunciationUk);
+    }
+    if (!nullToAbsent || pronunciationUs != null) {
+      map['pronunciation_us'] = Variable<String>(pronunciationUs);
+    }
     map['part_of_speech'] = Variable<String>(partOfSpeech);
     if (!nullToAbsent || example != null) {
       map['example'] = Variable<String>(example);
     }
     if (!nullToAbsent || exampleTranslation != null) {
       map['example_translation'] = Variable<String>(exampleTranslation);
+    }
+    if (!nullToAbsent || englishDefinition != null) {
+      map['english_definition'] = Variable<String>(englishDefinition);
+    }
+    if (!nullToAbsent || examTags != null) {
+      map['exam_tags'] = Variable<String>(examTags);
+    }
+    map['collins_stars'] = Variable<int>(collinsStars);
+    map['is_oxford3000'] = Variable<bool>(isOxford3000);
+    if (!nullToAbsent || wordForms != null) {
+      map['word_forms'] = Variable<String>(wordForms);
+    }
+    if (!nullToAbsent || examples != null) {
+      map['examples'] = Variable<String>(examples);
     }
     map['source'] = Variable<String>(source);
     map['updated_at'] = Variable<String>(updatedAt);
@@ -4606,6 +4839,12 @@ class WordLookupCacheRow extends DataClass
       pronunciation: pronunciation == null && nullToAbsent
           ? const Value.absent()
           : Value(pronunciation),
+      pronunciationUk: pronunciationUk == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pronunciationUk),
+      pronunciationUs: pronunciationUs == null && nullToAbsent
+          ? const Value.absent()
+          : Value(pronunciationUs),
       partOfSpeech: Value(partOfSpeech),
       example: example == null && nullToAbsent
           ? const Value.absent()
@@ -4613,6 +4852,20 @@ class WordLookupCacheRow extends DataClass
       exampleTranslation: exampleTranslation == null && nullToAbsent
           ? const Value.absent()
           : Value(exampleTranslation),
+      englishDefinition: englishDefinition == null && nullToAbsent
+          ? const Value.absent()
+          : Value(englishDefinition),
+      examTags: examTags == null && nullToAbsent
+          ? const Value.absent()
+          : Value(examTags),
+      collinsStars: Value(collinsStars),
+      isOxford3000: Value(isOxford3000),
+      wordForms: wordForms == null && nullToAbsent
+          ? const Value.absent()
+          : Value(wordForms),
+      examples: examples == null && nullToAbsent
+          ? const Value.absent()
+          : Value(examples),
       source: Value(source),
       updatedAt: Value(updatedAt),
     );
@@ -4628,11 +4881,21 @@ class WordLookupCacheRow extends DataClass
       lemma: serializer.fromJson<String>(json['lemma']),
       definition: serializer.fromJson<String>(json['definition']),
       pronunciation: serializer.fromJson<String?>(json['pronunciation']),
+      pronunciationUk: serializer.fromJson<String?>(json['pronunciationUk']),
+      pronunciationUs: serializer.fromJson<String?>(json['pronunciationUs']),
       partOfSpeech: serializer.fromJson<String>(json['partOfSpeech']),
       example: serializer.fromJson<String?>(json['example']),
       exampleTranslation: serializer.fromJson<String?>(
         json['exampleTranslation'],
       ),
+      englishDefinition: serializer.fromJson<String?>(
+        json['englishDefinition'],
+      ),
+      examTags: serializer.fromJson<String?>(json['examTags']),
+      collinsStars: serializer.fromJson<int>(json['collinsStars']),
+      isOxford3000: serializer.fromJson<bool>(json['isOxford3000']),
+      wordForms: serializer.fromJson<String?>(json['wordForms']),
+      examples: serializer.fromJson<String?>(json['examples']),
       source: serializer.fromJson<String>(json['source']),
       updatedAt: serializer.fromJson<String>(json['updatedAt']),
     );
@@ -4645,9 +4908,17 @@ class WordLookupCacheRow extends DataClass
       'lemma': serializer.toJson<String>(lemma),
       'definition': serializer.toJson<String>(definition),
       'pronunciation': serializer.toJson<String?>(pronunciation),
+      'pronunciationUk': serializer.toJson<String?>(pronunciationUk),
+      'pronunciationUs': serializer.toJson<String?>(pronunciationUs),
       'partOfSpeech': serializer.toJson<String>(partOfSpeech),
       'example': serializer.toJson<String?>(example),
       'exampleTranslation': serializer.toJson<String?>(exampleTranslation),
+      'englishDefinition': serializer.toJson<String?>(englishDefinition),
+      'examTags': serializer.toJson<String?>(examTags),
+      'collinsStars': serializer.toJson<int>(collinsStars),
+      'isOxford3000': serializer.toJson<bool>(isOxford3000),
+      'wordForms': serializer.toJson<String?>(wordForms),
+      'examples': serializer.toJson<String?>(examples),
       'source': serializer.toJson<String>(source),
       'updatedAt': serializer.toJson<String>(updatedAt),
     };
@@ -4658,9 +4929,17 @@ class WordLookupCacheRow extends DataClass
     String? lemma,
     String? definition,
     Value<String?> pronunciation = const Value.absent(),
+    Value<String?> pronunciationUk = const Value.absent(),
+    Value<String?> pronunciationUs = const Value.absent(),
     String? partOfSpeech,
     Value<String?> example = const Value.absent(),
     Value<String?> exampleTranslation = const Value.absent(),
+    Value<String?> englishDefinition = const Value.absent(),
+    Value<String?> examTags = const Value.absent(),
+    int? collinsStars,
+    bool? isOxford3000,
+    Value<String?> wordForms = const Value.absent(),
+    Value<String?> examples = const Value.absent(),
     String? source,
     String? updatedAt,
   }) => WordLookupCacheRow(
@@ -4670,11 +4949,25 @@ class WordLookupCacheRow extends DataClass
     pronunciation: pronunciation.present
         ? pronunciation.value
         : this.pronunciation,
+    pronunciationUk: pronunciationUk.present
+        ? pronunciationUk.value
+        : this.pronunciationUk,
+    pronunciationUs: pronunciationUs.present
+        ? pronunciationUs.value
+        : this.pronunciationUs,
     partOfSpeech: partOfSpeech ?? this.partOfSpeech,
     example: example.present ? example.value : this.example,
     exampleTranslation: exampleTranslation.present
         ? exampleTranslation.value
         : this.exampleTranslation,
+    englishDefinition: englishDefinition.present
+        ? englishDefinition.value
+        : this.englishDefinition,
+    examTags: examTags.present ? examTags.value : this.examTags,
+    collinsStars: collinsStars ?? this.collinsStars,
+    isOxford3000: isOxford3000 ?? this.isOxford3000,
+    wordForms: wordForms.present ? wordForms.value : this.wordForms,
+    examples: examples.present ? examples.value : this.examples,
     source: source ?? this.source,
     updatedAt: updatedAt ?? this.updatedAt,
   );
@@ -4688,6 +4981,12 @@ class WordLookupCacheRow extends DataClass
       pronunciation: data.pronunciation.present
           ? data.pronunciation.value
           : this.pronunciation,
+      pronunciationUk: data.pronunciationUk.present
+          ? data.pronunciationUk.value
+          : this.pronunciationUk,
+      pronunciationUs: data.pronunciationUs.present
+          ? data.pronunciationUs.value
+          : this.pronunciationUs,
       partOfSpeech: data.partOfSpeech.present
           ? data.partOfSpeech.value
           : this.partOfSpeech,
@@ -4695,6 +4994,18 @@ class WordLookupCacheRow extends DataClass
       exampleTranslation: data.exampleTranslation.present
           ? data.exampleTranslation.value
           : this.exampleTranslation,
+      englishDefinition: data.englishDefinition.present
+          ? data.englishDefinition.value
+          : this.englishDefinition,
+      examTags: data.examTags.present ? data.examTags.value : this.examTags,
+      collinsStars: data.collinsStars.present
+          ? data.collinsStars.value
+          : this.collinsStars,
+      isOxford3000: data.isOxford3000.present
+          ? data.isOxford3000.value
+          : this.isOxford3000,
+      wordForms: data.wordForms.present ? data.wordForms.value : this.wordForms,
+      examples: data.examples.present ? data.examples.value : this.examples,
       source: data.source.present ? data.source.value : this.source,
       updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
@@ -4707,9 +5018,17 @@ class WordLookupCacheRow extends DataClass
           ..write('lemma: $lemma, ')
           ..write('definition: $definition, ')
           ..write('pronunciation: $pronunciation, ')
+          ..write('pronunciationUk: $pronunciationUk, ')
+          ..write('pronunciationUs: $pronunciationUs, ')
           ..write('partOfSpeech: $partOfSpeech, ')
           ..write('example: $example, ')
           ..write('exampleTranslation: $exampleTranslation, ')
+          ..write('englishDefinition: $englishDefinition, ')
+          ..write('examTags: $examTags, ')
+          ..write('collinsStars: $collinsStars, ')
+          ..write('isOxford3000: $isOxford3000, ')
+          ..write('wordForms: $wordForms, ')
+          ..write('examples: $examples, ')
           ..write('source: $source, ')
           ..write('updatedAt: $updatedAt')
           ..write(')'))
@@ -4722,9 +5041,17 @@ class WordLookupCacheRow extends DataClass
     lemma,
     definition,
     pronunciation,
+    pronunciationUk,
+    pronunciationUs,
     partOfSpeech,
     example,
     exampleTranslation,
+    englishDefinition,
+    examTags,
+    collinsStars,
+    isOxford3000,
+    wordForms,
+    examples,
     source,
     updatedAt,
   );
@@ -4736,9 +5063,17 @@ class WordLookupCacheRow extends DataClass
           other.lemma == this.lemma &&
           other.definition == this.definition &&
           other.pronunciation == this.pronunciation &&
+          other.pronunciationUk == this.pronunciationUk &&
+          other.pronunciationUs == this.pronunciationUs &&
           other.partOfSpeech == this.partOfSpeech &&
           other.example == this.example &&
           other.exampleTranslation == this.exampleTranslation &&
+          other.englishDefinition == this.englishDefinition &&
+          other.examTags == this.examTags &&
+          other.collinsStars == this.collinsStars &&
+          other.isOxford3000 == this.isOxford3000 &&
+          other.wordForms == this.wordForms &&
+          other.examples == this.examples &&
           other.source == this.source &&
           other.updatedAt == this.updatedAt);
 }
@@ -4748,9 +5083,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
   final Value<String> lemma;
   final Value<String> definition;
   final Value<String?> pronunciation;
+  final Value<String?> pronunciationUk;
+  final Value<String?> pronunciationUs;
   final Value<String> partOfSpeech;
   final Value<String?> example;
   final Value<String?> exampleTranslation;
+  final Value<String?> englishDefinition;
+  final Value<String?> examTags;
+  final Value<int> collinsStars;
+  final Value<bool> isOxford3000;
+  final Value<String?> wordForms;
+  final Value<String?> examples;
   final Value<String> source;
   final Value<String> updatedAt;
   final Value<int> rowid;
@@ -4759,9 +5102,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
     this.lemma = const Value.absent(),
     this.definition = const Value.absent(),
     this.pronunciation = const Value.absent(),
+    this.pronunciationUk = const Value.absent(),
+    this.pronunciationUs = const Value.absent(),
     this.partOfSpeech = const Value.absent(),
     this.example = const Value.absent(),
     this.exampleTranslation = const Value.absent(),
+    this.englishDefinition = const Value.absent(),
+    this.examTags = const Value.absent(),
+    this.collinsStars = const Value.absent(),
+    this.isOxford3000 = const Value.absent(),
+    this.wordForms = const Value.absent(),
+    this.examples = const Value.absent(),
     this.source = const Value.absent(),
     this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
@@ -4771,9 +5122,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
     required String lemma,
     required String definition,
     this.pronunciation = const Value.absent(),
+    this.pronunciationUk = const Value.absent(),
+    this.pronunciationUs = const Value.absent(),
     this.partOfSpeech = const Value.absent(),
     this.example = const Value.absent(),
     this.exampleTranslation = const Value.absent(),
+    this.englishDefinition = const Value.absent(),
+    this.examTags = const Value.absent(),
+    this.collinsStars = const Value.absent(),
+    this.isOxford3000 = const Value.absent(),
+    this.wordForms = const Value.absent(),
+    this.examples = const Value.absent(),
     required String source,
     required String updatedAt,
     this.rowid = const Value.absent(),
@@ -4787,9 +5146,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
     Expression<String>? lemma,
     Expression<String>? definition,
     Expression<String>? pronunciation,
+    Expression<String>? pronunciationUk,
+    Expression<String>? pronunciationUs,
     Expression<String>? partOfSpeech,
     Expression<String>? example,
     Expression<String>? exampleTranslation,
+    Expression<String>? englishDefinition,
+    Expression<String>? examTags,
+    Expression<int>? collinsStars,
+    Expression<bool>? isOxford3000,
+    Expression<String>? wordForms,
+    Expression<String>? examples,
     Expression<String>? source,
     Expression<String>? updatedAt,
     Expression<int>? rowid,
@@ -4799,9 +5166,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
       if (lemma != null) 'lemma': lemma,
       if (definition != null) 'definition': definition,
       if (pronunciation != null) 'pronunciation': pronunciation,
+      if (pronunciationUk != null) 'pronunciation_uk': pronunciationUk,
+      if (pronunciationUs != null) 'pronunciation_us': pronunciationUs,
       if (partOfSpeech != null) 'part_of_speech': partOfSpeech,
       if (example != null) 'example': example,
       if (exampleTranslation != null) 'example_translation': exampleTranslation,
+      if (englishDefinition != null) 'english_definition': englishDefinition,
+      if (examTags != null) 'exam_tags': examTags,
+      if (collinsStars != null) 'collins_stars': collinsStars,
+      if (isOxford3000 != null) 'is_oxford3000': isOxford3000,
+      if (wordForms != null) 'word_forms': wordForms,
+      if (examples != null) 'examples': examples,
       if (source != null) 'source': source,
       if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
@@ -4813,9 +5188,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
     Value<String>? lemma,
     Value<String>? definition,
     Value<String?>? pronunciation,
+    Value<String?>? pronunciationUk,
+    Value<String?>? pronunciationUs,
     Value<String>? partOfSpeech,
     Value<String?>? example,
     Value<String?>? exampleTranslation,
+    Value<String?>? englishDefinition,
+    Value<String?>? examTags,
+    Value<int>? collinsStars,
+    Value<bool>? isOxford3000,
+    Value<String?>? wordForms,
+    Value<String?>? examples,
     Value<String>? source,
     Value<String>? updatedAt,
     Value<int>? rowid,
@@ -4825,9 +5208,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
       lemma: lemma ?? this.lemma,
       definition: definition ?? this.definition,
       pronunciation: pronunciation ?? this.pronunciation,
+      pronunciationUk: pronunciationUk ?? this.pronunciationUk,
+      pronunciationUs: pronunciationUs ?? this.pronunciationUs,
       partOfSpeech: partOfSpeech ?? this.partOfSpeech,
       example: example ?? this.example,
       exampleTranslation: exampleTranslation ?? this.exampleTranslation,
+      englishDefinition: englishDefinition ?? this.englishDefinition,
+      examTags: examTags ?? this.examTags,
+      collinsStars: collinsStars ?? this.collinsStars,
+      isOxford3000: isOxford3000 ?? this.isOxford3000,
+      wordForms: wordForms ?? this.wordForms,
+      examples: examples ?? this.examples,
       source: source ?? this.source,
       updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
@@ -4849,6 +5240,12 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
     if (pronunciation.present) {
       map['pronunciation'] = Variable<String>(pronunciation.value);
     }
+    if (pronunciationUk.present) {
+      map['pronunciation_uk'] = Variable<String>(pronunciationUk.value);
+    }
+    if (pronunciationUs.present) {
+      map['pronunciation_us'] = Variable<String>(pronunciationUs.value);
+    }
     if (partOfSpeech.present) {
       map['part_of_speech'] = Variable<String>(partOfSpeech.value);
     }
@@ -4857,6 +5254,24 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
     }
     if (exampleTranslation.present) {
       map['example_translation'] = Variable<String>(exampleTranslation.value);
+    }
+    if (englishDefinition.present) {
+      map['english_definition'] = Variable<String>(englishDefinition.value);
+    }
+    if (examTags.present) {
+      map['exam_tags'] = Variable<String>(examTags.value);
+    }
+    if (collinsStars.present) {
+      map['collins_stars'] = Variable<int>(collinsStars.value);
+    }
+    if (isOxford3000.present) {
+      map['is_oxford3000'] = Variable<bool>(isOxford3000.value);
+    }
+    if (wordForms.present) {
+      map['word_forms'] = Variable<String>(wordForms.value);
+    }
+    if (examples.present) {
+      map['examples'] = Variable<String>(examples.value);
     }
     if (source.present) {
       map['source'] = Variable<String>(source.value);
@@ -4877,9 +5292,17 @@ class WordLookupCacheRowsCompanion extends UpdateCompanion<WordLookupCacheRow> {
           ..write('lemma: $lemma, ')
           ..write('definition: $definition, ')
           ..write('pronunciation: $pronunciation, ')
+          ..write('pronunciationUk: $pronunciationUk, ')
+          ..write('pronunciationUs: $pronunciationUs, ')
           ..write('partOfSpeech: $partOfSpeech, ')
           ..write('example: $example, ')
           ..write('exampleTranslation: $exampleTranslation, ')
+          ..write('englishDefinition: $englishDefinition, ')
+          ..write('examTags: $examTags, ')
+          ..write('collinsStars: $collinsStars, ')
+          ..write('isOxford3000: $isOxford3000, ')
+          ..write('wordForms: $wordForms, ')
+          ..write('examples: $examples, ')
           ..write('source: $source, ')
           ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
@@ -7930,9 +8353,17 @@ typedef $$WordLookupCacheRowsTableCreateCompanionBuilder =
       required String lemma,
       required String definition,
       Value<String?> pronunciation,
+      Value<String?> pronunciationUk,
+      Value<String?> pronunciationUs,
       Value<String> partOfSpeech,
       Value<String?> example,
       Value<String?> exampleTranslation,
+      Value<String?> englishDefinition,
+      Value<String?> examTags,
+      Value<int> collinsStars,
+      Value<bool> isOxford3000,
+      Value<String?> wordForms,
+      Value<String?> examples,
       required String source,
       required String updatedAt,
       Value<int> rowid,
@@ -7943,9 +8374,17 @@ typedef $$WordLookupCacheRowsTableUpdateCompanionBuilder =
       Value<String> lemma,
       Value<String> definition,
       Value<String?> pronunciation,
+      Value<String?> pronunciationUk,
+      Value<String?> pronunciationUs,
       Value<String> partOfSpeech,
       Value<String?> example,
       Value<String?> exampleTranslation,
+      Value<String?> englishDefinition,
+      Value<String?> examTags,
+      Value<int> collinsStars,
+      Value<bool> isOxford3000,
+      Value<String?> wordForms,
+      Value<String?> examples,
       Value<String> source,
       Value<String> updatedAt,
       Value<int> rowid,
@@ -7980,6 +8419,16 @@ class $$WordLookupCacheRowsTableFilterComposer
     builder: (column) => ColumnFilters(column),
   );
 
+  ColumnFilters<String> get pronunciationUk => $composableBuilder(
+    column: $table.pronunciationUk,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get pronunciationUs => $composableBuilder(
+    column: $table.pronunciationUs,
+    builder: (column) => ColumnFilters(column),
+  );
+
   ColumnFilters<String> get partOfSpeech => $composableBuilder(
     column: $table.partOfSpeech,
     builder: (column) => ColumnFilters(column),
@@ -7992,6 +8441,36 @@ class $$WordLookupCacheRowsTableFilterComposer
 
   ColumnFilters<String> get exampleTranslation => $composableBuilder(
     column: $table.exampleTranslation,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get englishDefinition => $composableBuilder(
+    column: $table.englishDefinition,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get examTags => $composableBuilder(
+    column: $table.examTags,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<int> get collinsStars => $composableBuilder(
+    column: $table.collinsStars,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<bool> get isOxford3000 => $composableBuilder(
+    column: $table.isOxford3000,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get wordForms => $composableBuilder(
+    column: $table.wordForms,
+    builder: (column) => ColumnFilters(column),
+  );
+
+  ColumnFilters<String> get examples => $composableBuilder(
+    column: $table.examples,
     builder: (column) => ColumnFilters(column),
   );
 
@@ -8035,6 +8514,16 @@ class $$WordLookupCacheRowsTableOrderingComposer
     builder: (column) => ColumnOrderings(column),
   );
 
+  ColumnOrderings<String> get pronunciationUk => $composableBuilder(
+    column: $table.pronunciationUk,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get pronunciationUs => $composableBuilder(
+    column: $table.pronunciationUs,
+    builder: (column) => ColumnOrderings(column),
+  );
+
   ColumnOrderings<String> get partOfSpeech => $composableBuilder(
     column: $table.partOfSpeech,
     builder: (column) => ColumnOrderings(column),
@@ -8047,6 +8536,36 @@ class $$WordLookupCacheRowsTableOrderingComposer
 
   ColumnOrderings<String> get exampleTranslation => $composableBuilder(
     column: $table.exampleTranslation,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get englishDefinition => $composableBuilder(
+    column: $table.englishDefinition,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get examTags => $composableBuilder(
+    column: $table.examTags,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<int> get collinsStars => $composableBuilder(
+    column: $table.collinsStars,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<bool> get isOxford3000 => $composableBuilder(
+    column: $table.isOxford3000,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get wordForms => $composableBuilder(
+    column: $table.wordForms,
+    builder: (column) => ColumnOrderings(column),
+  );
+
+  ColumnOrderings<String> get examples => $composableBuilder(
+    column: $table.examples,
     builder: (column) => ColumnOrderings(column),
   );
 
@@ -8086,6 +8605,16 @@ class $$WordLookupCacheRowsTableAnnotationComposer
     builder: (column) => column,
   );
 
+  GeneratedColumn<String> get pronunciationUk => $composableBuilder(
+    column: $table.pronunciationUk,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get pronunciationUs => $composableBuilder(
+    column: $table.pronunciationUs,
+    builder: (column) => column,
+  );
+
   GeneratedColumn<String> get partOfSpeech => $composableBuilder(
     column: $table.partOfSpeech,
     builder: (column) => column,
@@ -8098,6 +8627,30 @@ class $$WordLookupCacheRowsTableAnnotationComposer
     column: $table.exampleTranslation,
     builder: (column) => column,
   );
+
+  GeneratedColumn<String> get englishDefinition => $composableBuilder(
+    column: $table.englishDefinition,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get examTags =>
+      $composableBuilder(column: $table.examTags, builder: (column) => column);
+
+  GeneratedColumn<int> get collinsStars => $composableBuilder(
+    column: $table.collinsStars,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<bool> get isOxford3000 => $composableBuilder(
+    column: $table.isOxford3000,
+    builder: (column) => column,
+  );
+
+  GeneratedColumn<String> get wordForms =>
+      $composableBuilder(column: $table.wordForms, builder: (column) => column);
+
+  GeneratedColumn<String> get examples =>
+      $composableBuilder(column: $table.examples, builder: (column) => column);
 
   GeneratedColumn<String> get source =>
       $composableBuilder(column: $table.source, builder: (column) => column);
@@ -8153,9 +8706,17 @@ class $$WordLookupCacheRowsTableTableManager
                 Value<String> lemma = const Value.absent(),
                 Value<String> definition = const Value.absent(),
                 Value<String?> pronunciation = const Value.absent(),
+                Value<String?> pronunciationUk = const Value.absent(),
+                Value<String?> pronunciationUs = const Value.absent(),
                 Value<String> partOfSpeech = const Value.absent(),
                 Value<String?> example = const Value.absent(),
                 Value<String?> exampleTranslation = const Value.absent(),
+                Value<String?> englishDefinition = const Value.absent(),
+                Value<String?> examTags = const Value.absent(),
+                Value<int> collinsStars = const Value.absent(),
+                Value<bool> isOxford3000 = const Value.absent(),
+                Value<String?> wordForms = const Value.absent(),
+                Value<String?> examples = const Value.absent(),
                 Value<String> source = const Value.absent(),
                 Value<String> updatedAt = const Value.absent(),
                 Value<int> rowid = const Value.absent(),
@@ -8164,9 +8725,17 @@ class $$WordLookupCacheRowsTableTableManager
                 lemma: lemma,
                 definition: definition,
                 pronunciation: pronunciation,
+                pronunciationUk: pronunciationUk,
+                pronunciationUs: pronunciationUs,
                 partOfSpeech: partOfSpeech,
                 example: example,
                 exampleTranslation: exampleTranslation,
+                englishDefinition: englishDefinition,
+                examTags: examTags,
+                collinsStars: collinsStars,
+                isOxford3000: isOxford3000,
+                wordForms: wordForms,
+                examples: examples,
                 source: source,
                 updatedAt: updatedAt,
                 rowid: rowid,
@@ -8177,9 +8746,17 @@ class $$WordLookupCacheRowsTableTableManager
                 required String lemma,
                 required String definition,
                 Value<String?> pronunciation = const Value.absent(),
+                Value<String?> pronunciationUk = const Value.absent(),
+                Value<String?> pronunciationUs = const Value.absent(),
                 Value<String> partOfSpeech = const Value.absent(),
                 Value<String?> example = const Value.absent(),
                 Value<String?> exampleTranslation = const Value.absent(),
+                Value<String?> englishDefinition = const Value.absent(),
+                Value<String?> examTags = const Value.absent(),
+                Value<int> collinsStars = const Value.absent(),
+                Value<bool> isOxford3000 = const Value.absent(),
+                Value<String?> wordForms = const Value.absent(),
+                Value<String?> examples = const Value.absent(),
                 required String source,
                 required String updatedAt,
                 Value<int> rowid = const Value.absent(),
@@ -8188,9 +8765,17 @@ class $$WordLookupCacheRowsTableTableManager
                 lemma: lemma,
                 definition: definition,
                 pronunciation: pronunciation,
+                pronunciationUk: pronunciationUk,
+                pronunciationUs: pronunciationUs,
                 partOfSpeech: partOfSpeech,
                 example: example,
                 exampleTranslation: exampleTranslation,
+                englishDefinition: englishDefinition,
+                examTags: examTags,
+                collinsStars: collinsStars,
+                isOxford3000: isOxford3000,
+                wordForms: wordForms,
+                examples: examples,
                 source: source,
                 updatedAt: updatedAt,
                 rowid: rowid,

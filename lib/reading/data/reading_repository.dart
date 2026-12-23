@@ -5,6 +5,7 @@ import 'package:drift/drift.dart';
 import 'package:sqlite3/sqlite3.dart' as raw_sqlite;
 import 'package:uuid/uuid.dart';
 
+import '../../services/offline_dictionary_service.dart';
 import '../../services/word_lookup_service.dart';
 import '../../source_identity.dart';
 import '../data/database.dart' as db;
@@ -14,10 +15,78 @@ import '../domain/article_source.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 
+/// 持久化在线查词缓存的有效期；超过后视为过期并惰性删除。
+const Duration wordLookupCacheTtl = Duration(days: 30);
+
+List<String> _decodeCachedStringList(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final items = decoded
+        .whereType<String>()
+        .where((item) => item.trim().isNotEmpty)
+        .toList(growable: false);
+    return items.isEmpty ? const [] : List<String>.unmodifiable(items);
+  } catch (_) {
+    return const [];
+  }
+}
+
+List<DictionaryExample> _decodeCachedExamples(String? raw) {
+  if (raw == null || raw.trim().isEmpty) return const [];
+  try {
+    final decoded = jsonDecode(raw);
+    if (decoded is! List) return const [];
+    final result = <DictionaryExample>[];
+    for (final item in decoded) {
+      if (item is! Map) continue;
+      final en = item['en'];
+      if (en is! String || en.trim().isEmpty) continue;
+      final zh = item['zh'];
+      final pos = item['pos'];
+      final sense = item['sense'];
+      final source = item['source'];
+      result.add(
+        DictionaryExample(
+          en: en,
+          zh: zh is String ? zh : null,
+          pos: pos is String ? pos : null,
+          sense: sense is String ? sense : null,
+          source: source is String && source.trim().isNotEmpty
+              ? source
+              : 'tatoeba',
+        ),
+      );
+    }
+    return result.isEmpty
+        ? const []
+        : List<DictionaryExample>.unmodifiable(result);
+  } catch (_) {
+    return const [];
+  }
+}
+
+String? _encodeCachedExamples(List<DictionaryExample> examples) {
+  if (examples.isEmpty) return null;
+  return jsonEncode([
+    for (final example in examples)
+      {
+        'en': example.en,
+        if (example.zh != null) 'zh': example.zh,
+        if (example.pos != null) 'pos': example.pos,
+        if (example.sense != null) 'sense': example.sense,
+        'source': example.source,
+      },
+  ]);
+}
+
 class ReadingRepository {
-  ReadingRepository(this._db);
+  ReadingRepository(this._db, {DateTime Function()? clock})
+    : _clock = clock ?? DateTime.now;
 
   final db.ReadingDatabase _db;
+  final DateTime Function() _clock;
   static const _uuid = Uuid();
 
   Future<List<ArticleListItem>> listArticles() =>
@@ -1207,7 +1276,7 @@ class ReadingRepository {
         );
   }
 
-  /// 从 SQLite 读取持久化在线查词缓存，按候选词优先级返回首个命中结果。
+  /// 从 SQLite 读取持久化在线查词缓存，按候选词优先级返回首个未过期命中结果。
   Future<WordLookupResult?> getCachedWordLookup(
     List<String> normalizedCandidates,
   ) async {
@@ -1222,21 +1291,52 @@ class ReadingRepository {
     )..where((table) => table.key.isIn(keys))).get();
     if (rows.isEmpty) return null;
     final byKey = {for (final row in rows) row.key: row};
+    final now = _clock();
     for (final key in keys) {
       final row = byKey[key];
       if (row == null) continue;
+      final updatedAt = DateTime.tryParse(row.updatedAt);
+      if (updatedAt == null ||
+          now.toUtc().difference(updatedAt.toUtc()) > wordLookupCacheTtl) {
+        // 过期或时间戳损坏的缓存行惰性删除，避免永久占用。
+        await (_db.delete(
+          _db.wordLookupCacheRows,
+        )..where((table) => table.key.equals(row.key))).go();
+        continue;
+      }
       final source = row.source == WordLookupSource.onlineDictionary.name
           ? WordLookupSource.onlineDictionary
           : WordLookupSource.onlineYoudao;
+      final examples = _decodeCachedExamples(row.examples);
+      final example =
+          row.example ?? (examples.isNotEmpty ? examples.first.en : null);
+      final exampleTranslation =
+          row.exampleTranslation ??
+          (examples.isNotEmpty ? examples.first.zh : null);
+      final resolvedExamples = examples.isNotEmpty
+          ? examples
+          : (example != null
+                ? List<DictionaryExample>.unmodifiable([
+                    DictionaryExample(en: example, zh: exampleTranslation),
+                  ])
+                : const <DictionaryExample>[]);
       return WordLookupResult(
         query: key,
         lemma: row.lemma,
         definition: row.definition,
         source: source,
         pronunciation: row.pronunciation,
+        pronunciationUk: row.pronunciationUk,
+        pronunciationUs: row.pronunciationUs,
         partOfSpeech: row.partOfSpeech,
-        example: row.example,
-        exampleTranslation: row.exampleTranslation,
+        example: example,
+        exampleTranslation: exampleTranslation,
+        examples: resolvedExamples,
+        englishDefinition: row.englishDefinition,
+        examTags: _decodeCachedStringList(row.examTags),
+        collinsStars: row.collinsStars.clamp(0, 5),
+        isOxford3000: row.isOxford3000,
+        wordForms: _decodeCachedStringList(row.wordForms),
       );
     }
     return null;
@@ -1258,7 +1358,14 @@ class ReadingRepository {
         normalizeLookupWord(result.lemma),
     };
     if (keys.isEmpty) return;
-    final now = DateTime.now().toUtc().toIso8601String();
+    final now = _clock().toUtc().toIso8601String();
+    final examTags = result.examTags.isEmpty
+        ? null
+        : jsonEncode(result.examTags);
+    final wordForms = result.wordForms.isEmpty
+        ? null
+        : jsonEncode(result.wordForms);
+    final examples = _encodeCachedExamples(result.examples);
     await _db.batch((batch) {
       for (final key in keys) {
         batch.insert(
@@ -1268,9 +1375,17 @@ class ReadingRepository {
             lemma: result.lemma,
             definition: result.definition,
             pronunciation: Value(result.pronunciation),
+            pronunciationUk: Value(result.pronunciationUk),
+            pronunciationUs: Value(result.pronunciationUs),
             partOfSpeech: Value(result.partOfSpeech),
             example: Value(result.example),
             exampleTranslation: Value(result.exampleTranslation),
+            englishDefinition: Value(result.englishDefinition),
+            examTags: Value(examTags),
+            collinsStars: Value(result.collinsStars.clamp(0, 5)),
+            isOxford3000: Value(result.isOxford3000),
+            wordForms: Value(wordForms),
+            examples: Value(examples),
             source: result.source.name,
             updatedAt: now,
           ),

@@ -159,10 +159,19 @@ class WordLookupCacheRows extends Table {
   TextColumn get lemma => text()();
   TextColumn get definition => text()();
   TextColumn get pronunciation => text().nullable()();
+  TextColumn get pronunciationUk => text().nullable()();
+  TextColumn get pronunciationUs => text().nullable()();
   TextColumn get partOfSpeech =>
       text().withDefault(const Constant('other'))();
   TextColumn get example => text().nullable()();
   TextColumn get exampleTranslation => text().nullable()();
+  TextColumn get englishDefinition => text().nullable()();
+  TextColumn get examTags => text().nullable()();
+  IntColumn get collinsStars => integer().withDefault(const Constant(0))();
+  BoolColumn get isOxford3000 =>
+      boolean().withDefault(const Constant(false))();
+  TextColumn get wordForms => text().nullable()();
+  TextColumn get examples => text().nullable()();
   TextColumn get source => text()();
   TextColumn get updatedAt => text()();
 

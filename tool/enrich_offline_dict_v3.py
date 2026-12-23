@@ -42,6 +42,14 @@ DEFAULT_DICT_GZ = (
 )
 TARGET_VERSION = "v3"
 
+
+def _read_meta_version(cur) -> str | None:
+    try:
+        row = cur.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return row[0] if row else None
+
 _SIBILANT_END = ("s", "z", "ʃ", "ʒ", "tʃ", "dʒ")
 _VOICELESS_END = ("p", "t", "k", "f", "θ")
 
@@ -197,6 +205,25 @@ def enrich_dictionary(gz_path: Path) -> None:
         conn = sqlite3.connect(str(db_path))
         try:
             cur = conn.cursor()
+            current_version = _read_meta_version(cur)
+            if current_version != "v2":
+                raise RuntimeError(
+                    f"enrich_offline_dict_v3.py expects a v2 dictionary, got "
+                    f"{current_version!r}; run build_offline_dict.py to apply only "
+                    "the missing stages"
+                )
+            entry_keys = {row[0] for row in cur.execute("SELECT key FROM entries")}
+            for label, mapping in (
+                ("CORE_FIXES", CORE_FIXES),
+                ("CURATED_PHONETICS", CURATED_PHONETICS),
+                ("OXFORD_EXAMPLES", OXFORD_EXAMPLES),
+                ("REPLACED_EXAMPLES", REPLACED_EXAMPLES),
+            ):
+                missing = sorted(set(mapping) - entry_keys)
+                if missing:
+                    raise AssertionError(
+                        f"{label} keys missing from entries: {missing}"
+                    )
 
             stats = {
                 "core_fixes": 0,

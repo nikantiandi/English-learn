@@ -197,6 +197,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
     return MultiProvider(
       providers: [
         Provider<AppHttpClientFactory>.value(value: _httpClientFactory),
+        Provider<OfflineDictionary>.value(value: _offlineDictionary),
         ChangeNotifierProvider(
           create: (_) => UpdateController(
             service: UpdateService(httpClientFactory: _httpClientFactory),

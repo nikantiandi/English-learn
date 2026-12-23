@@ -28,7 +28,7 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 9;
+  int get schemaVersion => 10;
 
   static const _indexes = [
     'CREATE INDEX IF NOT EXISTS idx_reading_articles_updated '
@@ -98,6 +98,31 @@ class ReadingDatabase extends _$ReadingDatabase {
         }
         if (from < 9) {
           await m.createTable(wordLookupCacheRows);
+        }
+        if (from == 9) {
+          await m.addColumn(
+            wordLookupCacheRows,
+            wordLookupCacheRows.pronunciationUk,
+          );
+          await m.addColumn(
+            wordLookupCacheRows,
+            wordLookupCacheRows.pronunciationUs,
+          );
+          await m.addColumn(
+            wordLookupCacheRows,
+            wordLookupCacheRows.englishDefinition,
+          );
+          await m.addColumn(wordLookupCacheRows, wordLookupCacheRows.examTags);
+          await m.addColumn(
+            wordLookupCacheRows,
+            wordLookupCacheRows.collinsStars,
+          );
+          await m.addColumn(
+            wordLookupCacheRows,
+            wordLookupCacheRows.isOxford3000,
+          );
+          await m.addColumn(wordLookupCacheRows, wordLookupCacheRows.wordForms);
+          await m.addColumn(wordLookupCacheRows, wordLookupCacheRows.examples);
         }
       },
       beforeOpen: (details) async {

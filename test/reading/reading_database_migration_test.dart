@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/services/offline_dictionary_service.dart';
 import 'package:bilisub_studio/services/word_lookup_service.dart';
 import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -81,7 +82,7 @@ const _v4Statements = [
 ];
 
 void main() {
-  test('v4 reading.sqlite 无损迁移到 v9 并保留旧数据', () async {
+  test('v4 reading.sqlite 无损迁移到 v10 并保留旧数据', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-',
     );
@@ -141,7 +142,7 @@ void main() {
     addTearDown(db.close);
     final repository = ReadingRepository(db);
 
-    expect(db.schemaVersion, 9);
+    expect(db.schemaVersion, 10);
     expect((await repository.getArticle('article-1'))?.title, 'Legacy article');
     final annotation = (await repository.listAnnotations('article-1')).single;
     expect(annotation.selectedText, 'returns tomorrow');
@@ -217,9 +218,17 @@ void main() {
         'lemma',
         'definition',
         'pronunciation',
+        'pronunciation_uk',
+        'pronunciation_us',
         'part_of_speech',
         'example',
         'example_translation',
+        'english_definition',
+        'exam_tags',
+        'collins_stars',
+        'is_oxford3000',
+        'word_forms',
+        'examples',
         'source',
         'updated_at',
       ]),
@@ -247,7 +256,151 @@ void main() {
     expect(cachedByLemma?.definition, 'v. 打开；adj. 开放的');
   });
 
-  test('v6 reading.sqlite 增量迁移到 v9 并补充软删除、多来源生词与查词缓存表', () async {
+  test('查词缓存完整字段往返并惰性清理过期记录', () async {
+    var now = DateTime.utc(2026, 12, 23, 12);
+    final db = ReadingDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = ReadingRepository(db, clock: () => now);
+
+    await repository.cacheWordLookup(
+      'anchor',
+      const WordLookupResult(
+        query: 'anchor',
+        lemma: 'anchor',
+        definition: 'n. 锚',
+        source: WordLookupSource.onlineYoudao,
+        pronunciation: '/ˈæŋkə(r)/',
+        pronunciationUk: '/ˈæŋkə(r)/',
+        pronunciationUs: '/ˈæŋkər/',
+        partOfSpeech: 'n.',
+        example: 'Drop the anchor.',
+        exampleTranslation: '抛锚。',
+        examples: [
+          DictionaryExample(
+            en: 'Drop the anchor.',
+            zh: '抛锚。',
+            pos: 'n.',
+            sense: '锚',
+            source: 'youdao',
+          ),
+          DictionaryExample(
+            en: 'She anchored the ship.',
+            zh: '她抛锚固定了船。',
+            pos: 'v.',
+            sense: '固定',
+            source: 'youdao',
+          ),
+        ],
+        englishDefinition: 'n. a heavy object used to moor a vessel',
+        examTags: ['四级', '考研'],
+        collinsStars: 3,
+        isOxford3000: true,
+        wordForms: ['复数 anchors', '过去式 anchored'],
+      ),
+    );
+
+    final cached = await repository.getCachedWordLookup(['anchor']);
+    expect(cached, isNotNull);
+    expect(cached!.pronunciationUk, '/ˈæŋkə(r)/');
+    expect(cached.pronunciationUs, '/ˈæŋkər/');
+    expect(cached.examples, hasLength(2));
+    expect(cached.examples[1].senseLabel, 'v. 固定');
+    expect(cached.examTags, ['四级', '考研']);
+    expect(cached.collinsStars, 3);
+    expect(cached.isOxford3000, isTrue);
+    expect(cached.wordForms, ['复数 anchors', '过去式 anchored']);
+    expect(
+      cached.englishDefinition,
+      'n. a heavy object used to moor a vessel',
+    );
+
+    // 29 天内仍有效
+    now = now.add(const Duration(days: 29));
+    expect(await repository.getCachedWordLookup(['anchor']), isNotNull);
+
+    // 超过 30 天后过期并删除记录
+    now = now.add(const Duration(days: 2));
+    expect(await repository.getCachedWordLookup(['anchor']), isNull);
+    expect(await db.select(db.wordLookupCacheRows).get(), isEmpty);
+  });
+
+  test('v9 reading.sqlite 增量迁移到 v10 并保留旧查词缓存', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'reading-migration-v9-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'reading.sqlite'));
+    final current = ReadingDatabase(NativeDatabase(file));
+    await current.customStatement(
+      'INSERT INTO word_lookup_cache '
+      '(key, lemma, definition, pronunciation, part_of_speech, example, '
+      'example_translation, source, updated_at) '
+      'VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      [
+        'legacy',
+        'legacy',
+        'adj. 旧缓存',
+        '/ˈleɡəsi/',
+        'adj.',
+        'A legacy row.',
+        '一条旧记录。',
+        'onlineYoudao',
+        '2026-12-20T00:00:00.000Z',
+      ],
+    );
+    await current.close();
+
+    final legacy = sqlite.sqlite3.open(file.path);
+    for (final column in [
+      'pronunciation_uk',
+      'pronunciation_us',
+      'english_definition',
+      'exam_tags',
+      'collins_stars',
+      'is_oxford3000',
+      'word_forms',
+      'examples',
+    ]) {
+      legacy.execute('ALTER TABLE word_lookup_cache DROP COLUMN $column');
+    }
+    legacy.execute('PRAGMA user_version = 9');
+    legacy.close();
+
+    final db = ReadingDatabase(NativeDatabase(file));
+    addTearDown(db.close);
+    final repository = ReadingRepository(
+      db,
+      clock: () => DateTime.utc(2026, 12, 23),
+    );
+    expect(db.schemaVersion, 10);
+    final columns = await db
+        .customSelect('PRAGMA table_info(word_lookup_cache)')
+        .get();
+    expect(
+      columns.map((row) => row.read<String>('name')),
+      containsAll([
+        'pronunciation_uk',
+        'pronunciation_us',
+        'english_definition',
+        'exam_tags',
+        'collins_stars',
+        'is_oxford3000',
+        'word_forms',
+        'examples',
+      ]),
+    );
+    final cached = await repository.getCachedWordLookup(['legacy']);
+    expect(cached, isNotNull);
+    expect(cached!.lemma, 'legacy');
+    expect(cached.definition, 'adj. 旧缓存');
+    expect(cached.examTags, isEmpty);
+    expect(cached.collinsStars, 0);
+    expect(cached.isOxford3000, isFalse);
+    expect(cached.examples.single.en, 'A legacy row.');
+    expect(cached.examples.single.zh, '一条旧记录。');
+  });
+
+  test('v6 reading.sqlite 增量迁移到 v10 并补充软删除、多来源生词与查词缓存表', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-v6-',
     );
@@ -278,7 +431,7 @@ void main() {
     final db = ReadingDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final repository = ReadingRepository(db);
-    expect(db.schemaVersion, 9);
+    expect(db.schemaVersion, 10);
     expect((await repository.getArticle('article-v6'))?.title, 'Version six');
     final columns = await db
         .customSelect('PRAGMA table_info(reading_articles)')

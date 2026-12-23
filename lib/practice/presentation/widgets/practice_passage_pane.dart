@@ -6,6 +6,7 @@ import '../../../reading/application/reading_controller.dart';
 import '../../../reading/domain/models.dart' show SavedWordSourceType;
 import '../../../reading/domain/text_utils.dart';
 import '../../../services/app_http_client.dart';
+import '../../../services/offline_dictionary_service.dart';
 import '../../../services/pronunciation_service.dart';
 import '../../../services/word_lookup_service.dart';
 import '../../../theme.dart';
@@ -84,6 +85,12 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     } catch (_) {
       httpClientFactory = null;
     }
+    OfflineDictionary? offlineDictionary;
+    try {
+      offlineDictionary = context.read<OfflineDictionary>();
+    } catch (_) {
+      offlineDictionary = null;
+    }
     _lookupService =
         widget.wordLookupService ??
         sharedLookupService ??
@@ -92,6 +99,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
               ? reading.lookupSavedWordByCandidates
               : (_) async => null,
           localLookupSync: reading?.lookupSavedWordByCandidatesSync,
+          offlineDictionary: offlineDictionary,
           persistentCacheRead: reading?.getCachedWordLookup,
           persistentCacheWrite: reading?.cacheWordLookup,
           httpClientFactory: httpClientFactory,

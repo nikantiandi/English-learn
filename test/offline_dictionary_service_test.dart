@@ -91,8 +91,12 @@ sqlite.Database _createTestDb() {
   return db;
 }
 
-Uint8List _buildGzippedTestDbBytes(Directory tempDir) {
+Uint8List _buildGzippedTestDbBytes(
+  Directory tempDir, {
+  String version = 'v1',
+}) {
   final file = File(p.join(tempDir.path, 'src_fixture.sqlite'));
+  if (file.existsSync()) file.deleteSync();
   final db = sqlite.sqlite3.open(file.path);
   db.execute('''
     CREATE TABLE entries (
@@ -115,6 +119,28 @@ Uint8List _buildGzippedTestDbBytes(Directory tempDir) {
       lemma TEXT NOT NULL
     ) WITHOUT ROWID
   ''');
+  db.execute('''
+    CREATE TABLE examples (
+      id INTEGER PRIMARY KEY,
+      entry_key TEXT NOT NULL,
+      pos TEXT,
+      sense TEXT,
+      en TEXT NOT NULL,
+      zh TEXT,
+      source TEXT NOT NULL DEFAULT 'tatoeba',
+      sort_order INTEGER NOT NULL DEFAULT 0
+    )
+  ''');
+  db.execute('''
+    CREATE TABLE meta (
+      key TEXT PRIMARY KEY,
+      value TEXT NOT NULL
+    ) WITHOUT ROWID
+  ''');
+  db.execute(
+    'INSERT INTO meta (key, value) VALUES (?, ?), (?, ?)',
+    ['version', version, 'schema_version', '4'],
+  );
   db.execute(
     'INSERT INTO entries '
     '(key, word, phonetic, translation, en_definition, tags, collins, oxford, exchange, example, example_zh) '
@@ -175,6 +201,13 @@ void main() {
       );
       expect(parseEcdictWordForms('s:frescoes/f:frescoes'), ['复数 frescoes']);
       expect(parseEcdictWordForms(null), isEmpty);
+    });
+
+    test('formatIpa 统一包裹斜杠且不重复包裹', () {
+      expect(formatIpa('ˈəupən'), '/ˈəupən/');
+      expect(formatIpa('/ˌkɒmbɪˈneɪʃn/'), '/ˌkɒmbɪˈneɪʃn/');
+      expect(formatIpa('[test]'), '[test]');
+      expect(formatIpa('   '), '');
     });
   });
 
@@ -259,7 +292,216 @@ void main() {
 
       final hit = await dict.lookup(['open']);
       expect(hit, isNull);
+      expect(dict.isLoaded, isFalse);
+    });
+
+    test('加载失败保留可重试状态，资源恢复后下次查询成功', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-retry-',
+      );
+      final gzBytes = _buildGzippedTestDbBytes(tempDir);
+      var attempts = 0;
+      final dict = OfflineDictionary(
+        assetLoader: () async {
+          attempts++;
+          if (attempts == 1) throw Exception('transient failure');
+          return gzBytes;
+        },
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      expect(await dict.lookup(['open']), isNull);
+      expect(dict.isLoaded, isFalse);
+
+      final hit = await dict.lookup(['open']);
+      expect(hit, isNotNull);
+      expect(hit!.lemma, 'open');
       expect(dict.isLoaded, isTrue);
+      expect(attempts, 2);
+    });
+
+    test('meta.version 与 versionTag 不一致时重新解压替换本地库', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-version-',
+      );
+      final dictDir = Directory(p.join(tempDir.path, 'dictionary'))
+        ..createSync(recursive: true);
+      final staleFile = File(p.join(dictDir.path, 'offline_dict_v1.sqlite'));
+      final staleBytes = _buildGzippedTestDbBytes(tempDir, version: 'v0');
+      staleFile.writeAsBytesSync(gzip.decode(staleBytes));
+      final gzBytes = _buildGzippedTestDbBytes(tempDir, version: 'v1');
+
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      final hit = await dict.lookup(['open']);
+      expect(hit?.lemma, 'open');
+      expect(dict.isLoaded, isTrue);
+      expect(staleFile.existsSync(), isTrue);
+    });
+
+    test('缺少 lemmas/examples 表的数据库被判定无效并重新解压', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-tables-',
+      );
+      final dictDir = Directory(p.join(tempDir.path, 'dictionary'))
+        ..createSync(recursive: true);
+      final brokenPath = p.join(dictDir.path, 'offline_dict_v1.sqlite');
+      final brokenDb = sqlite.sqlite3.open(brokenPath);
+      brokenDb.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          translation TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      brokenDb.execute('''
+        CREATE TABLE meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      brokenDb.execute(
+        "INSERT INTO meta (key, value) VALUES ('version', 'v1')",
+      );
+      brokenDb.close();
+      final gzBytes = _buildGzippedTestDbBytes(tempDir, version: 'v1');
+
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      final hit = await dict.lookup(['opens']);
+      expect(hit?.lemma, 'open');
+      expect(dict.isLoaded, isTrue);
+    });
+
+    test('entries 表缺少必需列时重新解压替换', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-columns-',
+      );
+      final dictDir = Directory(p.join(tempDir.path, 'dictionary'))
+        ..createSync(recursive: true);
+      final brokenPath = p.join(dictDir.path, 'offline_dict_v1.sqlite');
+      final brokenDb = sqlite.sqlite3.open(brokenPath);
+      brokenDb.execute(
+        'CREATE TABLE entries (key TEXT PRIMARY KEY, word TEXT NOT NULL) WITHOUT ROWID',
+      );
+      brokenDb.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      brokenDb.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'tatoeba',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      brokenDb.execute('''
+        CREATE TABLE meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      brokenDb.execute(
+        "INSERT INTO meta (key, value) VALUES ('version', 'v1')",
+      );
+      brokenDb.close();
+      final gzBytes = _buildGzippedTestDbBytes(tempDir, version: 'v1');
+
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      final hit = await dict.lookup(['open']);
+      expect(hit?.lemma, 'open');
+      expect(dict.isLoaded, isTrue);
+    });
+
+    test('陈旧解压锁会被清理且不阻塞首次加载', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-lock-',
+      );
+      final dictDir = Directory(p.join(tempDir.path, 'dictionary'))
+        ..createSync(recursive: true);
+      final lockFile = File(p.join(dictDir.path, 'offline_dict_v1.sqlite.lock'))
+        ..writeAsStringSync('999999 0');
+      lockFile.setLastModifiedSync(
+        DateTime.now().subtract(const Duration(minutes: 5)),
+      );
+      final gzBytes = _buildGzippedTestDbBytes(tempDir, version: 'v1');
+
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      final hit = await dict.lookup(['open']);
+      expect(hit?.lemma, 'open');
+      expect(dict.isLoaded, isTrue);
+      expect(lockFile.existsSync(), isFalse);
+    });
+
+    test('真实内置词库 meta.version 与 defaultVersionTag 保持一致', () async {
+      final file = File('assets/dictionary/offline_dict.sqlite.gz');
+      expect(file.existsSync(), isTrue);
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-meta-',
+      );
+      addTearDown(() async => tempDir.delete(recursive: true));
+      final dbPath = p.join(tempDir.path, 'meta.sqlite');
+      await File(dbPath).writeAsBytes(gzip.decode(await file.readAsBytes()));
+      final db = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
+      addTearDown(db.close);
+
+      String metaValue(String key) =>
+          db.select('SELECT value FROM meta WHERE key = ?', [key]).first['value']
+              as String;
+      expect(metaValue('version'), OfflineDictionary.defaultVersionTag);
+      expect(metaValue('schema_version'), '4');
+      final tables = db
+          .select("SELECT name FROM sqlite_master WHERE type = 'table'")
+          .map((row) => row['name'])
+          .toSet();
+      expect(tables, containsAll(['entries', 'lemmas', 'examples', 'meta']));
+      expect(db.select('PRAGMA quick_check(1)').first.values.first, 'ok');
     });
 
     test('真实内置 offline_dict.sqlite.gz 冒烟测试', () async {

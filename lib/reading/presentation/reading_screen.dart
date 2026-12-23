@@ -12,6 +12,7 @@ import '../domain/text_utils.dart';
 import '../services/reading_tts_service.dart';
 import '../services/reading_speech_coordinator.dart';
 import '../../services/app_http_client.dart';
+import '../../services/offline_dictionary_service.dart';
 import '../../services/pronunciation_service.dart';
 import '../../services/word_lookup_service.dart';
 import 'reader_colors.dart';
@@ -95,6 +96,12 @@ class _ReadingScreenState extends State<ReadingScreen>
     } catch (_) {
       httpClientFactory = null;
     }
+    OfflineDictionary? offlineDictionary;
+    try {
+      offlineDictionary = context.read<OfflineDictionary>();
+    } catch (_) {
+      offlineDictionary = null;
+    }
     WordLookupService? sharedLookupService;
     if (widget.lookupService == null) {
       try {
@@ -111,6 +118,7 @@ class _ReadingScreenState extends State<ReadingScreen>
         WordLookupService(
           localLookup: _controller.lookupSavedWordByCandidates,
           localLookupSync: _controller.lookupSavedWordByCandidatesSync,
+          offlineDictionary: offlineDictionary,
           persistentCacheRead: _controller.getCachedWordLookup,
           persistentCacheWrite: _controller.cacheWordLookup,
           httpClientFactory: httpClientFactory,

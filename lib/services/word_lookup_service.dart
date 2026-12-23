@@ -391,8 +391,8 @@ WordLookupResult? parseYoudaoJsonApi(
   final lemma = _firstNonEmptyString(returnPhrase?['i']) ?? query.trim();
   final usphone = _firstNonEmptyString(firstWord['usphone']);
   final ukphone = _firstNonEmptyString(firstWord['ukphone']);
-  final formattedUs = usphone == null ? null : _formatIpa(usphone);
-  final formattedUk = ukphone == null ? null : _formatIpa(ukphone);
+  final formattedUs = usphone == null ? null : formatIpa(usphone);
+  final formattedUk = ukphone == null ? null : formatIpa(ukphone);
   final pronunciation = formattedUs ?? formattedUk;
 
   final defLines = <String>[];
@@ -549,7 +549,7 @@ WordLookupResult? parseFreeDictionaryApi(
     lemma: lemma,
     definition: definition,
     source: WordLookupSource.onlineDictionary,
-    pronunciation: pronunciation == null ? null : _formatIpa(pronunciation),
+    pronunciation: pronunciation == null ? null : formatIpa(pronunciation),
     partOfSpeech: canonicalPartOfSpeech(definition),
     example: example,
   );
@@ -600,6 +600,7 @@ class WordLookupService {
     this.requestTimeout = const Duration(milliseconds: 2500),
     this.hedgeDelay = const Duration(milliseconds: 900),
     this.circuitBreakerCooldown = const Duration(seconds: 60),
+    this.cacheCapacity = 256,
     bool? disableNetwork,
   }) : _clock = clock ?? DateTime.now,
        _disableNetwork =
@@ -626,6 +627,9 @@ class WordLookupService {
   final Duration requestTimeout;
   final Duration hedgeDelay;
   final Duration circuitBreakerCooldown;
+
+  /// 内存查词缓存的 LRU 容量上限。
+  final int cacheCapacity;
   final bool _disableNetwork;
   static const _maxResponseBytes = 1024 * 1024;
   static const _proxyConfigCacheTtl = Duration(seconds: 5);
@@ -642,12 +646,29 @@ class WordLookupService {
   final Map<String, WordLookupResult> _cache = {};
   final Map<String, Future<WordLookupResult?>> _inFlight = {};
 
+  WordLookupResult? _cacheGet(String key) {
+    final value = _cache.remove(key);
+    if (value != null) {
+      _cache[key] = value;
+    }
+    return value;
+  }
+
+  void _cachePut(String key, WordLookupResult value) {
+    if (cacheCapacity <= 0) return;
+    _cache.remove(key);
+    _cache[key] = value;
+    while (_cache.length > cacheCapacity) {
+      _cache.remove(_cache.keys.first);
+    }
+  }
+
   /// 同步快速查词：命中内存缓存、积累本或已加载的离线词典时立即返回，避免加载闪烁。
   WordLookupResult? peekSync(String rawWord) {
     final key = normalizeLookupWord(rawWord);
     if (key.isEmpty) return null;
 
-    final cached = _cache[key];
+    final cached = _cacheGet(key);
     if (cached != null) return cached;
 
     final candidates = buildWordLookupCandidates(rawWord);
@@ -656,8 +677,14 @@ class WordLookupService {
     if (localLookupSync != null) {
       final detail = localLookupSync!(candidates);
       if (detail != null) {
+        final dict = offlineDictionary;
+        if (dict != null && !dict.isLoaded) {
+          // 离线词典尚未加载：交给异步 lookup 等待加载并补全音标/例句/词形，
+          // 避免把未补全的结果写入缓存。
+          return null;
+        }
         final mapped = _fromLocalDetail(rawWord, detail);
-        _cache[key] = mapped;
+        _cachePut(key, mapped);
         return mapped;
       }
     }
@@ -667,7 +694,7 @@ class WordLookupService {
       final entry = dict.lookupSync(candidates);
       if (entry != null) {
         final mapped = _fromOfflineEntry(rawWord, entry);
-        _cache[key] = mapped;
+        _cachePut(key, mapped);
         return mapped;
       }
     }
@@ -693,7 +720,7 @@ class WordLookupService {
     final key = normalizeLookupWord(rawWord);
     if (key.isEmpty) return Future.value(null);
 
-    final cached = _cache[key];
+    final cached = _cacheGet(key);
     if (cached != null) return Future.value(cached);
 
     final pending = _inFlight[key];
@@ -710,11 +737,11 @@ class WordLookupService {
   void putCache(WordLookupResult result) {
     final queryKey = normalizeLookupWord(result.query);
     if (queryKey.isNotEmpty) {
-      _cache[queryKey] = result;
+      _cachePut(queryKey, result);
     }
     final lemmaKey = normalizeLookupWord(result.lemma);
     if (lemmaKey.isNotEmpty) {
-      _cache[lemmaKey] = result;
+      _cachePut(lemmaKey, result);
     }
   }
 
@@ -726,15 +753,15 @@ class WordLookupService {
     if (localLookup != null) {
       final detail = await localLookup!(candidates);
       if (detail != null) {
-        final mapped = _fromLocalDetail(rawWord, detail);
-        _cache[key] = mapped;
+        final mapped = await _fromLocalDetailAsync(rawWord, detail);
+        _cachePut(key, mapped);
         return mapped;
       }
     } else if (localLookupSync != null) {
       final detail = localLookupSync!(candidates);
       if (detail != null) {
-        final mapped = _fromLocalDetail(rawWord, detail);
-        _cache[key] = mapped;
+        final mapped = await _fromLocalDetailAsync(rawWord, detail);
+        _cachePut(key, mapped);
         return mapped;
       }
     }
@@ -744,14 +771,14 @@ class WordLookupService {
       final entry = await offlineLookup!(candidates);
       if (entry != null) {
         final mapped = _fromOfflineEntry(rawWord, entry);
-        _cache[key] = mapped;
+        _cachePut(key, mapped);
         return mapped;
       }
     } else if (offlineDictionary != null) {
       final entry = await offlineDictionary!.lookup(candidates);
       if (entry != null) {
         final mapped = _fromOfflineEntry(rawWord, entry);
-        _cache[key] = mapped;
+        _cachePut(key, mapped);
         return mapped;
       }
     }
@@ -762,7 +789,7 @@ class WordLookupService {
         final persisted = await persistentCacheRead!(candidates);
         if (persisted != null) {
           final mapped = persisted.copyWith(query: rawWord);
-          _cache[key] = mapped;
+          _cachePut(key, mapped);
           return mapped;
         }
       } catch (_) {
@@ -852,7 +879,7 @@ class WordLookupService {
     }
 
     WordLookupResult? storeAndReturn(WordLookupResult parsed) {
-      _cache[key] = parsed;
+      _cachePut(key, parsed);
       unawaited(_writePersistentCache(key, parsed));
       return parsed;
     }
@@ -1092,11 +1119,42 @@ class WordLookupService {
   }
 
   WordLookupResult _fromLocalDetail(String query, LocalWordEntry entry) {
-    final hasSavedExample = entry.example?.trim().isNotEmpty == true;
+    final candidates = buildWordLookupCandidates(entry.lemma);
     final dict = offlineDictionary;
     final enrichment = (dict != null && dict.isLoaded)
-        ? dict.lookupSync(buildWordLookupCandidates(entry.lemma))
+        ? dict.lookupSync(candidates)
         : null;
+    return _buildLocalResult(query, entry, enrichment);
+  }
+
+  /// 异步丰富本地收藏词条：离线词典尚未加载时等待一次加载，避免启动初期字段缺失。
+  Future<WordLookupResult> _fromLocalDetailAsync(
+    String query,
+    LocalWordEntry entry,
+  ) async {
+    final candidates = buildWordLookupCandidates(entry.lemma);
+    OfflineDictionaryEntry? enrichment;
+    final dict = offlineDictionary;
+    if (dict != null) {
+      enrichment = dict.isLoaded
+          ? dict.lookupSync(candidates)
+          : await dict.lookup(candidates);
+    } else if (offlineLookup != null) {
+      try {
+        enrichment = await offlineLookup!(candidates);
+      } catch (_) {
+        enrichment = null;
+      }
+    }
+    return _buildLocalResult(query, entry, enrichment);
+  }
+
+  WordLookupResult _buildLocalResult(
+    String query,
+    LocalWordEntry entry,
+    OfflineDictionaryEntry? enrichment,
+  ) {
+    final hasSavedExample = entry.example?.trim().isNotEmpty == true;
     final examples = hasSavedExample
         ? const <DictionaryExample>[]
         : (enrichment?.examples ?? const <DictionaryExample>[]);
@@ -1214,12 +1272,3 @@ String? _stripHtmlTags(String? value) {
   return stripped.isEmpty ? null : stripped;
 }
 
-String _formatIpa(String raw) {
-  final trimmed = raw.trim();
-  if (trimmed.isEmpty) return trimmed;
-  if ((trimmed.startsWith('/') && trimmed.endsWith('/')) ||
-      (trimmed.startsWith('[') && trimmed.endsWith(']'))) {
-    return trimmed;
-  }
-  return '/$trimmed/';
-}

@@ -15,6 +15,7 @@ import '../reading/domain/models.dart'
 import '../services/app_http_client.dart';
 import '../services/app_logger.dart';
 import '../services/listening_progress_service.dart';
+import '../services/offline_dictionary_service.dart';
 import '../services/pronunciation_service.dart';
 import '../services/word_lookup_service.dart';
 import '../state/app_state.dart';
@@ -153,6 +154,12 @@ class _StudyScreenState extends State<StudyScreen> {
     } catch (_) {
       httpClientFactory = null;
     }
+    OfflineDictionary? offlineDictionary;
+    try {
+      offlineDictionary = context.read<OfflineDictionary>();
+    } catch (_) {
+      offlineDictionary = null;
+    }
     WordLookupService? sharedWordLookupService;
     if (widget.wordLookupService == null) {
       try {
@@ -169,6 +176,7 @@ class _StudyScreenState extends State<StudyScreen> {
         WordLookupService(
           localLookup: _reading?.lookupSavedWordByCandidates,
           localLookupSync: _reading?.lookupSavedWordByCandidatesSync,
+          offlineDictionary: offlineDictionary,
           persistentCacheRead: _reading?.getCachedWordLookup,
           persistentCacheWrite: _reading?.cacheWordLookup,
           httpClientFactory: httpClientFactory,

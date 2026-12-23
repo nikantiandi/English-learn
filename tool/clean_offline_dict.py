@@ -37,6 +37,15 @@ DEFAULT_DICT_GZ = (
     / "offline_dict.sqlite.gz"
 )
 TARGET_VERSION = "v2"
+EXPECTED_INPUT_VERSIONS = (None, "", "v1", "1")
+
+
+def _read_meta_version(cur) -> str | None:
+    try:
+        row = cur.execute("SELECT value FROM meta WHERE key = 'version'").fetchone()
+    except sqlite3.OperationalError:
+        return None
+    return row[0] if row else None
 
 # Windows LCMapStringEx constants
 _LCMAP_SIMPLIFIED_CHINESE = 0x02000000
@@ -566,6 +575,13 @@ def clean_dictionary(gz_path: Path) -> None:
         conn = sqlite3.connect(str(db_path))
         try:
             cur = conn.cursor()
+            current_version = _read_meta_version(cur)
+            if current_version not in EXPECTED_INPUT_VERSIONS:
+                raise RuntimeError(
+                    f"clean_offline_dict.py expects the v1 source dictionary, got "
+                    f"{current_version!r}; run build_offline_dict.py to apply only "
+                    "the missing stages"
+                )
 
             stats = {
                 "example_zh_converted": 0,
@@ -647,6 +663,12 @@ def clean_dictionary(gz_path: Path) -> None:
 
             # 5. Apply curated overrides for single letters, noisy Oxford 3000,
             #    modern words, Chinese phonetics, and explicit Tatoeba examples.
+            entry_keys = {row[0] for row in cur.execute("SELECT key FROM entries")}
+            missing_update_keys = sorted(set(_ENTRY_UPDATES) - entry_keys)
+            if missing_update_keys:
+                raise AssertionError(
+                    f"_ENTRY_UPDATES keys missing from entries: {missing_update_keys}"
+                )
             for key, fields in _ENTRY_UPDATES.items():
                 cols = list(fields.keys())
                 vals = [fields[c] for c in cols]
@@ -698,6 +720,14 @@ def clean_dictionary(gz_path: Path) -> None:
                 _NEW_LEMMAS,
             )
             stats["lemmas_upserted"] = len(_NEW_LEMMAS)
+            entry_keys = {row[0] for row in cur.execute("SELECT key FROM entries")}
+            missing_lemma_targets = sorted(
+                {lemma for _, lemma in _NEW_LEMMAS} - entry_keys
+            )
+            if missing_lemma_targets:
+                raise AssertionError(
+                    f"_NEW_LEMMAS targets missing from entries: {missing_lemma_targets}"
+                )
 
             # 8. Update meta table counts & version tag.
             entry_count = cur.execute("SELECT COUNT(*) FROM entries").fetchone()[0]

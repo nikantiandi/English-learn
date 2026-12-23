@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math';
 
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
@@ -137,7 +138,8 @@ List<String> parseEcdictWordForms(String? raw) {
   return result.isEmpty ? const [] : List<String>.unmodifiable(result);
 }
 
-String _formatIpa(String raw) {
+/// 为裸音标补充 `/.../` 定界符；已带 `/.../` 或 `[...]` 时原样返回。
+String formatIpa(String raw) {
   final trimmed = raw.trim();
   if (trimmed.isEmpty) return trimmed;
   if ((trimmed.startsWith('/') && trimmed.endsWith('/')) ||
@@ -178,11 +180,26 @@ void _cleanupOldDictionaryFiles(String directoryPath, String activeFileName) {
   }
 }
 
+void _deleteQuietly(File file) {
+  try {
+    if (file.existsSync()) file.deleteSync();
+  } catch (_) {}
+}
+
+void _releaseExtractionLock(File? lockFile) {
+  if (lockFile == null) return;
+  try {
+    if (lockFile.existsSync()) lockFile.deleteSync();
+  } catch (_) {}
+}
+
 /// 基于本地只读 SQLite 的完整离线英汉词典（ECDICT + Tatoeba 双语例句）。
 ///
 /// 首次查询或调用 [warmUp] 时按单飞异步解压到用户数据目录并打开只读句柄；
 /// 查询走 `WITHOUT ROWID` 主键索引，单条查询亚毫秒级完成且几乎零常驻内存。
-/// 资源缺失、损坏或不可用时静默降级为不可用状态。
+/// 解压前校验表结构、`meta.version` 与 `PRAGMA quick_check`，损坏或过期时
+/// 自动重新解压；资源缺失、损坏或不可用时静默降级为不可用状态，并在后续
+/// 查询时保留重试机会。
 class OfflineDictionary {
   OfflineDictionary({
     Future<Uint8List> Function()? assetLoader,
@@ -209,6 +226,15 @@ class OfflineDictionary {
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
   static const String defaultVersionTag = 'v5';
+  static const Set<String> _requiredTables = {
+    'entries',
+    'lemmas',
+    'examples',
+    'meta',
+  };
+  static const Duration _lockTimeout = Duration(seconds: 15);
+  static const Duration _staleLockAge = Duration(seconds: 60);
+  static final Random _tempNameRandom = Random();
 
   final Future<Uint8List> Function()? _assetLoader;
   final String assetPath;
@@ -239,7 +265,8 @@ class OfflineDictionary {
     if (pending != null) return pending;
 
     final future = _load().whenComplete(() {
-      _loaded = true;
+      // 仅在成功打开数据库时标记已加载；失败时保留重试机会。
+      _loaded = _db != null;
       _loadFuture = null;
     });
     _loadFuture = future;
@@ -257,49 +284,114 @@ class OfflineDictionary {
     );
   }
 
-  bool _prepareStatements(sqlite.Database db) {
-    final columns = <String>{
-      for (final row in db.select('PRAGMA table_info(entries)'))
-        if (row['name'] is String) row['name'] as String,
-    };
-    _hasDualPhonetics =
-        columns.contains('phonetic_uk') && columns.contains('phonetic_us');
+  void _prepareStatements(sqlite.Database db) {
+    sqlite.PreparedStatement? entryStmt;
+    sqlite.PreparedStatement? lemmaStmt;
+    sqlite.PreparedStatement? examplesStmt;
+    var hasDualPhonetics = false;
+    try {
+      final columns = <String>{
+        for (final row in db.select('PRAGMA table_info(entries)'))
+          if (row['name'] is String) row['name'] as String,
+      };
+      hasDualPhonetics =
+          columns.contains('phonetic_uk') && columns.contains('phonetic_us');
 
-    _entryStmt = db.prepare(
-      _hasDualPhonetics
-          ? 'SELECT key, word, phonetic, phonetic_uk, phonetic_us, translation, '
-                'en_definition, tags, collins, oxford, exchange, example, example_zh '
-                'FROM entries WHERE key = ? LIMIT 1'
-          : 'SELECT key, word, phonetic, translation, en_definition, tags, '
-                'collins, oxford, exchange, example, example_zh '
-                'FROM entries WHERE key = ? LIMIT 1',
-    );
-    _lemmaStmt = db.prepare(
-      'SELECT lemma FROM lemmas WHERE inflected = ? LIMIT 1',
-    );
-    final hasExamplesTable = db
-        .select(
-          "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'examples' LIMIT 1",
-        )
-        .isNotEmpty;
-    _examplesStmt = hasExamplesTable
-        ? db.prepare(
-            'SELECT pos, sense, en, zh, source FROM examples '
-            'WHERE entry_key = ? ORDER BY sort_order ASC, id ASC LIMIT 8',
+      entryStmt = db.prepare(
+        hasDualPhonetics
+            ? 'SELECT key, word, phonetic, phonetic_uk, phonetic_us, translation, '
+                  'en_definition, tags, collins, oxford, exchange, example, example_zh '
+                  'FROM entries WHERE key = ? LIMIT 1'
+            : 'SELECT key, word, phonetic, translation, en_definition, tags, '
+                  'collins, oxford, exchange, example, example_zh '
+                  'FROM entries WHERE key = ? LIMIT 1',
+      );
+      lemmaStmt = db.prepare(
+        'SELECT lemma FROM lemmas WHERE inflected = ? LIMIT 1',
+      );
+      final hasExamplesTable = db
+          .select(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'examples' LIMIT 1",
           )
-        : null;
-    return true;
+          .isNotEmpty;
+      if (hasExamplesTable) {
+        examplesStmt = db.prepare(
+          'SELECT pos, sense, en, zh, source FROM examples '
+          'WHERE entry_key = ? ORDER BY sort_order ASC, id ASC LIMIT 8',
+        );
+      }
+    } catch (_) {
+      try {
+        entryStmt?.close();
+      } catch (_) {}
+      try {
+        lemmaStmt?.close();
+      } catch (_) {}
+      try {
+        examplesStmt?.close();
+      } catch (_) {}
+      rethrow;
+    }
+
+    _entryStmt?.close();
+    _lemmaStmt?.close();
+    _examplesStmt?.close();
+    _hasDualPhonetics = hasDualPhonetics;
+    _entryStmt = entryStmt;
+    _lemmaStmt = lemmaStmt;
+    _examplesStmt = examplesStmt;
   }
 
+  /// 打开并完整校验只读词库：必需表、`meta.version` 与 `PRAGMA quick_check`。
   sqlite.Database? _tryOpenAndValidate(String dbPath) {
     sqlite.Database? db;
     try {
       db = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
-      db.select('SELECT 1 FROM entries LIMIT 1');
+      final tables = <String>{
+        for (final row in db.select(
+          "SELECT name FROM sqlite_master WHERE type = 'table'",
+        ))
+          if (row['name'] is String) row['name'] as String,
+      };
+      if (!_requiredTables.every(tables.contains)) {
+        db.close();
+        return null;
+      }
+      final quickCheck = db.select('PRAGMA quick_check(1)');
+      if (quickCheck.isEmpty ||
+          quickCheck.first.values.first.toString() != 'ok') {
+        db.close();
+        return null;
+      }
+      final versionRows = db.select(
+        "SELECT value FROM meta WHERE key = 'version' LIMIT 1",
+      );
+      final storedVersion = versionRows.isEmpty
+          ? null
+          : _nullIfBlank(versionRows.first['value']);
+      if (storedVersion != versionTag) {
+        db.close();
+        return null;
+      }
       return db;
     } catch (_) {
       try {
         db?.close();
+      } catch (_) {}
+      return null;
+    }
+  }
+
+  /// 打开、校验并准备查询语句；任一步失败都会关闭句柄并返回 null。
+  sqlite.Database? _openValidated(String dbPath) {
+    final db = _tryOpenAndValidate(dbPath);
+    if (db == null) return null;
+    try {
+      _prepareStatements(db);
+      return db;
+    } catch (_) {
+      try {
+        db.close();
       } catch (_) {}
       return null;
     }
@@ -317,7 +409,9 @@ class OfflineDictionary {
 
     final targetFile = File(dbPath);
     final dirPath = targetFile.parent.path;
-    final tempPath = '$dbPath.tmp';
+    // 唯一临时文件名（含进程号与随机数），避免多实例或残留文件互相覆盖。
+    final tempPath =
+        '$dbPath.$pid.${_tempNameRandom.nextInt(0x7fffffff)}.tmp';
     final tempFile = File(tempPath);
 
     try {
@@ -328,9 +422,7 @@ class OfflineDictionary {
       }
 
       if (_disposed) {
-        try {
-          if (tempFile.existsSync()) tempFile.deleteSync();
-        } catch (_) {}
+        _deleteQuietly(tempFile);
         return false;
       }
 
@@ -341,10 +433,71 @@ class OfflineDictionary {
       _cleanupOldDictionaryFiles(dirPath, p.basename(dbPath));
       return true;
     } catch (_) {
-      try {
-        if (tempFile.existsSync()) tempFile.deleteSync();
-      } catch (_) {}
+      _deleteQuietly(tempFile);
       rethrow;
+    }
+  }
+
+  /// 获取解压单实例锁（`<dbPath>.lock` 独占创建）；超时或不可用时返回 null。
+  Future<File?> _acquireExtractionLock(String dbPath) async {
+    final lockFile = File('$dbPath.lock');
+    try {
+      lockFile.parent.createSync(recursive: true);
+    } catch (_) {
+      return null;
+    }
+    final deadline = DateTime.now().add(_lockTimeout);
+    while (true) {
+      if (_disposed) return null;
+      try {
+        lockFile.createSync(exclusive: true);
+        try {
+          lockFile.writeAsStringSync(
+            '$pid ${DateTime.now().millisecondsSinceEpoch}',
+            flush: true,
+          );
+        } catch (_) {}
+        return lockFile;
+      } on FileSystemException {
+        if (!lockFile.existsSync()) return null;
+        try {
+          final age = DateTime.now().difference(lockFile.statSync().modified);
+          if (age > _staleLockAge) {
+            _deleteQuietly(lockFile);
+            if (!lockFile.existsSync()) continue;
+          }
+        } catch (_) {
+          continue;
+        }
+        if (DateTime.now().isAfter(deadline)) return null;
+        await Future<void>.delayed(const Duration(milliseconds: 100));
+      }
+    }
+  }
+
+  Future<sqlite.Database?> _extractAndOpen(String dbPath) async {
+    final lockFile = await _acquireExtractionLock(dbPath);
+    if (lockFile == null) {
+      // 未拿到锁（另一个实例正在解压或目录不可写）：尝试直接打开已就绪的库。
+      return _openValidated(dbPath);
+    }
+    try {
+      // 双重检查：等待锁期间其他实例可能已完成解压。
+      final existing = File(dbPath);
+      if (existing.existsSync() && existing.lengthSync() > 0) {
+        final opened = _openValidated(dbPath);
+        if (opened != null) return opened;
+        _deleteQuietly(existing);
+      }
+      final extracted = await _extractAssetTo(dbPath);
+      if (!extracted || _disposed) return null;
+      final opened = _openValidated(dbPath);
+      if (opened == null) {
+        _deleteQuietly(File(dbPath));
+      }
+      return opened;
+    } finally {
+      _releaseExtractionLock(lockFile);
     }
   }
 
@@ -354,23 +507,14 @@ class OfflineDictionary {
       final dbFile = File(dbPath);
       sqlite.Database? opened;
 
-      if (dbFile.existsSync()) {
-        if (dbFile.lengthSync() > 0) {
-          opened = _tryOpenAndValidate(dbPath);
-        }
-        if (opened == null) {
-          try {
-            dbFile.deleteSync();
-          } catch (_) {}
-        }
+      if (dbFile.existsSync() && dbFile.lengthSync() > 0) {
+        opened = _openValidated(dbPath);
+      }
+      if (opened == null && dbFile.existsSync()) {
+        _deleteQuietly(dbFile);
       }
 
-      if (opened == null) {
-        final extracted = await _extractAssetTo(dbPath);
-        if (!extracted || _disposed) return;
-        opened = _tryOpenAndValidate(dbPath);
-      }
-
+      opened ??= await _extractAndOpen(dbPath);
       if (opened == null) return;
       if (_disposed) {
         try {
@@ -379,7 +523,6 @@ class OfflineDictionary {
         return;
       }
 
-      _prepareStatements(opened);
       _db = opened;
       _ownsDb = true;
     } catch (_) {
@@ -457,12 +600,12 @@ class OfflineDictionary {
     final rawPhoneUs = _hasDualPhonetics
         ? _nullIfBlank(row['phonetic_us'])
         : null;
-    final formattedUk = rawPhoneUk == null ? null : _formatIpa(rawPhoneUk);
-    final formattedUs = rawPhoneUs == null ? null : _formatIpa(rawPhoneUs);
+    final formattedUk = rawPhoneUk == null ? null : formatIpa(rawPhoneUk);
+    final formattedUs = rawPhoneUs == null ? null : formatIpa(rawPhoneUs);
     final formattedPrimary =
         formattedUk ??
         formattedUs ??
-        (rawPhone == null ? null : _formatIpa(rawPhone));
+        (rawPhone == null ? null : formatIpa(rawPhone));
 
     final rawEnDef = _nullIfBlank(row['en_definition'])?.replaceAll(
       r'\n',

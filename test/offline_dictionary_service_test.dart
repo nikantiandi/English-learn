@@ -1,4 +1,6 @@
+import 'dart:async';
 import 'dart:io';
+import 'dart:math';
 import 'dart:typed_data';
 
 import 'package:bilisub_studio/services/offline_dictionary_service.dart';
@@ -295,11 +297,13 @@ void main() {
       expect(dict.isLoaded, isFalse);
     });
 
-    test('加载失败保留可重试状态，资源恢复后下次查询成功', () async {
+    test('加载失败进入退避冷却，冷却结束后资源恢复可重试成功', () async {
       final tempDir = await Directory.systemTemp.createTemp(
         'offline-dict-retry-',
       );
       final gzBytes = _buildGzippedTestDbBytes(tempDir);
+      var now = DateTime(2026, 1, 1, 12, 0, 0);
+      final logs = <String>[];
       var attempts = 0;
       final dict = OfflineDictionary(
         assetLoader: () async {
@@ -309,6 +313,10 @@ void main() {
         },
         storageDirectory: tempDir.path,
         versionTag: 'v1',
+        clock: () => now,
+        logger: logs.add,
+        initialRetryBackoff: const Duration(seconds: 5),
+        maxRetryBackoff: const Duration(seconds: 30),
       );
       addTearDown(() async {
         dict.dispose();
@@ -317,12 +325,603 @@ void main() {
 
       expect(await dict.lookup(['open']), isNull);
       expect(dict.isLoaded, isFalse);
+      expect(attempts, 1);
+      expect(dict.debugConsecutiveFailures, 1);
+      expect(dict.debugNextRetryAt, now.add(const Duration(seconds: 5)));
+      expect(logs, isNotEmpty);
 
+      // 退避窗口内再次查词或 warmUp 不应重复触发解压/读资源
+      now = now.add(const Duration(seconds: 4));
+      dict.warmUp();
+      expect(await dict.lookup(['open']), isNull);
+      expect(attempts, 1);
+
+      // 超过退避窗口后重试成功并清空失败计数
+      now = now.add(const Duration(seconds: 2));
       final hit = await dict.lookup(['open']);
       expect(hit, isNotNull);
       expect(hit!.lemma, 'open');
       expect(dict.isLoaded, isTrue);
       expect(attempts, 2);
+      expect(dict.debugConsecutiveFailures, 0);
+      expect(dict.debugNextRetryAt, isNull);
+    });
+
+    test('连续加载失败按指数退避并在上限处封顶，且输出诊断日志', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-backoff-',
+      );
+      var now = DateTime(2026, 1, 1, 12, 0, 0);
+      final logs = <String>[];
+      var attempts = 0;
+      final dict = OfflineDictionary(
+        assetLoader: () async {
+          attempts++;
+          throw Exception('load error #$attempts');
+        },
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+        clock: () => now,
+        logger: logs.add,
+        initialRetryBackoff: const Duration(seconds: 5),
+        maxRetryBackoff: const Duration(seconds: 15),
+      );
+      addTearDown(() async {
+        dict.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      // 第 1 次失败：退避 5s
+      expect(await dict.lookup(['open']), isNull);
+      expect(attempts, 1);
+      expect(dict.debugNextRetryAt, now.add(const Duration(seconds: 5)));
+
+      // 第 2 次失败（t+5s）：退避 10s
+      now = now.add(const Duration(seconds: 5));
+      expect(await dict.lookup(['open']), isNull);
+      expect(attempts, 2);
+      expect(dict.debugNextRetryAt, now.add(const Duration(seconds: 10)));
+
+      // t+14s 仍在退避窗口内
+      now = now.add(const Duration(seconds: 9));
+      expect(await dict.lookup(['open']), isNull);
+      expect(attempts, 2);
+
+      // 第 3 次失败（t+15s）：理论 20s，封顶 15s
+      now = now.add(const Duration(seconds: 1));
+      expect(await dict.lookup(['open']), isNull);
+      expect(attempts, 3);
+      expect(dict.debugNextRetryAt, now.add(const Duration(seconds: 15)));
+
+      // 第 4 次失败（t+30s）：继续封顶 15s
+      now = now.add(const Duration(seconds: 15));
+      expect(await dict.lookup(['open']), isNull);
+      expect(attempts, 4);
+      expect(dict.debugNextRetryAt, now.add(const Duration(seconds: 15)));
+
+      expect(
+        logs.where((line) => line.contains('backing off')),
+        hasLength(4),
+      );
+    });
+
+    test('并发加载期间调用 dispose 不会泄露数据库或预编译语句句柄', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-dispose-race-',
+      );
+      final gzBytes = _buildGzippedTestDbBytes(tempDir, version: 'v1');
+      final loaderCompleter = Completer<Uint8List>();
+      final logs = <String>[];
+      final dict = OfflineDictionary(
+        assetLoader: () => loaderCompleter.future,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+        logger: logs.add,
+      );
+
+      final lookupFuture = dict.lookup(['open']);
+      dict.dispose();
+      loaderCompleter.complete(gzBytes);
+
+      expect(await lookupFuture, isNull);
+      expect(dict.isLoaded, isFalse);
+      expect(logs.where((m) => m.contains('SQLITE_BUSY')), isEmpty);
+
+      // 二次场景：先让 DB 落盘，再触发从已解压库并发加载并立刻 dispose，
+      // 随后删除整个临时目录验证 Windows 下无未释放 SQLite 文件句柄。
+      final dict2 = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+        logger: logs.add,
+      );
+      expect(await dict2.lookup(['open']), isNotNull);
+      dict2.dispose();
+
+      final dict3 = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+        logger: logs.add,
+      );
+      final warmFuture = dict3.lookup(['open']);
+      dict3.dispose();
+      await warmFuture;
+      expect(dict3.isLoaded, isFalse);
+
+      await tempDir.delete(recursive: true);
+      expect(tempDir.existsSync(), isFalse);
+    });
+
+    test('多跳 lemmas 链可解析至目标词条，并在跳数上限与环路处安全停止', () {
+      final db = _createTestDb();
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, translation, collins, oxford) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        ['hop5', 'hop5', 'hɒp', 'n. 第五跳目标', 0, 0],
+      );
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, translation, collins, oxford) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        ['hop6', 'hop6', 'hɒp', 'n. 第六跳目标', 0, 0],
+      );
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, translation, collins, oxford) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        ['fallback_mid', 'fallback_mid', null, 'n. 中间回退词条', 0, 0],
+      );
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, translation, collins, oxford) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        ['self_entry', 'self_entry', null, 'n. 自环词条', 0, 0],
+      );
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, translation, collins, oxford) '
+        'VALUES (?, ?, ?, ?, ?, ?)',
+        ['cycle_b', 'cycle_b', null, 'n. 环上有效词条', 0, 0],
+      );
+
+      // 3 跳链：multi1 -> multi2 -> opens -> open
+      db.execute(
+        'INSERT INTO lemmas (inflected, lemma) VALUES '
+        "('multi1', 'multi2'), ('multi2', 'opens')",
+      );
+      // 恰好达到上限（5 跳）：h0 -> h1 -> h2 -> h3 -> h4 -> hop5
+      db.execute(
+        'INSERT INTO lemmas (inflected, lemma) VALUES '
+        "('h0', 'h1'), ('h1', 'h2'), ('h2', 'h3'), ('h3', 'h4'), ('h4', 'hop5')",
+      );
+      // 超出上限（6 跳）：o0 -> o1 -> o2 -> o3 -> o4 -> o5 -> hop6
+      db.execute(
+        'INSERT INTO lemmas (inflected, lemma) VALUES '
+        "('o0', 'o1'), ('o1', 'o2'), ('o2', 'o3'), ('o3', 'o4'), ('o4', 'o5'), ('o5', 'hop6')",
+      );
+      // 悬空终点回退到中间有效词条：dangle_start -> fallback_mid -> missing_leaf
+      db.execute(
+        'INSERT INTO lemmas (inflected, lemma) VALUES '
+        "('dangle_start', 'fallback_mid'), ('fallback_mid', 'missing_leaf')",
+      );
+      // 自环、双节点环、套索环
+      db.execute(
+        'INSERT INTO lemmas (inflected, lemma) VALUES '
+        "('self_entry', 'self_entry'), "
+        "('self_empty', 'self_empty'), "
+        "('cycle_a', 'cycle_b'), ('cycle_b', 'cycle_a'), "
+        "('dead_a', 'dead_b'), ('dead_b', 'dead_a'), "
+        "('lasso', 'loop1'), ('loop1', 'loop2'), ('loop2', 'loop1')",
+      );
+
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      expect(dict.lookupSync(['multi1'])?.lemma, 'open');
+      expect(dict.lookupSync(['h0'])?.lemma, 'hop5');
+      expect(dict.lookupSync(['o0']), isNull);
+      expect(dict.lookupSync(['dangle_start'])?.lemma, 'fallback_mid');
+      expect(dict.lookupSync(['self_entry'])?.lemma, 'self_entry');
+      expect(dict.lookupSync(['self_empty']), isNull);
+      expect(dict.lookupSync(['cycle_a'])?.lemma, 'cycle_b');
+      expect(dict.lookupSync(['dead_a']), isNull);
+      expect(dict.lookupSync(['lasso']), isNull);
+    });
+
+    test('首次解压执行 PRAGMA quick_check，热启动跳过 quick_check', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-warm-',
+      );
+      final gzBytes = _buildGzippedTestDbBytes(tempDir, version: 'v1');
+      final dict1 = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(() async {
+        dict1.dispose();
+        await tempDir.delete(recursive: true);
+      });
+
+      expect(await dict1.lookup(['open']), isNotNull);
+      expect(dict1.debugIntegrityCheckCount, 1);
+      dict1.dispose();
+
+      // 热启动打开同一本地库：跳过 PRAGMA quick_check
+      final dict2 = OfflineDictionary(
+        assetLoader: () async => throw StateError('warm start should not extract'),
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(dict2.dispose);
+
+      final hit = await dict2.lookup(['open']);
+      expect(hit?.lemma, 'open');
+      expect(dict2.isLoaded, isTrue);
+      expect(dict2.debugIntegrityCheckCount, 0);
+    });
+
+    test('分块流式解压大体积 gzip 词库（走 Isolate 路径）并安全处理损坏流', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-stream-',
+      );
+      addTearDown(() async => tempDir.delete(recursive: true));
+
+      // 构造压缩后 > 64KB 的真实 SQLite 词库，验证分块流式解压与 Isolate.run 路径
+      final srcPath = p.join(tempDir.path, 'large_src.sqlite');
+      final db = sqlite.sqlite3.open(srcPath);
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'tatoeba',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      db.execute('''
+        CREATE TABLE meta (
+          key TEXT PRIMARY KEY,
+          value TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute(
+        'INSERT INTO meta (key, value) VALUES (?, ?), (?, ?)',
+        ['version', 'v1', 'schema_version', '4'],
+      );
+      final rng = Random(42);
+      final insert = db.prepare(
+        'INSERT INTO entries (key, word, phonetic, translation) VALUES (?, ?, ?, ?)',
+      );
+      db.execute('BEGIN');
+      for (var i = 0; i < 1600; i++) {
+        final payload = List<int>.generate(
+          64,
+          (_) => 97 + rng.nextInt(26),
+        );
+        final token = String.fromCharCodes(payload);
+        insert.execute(['w$i', 'w$i', 't$i', 'n. $token']);
+      }
+      db.execute('COMMIT');
+      insert.close();
+      db.close();
+
+      final rawBytes = File(srcPath).readAsBytesSync();
+      final gzBytes = Uint8List.fromList(gzip.encode(rawBytes));
+      expect(gzBytes.length, greaterThanOrEqualTo(64 * 1024));
+
+      // 直接验证流式解压与整包解压逐字节一致
+      final streamOut = p.join(tempDir.path, 'stream_out.sqlite');
+      extractGzippedToTempFile(gzBytes, streamOut);
+      expect(File(streamOut).readAsBytesSync(), orderedEquals(rawBytes));
+
+      // 通过 OfflineDictionary 走 Isolate.run 解压路径查词
+      final dict = OfflineDictionary(
+        assetLoader: () async => gzBytes,
+        storageDirectory: tempDir.path,
+        versionTag: 'v1',
+      );
+      addTearDown(dict.dispose);
+
+      final hit = await dict.lookup(['w1599']);
+      expect(hit?.lemma, 'w1599');
+      expect(dict.isLoaded, isTrue);
+
+      // 损坏/截断 gzip 数据不应残留 .tmp 文件
+      final corruptDir = await Directory.systemTemp.createTemp(
+        'offline-dict-corrupt-gz-',
+      );
+      addTearDown(() async => corruptDir.delete(recursive: true));
+      final logs = <String>[];
+      final badDict = OfflineDictionary(
+        assetLoader: () async => Uint8List.fromList(gzBytes.sublist(0, 128)),
+        storageDirectory: corruptDir.path,
+        versionTag: 'v1',
+        logger: logs.add,
+      );
+      addTearDown(badDict.dispose);
+
+      expect(await badDict.lookup(['w0']), isNull);
+      expect(badDict.isLoaded, isFalse);
+      expect(logs, isNotEmpty);
+      final dictSubDir = Directory(p.join(corruptDir.path, 'dictionary'));
+      if (dictSubDir.existsSync()) {
+        final leftovers = dictSubDir
+            .listSync()
+            .where((e) => e.path.endsWith('.tmp'))
+            .toList();
+        expect(leftovers, isEmpty);
+      }
+    });
+
+    test('replaceDatabaseFile 替换失败时回滚保留旧词库，成功时清理临时备份', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-replace-',
+      );
+      addTearDown(() async => tempDir.delete(recursive: true));
+
+      final dbPath = p.join(tempDir.path, 'offline_dict_v1.sqlite');
+      final targetFile = File(dbPath)..writeAsStringSync('old-db-content');
+      final tempFile = File('$dbPath.new.tmp')
+        ..writeAsStringSync('new-db-content');
+
+      // 模拟 target -> backup 成功，但 temp -> target 失败
+      final logs = <String>[];
+      expect(
+        () => replaceDatabaseFile(
+          tempFile: tempFile,
+          targetFile: targetFile,
+          dbPath: dbPath,
+          log: logs.add,
+          renameFile: (file, newPath) {
+            if (file.path == tempFile.path && newPath == dbPath) {
+              throw const FileSystemException('simulated lock on replace');
+            }
+            file.renameSync(newPath);
+          },
+        ),
+        throwsA(isA<FileSystemException>()),
+      );
+      expect(targetFile.existsSync(), isTrue);
+      expect(targetFile.readAsStringSync(), 'old-db-content');
+      expect(
+        tempDir.listSync().where((e) => e.path.endsWith('.bak')),
+        isEmpty,
+      );
+      expect(logs, isNotEmpty);
+
+      // 正常替换应原子落位新内容并删除 .bak
+      replaceDatabaseFile(
+        tempFile: tempFile,
+        targetFile: targetFile,
+        dbPath: dbPath,
+        log: logs.add,
+      );
+      expect(targetFile.readAsStringSync(), 'new-db-content');
+      expect(tempFile.existsSync(), isFalse);
+      expect(
+        tempDir.listSync().where((e) => e.path.endsWith('.bak')),
+        isEmpty,
+      );
+    });
+
+    test('cleanupOldDictionaryFiles 清理旧库与过期锁/临时文件，不误删活跃解压文件', () async {
+      final tempDir = await Directory.systemTemp.createTemp(
+        'offline-dict-cleanup-',
+      );
+      addTearDown(() async => tempDir.delete(recursive: true));
+
+      final now = DateTime.now();
+      File makeFile(String name, Duration age) {
+        final f = File(p.join(tempDir.path, name))..writeAsStringSync('x');
+        f.setLastModifiedSync(now.subtract(age));
+        return f;
+      }
+
+      final activeDb = makeFile(
+        'offline_dict_v7.sqlite',
+        const Duration(days: 1),
+      );
+      final oldDb = makeFile(
+        'offline_dict_v6.sqlite',
+        const Duration(seconds: 1),
+      );
+      final activeLock = makeFile(
+        'offline_dict_v7.sqlite.lock',
+        const Duration(hours: 1),
+      );
+      final freshOldLock = makeFile(
+        'offline_dict_v6.sqlite.lock',
+        const Duration(seconds: 5),
+      );
+      final staleOldLock = makeFile(
+        'offline_dict_v5.sqlite.lock',
+        const Duration(minutes: 5),
+      );
+      final freshTmp = makeFile(
+        'offline_dict_v7.sqlite.123.456.tmp',
+        const Duration(seconds: 10),
+      );
+      final staleTmp = makeFile(
+        'offline_dict_v7.sqlite.999.111.tmp',
+        const Duration(minutes: 10),
+      );
+      final freshBak = makeFile(
+        'offline_dict_v7.sqlite.123.333.bak',
+        const Duration(seconds: 10),
+      );
+      final staleBak = makeFile(
+        'offline_dict_v7.sqlite.999.222.bak',
+        const Duration(minutes: 10),
+      );
+      final unrelated = makeFile('unrelated.tmp', const Duration(days: 10));
+
+      cleanupOldDictionaryFiles(
+        tempDir.path,
+        'offline_dict_v7.sqlite',
+        now: now,
+      );
+
+      expect(activeDb.existsSync(), isTrue);
+      expect(oldDb.existsSync(), isFalse);
+      expect(activeLock.existsSync(), isTrue);
+      expect(freshOldLock.existsSync(), isTrue);
+      expect(staleOldLock.existsSync(), isFalse);
+      expect(freshTmp.existsSync(), isTrue);
+      expect(staleTmp.existsSync(), isFalse);
+      expect(freshBak.existsSync(), isTrue);
+      expect(staleBak.existsSync(), isFalse);
+      expect(unrelated.existsSync(), isTrue);
+    });
+
+    test('v7 兼容：冗余 phonetic/example/example_zh 为空时回退双音标与 examples 表', () {
+      final db = sqlite.sqlite3.openInMemory();
+      db.execute('''
+        CREATE TABLE entries (
+          key TEXT PRIMARY KEY,
+          word TEXT NOT NULL,
+          phonetic TEXT,
+          phonetic_uk TEXT,
+          phonetic_us TEXT,
+          translation TEXT NOT NULL,
+          en_definition TEXT,
+          tags TEXT,
+          collins INTEGER NOT NULL DEFAULT 0,
+          oxford INTEGER NOT NULL DEFAULT 0,
+          exchange TEXT,
+          example TEXT,
+          example_zh TEXT
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE lemmas (
+          inflected TEXT PRIMARY KEY,
+          lemma TEXT NOT NULL
+        ) WITHOUT ROWID
+      ''');
+      db.execute('''
+        CREATE TABLE examples (
+          id INTEGER PRIMARY KEY,
+          entry_key TEXT NOT NULL,
+          pos TEXT,
+          sense TEXT,
+          en TEXT NOT NULL,
+          zh TEXT,
+          source TEXT NOT NULL DEFAULT 'tatoeba',
+          sort_order INTEGER NOT NULL DEFAULT 0
+        )
+      ''');
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, phonetic_uk, phonetic_us, translation, example, example_zh) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          'schedule',
+          'schedule',
+          '',
+          'ˈʃedjuːl',
+          'ˈskedʒuːl',
+          'n. 时间表；日程安排',
+          '',
+          '',
+        ],
+      );
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, phonetic_uk, phonetic_us, translation, example, example_zh) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          'usonly',
+          'usonly',
+          null,
+          '',
+          'ˈjuːɛs',
+          'n. 仅美式音标测试词',
+          null,
+          null,
+        ],
+      );
+      db.execute(
+        'INSERT INTO entries '
+        '(key, word, phonetic, phonetic_uk, phonetic_us, translation, example, example_zh) '
+        'VALUES (?, ?, ?, ?, ?, ?, ?, ?)',
+        [
+          'legacy',
+          'legacy',
+          'ˈleɡəsi',
+          '',
+          '',
+          'n. 遗产',
+          'A lasting legacy.',
+          '持久的遗产。',
+        ],
+      );
+      db.execute(
+        'INSERT INTO examples (entry_key, pos, sense, en, zh, source, sort_order) VALUES '
+        "('schedule', 'n.', '日程', 'Everything is on schedule.', '一切按计划进行。', 'curated', 0), "
+        "('schedule', 'v.', '安排', 'We scheduled a meeting.', '我们安排了一场会议。', 'curated', 1), "
+        "('usonly', 'n.', null, 'Only US IPA here.', '这里只有美式音标。', 'tatoeba', 0)",
+      );
+
+      final dict = OfflineDictionary.fromDatabase(db);
+      addTearDown(() {
+        dict.dispose();
+        db.close();
+      });
+
+      final schedule = dict.lookupSync(['schedule']);
+      expect(schedule, isNotNull);
+      expect(schedule!.pronunciation, '/ˈʃedjuːl/');
+      expect(schedule.pronunciationUk, '/ˈʃedjuːl/');
+      expect(schedule.pronunciationUs, '/ˈskedʒuːl/');
+      expect(schedule.examples, hasLength(2));
+      expect(schedule.example, 'Everything is on schedule.');
+      expect(schedule.exampleTranslation, '一切按计划进行。');
+      expect(schedule.examples.first.senseLabel, 'n. 日程');
+
+      final usOnly = dict.lookupSync(['usonly']);
+      expect(usOnly, isNotNull);
+      expect(usOnly!.pronunciation, '/ˈjuːɛs/');
+      expect(usOnly.pronunciationUk, isNull);
+      expect(usOnly.pronunciationUs, '/ˈjuːɛs/');
+      expect(usOnly.example, 'Only US IPA here.');
+      expect(usOnly.exampleTranslation, '这里只有美式音标。');
+
+      final legacy = dict.lookupSync(['legacy']);
+      expect(legacy, isNotNull);
+      expect(legacy!.pronunciation, '/ˈleɡəsi/');
+      expect(legacy.example, 'A lasting legacy.');
+      expect(legacy.exampleTranslation, '持久的遗产。');
+      expect(legacy.examples, hasLength(1));
     });
 
     test('meta.version 与 versionTag 不一致时重新解压替换本地库', () async {

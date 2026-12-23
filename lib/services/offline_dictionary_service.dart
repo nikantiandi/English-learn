@@ -3,6 +3,7 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqlite3/sqlite3.dart' as sqlite;
@@ -155,51 +156,208 @@ String? _nullIfBlank(Object? value) {
   return trimmed.isEmpty ? null : trimmed;
 }
 
-void _extractGzippedToTempFile(Uint8List bytes, String tempPath) {
-  final decompressed = gzip.decode(bytes);
-  final file = File(tempPath);
-  file.parent.createSync(recursive: true);
-  file.writeAsBytesSync(decompressed, flush: true);
+class _FileChunkSink implements Sink<List<int>> {
+  _FileChunkSink(this._raf);
+
+  final RandomAccessFile _raf;
+
+  @override
+  void add(List<int> data) {
+    if (data.isNotEmpty) {
+      _raf.writeFromSync(data);
+    }
+  }
+
+  @override
+  void close() {}
 }
 
-void _cleanupOldDictionaryFiles(String directoryPath, String activeFileName) {
-  final dir = Directory(directoryPath);
-  if (!dir.existsSync()) return;
-  for (final entity in dir.listSync(followLinks: false)) {
-    if (entity is! File) continue;
-    final name = p.basename(entity.path);
-    if (name == activeFileName) continue;
-    final isStaleDb =
-        name.startsWith('offline_dict_') &&
-        (name.endsWith('.sqlite') || name.endsWith('.tmp'));
-    if (isStaleDb) {
+class _PreparedDbHandle {
+  _PreparedDbHandle({
+    required this.db,
+    required this.entryStmt,
+    required this.lemmaStmt,
+    required this.examplesStmt,
+    required this.hasDualPhonetics,
+  });
+
+  final sqlite.Database db;
+  final sqlite.PreparedStatement entryStmt;
+  final sqlite.PreparedStatement lemmaStmt;
+  final sqlite.PreparedStatement? examplesStmt;
+  final bool hasDualPhonetics;
+
+  void close({bool closeDb = true, void Function(String message)? log}) {
+    try {
+      entryStmt.close();
+    } catch (error) {
+      log?.call('Failed to close entry statement: $error');
+    }
+    try {
+      lemmaStmt.close();
+    } catch (error) {
+      log?.call('Failed to close lemma statement: $error');
+    }
+    try {
+      examplesStmt?.close();
+    } catch (error) {
+      log?.call('Failed to close examples statement: $error');
+    }
+    if (closeDb) {
       try {
-        entity.deleteSync();
-      } catch (_) {}
+        db.close();
+      } catch (error) {
+        log?.call('Failed to close database handle: $error');
+      }
     }
   }
 }
 
-void _deleteQuietly(File file) {
+/// 以分块流式解压 gzip 数据到临时文件，避免整包解压导致 50-65MB 内存峰值。
+@visibleForTesting
+void extractGzippedToTempFile(Uint8List bytes, String tempPath) {
+  const chunkSize = 64 * 1024;
+  final file = File(tempPath);
+  file.parent.createSync(recursive: true);
+  final raf = file.openSync(mode: FileMode.writeOnly);
   try {
-    if (file.existsSync()) file.deleteSync();
-  } catch (_) {}
+    final fileSink = _FileChunkSink(raf);
+    final decodeSink = gzip.decoder.startChunkedConversion(fileSink);
+    for (var offset = 0; offset < bytes.length; offset += chunkSize) {
+      final end = min(offset + chunkSize, bytes.length);
+      decodeSink.add(Uint8List.sublistView(bytes, offset, end));
+    }
+    decodeSink.close();
+    raf.flushSync();
+  } finally {
+    raf.closeSync();
+  }
 }
 
-void _releaseExtractionLock(File? lockFile) {
-  if (lockFile == null) return;
+/// 安全替换目标词典文件（兼容 Windows）：先将旧文件移至备份路径再落位新文件，
+/// 替换失败时回滚恢复旧文件，避免先删后改导致词库丢失。
+@visibleForTesting
+void replaceDatabaseFile({
+  required File tempFile,
+  required File targetFile,
+  required String dbPath,
+  void Function(String message)? log,
+  void Function(File file, String newPath)? renameFile,
+}) {
+  final doRename = renameFile ?? (File file, String newPath) {
+    file.renameSync(newPath);
+  };
+
+  if (!targetFile.existsSync()) {
+    doRename(tempFile, dbPath);
+    return;
+  }
+
+  final backupPath =
+      '$dbPath.$pid.${OfflineDictionary._tempNameRandom.nextInt(0x7fffffff)}.bak';
+  final backupFile = File(backupPath);
+  var movedTargetToBackup = false;
   try {
-    if (lockFile.existsSync()) lockFile.deleteSync();
-  } catch (_) {}
+    doRename(targetFile, backupPath);
+    movedTargetToBackup = true;
+    doRename(tempFile, dbPath);
+  } catch (error) {
+    log?.call('Failed to replace database file $dbPath: $error');
+    if (movedTargetToBackup &&
+        !targetFile.existsSync() &&
+        backupFile.existsSync()) {
+      try {
+        doRename(backupFile, dbPath);
+      } catch (restoreError) {
+        log?.call(
+          'Failed to restore backup database $backupPath -> $dbPath: '
+          '$restoreError',
+        );
+      }
+    }
+    rethrow;
+  } finally {
+    if (movedTargetToBackup &&
+        targetFile.existsSync() &&
+        backupFile.existsSync()) {
+      _deleteQuietly(backupFile, log: log);
+    }
+  }
+}
+
+/// 清理过期词典文件：
+/// - 删除旧版本的 `offline_dict_*.sqlite`；
+/// - 仅清理超过过期阈值的残留 `.tmp` / `.bak`（不误删正在解压中的临时文件）；
+/// - 仅清理超过过期阈值的旧版本 `.lock`（不触碰当前活跃版本的 `.lock`）。
+@visibleForTesting
+void cleanupOldDictionaryFiles(
+  String directoryPath,
+  String activeFileName, {
+  DateTime? now,
+  Duration staleTempAge = OfflineDictionary.defaultStaleTempAge,
+  Duration staleLockAge = OfflineDictionary.defaultStaleLockAge,
+  void Function(String message)? log,
+}) {
+  final dir = Directory(directoryPath);
+  if (!dir.existsSync()) return;
+  final currentTime = now ?? DateTime.now();
+  final activeLockName = '$activeFileName.lock';
+
+  for (final entity in dir.listSync(followLinks: false)) {
+    if (entity is! File) continue;
+    final name = p.basename(entity.path);
+    if (name == activeFileName || name == activeLockName) continue;
+    if (!name.startsWith('offline_dict_')) continue;
+
+    if (name.endsWith('.sqlite')) {
+      _deleteQuietly(entity, log: log);
+      continue;
+    }
+
+    final Duration? maxAge;
+    if (name.endsWith('.tmp') || name.endsWith('.bak')) {
+      maxAge = staleTempAge;
+    } else if (name.endsWith('.lock')) {
+      maxAge = staleLockAge;
+    } else {
+      maxAge = null;
+    }
+    if (maxAge == null) continue;
+
+    try {
+      final age = currentTime.difference(entity.statSync().modified);
+      if (age > maxAge) {
+        _deleteQuietly(entity, log: log);
+      }
+    } catch (error) {
+      log?.call('Failed to inspect stale dictionary file ${entity.path}: $error');
+    }
+  }
+}
+
+void _deleteQuietly(File file, {void Function(String message)? log}) {
+  try {
+    if (file.existsSync()) file.deleteSync();
+  } catch (error) {
+    log?.call('Failed to delete file ${file.path}: $error');
+  }
+}
+
+void _releaseExtractionLock(
+  File? lockFile, {
+  void Function(String message)? log,
+}) {
+  if (lockFile == null) return;
+  _deleteQuietly(lockFile, log: log);
 }
 
 /// 基于本地只读 SQLite 的完整离线英汉词典（ECDICT + Tatoeba 双语例句）。
 ///
 /// 首次查询或调用 [warmUp] 时按单飞异步解压到用户数据目录并打开只读句柄；
 /// 查询走 `WITHOUT ROWID` 主键索引，单条查询亚毫秒级完成且几乎零常驻内存。
-/// 解压前校验表结构、`meta.version` 与 `PRAGMA quick_check`，损坏或过期时
-/// 自动重新解压；资源缺失、损坏或不可用时静默降级为不可用状态，并在后续
-/// 查询时保留重试机会。
+/// 常规热启动仅校验必需表结构、字段与 `meta.version`（跳过耗时的全库
+/// `PRAGMA quick_check`），仅在首次解压或损坏恢复时执行完整性校验；
+/// 加载失败时采用指数退避并在冷却后保留重试机会。
 class OfflineDictionary {
   OfflineDictionary({
     Future<Uint8List> Function()? assetLoader,
@@ -207,25 +365,40 @@ class OfflineDictionary {
     this.storageDirectory,
     this.databaseFilePath,
     this.versionTag = defaultVersionTag,
+    DateTime Function()? clock,
+    void Function(String message)? logger,
+    this.initialRetryBackoff = defaultInitialRetryBackoff,
+    this.maxRetryBackoff = defaultMaxRetryBackoff,
     // ignore: prefer_initializing_formals
-  }) : _assetLoader = assetLoader;
+  }) : _assetLoader = assetLoader,
+       _clock = clock ?? DateTime.now,
+       _logger = logger ?? _defaultLogger;
 
   /// 直接使用已打开的 SQLite 数据库（主要用于单元测试）。
-  OfflineDictionary.fromDatabase(sqlite.Database database)
-    : _assetLoader = null,
-      assetPath = defaultAssetPath,
-      storageDirectory = null,
-      databaseFilePath = null,
-      versionTag = defaultVersionTag,
-      _db = database,
-      _ownsDb = false,
-      _loaded = true {
-    _prepareStatements(database);
+  OfflineDictionary.fromDatabase(
+    sqlite.Database database, {
+    void Function(String message)? logger,
+  }) : _assetLoader = null,
+       assetPath = defaultAssetPath,
+       storageDirectory = null,
+       databaseFilePath = null,
+       versionTag = defaultVersionTag,
+       _clock = DateTime.now,
+       _logger = logger ?? _defaultLogger,
+       initialRetryBackoff = defaultInitialRetryBackoff,
+       maxRetryBackoff = defaultMaxRetryBackoff,
+       _loaded = true {
+    _bindHandle(_prepareHandle(database), ownsDb: false);
   }
 
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
   static const String defaultVersionTag = 'v6';
+  static const int maxLemmaHops = 5;
+  static const Duration defaultInitialRetryBackoff = Duration(seconds: 5);
+  static const Duration defaultMaxRetryBackoff = Duration(minutes: 5);
+  static const Duration defaultStaleLockAge = Duration(seconds: 60);
+  static const Duration defaultStaleTempAge = Duration(minutes: 5);
   static const Set<String> _requiredTables = {
     'entries',
     'lemmas',
@@ -233,14 +406,23 @@ class OfflineDictionary {
     'meta',
   };
   static const Duration _lockTimeout = Duration(seconds: 15);
-  static const Duration _staleLockAge = Duration(seconds: 60);
+  static const int _sqliteCorruptCode = 11;
+  static const int _sqliteNotADbCode = 26;
   static final Random _tempNameRandom = Random();
+
+  static void _defaultLogger(String message) {
+    debugPrint('[OfflineDictionary] $message');
+  }
 
   final Future<Uint8List> Function()? _assetLoader;
   final String assetPath;
   final String? storageDirectory;
   final String? databaseFilePath;
   final String versionTag;
+  final DateTime Function() _clock;
+  final void Function(String message) _logger;
+  final Duration initialRetryBackoff;
+  final Duration maxRetryBackoff;
 
   sqlite.Database? _db;
   sqlite.PreparedStatement? _entryStmt;
@@ -250,12 +432,55 @@ class OfflineDictionary {
   bool _ownsDb = true;
   bool _loaded = false;
   bool _disposed = false;
+  bool _needsIntegrityCheck = false;
+  int _consecutiveFailures = 0;
+  DateTime? _nextRetryAt;
+  int _integrityCheckCount = 0;
   Future<void>? _loadFuture;
 
   bool get isLoaded => _loaded;
 
+  @visibleForTesting
+  int get debugIntegrityCheckCount => _integrityCheckCount;
+
+  @visibleForTesting
+  int get debugConsecutiveFailures => _consecutiveFailures;
+
+  @visibleForTesting
+  DateTime? get debugNextRetryAt => _nextRetryAt;
+
+  void _log(String message) => _logger(message);
+
+  bool _isInBackoff() {
+    final nextRetryAt = _nextRetryAt;
+    if (nextRetryAt == null) return false;
+    return _clock().isBefore(nextRetryAt);
+  }
+
+  void _recordLoadFailure() {
+    _consecutiveFailures++;
+    if (initialRetryBackoff <= Duration.zero ||
+        maxRetryBackoff <= Duration.zero) {
+      _nextRetryAt = null;
+      return;
+    }
+    var delay = initialRetryBackoff;
+    for (var i = 1; i < _consecutiveFailures && delay < maxRetryBackoff; i++) {
+      final doubled = delay * 2;
+      delay = doubled > maxRetryBackoff ? maxRetryBackoff : doubled;
+    }
+    if (delay > maxRetryBackoff) {
+      delay = maxRetryBackoff;
+    }
+    _nextRetryAt = _clock().add(delay);
+    _log(
+      'Dictionary load failed (attempt $_consecutiveFailures); '
+      'backing off for ${delay.inMilliseconds}ms',
+    );
+  }
+
   void warmUp() {
-    if (_loaded || _loadFuture != null || _disposed) return;
+    if (_loaded || _loadFuture != null || _disposed || _isInBackoff()) return;
     unawaited(_ensureLoaded());
   }
 
@@ -263,10 +488,18 @@ class OfflineDictionary {
     if (_loaded || _disposed) return Future.value();
     final pending = _loadFuture;
     if (pending != null) return pending;
+    if (_isInBackoff()) return Future.value();
 
     final future = _load().whenComplete(() {
-      // 仅在成功打开数据库时标记已加载；失败时保留重试机会。
-      _loaded = _db != null;
+      // 仅在未释放且成功打开数据库时标记已加载；失败时进入退避冷却并保留重试机会。
+      final succeeded = !_disposed && _db != null;
+      _loaded = succeeded;
+      if (succeeded) {
+        _consecutiveFailures = 0;
+        _nextRetryAt = null;
+      } else if (!_disposed) {
+        _recordLoadFailure();
+      }
       _loadFuture = null;
     });
     _loadFuture = future;
@@ -284,7 +517,7 @@ class OfflineDictionary {
     );
   }
 
-  void _prepareStatements(sqlite.Database db) {
+  _PreparedDbHandle _prepareHandle(sqlite.Database db) {
     sqlite.PreparedStatement? entryStmt;
     sqlite.PreparedStatement? lemmaStmt;
     sqlite.PreparedStatement? examplesStmt;
@@ -320,30 +553,50 @@ class OfflineDictionary {
           'WHERE entry_key = ? ORDER BY sort_order ASC, id ASC LIMIT 8',
         );
       }
-    } catch (_) {
+      return _PreparedDbHandle(
+        db: db,
+        entryStmt: entryStmt,
+        lemmaStmt: lemmaStmt,
+        examplesStmt: examplesStmt,
+        hasDualPhonetics: hasDualPhonetics,
+      );
+    } catch (error) {
+      _log('Failed to prepare SQLite statements: $error');
       try {
         entryStmt?.close();
-      } catch (_) {}
+      } catch (closeError) {
+        _log('Failed to close partial entry statement: $closeError');
+      }
       try {
         lemmaStmt?.close();
-      } catch (_) {}
+      } catch (closeError) {
+        _log('Failed to close partial lemma statement: $closeError');
+      }
       try {
         examplesStmt?.close();
-      } catch (_) {}
+      } catch (closeError) {
+        _log('Failed to close partial examples statement: $closeError');
+      }
       rethrow;
     }
-
-    _entryStmt?.close();
-    _lemmaStmt?.close();
-    _examplesStmt?.close();
-    _hasDualPhonetics = hasDualPhonetics;
-    _entryStmt = entryStmt;
-    _lemmaStmt = lemmaStmt;
-    _examplesStmt = examplesStmt;
   }
 
-  /// 打开并完整校验只读词库：必需表、`meta.version` 与 `PRAGMA quick_check`。
-  sqlite.Database? _tryOpenAndValidate(String dbPath) {
+  void _bindHandle(_PreparedDbHandle handle, {required bool ownsDb}) {
+    _closeDbResources();
+    _db = handle.db;
+    _entryStmt = handle.entryStmt;
+    _lemmaStmt = handle.lemmaStmt;
+    _examplesStmt = handle.examplesStmt;
+    _hasDualPhonetics = handle.hasDualPhonetics;
+    _ownsDb = ownsDb;
+    _loaded = true;
+  }
+
+  /// 打开并校验只读词库：必需表与 `meta.version`，按需执行 `PRAGMA quick_check`。
+  sqlite.Database? _tryOpenAndValidate(
+    String dbPath, {
+    required bool runIntegrityCheck,
+  }) {
     sqlite.Database? db;
     try {
       db = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
@@ -354,14 +607,19 @@ class OfflineDictionary {
           if (row['name'] is String) row['name'] as String,
       };
       if (!_requiredTables.every(tables.contains)) {
+        _log('Dictionary DB $dbPath missing required tables: $tables');
         db.close();
         return null;
       }
-      final quickCheck = db.select('PRAGMA quick_check(1)');
-      if (quickCheck.isEmpty ||
-          quickCheck.first.values.first.toString() != 'ok') {
-        db.close();
-        return null;
+      if (runIntegrityCheck) {
+        _integrityCheckCount++;
+        final quickCheck = db.select('PRAGMA quick_check(1)');
+        if (quickCheck.isEmpty ||
+            quickCheck.first.values.first.toString() != 'ok') {
+          _log('Dictionary DB $dbPath failed PRAGMA quick_check');
+          db.close();
+          return null;
+        }
       }
       final versionRows = db.select(
         "SELECT value FROM meta WHERE key = 'version' LIMIT 1",
@@ -370,29 +628,58 @@ class OfflineDictionary {
           ? null
           : _nullIfBlank(versionRows.first['value']);
       if (storedVersion != versionTag) {
+        _log(
+          'Dictionary DB $dbPath version mismatch: '
+          'found=$storedVersion, expected=$versionTag',
+        );
         db.close();
         return null;
       }
       return db;
-    } catch (_) {
+    } catch (error) {
+      _log('Failed to open/validate dictionary DB $dbPath: $error');
       try {
         db?.close();
-      } catch (_) {}
+      } catch (closeError) {
+        _log('Failed to close invalid dictionary DB $dbPath: $closeError');
+      }
       return null;
     }
   }
 
-  /// 打开、校验并准备查询语句；任一步失败都会关闭句柄并返回 null。
-  sqlite.Database? _openValidated(String dbPath) {
-    final db = _tryOpenAndValidate(dbPath);
+  /// 打开、校验并准备查询语句，返回独立句柄而不修改实例状态；
+  /// 任一步失败或已释放时都会先关闭全部预编译语句再关闭数据库句柄。
+  _PreparedDbHandle? _openValidated(
+    String dbPath, {
+    required bool runIntegrityCheck,
+  }) {
+    if (_disposed) return null;
+    final db = _tryOpenAndValidate(
+      dbPath,
+      runIntegrityCheck: runIntegrityCheck,
+    );
     if (db == null) return null;
+    if (_disposed) {
+      try {
+        db.close();
+      } catch (error) {
+        _log('Failed to close database after dispose: $error');
+      }
+      return null;
+    }
     try {
-      _prepareStatements(db);
-      return db;
+      final handle = _prepareHandle(db);
+      if (_disposed) {
+        handle.close(log: _log);
+        return null;
+      }
+      return handle;
     } catch (_) {
       try {
         db.close();
-      } catch (_) {}
+      } catch (closeError) {
+        _log('Failed to close database after statement error: $closeError');
+      }
       return null;
     }
   }
@@ -405,7 +692,11 @@ class OfflineDictionary {
       final data = await rootBundle.load(assetPath);
       bytes = data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
     }
-    if (bytes.isEmpty || _disposed) return false;
+    if (bytes.isEmpty) {
+      _log('Dictionary asset $assetPath is empty');
+      return false;
+    }
+    if (_disposed) return false;
 
     final targetFile = File(dbPath);
     final dirPath = targetFile.parent.path;
@@ -416,24 +707,27 @@ class OfflineDictionary {
 
     try {
       if (bytes.length >= 64 * 1024) {
-        await Isolate.run(() => _extractGzippedToTempFile(bytes, tempPath));
+        await Isolate.run(() => extractGzippedToTempFile(bytes, tempPath));
       } else {
-        _extractGzippedToTempFile(bytes, tempPath);
+        extractGzippedToTempFile(bytes, tempPath);
       }
 
       if (_disposed) {
-        _deleteQuietly(tempFile);
+        _deleteQuietly(tempFile, log: _log);
         return false;
       }
 
-      if (targetFile.existsSync()) {
-        targetFile.deleteSync();
-      }
-      tempFile.renameSync(dbPath);
-      _cleanupOldDictionaryFiles(dirPath, p.basename(dbPath));
+      replaceDatabaseFile(
+        tempFile: tempFile,
+        targetFile: targetFile,
+        dbPath: dbPath,
+        log: _log,
+      );
+      cleanupOldDictionaryFiles(dirPath, p.basename(dbPath), log: _log);
       return true;
-    } catch (_) {
-      _deleteQuietly(tempFile);
+    } catch (error) {
+      _log('Failed to extract dictionary asset to $dbPath: $error');
+      _deleteQuietly(tempFile, log: _log);
       rethrow;
     }
   }
@@ -443,7 +737,8 @@ class OfflineDictionary {
     final lockFile = File('$dbPath.lock');
     try {
       lockFile.parent.createSync(recursive: true);
-    } catch (_) {
+    } catch (error) {
+      _log('Failed to create dictionary directory for lock $dbPath: $error');
       return null;
     }
     final deadline = DateTime.now().add(_lockTimeout);
@@ -456,76 +751,92 @@ class OfflineDictionary {
             '$pid ${DateTime.now().millisecondsSinceEpoch}',
             flush: true,
           );
-        } catch (_) {}
+        } catch (error) {
+          _log('Failed to write lock metadata to ${lockFile.path}: $error');
+        }
         return lockFile;
       } on FileSystemException {
         if (!lockFile.existsSync()) return null;
         try {
           final age = DateTime.now().difference(lockFile.statSync().modified);
-          if (age > _staleLockAge) {
-            _deleteQuietly(lockFile);
+          if (age > defaultStaleLockAge) {
+            _deleteQuietly(lockFile, log: _log);
             if (!lockFile.existsSync()) continue;
           }
-        } catch (_) {
+        } catch (error) {
+          _log('Failed to stat extraction lock ${lockFile.path}: $error');
           continue;
         }
-        if (DateTime.now().isAfter(deadline)) return null;
+        if (DateTime.now().isAfter(deadline)) {
+          _log('Timed out waiting for extraction lock ${lockFile.path}');
+          return null;
+        }
         await Future<void>.delayed(const Duration(milliseconds: 100));
       }
     }
   }
 
-  Future<sqlite.Database?> _extractAndOpen(String dbPath) async {
+  Future<_PreparedDbHandle?> _extractAndOpen(String dbPath) async {
+    if (_disposed) return null;
     final lockFile = await _acquireExtractionLock(dbPath);
+    if (_disposed) {
+      _releaseExtractionLock(lockFile, log: _log);
+      return null;
+    }
     if (lockFile == null) {
       // 未拿到锁（另一个实例正在解压或目录不可写）：尝试直接打开已就绪的库。
-      return _openValidated(dbPath);
+      return _openValidated(dbPath, runIntegrityCheck: true);
     }
     try {
       // 双重检查：等待锁期间其他实例可能已完成解压。
       final existing = File(dbPath);
       if (existing.existsSync() && existing.lengthSync() > 0) {
-        final opened = _openValidated(dbPath);
+        final opened = _openValidated(dbPath, runIntegrityCheck: true);
         if (opened != null) return opened;
-        _deleteQuietly(existing);
+        _deleteQuietly(existing, log: _log);
       }
       final extracted = await _extractAssetTo(dbPath);
       if (!extracted || _disposed) return null;
-      final opened = _openValidated(dbPath);
-      if (opened == null) {
-        _deleteQuietly(File(dbPath));
+      final opened = _openValidated(dbPath, runIntegrityCheck: true);
+      if (opened == null && !_disposed) {
+        _deleteQuietly(File(dbPath), log: _log);
       }
       return opened;
     } finally {
-      _releaseExtractionLock(lockFile);
+      _releaseExtractionLock(lockFile, log: _log);
     }
   }
 
   Future<void> _load() async {
+    _PreparedDbHandle? opened;
     try {
+      if (_disposed) return;
       final dbPath = _resolveDbPath();
       final dbFile = File(dbPath);
-      sqlite.Database? opened;
 
       if (dbFile.existsSync() && dbFile.lengthSync() > 0) {
-        opened = _openValidated(dbPath);
+        opened = _openValidated(
+          dbPath,
+          runIntegrityCheck: _needsIntegrityCheck,
+        );
       }
-      if (opened == null && dbFile.existsSync()) {
-        _deleteQuietly(dbFile);
+      if (opened == null && dbFile.existsSync() && !_disposed) {
+        _deleteQuietly(dbFile, log: _log);
       }
 
       opened ??= await _extractAndOpen(dbPath);
       if (opened == null) return;
       if (_disposed) {
-        try {
-          opened.close();
-        } catch (_) {}
+        opened.close(log: _log);
         return;
       }
 
-      _db = opened;
-      _ownsDb = true;
-    } catch (_) {
+      _needsIntegrityCheck = false;
+      _bindHandle(opened, ownsDb: true);
+      opened = null;
+    } catch (error, stackTrace) {
+      _log('Failed to load offline dictionary: $error\n$stackTrace');
+      opened?.close(log: _log);
       _closeDbResources();
     }
   }
@@ -561,29 +872,51 @@ class OfflineDictionary {
     return null;
   }
 
+  void _handleQueryError(String context, Object error) {
+    _log('$context: $error');
+    if (_ownsDb &&
+        error is sqlite.SqliteException &&
+        (error.resultCode == _sqliteCorruptCode ||
+            error.resultCode == _sqliteNotADbCode)) {
+      _needsIntegrityCheck = true;
+      _closeDbResources();
+    }
+  }
+
   OfflineDictionaryEntry? _resolveKey(String key) {
     final lemmaStmt = _lemmaStmt;
     final entryStmt = _entryStmt;
     if (lemmaStmt == null || entryStmt == null) return null;
 
+    final normalized = key.trim().toLowerCase();
+    if (normalized.isEmpty) return null;
+
     try {
-      final lemmaRows = lemmaStmt.select([key]);
-      if (lemmaRows.isNotEmpty) {
-        final redirected = _nullIfBlank(lemmaRows.first['lemma']);
-        if (redirected != null) {
-          final targetRows = entryStmt.select([redirected.toLowerCase()]);
-          if (targetRows.isNotEmpty) {
-            return _rowToEntry(targetRows.first);
-          }
+      final chain = <String>[normalized];
+      final visited = <String>{normalized};
+      var current = normalized;
+      for (var hop = 0; hop < maxLemmaHops; hop++) {
+        final lemmaRows = lemmaStmt.select([current]);
+        if (lemmaRows.isEmpty) break;
+        final redirected = _nullIfBlank(
+          lemmaRows.first['lemma'],
+        )?.toLowerCase();
+        if (redirected == null || !visited.add(redirected)) {
+          break;
         }
+        chain.add(redirected);
+        current = redirected;
       }
 
-      final directRows = entryStmt.select([key]);
-      if (directRows.isNotEmpty) {
-        return _rowToEntry(directRows.first);
+      for (var i = chain.length - 1; i >= 0; i--) {
+        final targetRows = entryStmt.select([chain[i]]);
+        if (targetRows.isNotEmpty) {
+          return _rowToEntry(targetRows.first);
+        }
       }
       return null;
-    } catch (_) {
+    } catch (error) {
+      _handleQueryError('Failed to resolve dictionary key "$normalized"', error);
       return null;
     }
   }
@@ -668,7 +1001,9 @@ class OfflineDictionary {
           }
           if (result.isNotEmpty) return List<DictionaryExample>.unmodifiable(result);
         }
-      } catch (_) {}
+      } catch (error) {
+        _handleQueryError('Failed to load examples for "$entryKey"', error);
+      }
     }
     if (fallbackEn != null) {
       return List<DictionaryExample>.unmodifiable([
@@ -681,23 +1016,32 @@ class OfflineDictionary {
   void _closeDbResources() {
     try {
       _entryStmt?.close();
-    } catch (_) {}
+    } catch (error) {
+      _log('Failed to close entry statement: $error');
+    }
     _entryStmt = null;
     try {
       _lemmaStmt?.close();
-    } catch (_) {}
+    } catch (error) {
+      _log('Failed to close lemma statement: $error');
+    }
     _lemmaStmt = null;
     try {
       _examplesStmt?.close();
-    } catch (_) {}
+    } catch (error) {
+      _log('Failed to close examples statement: $error');
+    }
     _examplesStmt = null;
     _hasDualPhonetics = false;
     if (_ownsDb) {
       try {
         _db?.close();
-      } catch (_) {}
+      } catch (error) {
+        _log('Failed to close database handle: $error');
+      }
     }
     _db = null;
+    _loaded = false;
   }
 
   void dispose() {

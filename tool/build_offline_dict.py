@@ -9,11 +9,13 @@ Stages (each stage validates its input version and is safe to resume):
     v3 -> v4  upgrade_offline_dict_v4.upgrade_database
     v4 -> v5  fix_offline_dict_v5.fix_database
     v5 -> v6  enhance_offline_dict_v6.enhance_database
+    v6 -> v7  upgrade_offline_dict_v7.upgrade_database
 
 Running this script on an already up-to-date dictionary is a no-op that only
 runs verification. Verification checks schema tables, `meta.version` against
 the Dart `OfflineDictionary.defaultVersionTag` constant, schema version,
-counts, referential integrity, and `PRAGMA quick_check`.
+counts, referential integrity, `chained_lemmas == 0`, spot checks, and
+`PRAGMA integrity_check`.
 """
 
 from __future__ import annotations
@@ -32,6 +34,7 @@ import enhance_offline_dict_v6
 import enrich_offline_dict_v3
 import fix_offline_dict_v5
 import upgrade_offline_dict_v4
+import upgrade_offline_dict_v7
 
 DICT_GZ = (
     Path(__file__).resolve().parent.parent
@@ -46,8 +49,8 @@ DART_SERVICE = (
     / "offline_dictionary_service.dart"
 )
 
-TARGET_VERSION = enhance_offline_dict_v6.TARGET_VERSION
-SCHEMA_VERSION = enhance_offline_dict_v6.SCHEMA_VERSION
+TARGET_VERSION = upgrade_offline_dict_v7.TARGET_VERSION
+SCHEMA_VERSION = upgrade_offline_dict_v7.SCHEMA_VERSION
 
 REQUIRED_TABLES = ("entries", "lemmas", "examples", "meta")
 
@@ -57,6 +60,7 @@ STAGES = (
     ("v4", {"v3"}, lambda path: upgrade_offline_dict_v4.upgrade_database(path)),
     ("v5", {"v4"}, lambda path: fix_offline_dict_v5.fix_database(path)),
     ("v6", {"v5"}, lambda path: enhance_offline_dict_v6.enhance_database(path)),
+    ("v7", {"v6"}, lambda path: upgrade_offline_dict_v7.upgrade_database(path)),
 )
 
 
@@ -90,15 +94,80 @@ def read_dart_version_tag() -> str:
     return match.group(1)
 
 
-def verify_dictionary(gz_path: Path, expected_version: str) -> dict[str, int]:
-    """Validate structure, version consistency and referential integrity."""
-    dart_version = read_dart_version_tag()
-    if expected_version != dart_version:
+def _verify_v7_spot_checks(conn: sqlite3.Connection) -> None:
+    """Assert key v7 quality fixes and unshadowed / flattened entries."""
+    direct_checks = (
+        ("glasses", "眼镜"),
+        ("based", "基础"),
+        ("according", "根据"),
+        ("specifics", "细节"),
+        ("benchmark", "基准"),
+        ("gonna", "将要"),
+        ("does", "do"),
+    )
+    for key, expected_substr in direct_checks:
+        shadowed = conn.execute(
+            "SELECT lemma FROM lemmas WHERE inflected = ?", (key,)
+        ).fetchone()
+        if shadowed is not None:
+            raise AssertionError(
+                f"spot check failed: {key!r} is shadowed by lemma {shadowed[0]!r}"
+            )
+        row = conn.execute(
+            "SELECT phonetic_uk, translation FROM entries WHERE key = ?", (key,)
+        ).fetchone()
+        if row is None:
+            raise AssertionError(f"spot check failed: {key!r} missing from entries")
+        phonetic_uk, translation = row[0], row[1]
+        if not (phonetic_uk or "").strip():
+            raise AssertionError(f"spot check failed: {key!r} missing phonetic_uk")
+        if expected_substr not in (translation or ""):
+            raise AssertionError(
+                f"spot check failed: {key!r} translation {translation!r} "
+                f"missing {expected_substr!r}"
+            )
+        if (translation or "").lstrip().startswith("["):
+            raise AssertionError(
+                f"spot check failed: {key!r} translation starts with domain tag: "
+                f"{translation!r}"
+            )
+
+    gonna_examples = conn.execute(
+        "SELECT COUNT(*) FROM examples WHERE entry_key = 'gonna'"
+    ).fetchone()[0]
+    if gonna_examples < 1:
+        raise AssertionError("spot check failed: 'gonna' has no examples row")
+
+    backbiting_lemma = conn.execute(
+        "SELECT lemma FROM lemmas WHERE inflected = 'backbiting'"
+    ).fetchone()
+    if backbiting_lemma is None or backbiting_lemma[0] != "backbite":
         raise AssertionError(
-            f"meta.version ({expected_version!r}) does not match Dart "
-            f"defaultVersionTag ({dart_version!r}); update "
-            "offline_dictionary_service.dart before shipping the dictionary"
+            f"spot check failed: 'backbiting' lemma = "
+            f"{backbiting_lemma[0] if backbiting_lemma else None!r}, expected 'backbite'"
         )
+    backbite_entry = conn.execute(
+        "SELECT key FROM entries WHERE key = 'backbite'"
+    ).fetchone()
+    if backbite_entry is None:
+        raise AssertionError("spot check failed: 'backbite' missing from entries")
+
+
+def verify_dictionary(
+    gz_path: Path,
+    expected_version: str,
+    *,
+    check_dart_version: bool = True,
+) -> dict[str, int]:
+    """Validate structure, version consistency and referential integrity."""
+    if check_dart_version:
+        dart_version = read_dart_version_tag()
+        if expected_version != dart_version:
+            raise AssertionError(
+                f"meta.version ({expected_version!r}) does not match Dart "
+                f"defaultVersionTag ({dart_version!r}); update "
+                "offline_dictionary_service.dart before shipping the dictionary"
+            )
 
     with tempfile.TemporaryDirectory(prefix="dict_verify_") as tmpdir:
         db_path = Path(tmpdir) / "verify.sqlite"
@@ -130,6 +199,10 @@ def verify_dictionary(gz_path: Path, expected_version: str) -> dict[str, int]:
                     f"!= {SCHEMA_VERSION!r}"
                 )
 
+            integrity_check = [row[0] for row in conn.execute("PRAGMA integrity_check")]
+            if integrity_check != ["ok"]:
+                raise AssertionError(f"integrity_check failed: {integrity_check}")
+
             quick_check = [row[0] for row in conn.execute("PRAGMA quick_check")]
             if quick_check != ["ok"]:
                 raise AssertionError(f"quick_check failed: {quick_check}")
@@ -152,6 +225,9 @@ def verify_dictionary(gz_path: Path, expected_version: str) -> dict[str, int]:
             self_lemmas = conn.execute(
                 "SELECT COUNT(*) FROM lemmas WHERE inflected = lemma"
             ).fetchone()[0]
+            chained_lemmas = conn.execute(
+                "SELECT COUNT(*) FROM lemmas l1 JOIN lemmas l2 ON l1.lemma = l2.inflected"
+            ).fetchone()[0]
             orphan_examples = conn.execute(
                 "SELECT COUNT(*) FROM examples x LEFT JOIN entries e ON e.key = x.entry_key "
                 "WHERE e.key IS NULL"
@@ -159,12 +235,21 @@ def verify_dictionary(gz_path: Path, expected_version: str) -> dict[str, int]:
             non_lower_keys = conn.execute(
                 "SELECT COUNT(*) FROM entries WHERE key != lower(key)"
             ).fetchone()[0]
-            for label, value in (
+            checks: list[tuple[str, int]] = [
                 ("dangling_lemmas", dangling_lemmas),
                 ("self_lemmas", self_lemmas),
+                ("chained_lemmas", chained_lemmas),
                 ("orphan_examples", orphan_examples),
                 ("non_lower_keys", non_lower_keys),
-            ):
+            ]
+            if expected_version == "v7":
+                shadowed_entries = conn.execute(
+                    "SELECT COUNT(*) FROM entries e JOIN lemmas l ON e.key = l.inflected"
+                ).fetchone()[0]
+                checks.append(("shadowed_entries", shadowed_entries))
+                _verify_v7_spot_checks(conn)
+
+            for label, value in checks:
                 if value:
                     raise AssertionError(f"{label} = {value}, expected 0")
         finally:
@@ -173,7 +258,7 @@ def verify_dictionary(gz_path: Path, expected_version: str) -> dict[str, int]:
     return counts
 
 
-VERSION_ORDER = ("v1", "v2", "v3", "v4", "v5", "v6")
+VERSION_ORDER = ("v1", "v2", "v3", "v4", "v5", "v6", "v7")
 
 
 def _normalize_version(version: str | None) -> str:
@@ -182,7 +267,7 @@ def _normalize_version(version: str | None) -> str:
     return version
 
 
-def build(gz_path: Path) -> int:
+def build(gz_path: Path, *, check_dart_version: bool = True) -> int:
     if not gz_path.exists():
         raise FileNotFoundError(f"Dictionary not found: {gz_path}")
     raw_version = read_version(gz_path)
@@ -215,7 +300,9 @@ def build(gz_path: Path) -> int:
         raise AssertionError(
             f"unexpected final version {version!r}, expected {TARGET_VERSION!r}"
         )
-    counts = verify_dictionary(gz_path, version)
+    counts = verify_dictionary(
+        gz_path, version, check_dart_version=check_dart_version
+    )
     print(
         f"Verified {gz_path.name}: version={version}, "
         f"schema={SCHEMA_VERSION}, entries={counts['entry_count']}, "
@@ -225,8 +312,10 @@ def build(gz_path: Path) -> int:
 
 
 def main() -> int:
-    gz_path = Path(sys.argv[1]) if len(sys.argv) > 1 else DICT_GZ
-    return build(gz_path)
+    args = [arg for arg in sys.argv[1:] if arg != "--skip-dart-version-check"]
+    check_dart_version = "--skip-dart-version-check" not in sys.argv[1:]
+    gz_path = Path(args[0]) if args else DICT_GZ
+    return build(gz_path, check_dart_version=check_dart_version)
 
 
 if __name__ == "__main__":

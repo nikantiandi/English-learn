@@ -393,7 +393,7 @@ class OfflineDictionary {
 
   static const String defaultAssetPath =
       'assets/dictionary/offline_dict.sqlite.gz';
-  static const String defaultVersionTag = 'v6';
+  static const String defaultVersionTag = 'v7';
   static const int maxLemmaHops = 5;
   static const Duration defaultInitialRetryBackoff = Duration(seconds: 5);
   static const Duration defaultMaxRetryBackoff = Duration(minutes: 5);

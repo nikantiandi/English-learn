@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:file_selector/file_selector.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +13,7 @@ import '../services/app_backup_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import '../widgets/cloud_sync_card.dart';
 import '../widgets/settings_card.dart';
 import '../widgets/top_strip.dart';
 import '../widgets/ui_primitives.dart';
@@ -130,6 +132,34 @@ class _ProfileViewState extends State<ProfileView> {
       );
     } finally {
       if (mounted) setState(() => _restoring = false);
+    }
+  }
+
+  Future<Uint8List> _createBackupSnapshotBytes() async {
+    final app = context.read<AppState>();
+    final reading = context.read<ReadingController?>();
+    final practice = context.read<PracticeController?>();
+    await app.flushPendingUserDataSaves();
+    return _backupService.createBackupBytes(
+      exportReading: reading?.exportAllData,
+      exportPractice: practice?.exportAllData,
+    );
+  }
+
+  Future<void> _restoreBackupSnapshotBytes(Uint8List bytes) async {
+    final app = context.read<AppState>();
+    final reading = context.read<ReadingController?>();
+    final practice = context.read<PracticeController?>();
+    final podcast = context.read<PodcastController?>();
+    await app.flushPendingUserDataSaves();
+    await _backupService.restoreBackupBytes(
+      bytes,
+      importReading: reading?.importAllData,
+      importPractice: practice?.importAllData,
+    );
+    await app.reloadUserData();
+    if (podcast != null) {
+      await podcast.reloadUserData();
     }
   }
 
@@ -416,6 +446,11 @@ class _ProfileViewState extends State<ProfileView> {
                           ),
                         ],
                       ),
+                    ),
+                    const SizedBox(height: 14),
+                    CloudSyncCard(
+                      onCreateBackupBytes: _createBackupSnapshotBytes,
+                      onRestoreBackupBytes: _restoreBackupSnapshotBytes,
                     ),
                     const SizedBox(height: 14),
                     SettingsCard(

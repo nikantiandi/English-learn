@@ -20,11 +20,13 @@ class StudyHeader extends StatelessWidget {
     this.restarting = false,
     this.importingReading = false,
     this.openingFiles = false,
+    this.pushingCloud = false,
     required this.onBack,
     required this.onToggleStarFilter,
     required this.onRestart,
     required this.onImportReading,
     required this.onOpenFiles,
+    this.onPushCloud,
   });
 
   final Episode episode;
@@ -39,11 +41,13 @@ class StudyHeader extends StatelessWidget {
   final bool restarting;
   final bool importingReading;
   final bool openingFiles;
+  final bool pushingCloud;
   final VoidCallback onBack;
   final VoidCallback onToggleStarFilter;
   final VoidCallback onRestart;
   final VoidCallback onImportReading;
   final VoidCallback onOpenFiles;
+  final VoidCallback? onPushCloud;
 
   @override
   Widget build(BuildContext context) {
@@ -136,6 +140,18 @@ class StudyHeader extends StatelessWidget {
         loading: importingReading,
         onPressed: importingReading ? null : onImportReading,
       ),
+      if (onPushCloud != null)
+        AppButton(
+          key: const ValueKey('study-push-cloud'),
+          label: '推送手机',
+          icon: Icons.cloud_upload_outlined,
+          variant: AppButtonVariant.ghost,
+          size: AppButtonSize.compact,
+          loading: pushingCloud,
+          tooltip: '将当前精听音频与双语字幕推送到个人云服务器，方便在手机端复习',
+          semanticLabel: '推送当前精听集到手机端',
+          onPressed: pushingCloud ? null : onPushCloud,
+        ),
       AppButton(
         label: '文件',
         icon: Icons.folder_open,

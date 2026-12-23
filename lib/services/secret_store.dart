@@ -38,3 +38,4 @@ String aiProviderSecretKey(String providerId) {
 }
 
 const proxyUrlSecretKey = 'proxy-url';
+const cloudSyncTokenSecretKey = 'cloud-sync-token';

@@ -14,6 +14,8 @@ import '../reading/domain/models.dart'
     show ReadingSourceType, SavedWordSourceType;
 import '../services/app_http_client.dart';
 import '../services/app_logger.dart';
+import '../services/cloud_sync_service.dart';
+import '../services/cloud_sync_store.dart';
 import '../services/listening_progress_service.dart';
 import '../services/offline_dictionary_service.dart';
 import '../services/pronunciation_service.dart';
@@ -88,6 +90,9 @@ class _StudyScreenState extends State<StudyScreen> {
   bool _importingReading = false;
   bool _restarting = false;
   bool _openingFiles = false;
+  bool _pushingCloud = false;
+  final CloudSyncStore _cloudSyncStore = CloudSyncStore();
+  final CloudSyncService _cloudSyncService = CloudSyncService();
   Widget? _frozenListArea;
   int _loadSeq = 0;
 
@@ -1717,6 +1722,64 @@ class _StudyScreenState extends State<StudyScreen> {
     }
   }
 
+  Future<void> _pushToCloud() async {
+    if (_pushingCloud) return;
+    final episode = _episode;
+    final sentences = _sentences;
+    if (episode == null || sentences == null || sentences.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('当前精听集尚未加载完成，无法推送。'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+      return;
+    }
+    setState(() => _pushingCloud = true);
+    try {
+      final settings = await _cloudSyncStore.load();
+      final token = await _cloudSyncStore.readToken();
+      if (!settings.isConfigured || token == null || token.isEmpty) {
+        if (!mounted) return;
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('请先前往「档案 → 个人云端同步」填写服务器地址与访问密钥。'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+        return;
+      }
+      final summary = await _cloudSyncService.pushEpisode(
+        serverUrl: settings.serverUrl,
+        token: token,
+        episode: episode,
+        sentences: sentences,
+        starredIndices: Set<int>.from(_starred),
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            '已推送「${summary.title}」到手机复习站（${summary.sentenceCount} 句）。',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('推送到云端失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (!_disposed && mounted) {
+        setState(() => _pushingCloud = false);
+      }
+    }
+  }
+
   Future<void> _restartFromBeginning() async {
     if (_restarting) return;
     _dismissWordLookup();
@@ -1971,11 +2034,13 @@ class _StudyScreenState extends State<StudyScreen> {
           restarting: _restarting,
           importingReading: _importingReading,
           openingFiles: _openingFiles,
+          pushingCloud: _pushingCloud,
           onBack: _app.leaveStudy,
           onToggleStarFilter: _toggleStarFilter,
           onRestart: () => unawaited(_restartFromBeginning()),
           onImportReading: () => unawaited(_importToReading()),
           onOpenFiles: () => unawaited(_openEpisodeFiles(episode)),
+          onPushCloud: () => unawaited(_pushToCloud()),
         );
       },
     );

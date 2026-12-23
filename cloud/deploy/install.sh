@@ -16,7 +16,7 @@ if [[ "$(id -u)" -ne 0 ]]; then
 fi
 
 echo "==> 1/5 检查 Python 虚拟环境依赖..."
-if ! python3 -m venv --help >/dev/null 2>&1; then
+if ! python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
   apt-get update -qq
   apt-get install -y python3-venv python3-pip
 fi
@@ -31,7 +31,8 @@ cp "${SRC_DIR}/main.py" "${INSTALL_DIR}/main.py"
 cp "${SRC_DIR}/requirements.txt" "${INSTALL_DIR}/requirements.txt"
 
 echo "==> 3/5 创建虚拟环境并安装依赖..."
-if [[ ! -d "${INSTALL_DIR}/.venv" ]]; then
+if [[ ! -x "${INSTALL_DIR}/.venv/bin/pip" ]]; then
+  rm -rf "${INSTALL_DIR}/.venv"
   python3 -m venv "${INSTALL_DIR}/.venv"
 fi
 "${INSTALL_DIR}/.venv/bin/pip" install --upgrade pip -i https://mirrors.aliyun.com/pypi/simple/ >/dev/null 2>&1 || true

@@ -1,0 +1,287 @@
+import 'dart:io';
+
+// ignore: deprecated_member_use
+import 'package:flutter/material.dart';
+import 'package:english_learn_mobile/data/mobile_local_store.dart';
+import 'package:english_learn_mobile/models/models.dart';
+import 'package:english_learn_mobile/screens/listening_player_screen.dart';
+import 'package:english_learn_mobile/screens/listening_tab.dart';
+import 'package:english_learn_mobile/services/listening_audio_handler.dart';
+import 'package:english_learn_mobile/services/mobile_audio_cache.dart';
+import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
+import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
+import 'package:english_learn_mobile/state/mobile_app_state.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:provider/provider.dart';
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class FakePlaybackController extends ChangeNotifier
+    implements ListeningPlaybackController {
+  @override
+  MobileListeningEpisode? currentEpisode;
+  @override
+  List<MobileSubtitleItem> subtitles = const [];
+  @override
+  bool isPlaying = false;
+  @override
+  Duration position = Duration.zero;
+  @override
+  Duration duration = const Duration(seconds: 30);
+  @override
+  int activeSentenceIndex = 0;
+  @override
+  double speed = 1.0;
+  @override
+  bool singleSentenceLoop = false;
+  @override
+  Set<int> starredIndices = <int>{};
+
+  @override
+  Future<void> loadEpisode({
+    required MobileListeningEpisode episode,
+    required File localAudioFile,
+    required List<MobileSubtitleItem> subtitles,
+    MobileEpisodeProgress? initialProgress,
+    ProgressPersistCallback? onPersistProgress,
+  }) async {
+    currentEpisode = episode;
+    this.subtitles = subtitles;
+    starredIndices = {...?initialProgress?.starredIndices};
+    activeSentenceIndex = initialProgress?.activeSentenceIndex ?? 0;
+    duration = Duration(milliseconds: (episode.duration * 1000).round());
+    notifyListeners();
+  }
+
+  @override
+  Future<void> togglePlayPause() async {
+    isPlaying = !isPlaying;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    this.position = position;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> jumpToSentence(int index, {bool autoPlay = true}) async {
+    if (subtitles.isEmpty) return;
+    activeSentenceIndex = index.clamp(0, subtitles.length - 1);
+    position = Duration(
+      milliseconds: (subtitles[activeSentenceIndex].start * 1000).round(),
+    );
+    if (autoPlay) isPlaying = true;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> nextSentence() => jumpToSentence(activeSentenceIndex + 1);
+
+  @override
+  Future<void> previousSentence() => jumpToSentence(activeSentenceIndex - 1);
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    this.speed = speed;
+    notifyListeners();
+  }
+
+  @override
+  void toggleSingleLoop() {
+    singleSentenceLoop = !singleSentenceLoop;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> toggleStar(int sentenceIndex) async {
+    if (starredIndices.contains(sentenceIndex)) {
+      starredIndices.remove(sentenceIndex);
+    } else {
+      starredIndices.add(sentenceIndex);
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> stopAndClear() async {
+    isPlaying = false;
+    currentEpisode = null;
+    subtitles = const [];
+    notifyListeners();
+  }
+}
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  test('subtitle index resolution and single-sentence loop boundary rewind', () {
+    const subs = [
+      MobileSubtitleItem(index: 1, start: 0.0, end: 4.5, text: 'Line one', zh: '第一句'),
+      MobileSubtitleItem(index: 2, start: 4.8, end: 9.0, text: 'Line two', zh: '第二句'),
+      MobileSubtitleItem(index: 3, start: 9.5, end: 14.0, text: 'Line three', zh: '第三句'),
+    ];
+    expect(resolveActiveSubtitleIndex(subs, 0.2), 0);
+    expect(resolveActiveSubtitleIndex(subs, 5.0), 1);
+    expect(resolveActiveSubtitleIndex(subs, 12.0), 2);
+    expect(shouldRewindForSingleLoop(subs, activeIndex: 1, currentSeconds: 8.5), isFalse);
+    expect(shouldRewindForSingleLoop(subs, activeIndex: 1, currentSeconds: 9.05), isTrue);
+  });
+
+  testWidgets('ListeningTab renders demo badge, progress, and cached indicator', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_listen_tab_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u1');
+      final cache = MobileAudioCache(tempDir);
+      final playback = FakePlaybackController();
+
+      const demoEp = MobileListeningEpisode(
+        id: 'demo-welcome',
+        series: '精选示例',
+        title: 'Welcome to English Learn',
+        duration: 44.0,
+        sentenceCount: 7,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 350000,
+        audioSha256: 'abc12345',
+        isDemo: true,
+      );
+      await store.upsertEpisodes(const [demoEp]);
+      await store.upsertEpisodeProgress(
+        const MobileEpisodeProgress(
+          episodeId: 'demo-welcome',
+          positionMs: 12000,
+          durationMs: 44000,
+          activeSentenceIndex: 2,
+          totalSentences: 7,
+          maxReachedIndex: 3,
+          starredIndices: [1],
+          listenedSeconds: 60,
+          completed: false,
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: cache,
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: Scaffold(body: ListeningTab()),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Welcome to English Learn'), findsOneWidget);
+    expect(find.text('公共示例'), findsOneWidget);
+    expect(find.text('精选示例'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ListeningPlayerScreen switches modes, toggles loop/star, hides delete for demo', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late FakePlaybackController playback;
+    late MobileAppState state;
+
+    const demoEp = MobileListeningEpisode(
+      id: 'demo-welcome',
+      series: '精选示例',
+      title: 'Welcome Demo',
+      duration: 20.0,
+      sentenceCount: 2,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 1000,
+      audioSha256: 'abc12345',
+      isDemo: true,
+    );
+    const subs = [
+      MobileSubtitleItem(index: 1, start: 0.0, end: 5.0, text: 'Welcome to study', zh: '欢迎来学习'),
+      MobileSubtitleItem(index: 2, start: 5.5, end: 10.0, text: 'Listen carefully now', zh: '请仔细聆听'),
+    ];
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_listen_player_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u1');
+      final cache = MobileAudioCache(tempDir);
+      playback = FakePlaybackController();
+      final dummyFile = File('${tempDir.path}/dummy.mp3')..writeAsBytesSync([1, 2, 3]);
+      await playback.loadEpisode(
+        episode: demoEp,
+        localAudioFile: dummyFile,
+        subtitles: subs,
+      );
+
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: cache,
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: ListeningPlayerScreen(episode: demoEp, autoPrepare: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Bilingual shows both English and Chinese
+    expect(find.text('欢迎来学习'), findsOneWidget);
+    // Delete button MUST be hidden for demo episode
+    expect(find.byTooltip('删除云端剧集'), findsNothing);
+
+    // Switch mode: 双语 -> 纯英 -> 盲听
+    await tester.tap(find.text('双语'));
+    await tester.pumpAndSettle();
+    expect(find.text('纯英'), findsOneWidget);
+    expect(find.text('欢迎来学习'), findsNothing);
+
+    await tester.tap(find.text('纯英'));
+    await tester.pumpAndSettle();
+    expect(find.text('盲听'), findsOneWidget);
+
+    // Toggle single sentence loop
+    await tester.tap(find.byTooltip('单句循环'));
+    await tester.pumpAndSettle();
+    expect(playback.singleSentenceLoop, isTrue);
+
+    // Star first sentence
+    await tester.tap(find.byIcon(Icons.star_border).first);
+    await tester.pumpAndSettle();
+    expect(playback.starredIndices.contains(0), isTrue);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+}

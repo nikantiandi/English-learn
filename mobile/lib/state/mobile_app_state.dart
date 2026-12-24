@@ -1,0 +1,549 @@
+import 'dart:io';
+
+import 'package:flutter/foundation.dart';
+import 'package:path_provider/path_provider.dart';
+import 'package:uuid/uuid.dart';
+
+import '../data/mobile_local_store.dart';
+import '../models/models.dart';
+import '../services/listening_audio_handler.dart';
+import '../services/mobile_audio_cache.dart';
+import '../services/mobile_auth_store.dart';
+import '../services/mobile_cloud_client.dart';
+import '../services/mobile_offline_dictionary.dart';
+import '../services/mobile_sync_coordinator.dart';
+import '../services/mobile_url_article_fetcher.dart';
+
+class MobileAppState extends ChangeNotifier {
+  MobileAppState({
+    required this.cloudClient,
+    required this.authStore,
+    required this.dictionary,
+    required this.urlFetcher,
+    required this.playback,
+    this.audioCacheOverride,
+    this.dbBaseDirOverride,
+  }) {
+    playback.addListener(_onPlaybackChanged);
+  }
+
+  factory MobileAppState.forTesting({
+    required MobileLocalStore store,
+    required MobileAudioCache audioCache,
+    required MobileCloudClient cloudClient,
+    required MobileOfflineDictionary dictionary,
+    required ListeningPlaybackController playback,
+    MobileUrlArticleFetcher? urlFetcher,
+    AuthSession? session,
+  }) {
+    final state = MobileAppState(
+      cloudClient: cloudClient,
+      authStore: MobileAuthStore(),
+      dictionary: dictionary,
+      urlFetcher: urlFetcher ?? MobileUrlArticleFetcher(),
+      playback: playback,
+      audioCacheOverride: audioCache,
+    );
+    state._store = store;
+    state._audioCache = audioCache;
+    state._session = session ??
+        const AuthSession(
+          serverUrl: defaultCloudServerUrl,
+          accessToken: 'test-token',
+          expiresAt: '2027-01-01T00:00:00Z',
+          user: MobileUser(
+            id: 'test-user',
+            username: 'tester',
+            displayName: 'Test User',
+            role: 'user',
+            storageQuotaBytes: 300 * 1024 * 1024,
+            maxBackups: 3,
+            createdAt: '2026-12-24T00:00:00Z',
+          ),
+        );
+    state._initialized = true;
+    return state;
+  }
+
+  final MobileCloudClient cloudClient;
+  final MobileAuthStore authStore;
+  final MobileOfflineDictionary dictionary;
+  final MobileUrlArticleFetcher urlFetcher;
+  final ListeningPlaybackController playback;
+  final MobileAudioCache? audioCacheOverride;
+  final String? dbBaseDirOverride;
+
+  final _uuid = const Uuid();
+
+  bool _initialized = false;
+  bool _isSyncing = false;
+  String _serverUrl = defaultCloudServerUrl;
+  AuthSession? _session;
+  MobileLocalStore? _store;
+  MobileAudioCache? _audioCache;
+  CloudAccountStatus? _accountStatus;
+  String? _lastSyncAt;
+  String? _syncError;
+
+  List<MobileListeningEpisode> _episodes = const [];
+  Map<String, MobileEpisodeProgress> _episodeProgress = const {};
+  List<MobileReadingArticle> _articles = const [];
+  Map<String, MobileReadingProgress> _readingProgress = const {};
+  List<MobileSavedWord> _savedWords = const [];
+  int _audioCacheBytes = 0;
+
+  bool get initialized => _initialized;
+  bool get isAuthenticated => _session != null && _store != null;
+  bool get isSyncing => _isSyncing;
+  String get serverUrl => _serverUrl;
+  AuthSession? get session => _session;
+  MobileUser? get user => _session?.user;
+  MobileLocalStore? get store => _store;
+  MobileAudioCache? get audioCache => _audioCache;
+  CloudAccountStatus? get accountStatus => _accountStatus;
+  String? get lastSyncAt => _lastSyncAt;
+  String? get syncError => _syncError;
+
+  List<MobileListeningEpisode> get episodes => _episodes;
+  Map<String, MobileEpisodeProgress> get episodeProgress => _episodeProgress;
+  List<MobileReadingArticle> get articles => _articles;
+  Map<String, MobileReadingProgress> get readingProgress => _readingProgress;
+  List<MobileSavedWord> get savedWords => _savedWords;
+  int get audioCacheBytes => _audioCacheBytes;
+
+  void _onPlaybackChanged() {
+    notifyListeners();
+  }
+
+  Future<void> initialize() async {
+    _serverUrl = await authStore.loadServerUrl();
+    if (audioCacheOverride != null) {
+      _audioCache = audioCacheOverride;
+    } else {
+      final cacheDir = await getApplicationCacheDirectory();
+      _audioCache = MobileAudioCache(cacheDir);
+    }
+    _audioCacheBytes = await _audioCache!.totalCacheBytes();
+
+    final savedSession = await authStore.loadSession();
+    if (savedSession != null) {
+      await _activateSession(savedSession, triggerSync: true);
+    }
+    // Warm up offline dictionary in background without blocking splash
+    dictionary.ensureReady().catchError((_) {});
+    _initialized = true;
+    notifyListeners();
+  }
+
+  Future<void> _activateSession(
+    AuthSession session, {
+    required bool triggerSync,
+  }) async {
+    await playback.stopAndClear();
+    await _store?.close();
+    final baseDir = dbBaseDirOverride ??
+        (await getApplicationDocumentsDirectory()).path;
+    _store = await MobileLocalStore.openForUser(baseDir, session.user.id);
+    _session = session;
+    _serverUrl = session.serverUrl;
+    await reloadLocalData();
+    notifyListeners();
+    if (triggerSync) {
+      // Non-blocking initial sync so offline launch stays instant
+      syncNow().catchError((_) => null);
+    }
+  }
+
+  Future<void> login({
+    required String serverUrl,
+    required String username,
+    required String password,
+  }) async {
+    final session = await cloudClient.login(
+      serverUrl: serverUrl,
+      username: username,
+      password: password,
+    );
+    await authStore.saveSession(session);
+    await _activateSession(session, triggerSync: true);
+  }
+
+  Future<void> register({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String displayName = '',
+    String inviteCode = '',
+  }) async {
+    final session = await cloudClient.register(
+      serverUrl: serverUrl,
+      username: username,
+      password: password,
+      displayName: displayName,
+      inviteCode: inviteCode,
+    );
+    await authStore.saveSession(session);
+    await _activateSession(session, triggerSync: true);
+  }
+
+  Future<void> logout() async {
+    final s = _session;
+    if (s != null) {
+      await cloudClient.logout(serverUrl: s.serverUrl, token: s.accessToken);
+    }
+    await playback.stopAndClear();
+    await authStore.clearSession();
+    await _store?.close();
+    _store = null;
+    _session = null;
+    _accountStatus = null;
+    _episodes = const [];
+    _episodeProgress = const {};
+    _articles = const [];
+    _readingProgress = const {};
+    _savedWords = const [];
+    _syncError = null;
+    notifyListeners();
+  }
+
+  Future<void> changePassword({
+    required String oldPassword,
+    required String newPassword,
+  }) async {
+    final s = _session;
+    if (s == null) return;
+    await cloudClient.changePassword(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+      oldPassword: oldPassword,
+      newPassword: newPassword,
+    );
+  }
+
+  Future<void> reloadLocalData() async {
+    final st = _store;
+    if (st == null) return;
+    _episodes = await st.listEpisodes();
+    _episodeProgress = await st.getAllEpisodeProgressMap();
+    _articles = await st.listArticles();
+    _readingProgress = await st.getAllProgressMap();
+    _savedWords = await st.listSavedWords();
+    _lastSyncAt = await st.getSyncCursor('last_sync_at');
+    if (_audioCache != null) {
+      _audioCacheBytes = await _audioCache!.totalCacheBytes();
+    }
+    notifyListeners();
+  }
+
+  Future<SyncSummary?> syncNow({bool forceFullReading = false}) async {
+    final s = _session;
+    final st = _store;
+    if (s == null || st == null || _isSyncing) return null;
+    _isSyncing = true;
+    _syncError = null;
+    notifyListeners();
+    try {
+      final coordinator = MobileSyncCoordinator(
+        client: cloudClient,
+        store: st,
+        serverUrl: s.serverUrl,
+        accessToken: s.accessToken,
+      );
+      final summary = await coordinator.syncAll(
+        forceFullReading: forceFullReading,
+      );
+      try {
+        _accountStatus = await cloudClient.fetchStatus(
+          serverUrl: s.serverUrl,
+          token: s.accessToken,
+        );
+      } catch (_) {}
+      await reloadLocalData();
+      return summary;
+    } on MobileCloudException catch (e) {
+      _syncError = e.message;
+      if (e.isUnauthorized) {
+        await logout();
+      }
+      rethrow;
+    } catch (e) {
+      _syncError = '同步失败：$e';
+      rethrow;
+    } finally {
+      _isSyncing = false;
+      notifyListeners();
+    }
+  }
+
+  // ------------------------------------------------------------------
+  // Listening Helpers
+  // ------------------------------------------------------------------
+
+  bool isEpisodeCached(MobileListeningEpisode ep) {
+    return _audioCache?.getCachedFile(ep.id, ep.audioSha256, ep.audioExt) !=
+        null;
+  }
+
+  Future<({File audioFile, List<MobileSubtitleItem> subtitles})> prepareEpisode(
+    MobileListeningEpisode ep, {
+    void Function(int received, int total)? onDownloadProgress,
+  }) async {
+    final s = _session;
+    final st = _store;
+    final cache = _audioCache;
+    if (s == null || st == null || cache == null) {
+      throw const MobileCloudException('未登录，无法加载精听集。');
+    }
+
+    var subtitles = await st.getEpisodeSubtitles(ep.id);
+    if (subtitles.isEmpty) {
+      final detail = await cloudClient.fetchEpisodeDetail(
+        serverUrl: s.serverUrl,
+        token: s.accessToken,
+        episodeId: ep.id,
+      );
+      subtitles = detail.sentences;
+      await st.saveEpisodeSubtitles(ep.id, subtitles);
+    }
+
+    final audioFile = await cache.ensureCached(
+      ep,
+      (partFile, onProgress) => cloudClient.downloadEpisodeAudio(
+        serverUrl: s.serverUrl,
+        token: s.accessToken,
+        episodeId: ep.id,
+        destinationFile: partFile,
+        onProgress: onProgress,
+      ),
+      onProgress: onDownloadProgress,
+    );
+    _audioCacheBytes = await cache.totalCacheBytes();
+    notifyListeners();
+    return (audioFile: audioFile, subtitles: subtitles);
+  }
+
+  Future<void> openEpisodeInPlayer(
+    MobileListeningEpisode ep, {
+    void Function(int received, int total)? onDownloadProgress,
+  }) async {
+    final prepared = await prepareEpisode(
+      ep,
+      onDownloadProgress: onDownloadProgress,
+    );
+    final st = _store;
+    final initial = await st?.getEpisodeProgress(ep.id);
+    await playback.loadEpisode(
+      episode: ep,
+      localAudioFile: prepared.audioFile,
+      subtitles: prepared.subtitles,
+      initialProgress: initial,
+      onPersistProgress: (prog) async {
+        await _store?.upsertEpisodeProgress(prog);
+        _episodeProgress = {..._episodeProgress, prog.episodeId: prog};
+        notifyListeners();
+      },
+    );
+  }
+
+  Future<void> deleteUserEpisode(MobileListeningEpisode ep) async {
+    if (ep.isDemo) return;
+    final s = _session;
+    final st = _store;
+    if (s == null || st == null) return;
+    if (playback.currentEpisode?.id == ep.id) {
+      await playback.stopAndClear();
+    }
+    await cloudClient.deleteEpisode(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+      episodeId: ep.id,
+    );
+    await st.deleteEpisodeLocal(ep.id);
+    await _audioCache?.deleteForEpisode(ep.id);
+    await reloadLocalData();
+  }
+
+  Future<void> clearAudioCache() async {
+    await _audioCache?.clearAll();
+    _audioCacheBytes = 0;
+    notifyListeners();
+  }
+
+  // ------------------------------------------------------------------
+  // Reading & Vocab Helpers
+  // ------------------------------------------------------------------
+
+  Future<MobileReadingArticle> createArticle({
+    required String title,
+    required String content,
+    String sourceType = 'manual',
+    String sourceName = '',
+    String author = '',
+    String siteName = '',
+    String summary = '',
+  }) async {
+    final st = _store!;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final cleanContent = content.trim();
+    final wc = cleanContent
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .length;
+    final article = MobileReadingArticle(
+      id: _uuid.v4(),
+      title: title.trim().isEmpty ? 'Untitled Article' : title.trim(),
+      content: cleanContent,
+      sourceType: sourceType,
+      sourceName: sourceName,
+      author: author,
+      siteName: siteName,
+      summary: summary,
+      wordCount: wc,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    );
+    await st.upsertArticle(article);
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+    return article;
+  }
+
+  Future<void> deleteArticle(String articleId) async {
+    final st = _store;
+    if (st == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await st.softDeleteArticle(articleId, nowIso);
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+  }
+
+  Future<void> updateReadingProgress({
+    required String articleId,
+    required int paragraphIndex,
+    required double percent,
+    bool markCompleted = false,
+  }) async {
+    final st = _store;
+    if (st == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final existing = await st.getProgress(articleId);
+    final completedAt = markCompleted
+        ? (existing?.completedAt ?? nowIso)
+        : existing?.completedAt;
+    final prog = MobileReadingProgress(
+      articleId: articleId,
+      paragraphIndex: paragraphIndex,
+      percent: markCompleted ? 1.0 : percent.clamp(0.0, 1.0),
+      updatedAt: nowIso,
+      completedAt: completedAt,
+    );
+    await st.upsertProgress(prog);
+    _readingProgress = {..._readingProgress, articleId: prog};
+    notifyListeners();
+  }
+
+  Future<MobileReadingAnnotation> addAnnotation({
+    required String articleId,
+    required int paragraphIndex,
+    required String selectedText,
+    required String note,
+    String kind = 'highlight',
+    String color = 'yellow',
+  }) async {
+    final st = _store!;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final ann = MobileReadingAnnotation(
+      id: _uuid.v4(),
+      articleId: articleId,
+      paragraphIndex: paragraphIndex,
+      kind: kind,
+      selectedText: selectedText.trim(),
+      note: note.trim(),
+      color: color,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    );
+    await st.upsertAnnotation(ann);
+    notifyListeners();
+    syncNow().catchError((_) => null);
+    return ann;
+  }
+
+  Future<void> deleteAnnotation(String annotationId) async {
+    final st = _store;
+    if (st == null) return;
+    await st.softDeleteAnnotation(
+      annotationId,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    notifyListeners();
+    syncNow().catchError((_) => null);
+  }
+
+  Future<MobileSavedWord> saveWord({
+    required String lemma,
+    required String definition,
+    String pronunciation = '',
+    String contextMeaning = '',
+    String note = '',
+    String sentence = '',
+    String sentenceTranslation = '',
+    String sourceType = 'reading',
+    String articleId = '',
+    String sourceId = '',
+    String sourceTitle = '',
+    int paragraphIndex = 0,
+  }) async {
+    final st = _store!;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final word = MobileSavedWord(
+      id: _uuid.v4(),
+      articleId: articleId,
+      sourceType: sourceType,
+      sourceId: sourceId,
+      sourceTitle: sourceTitle,
+      lemma: lemma.trim(),
+      definition: definition.trim(),
+      pronunciation: pronunciation.trim(),
+      contextMeaning: contextMeaning.trim(),
+      note: note.trim(),
+      sentence: sentence.trim(),
+      sentenceTranslation: sentenceTranslation.trim(),
+      paragraphIndex: paragraphIndex,
+      createdAt: nowIso,
+      updatedAt: nowIso,
+    );
+    await st.upsertSavedWord(word);
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+    return word;
+  }
+
+  Future<void> updateSavedWordNote(MobileSavedWord word, String newNote) async {
+    final st = _store;
+    if (st == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await st.upsertSavedWord(
+      word.copyWith(note: newNote.trim(), updatedAt: nowIso),
+    );
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+  }
+
+  Future<void> deleteSavedWord(String wordId) async {
+    final st = _store;
+    if (st == null) return;
+    await st.softDeleteSavedWord(
+      wordId,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+  }
+
+  @override
+  void dispose() {
+    playback.removeListener(_onPlaybackChanged);
+    super.dispose();
+  }
+}

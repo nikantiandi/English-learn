@@ -1,0 +1,440 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:audio_service/audio_service.dart';
+import 'package:audio_session/audio_session.dart';
+import 'package:flutter/foundation.dart';
+import 'package:just_audio/just_audio.dart';
+
+import '../models/models.dart';
+
+typedef ProgressPersistCallback = Future<void> Function(
+  MobileEpisodeProgress progress,
+);
+
+int resolveActiveSubtitleIndex(
+  List<MobileSubtitleItem> subtitles,
+  double currentSeconds,
+) {
+  if (subtitles.isEmpty) return 0;
+  for (var i = 0; i < subtitles.length; i++) {
+    final s = subtitles[i];
+    if (currentSeconds >= s.start && currentSeconds < s.end) {
+      return i;
+    }
+    if (currentSeconds < s.start) {
+      return i > 0 ? i - 1 : 0;
+    }
+  }
+  return subtitles.length - 1;
+}
+
+bool shouldRewindForSingleLoop(
+  List<MobileSubtitleItem> subtitles, {
+  required int activeIndex,
+  required double currentSeconds,
+}) {
+  if (subtitles.isEmpty || activeIndex < 0 || activeIndex >= subtitles.length) {
+    return false;
+  }
+  final cur = subtitles[activeIndex];
+  return currentSeconds >= cur.end;
+}
+
+abstract class ListeningPlaybackController extends ChangeNotifier {
+  MobileListeningEpisode? get currentEpisode;
+  List<MobileSubtitleItem> get subtitles;
+  bool get isPlaying;
+  Duration get position;
+  Duration get duration;
+  int get activeSentenceIndex;
+  double get speed;
+  bool get singleSentenceLoop;
+  Set<int> get starredIndices;
+
+  Future<void> loadEpisode({
+    required MobileListeningEpisode episode,
+    required File localAudioFile,
+    required List<MobileSubtitleItem> subtitles,
+    MobileEpisodeProgress? initialProgress,
+    ProgressPersistCallback? onPersistProgress,
+  });
+
+  Future<void> togglePlayPause();
+  Future<void> seek(Duration position);
+  Future<void> jumpToSentence(int index, {bool autoPlay = true});
+  Future<void> nextSentence();
+  Future<void> previousSentence();
+  Future<void> setSpeed(double speed);
+  void toggleSingleLoop();
+  Future<void> toggleStar(int sentenceIndex);
+  Future<void> stopAndClear();
+}
+
+class ListeningAudioHandler extends BaseAudioHandler
+    with SeekHandler, ChangeNotifier
+    implements ListeningPlaybackController {
+  ListeningAudioHandler() {
+    _initSessionAndListeners();
+  }
+
+  final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<PlaybackEvent>? _eventSub;
+  StreamSubscription<Duration>? _posSub;
+  StreamSubscription<Duration?>? _durSub;
+  StreamSubscription<PlayerState>? _stateSub;
+  Timer? _persistTimer;
+
+  MobileListeningEpisode? _currentEpisode;
+  List<MobileSubtitleItem> _subtitles = const [];
+  bool _isPlaying = false;
+  Duration _position = Duration.zero;
+  Duration _duration = Duration.zero;
+  int _activeSentenceIndex = 0;
+  int _maxReachedIndex = 0;
+  double _speed = 1.0;
+  bool _singleSentenceLoop = false;
+  Set<int> _starredIndices = <int>{};
+  int _listenedSeconds = 0;
+  bool _completed = false;
+  DateTime? _lastListenTick;
+  ProgressPersistCallback? _onPersistProgress;
+
+  @override
+  MobileListeningEpisode? get currentEpisode => _currentEpisode;
+  @override
+  List<MobileSubtitleItem> get subtitles => _subtitles;
+  @override
+  bool get isPlaying => _isPlaying;
+  @override
+  Duration get position => _position;
+  @override
+  Duration get duration => _duration;
+  @override
+  int get activeSentenceIndex => _activeSentenceIndex;
+  @override
+  double get speed => _speed;
+  @override
+  bool get singleSentenceLoop => _singleSentenceLoop;
+  @override
+  Set<int> get starredIndices => Set<int>.unmodifiable(_starredIndices);
+
+  Future<void> _initSessionAndListeners() async {
+    try {
+      final session = await AudioSession.instance;
+      await session.configure(const AudioSessionConfiguration.speech());
+      session.interruptionEventStream.listen((event) {
+        if (event.begin) {
+          if (_player.playing) {
+            pause();
+          }
+        }
+      });
+      session.becomingNoisyEventStream.listen((_) {
+        if (_player.playing) {
+          pause();
+        }
+      });
+    } catch (_) {
+      // Ignore in non-platform test environments
+    }
+
+    _eventSub = _player.playbackEventStream.listen(_broadcastState);
+    _durSub = _player.durationStream.listen((dur) {
+      if (dur != null) {
+        _duration = dur;
+        final item = mediaItem.value;
+        if (item != null && item.duration != dur) {
+          mediaItem.add(item.copyWith(duration: dur));
+        }
+        notifyListeners();
+      }
+    });
+    _stateSub = _player.playerStateStream.listen((state) {
+      final playingNow = state.playing;
+      if (playingNow != _isPlaying) {
+        _isPlaying = playingNow;
+        _lastListenTick = playingNow ? DateTime.now() : null;
+        if (!playingNow) {
+          _persistNow();
+        }
+        notifyListeners();
+      }
+      if (state.processingState == ProcessingState.completed) {
+        _completed = true;
+        if (_subtitles.isNotEmpty) {
+          _maxReachedIndex = _subtitles.length - 1;
+        }
+        _persistNow();
+      }
+    });
+    _posSub = _player.positionStream.listen(_handlePositionUpdate);
+  }
+
+  void _handlePositionUpdate(Duration pos) {
+    _position = pos;
+    if (_isPlaying) {
+      final now = DateTime.now();
+      if (_lastListenTick != null) {
+        final delta = now.difference(_lastListenTick!).inSeconds;
+        if (delta >= 1) {
+          _listenedSeconds += delta.clamp(1, 5);
+          _lastListenTick = now;
+        }
+      } else {
+        _lastListenTick = now;
+      }
+    }
+
+    final sec = pos.inMilliseconds / 1000.0;
+    if (_singleSentenceLoop &&
+        shouldRewindForSingleLoop(
+          _subtitles,
+          activeIndex: _activeSentenceIndex,
+          currentSeconds: sec,
+        )) {
+      final target = _subtitles[_activeSentenceIndex];
+      _player.seek(Duration(milliseconds: (target.start * 1000).round()));
+      return;
+    }
+
+    if (_subtitles.isNotEmpty) {
+      final idx = resolveActiveSubtitleIndex(_subtitles, sec);
+      if (idx != _activeSentenceIndex) {
+        _activeSentenceIndex = idx;
+        if (idx > _maxReachedIndex) {
+          _maxReachedIndex = idx;
+        }
+        if (idx >= _subtitles.length - 1) {
+          _completed = true;
+        }
+        _schedulePersist();
+      }
+    }
+    notifyListeners();
+  }
+
+  void _broadcastState(PlaybackEvent event) {
+    final playing = _player.playing;
+    playbackState.add(
+      playbackState.value.copyWith(
+        controls: [
+          MediaControl.skipToPrevious,
+          playing ? MediaControl.pause : MediaControl.play,
+          MediaControl.skipToNext,
+          MediaControl.stop,
+        ],
+        systemActions: const {
+          MediaAction.seek,
+          MediaAction.seekForward,
+          MediaAction.seekBackward,
+          MediaAction.skipToNext,
+          MediaAction.skipToPrevious,
+        },
+        androidCompactActionIndices: const [0, 1, 2],
+        processingState: const {
+          ProcessingState.idle: AudioProcessingState.idle,
+          ProcessingState.loading: AudioProcessingState.loading,
+          ProcessingState.buffering: AudioProcessingState.buffering,
+          ProcessingState.ready: AudioProcessingState.ready,
+          ProcessingState.completed: AudioProcessingState.completed,
+        }[_player.processingState]!,
+        playing: playing,
+        updatePosition: _player.position,
+        bufferedPosition: _player.bufferedPosition,
+        speed: _player.speed,
+      ),
+    );
+  }
+
+  @override
+  Future<void> loadEpisode({
+    required MobileListeningEpisode episode,
+    required File localAudioFile,
+    required List<MobileSubtitleItem> subtitles,
+    MobileEpisodeProgress? initialProgress,
+    ProgressPersistCallback? onPersistProgress,
+  }) async {
+    _onPersistProgress = onPersistProgress;
+    _currentEpisode = episode;
+    _subtitles = List<MobileSubtitleItem>.unmodifiable(subtitles);
+    _activeSentenceIndex = (initialProgress?.activeSentenceIndex ?? 0)
+        .clamp(0, subtitles.isEmpty ? 0 : subtitles.length - 1);
+    _maxReachedIndex = initialProgress?.maxReachedIndex ?? _activeSentenceIndex;
+    _starredIndices = {...?initialProgress?.starredIndices};
+    _listenedSeconds = initialProgress?.listenedSeconds ?? 0;
+    _completed = initialProgress?.completed ?? false;
+    _duration = Duration(milliseconds: (episode.duration * 1000).round());
+
+    mediaItem.add(
+      MediaItem(
+        id: episode.id,
+        album: episode.series,
+        title: episode.title,
+        artist: episode.isDemo ? 'English Learn · 公共示例' : episode.series,
+        duration: _duration,
+      ),
+    );
+
+    final loadedDur = await _player.setFilePath(localAudioFile.path);
+    if (loadedDur != null) {
+      _duration = loadedDur;
+      mediaItem.add(mediaItem.value!.copyWith(duration: loadedDur));
+    }
+    await _player.setSpeed(_speed);
+
+    final initialMs = initialProgress?.positionMs ?? 0;
+    if (initialMs > 0 && initialMs < _duration.inMilliseconds) {
+      await _player.seek(Duration(milliseconds: initialMs));
+      _position = Duration(milliseconds: initialMs);
+    } else {
+      _position = Duration.zero;
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> play() => _player.play();
+
+  @override
+  Future<void> pause() async {
+    await _player.pause();
+    await _persistNow();
+  }
+
+  @override
+  Future<void> stop() async {
+    await _player.stop();
+    await _persistNow();
+    await super.stop();
+  }
+
+  @override
+  Future<void> togglePlayPause() async {
+    if (_player.playing) {
+      await pause();
+    } else {
+      await play();
+    }
+  }
+
+  @override
+  Future<void> seek(Duration position) async {
+    final clamped = position < Duration.zero
+        ? Duration.zero
+        : (_duration > Duration.zero && position > _duration ? _duration : position);
+    await _player.seek(clamped);
+    _position = clamped;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> skipToNext() => nextSentence();
+
+  @override
+  Future<void> skipToPrevious() => previousSentence();
+
+  @override
+  Future<void> jumpToSentence(int index, {bool autoPlay = true}) async {
+    if (_subtitles.isEmpty) return;
+    final clamped = index.clamp(0, _subtitles.length - 1);
+    _activeSentenceIndex = clamped;
+    if (clamped > _maxReachedIndex) {
+      _maxReachedIndex = clamped;
+    }
+    final targetPos = Duration(
+      milliseconds: (_subtitles[clamped].start * 1000).round(),
+    );
+    await seek(targetPos);
+    if (autoPlay && !_player.playing) {
+      await play();
+    }
+    _schedulePersist();
+    notifyListeners();
+  }
+
+  @override
+  Future<void> nextSentence() => jumpToSentence(_activeSentenceIndex + 1);
+
+  @override
+  Future<void> previousSentence() => jumpToSentence(_activeSentenceIndex - 1);
+
+  @override
+  Future<void> setSpeed(double speed) async {
+    _speed = speed;
+    await _player.setSpeed(speed);
+    notifyListeners();
+  }
+
+  @override
+  void toggleSingleLoop() {
+    _singleSentenceLoop = !_singleSentenceLoop;
+    notifyListeners();
+  }
+
+  @override
+  Future<void> toggleStar(int sentenceIndex) async {
+    if (_starredIndices.contains(sentenceIndex)) {
+      _starredIndices.remove(sentenceIndex);
+    } else {
+      _starredIndices.add(sentenceIndex);
+    }
+    notifyListeners();
+    await _persistNow();
+  }
+
+  @override
+  Future<void> stopAndClear() async {
+    await _persistNow();
+    await _player.stop();
+    _currentEpisode = null;
+    _subtitles = const [];
+    _isPlaying = false;
+    _position = Duration.zero;
+    _duration = Duration.zero;
+    _activeSentenceIndex = 0;
+    _starredIndices.clear();
+    notifyListeners();
+  }
+
+  void _schedulePersist() {
+    _persistTimer?.cancel();
+    _persistTimer = Timer(const Duration(seconds: 2), () {
+      _persistNow();
+    });
+  }
+
+  Future<void> _persistNow() async {
+    _persistTimer?.cancel();
+    final ep = _currentEpisode;
+    final cb = _onPersistProgress;
+    if (ep == null || cb == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final stars = _starredIndices.toList()..sort();
+    final prog = MobileEpisodeProgress(
+      episodeId: ep.id,
+      positionMs: _position.inMilliseconds,
+      durationMs: _duration.inMilliseconds,
+      activeSentenceIndex: _activeSentenceIndex,
+      totalSentences: _subtitles.length,
+      maxReachedIndex: _maxReachedIndex,
+      starredIndices: stars,
+      listenedSeconds: _listenedSeconds,
+      completed: _completed,
+      lastStudiedAt: nowIso,
+      updatedAt: nowIso,
+    );
+    try {
+      await cb(prog);
+    } catch (_) {}
+  }
+
+  Future<void> disposeHandler() async {
+    _persistTimer?.cancel();
+    await _eventSub?.cancel();
+    await _posSub?.cancel();
+    await _durSub?.cancel();
+    await _stateSub?.cancel();
+    await _player.dispose();
+  }
+}

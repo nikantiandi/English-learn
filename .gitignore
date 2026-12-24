@@ -62,3 +62,13 @@ app.*.map.json
 /cloud/data/
 /cloud/.env
 /cloud/**/__pycache__/
+
+# Android mobile subproject build outputs & signing secrets
+/mobile/build/
+/mobile/.dart_tool/
+/mobile/.flutter-plugins-dependencies
+/mobile/android/key.properties
+/mobile/android/**/*.jks
+/mobile/android/**/*.keystore
+/mobile/android/local.properties
+/mobile/android/.gradle/

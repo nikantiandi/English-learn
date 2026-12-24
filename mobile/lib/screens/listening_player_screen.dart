@@ -1,5 +1,6 @@
 import 'package:flutter/foundation.dart';
 import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
@@ -306,6 +307,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   }
 
   void _cycleMode() {
+    HapticFeedback.selectionClick();
     final next = switch (_mode) {
       ListeningDisplayMode.bilingual => ListeningDisplayMode.englishOnly,
       ListeningDisplayMode.englishOnly => ListeningDisplayMode.blind,
@@ -556,12 +558,13 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 9),
+            padding: const EdgeInsets.symmetric(vertical: 4),
             child: OutlinedButton(
               onPressed: _cycleMode,
               style: OutlinedButton.styleFrom(
                 padding: const EdgeInsets.symmetric(horizontal: 10),
-                minimumSize: const Size(48, 36),
+                minimumSize: const Size(48, 48),
+                tapTargetSize: MaterialTapTargetSize.padded,
                 backgroundColor: palette.greenSoft,
                 foregroundColor: palette.greenDeep,
                 side: BorderSide(color: palette.greenBorder),
@@ -960,6 +963,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                         style: TextStyle(
                                           fontSize: 11.5,
                                           fontWeight: FontWeight.w600,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
                                           color: active
                                               ? palette.greenDeep
                                               : palette.muted,
@@ -974,6 +980,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                 InkWell(
                                   borderRadius: BorderRadius.circular(999),
                                   onTap: () {
+                                    HapticFeedback.selectionClick();
                                     setState(() {
                                       if (isPeeked) {
                                         _peekedIndices.remove(idx);
@@ -982,38 +989,49 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                       }
                                     });
                                   },
-                                  child: Container(
-                                    padding: const EdgeInsets.symmetric(
-                                      horizontal: 8,
-                                      vertical: 2,
+                                  child: ConstrainedBox(
+                                    constraints: const BoxConstraints(
+                                      minWidth: 48,
+                                      minHeight: 48,
                                     ),
-                                    decoration: BoxDecoration(
-                                      color: palette.panelTint,
-                                      borderRadius: BorderRadius.circular(999),
-                                      border: Border.all(
-                                        color: palette.cardBorder,
-                                      ),
-                                    ),
-                                    child: Row(
-                                      mainAxisSize: MainAxisSize.min,
-                                      children: [
-                                        Icon(
-                                          isPeeked
-                                              ? Icons.visibility_off_outlined
-                                              : Icons.visibility_outlined,
-                                          size: 13,
-                                          color: palette.greenDeep,
+                                    child: Center(
+                                      widthFactor: 1,
+                                      child: Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 8,
+                                          vertical: 3,
                                         ),
-                                        const SizedBox(width: 3),
-                                        Text(
-                                          isPeeked ? '隐藏' : '偷看本句',
-                                          style: TextStyle(
-                                            fontSize: 11,
-                                            fontWeight: FontWeight.w600,
-                                            color: palette.greenDeep,
+                                        decoration: BoxDecoration(
+                                          color: palette.panelTint,
+                                          borderRadius:
+                                              BorderRadius.circular(999),
+                                          border: Border.all(
+                                            color: palette.cardBorder,
                                           ),
                                         ),
-                                      ],
+                                        child: Row(
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Icon(
+                                              isPeeked
+                                                  ? Icons
+                                                      .visibility_off_outlined
+                                                  : Icons.visibility_outlined,
+                                              size: 13,
+                                              color: palette.greenDeep,
+                                            ),
+                                            const SizedBox(width: 3),
+                                            Text(
+                                              isPeeked ? '隐藏' : '偷看本句',
+                                              style: TextStyle(
+                                                fontSize: 11,
+                                                fontWeight: FontWeight.w600,
+                                                color: palette.greenDeep,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1178,7 +1196,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
               children: [
                 Text(
                   _clockText(displayPos),
-                  style: TextStyle(fontSize: 11.5, color: palette.muted),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: palette.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
                 Expanded(
                   child: Slider(
@@ -1201,7 +1223,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                 ),
                 Text(
                   _clockText(_playback.duration),
-                  style: TextStyle(fontSize: 11.5, color: palette.muted),
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: palette.muted,
+                    fontFeatures: const [FontFeature.tabularFigures()],
+                  ),
                 ),
               ],
             ),
@@ -1268,7 +1294,10 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     message: '单句循环',
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: _playback.toggleSingleLoop,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _playback.toggleSingleLoop();
+                      },
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 40),
                         padding: const EdgeInsets.symmetric(
@@ -1324,7 +1353,12 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     message: 'A-B 区间循环',
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: isLoaded ? _playback.cycleAbLoop : null,
+                      onTap: isLoaded
+                          ? () {
+                              HapticFeedback.selectionClick();
+                              _playback.cycleAbLoop();
+                            }
+                          : null,
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 40),
                         padding: const EdgeInsets.symmetric(
@@ -1378,7 +1412,10 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     message: '逐句停顿跟读',
                     child: InkWell(
                       borderRadius: BorderRadius.circular(10),
-                      onTap: _playback.togglePauseAfterEachSentence,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        _playback.togglePauseAfterEachSentence();
+                      },
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 40),
                         padding: const EdgeInsets.symmetric(
@@ -1486,6 +1523,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                                 color: palette.greenDeep,
                               ),
                             ),
@@ -1543,6 +1583,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                   fontWeight: hasSleep
                                       ? FontWeight.w700
                                       : FontWeight.w500,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
                                   color: hasSleep
                                       ? palette.starActive
                                       : palette.muted,

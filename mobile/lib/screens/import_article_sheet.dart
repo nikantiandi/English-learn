@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
@@ -265,8 +267,10 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
     final cs = Theme.of(context).colorScheme;
     final palette = MobileAppPalette.of(context);
     final mq = MediaQuery.of(context);
-    final availableHeight =
-        (mq.size.height - mq.viewInsets.bottom - 100).clamp(260.0, 540.0);
+    final usableHeight = math.max(260.0, mq.size.height - mq.viewInsets.bottom);
+    final availableHeight = (usableHeight * 0.85)
+        .clamp(260.0, math.max(260.0, usableHeight - 48))
+        .toDouble();
 
     return PopScope(
       canPop: _allowDiscardPop || _saving || !_hasUnsavedDraft,

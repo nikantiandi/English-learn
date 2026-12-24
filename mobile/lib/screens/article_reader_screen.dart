@@ -604,6 +604,9 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                               style: TextStyle(
                                 fontSize: 11.5,
                                 fontWeight: FontWeight.w600,
+                                fontFeatures: const [
+                                  FontFeature.tabularFigures(),
+                                ],
                                 color: colors.muted,
                               ),
                             ),
@@ -720,20 +723,29 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                           ),
                           itemCount: _paragraphs.length + 1,
                           itemBuilder: (itemCtx, index) {
-                            if (index == 0) {
-                              return _buildArticleHeader(colors, settings);
-                            }
-                            final pIdx = index - 1;
-                            return _buildParagraphItem(
-                              sheetContext: themedCtx,
-                              pIdx: pIdx,
-                              para: _paragraphs[pIdx],
-                              paraAnns: annsByPara[pIdx] ?? const [],
-                              state: state,
-                              appPalette: MobileAppPalette.of(themedCtx),
-                              settings: settings,
-                              colors: colors,
-                              currentSearchMatch: currentSearchMatch,
+                            final content = index == 0
+                                ? _buildArticleHeader(colors, settings)
+                                : _buildParagraphItem(
+                                    sheetContext: themedCtx,
+                                    pIdx: index - 1,
+                                    para: _paragraphs[index - 1],
+                                    paraAnns:
+                                        annsByPara[index - 1] ?? const [],
+                                    state: state,
+                                    appPalette: MobileAppPalette.of(themedCtx),
+                                    settings: settings,
+                                    colors: colors,
+                                    currentSearchMatch: currentSearchMatch,
+                                  );
+                            return Center(
+                              child: ConstrainedBox(
+                                constraints:
+                                    const BoxConstraints(maxWidth: 680),
+                                child: SizedBox(
+                                  width: double.infinity,
+                                  child: content,
+                                ),
+                              ),
                             );
                           },
                         ),

@@ -6,6 +6,7 @@ import '../models/models.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 import '../widgets/mini_player_bar.dart';
+import '../widgets/word_lookup_sheet.dart';
 import 'article_reader_screen.dart';
 import 'import_article_sheet.dart';
 import 'listening_tab.dart';
@@ -26,6 +27,7 @@ class _MobileShellScreenState extends State<MobileShellScreen>
   DateTime? _lastBackPressedAt;
   MobileAppState? _appState;
   bool _handlingShare = false;
+  bool _handlingProcessText = false;
 
   static const _pages = [
     ListeningTab(),
@@ -63,17 +65,48 @@ class _MobileShellScreenState extends State<MobileShellScreen>
   }
 
   void _checkPendingShare() {
-    if (!mounted || _handlingShare) return;
-    final payload = _appState?.consumePendingShare();
-    if (payload == null) return;
-    _handlingShare = true;
-    _openImportFromShare(payload.text, subject: payload.subject).whenComplete(
-      () {
-        _handlingShare = false;
-        if (mounted && _appState?.pendingShare != null) {
-          _checkPendingShare();
-        }
-      },
+    if (!mounted) return;
+    if (!_handlingShare) {
+      final payload = _appState?.consumePendingShare();
+      if (payload != null) {
+        _handlingShare = true;
+        _openImportFromShare(payload.text, subject: payload.subject)
+            .whenComplete(() {
+          _handlingShare = false;
+          if (mounted &&
+              (_appState?.pendingShare != null ||
+                  _appState?.pendingProcessText != null)) {
+            _checkPendingShare();
+          }
+        });
+        return;
+      }
+    }
+    if (!_handlingProcessText) {
+      final lookupText = _appState?.consumePendingProcessText();
+      if (lookupText != null) {
+        _handlingProcessText = true;
+        _openLookupFromProcessText(lookupText).whenComplete(() {
+          _handlingProcessText = false;
+          if (mounted &&
+              (_appState?.pendingShare != null ||
+                  _appState?.pendingProcessText != null)) {
+            _checkPendingShare();
+          }
+        });
+      }
+    }
+  }
+
+  Future<void> _openLookupFromProcessText(String text) async {
+    if (!mounted) return;
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    await showWordLookupSheet(
+      context: context,
+      word: cleaned,
+      sourceType: 'manual',
+      sourceTitle: '系统划词查词',
     );
   }
 

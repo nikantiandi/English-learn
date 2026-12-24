@@ -52,17 +52,38 @@ class MainActivity : AudioServiceActivity() {
     private var audioFocusRequest: AudioFocusRequest? = null
 
     private var pendingSharedPayload: Map<String, String>? = null
+    private var pendingProcessText: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
         captureShareIntent(intent, emitLive = false)
+        captureProcessTextIntent(intent, emitLive = false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
         captureShareIntent(intent, emitLive = true)
+        captureProcessTextIntent(intent, emitLive = true)
+    }
+
+    private fun captureProcessTextIntent(intent: Intent?, emitLive: Boolean) {
+        if (intent == null) return
+        if (intent.action == Intent.ACTION_PROCESS_TEXT) {
+            val selected = intent.getCharSequenceExtra(Intent.EXTRA_PROCESS_TEXT)
+                ?.toString()
+                ?.trim()
+                .orEmpty()
+            if (selected.isEmpty()) return
+            if (emitLive && shareChannel != null) {
+                mainHandler.post {
+                    shareChannel?.invokeMethod("onProcessText", selected)
+                }
+            } else {
+                pendingProcessText = selected
+            }
+        }
     }
 
     private fun captureShareIntent(intent: Intent?, emitLive: Boolean) {
@@ -116,6 +137,11 @@ class MainActivity : AudioServiceActivity() {
                     val payload = pendingSharedPayload
                     pendingSharedPayload = null
                     result.success(payload)
+                }
+                "consumeInitialProcessText" -> {
+                    val text = pendingProcessText
+                    pendingProcessText = null
+                    result.success(text)
                 }
                 else -> result.notImplemented()
             }

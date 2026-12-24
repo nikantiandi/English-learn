@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:math' as math;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -20,6 +22,8 @@ class VocabTab extends StatefulWidget {
 }
 
 class _VocabTabState extends State<VocabTab> {
+  final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
   String _query = '';
   String _sourceFilter = 'all';
   bool _onlyDueFlashcards = false;
@@ -33,6 +37,60 @@ class _VocabTabState extends State<VocabTab> {
   final Set<String> _masteredIds = <String>{};
   int _reviewAgainCount = 0;
 
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    if (raw.isEmpty) {
+      setState(() {
+        _query = '';
+        _cardIndex = 0;
+        _revealed = false;
+        _roundCompleted = false;
+      });
+      return;
+    }
+    setState(() {});
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (!mounted) return;
+      setState(() {
+        _query = raw;
+        _cardIndex = 0;
+        _revealed = false;
+        _roundCompleted = false;
+      });
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _cardIndex = 0;
+      _revealed = false;
+      _roundCompleted = false;
+    });
+  }
+
+  void _resetFilters() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _sourceFilter = 'all';
+      _onlyDueFlashcards = false;
+      _cardIndex = 0;
+      _revealed = false;
+      _roundCompleted = false;
+    });
+  }
+
   String _srcLabel(String src) => switch (src) {
         'reading' => '阅读',
         'listening' => '精听',
@@ -40,33 +98,26 @@ class _VocabTabState extends State<VocabTab> {
         _ => src,
       };
 
-  void _syncDeckWithFiltered(List<MobileSavedWord> filtered) {
-    final validIds = {for (final w in filtered) w.id};
-    final currentValid = _deckIds.where(validIds.contains).toList();
-    final existingSet = currentValid.toSet();
-    final missing = [
-      for (final w in filtered)
-        if (!existingSet.contains(w.id)) w.id,
-    ];
-    final nextDeck = [...currentValid, ...missing];
-    if (nextDeck.length != _deckIds.length ||
-        !_listEquals(nextDeck, _deckIds)) {
-      _deckIds = nextDeck;
-      if (_cardIndex >= _deckIds.length) {
-        _cardIndex = 0;
+  List<MobileSavedWord> _orderedCardsFrom(List<MobileSavedWord> pool) {
+    final byId = {for (final w in pool) w.id: w};
+    final result = <MobileSavedWord>[];
+    final seen = <String>{};
+    for (final id in _deckIds) {
+      final w = byId[id];
+      if (w != null && seen.add(id)) {
+        result.add(w);
       }
     }
-  }
-
-  bool _listEquals(List<String> a, List<String> b) {
-    if (a.length != b.length) return false;
-    for (var i = 0; i < a.length; i++) {
-      if (a[i] != b[i]) return false;
+    for (final w in pool) {
+      if (seen.add(w.id)) {
+        result.add(w);
+      }
     }
-    return true;
+    return result;
   }
 
   void _shuffleDeck(List<MobileSavedWord> filtered) {
+    HapticFeedback.lightImpact();
     final ids = [for (final w in filtered) w.id]..shuffle(math.Random());
     setState(() {
       _deckIds = ids;
@@ -249,12 +300,7 @@ class _VocabTabState extends State<VocabTab> {
             .toList()
         : filtered;
 
-    _syncDeckWithFiltered(flashcardPool);
-    final byId = {for (final w in flashcardPool) w.id: w};
-    final orderedCards = [
-      for (final id in _deckIds)
-        if (byId.containsKey(id)) byId[id]!,
-    ];
+    final orderedCards = _orderedCardsFrom(flashcardPool);
     final activeList = _flashcardMode ? orderedCards : filtered;
 
     return Scaffold(
@@ -338,15 +384,22 @@ class _VocabTabState extends State<VocabTab> {
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: TextField(
                 key: const ValueKey('vocab_search_field'),
-                onChanged: (v) => setState(() {
-                  _query = v;
-                  _cardIndex = 0;
-                  _revealed = false;
-                  _roundCompleted = false;
-                }),
-                decoration: const InputDecoration(
+                controller: _searchCtrl,
+                onChanged: _onSearchChanged,
+                decoration: InputDecoration(
                   hintText: '搜索生词、释义、例句或来源…',
-                  prefixIcon: Icon(Icons.search, size: 20),
+                  prefixIcon: const Icon(Icons.search, size: 20),
+                  suffixIcon: _searchCtrl.text.isNotEmpty
+                      ? IconButton(
+                          tooltip: '清空搜索',
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          onPressed: _clearSearch,
+                          icon: const Icon(Icons.close, size: 18),
+                        )
+                      : null,
                 ),
               ),
             ),
@@ -426,15 +479,41 @@ class _VocabTabState extends State<VocabTab> {
                             ),
                           ] else if (_query.trim().isNotEmpty) ...[
                             const SizedBox(height: 14),
-                            FilledButton.tonalIcon(
-                              onPressed: () => showWordLookupSheet(
-                                context: context,
-                                word: _query.trim(),
-                                sourceType: 'manual',
-                                sourceTitle: '离线词典查询',
+                            Wrap(
+                              spacing: 10,
+                              runSpacing: 10,
+                              alignment: WrapAlignment.center,
+                              children: [
+                                FilledButton.tonalIcon(
+                                  onPressed: () => showWordLookupSheet(
+                                    context: context,
+                                    word: _query.trim(),
+                                    sourceType: 'manual',
+                                    sourceTitle: '离线词典查询',
+                                  ),
+                                  icon: const Icon(Icons.search, size: 18),
+                                  label: Text('在离线词典中查询「${_query.trim()}」'),
+                                ),
+                                OutlinedButton.icon(
+                                  onPressed: _resetFilters,
+                                  icon: const Icon(
+                                    Icons.filter_alt_off_outlined,
+                                    size: 18,
+                                  ),
+                                  label: const Text('重置筛选'),
+                                ),
+                              ],
+                            ),
+                          ] else if (state.savedWords.isNotEmpty &&
+                              _sourceFilter != 'all') ...[
+                            const SizedBox(height: 14),
+                            OutlinedButton.icon(
+                              onPressed: _resetFilters,
+                              icon: const Icon(
+                                Icons.filter_alt_off_outlined,
+                                size: 18,
                               ),
-                              icon: const Icon(Icons.search, size: 18),
-                              label: Text('在离线词典中查询「${_query.trim()}」'),
+                              label: const Text('重置筛选'),
                             ),
                           ] else ...[
                             const SizedBox(height: 14),
@@ -742,6 +821,7 @@ class _VocabTabState extends State<VocabTab> {
     MobileSavedWord word,
     int total,
   ) {
+    HapticFeedback.lightImpact();
     state.recordVocabReview(word.id, mastered: true);
     setState(() {
       _masteredIds.add(word.id);
@@ -754,12 +834,17 @@ class _VocabTabState extends State<VocabTab> {
     });
   }
 
-  void _reviewAgain(MobileAppState state, MobileSavedWord word) {
+  void _reviewAgain(
+    MobileAppState state,
+    MobileSavedWord word,
+    List<MobileSavedWord> currentOrdered,
+  ) {
+    HapticFeedback.lightImpact();
     state.recordVocabReview(word.id, mastered: false);
     setState(() {
       _masteredIds.remove(word.id);
       _reviewAgainCount++;
-      final nextDeck = List<String>.from(_deckIds);
+      final nextDeck = [for (final w in currentOrdered) w.id];
       final currentIdx = _cardIndex.clamp(0, nextDeck.length - 1);
       if (nextDeck.length > 1) {
         final item = nextDeck.removeAt(currentIdx);
@@ -797,6 +882,7 @@ class _VocabTabState extends State<VocabTab> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w700,
+                  fontFeatures: const [FontFeature.tabularFigures()],
                   color: palette.inkSoft,
                 ),
               ),
@@ -929,146 +1015,161 @@ class _VocabTabState extends State<VocabTab> {
           else ...[
           Expanded(
             child: GestureDetector(
-              onTap: () => setState(() => _revealed = !_revealed),
+              onTap: () {
+                HapticFeedback.selectionClick();
+                setState(() => _revealed = !_revealed);
+              },
               onHorizontalDragEnd: (details) {
                 final v = details.primaryVelocity ?? 0;
                 if (v < -260 && safeIdx < words.length - 1) {
+                  HapticFeedback.selectionClick();
                   _stepCard(1, words.length);
                 } else if (v > 260 && safeIdx > 0) {
+                  HapticFeedback.selectionClick();
                   _stepCard(-1, words.length);
                 }
               },
-              child: Card(
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(20),
-                  side: BorderSide(
-                    color: isMastered ? palette.green : palette.border,
-                    width: isMastered ? 1.5 : 1.0,
+              child: AnimatedSwitcher(
+                key: const ValueKey('vocab_flashcard_switcher'),
+                duration: MediaQuery.disableAnimationsOf(context)
+                    ? Duration.zero
+                    : const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: Card(
+                  key: ValueKey('${word.id}|$_revealed|$isMastered'),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                    side: BorderSide(
+                      color: isMastered ? palette.green : palette.border,
+                      width: isMastered ? 1.5 : 1.0,
+                    ),
                   ),
-                ),
-                child: Center(
-                  child: SingleChildScrollView(
-                    padding: const EdgeInsets.all(24),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (isMastered)
-                          Padding(
-                            padding: const EdgeInsets.only(bottom: 8),
-                            child: Chip(
-                              avatar: Icon(
-                                Icons.check_circle,
-                                size: 16,
-                                color: palette.greenDeep,
+                  child: Center(
+                    child: SingleChildScrollView(
+                      padding: const EdgeInsets.all(24),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (isMastered)
+                            Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Chip(
+                                avatar: Icon(
+                                  Icons.check_circle,
+                                  size: 16,
+                                  color: palette.greenDeep,
+                                ),
+                                label: const Text('本轮已掌握'),
                               ),
-                              label: const Text('本轮已掌握'),
                             ),
-                          ),
-                        Text(
-                          word.lemma,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 28,
-                            fontWeight: FontWeight.w700,
-                            color: palette.ink,
-                          ),
-                        ),
-                        if (word.pronunciation.isNotEmpty) ...[
-                          const SizedBox(height: 6),
                           Text(
-                            word.pronunciation,
-                            style: TextStyle(
-                              fontSize: 14.5,
-                              color: palette.greenDeep,
-                            ),
-                          ),
-                        ],
-                        const SizedBox(height: 10),
-                        OutlinedButton.icon(
-                          onPressed: () => tts.speakWord(word.lemma),
-                          icon: const Icon(Icons.volume_up_outlined, size: 17),
-                          label: const Text('发音'),
-                        ),
-                        const SizedBox(height: 20),
-                        if (!_revealed)
-                          Text(
-                            '点击卡片显示释义与语境',
-                            style: TextStyle(color: palette.muted),
-                          )
-                        else ...[
-                          Text(
-                            word.contextMeaning.isNotEmpty
-                                ? word.contextMeaning
-                                : word.definition,
+                            word.lemma,
                             textAlign: TextAlign.center,
                             style: TextStyle(
-                              fontSize: 16.5,
+                              fontSize: 28,
+                              fontWeight: FontWeight.w700,
                               color: palette.ink,
-                              height: 1.5,
                             ),
                           ),
-                          if (word.sentence.isNotEmpty) ...[
-                            const SizedBox(height: 16),
-                            Container(
-                              padding: const EdgeInsets.all(12),
-                              decoration: BoxDecoration(
-                                color: palette.highlight,
-                                borderRadius: BorderRadius.circular(12),
-                                border:
-                                    Border.all(color: palette.highlightBorder),
-                              ),
-                              child: Column(
-                                children: [
-                                  Text(
-                                    word.sentence,
-                                    textAlign: TextAlign.center,
-                                    style: TextStyle(
-                                      fontSize: 13.5,
-                                      color: palette.inkSoft,
-                                      fontStyle: FontStyle.italic,
-                                      height: 1.45,
-                                    ),
-                                  ),
-                                  if (word.sentenceTranslation.isNotEmpty) ...[
-                                    const SizedBox(height: 6),
-                                    Text(
-                                      word.sentenceTranslation,
-                                      textAlign: TextAlign.center,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: palette.muted,
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                          ],
-                          if (word.sourceTitle.isNotEmpty) ...[
-                            const SizedBox(height: 10),
+                          if (word.pronunciation.isNotEmpty) ...[
+                            const SizedBox(height: 6),
                             Text(
-                              '来源：${word.sourceTitle}',
-                              textAlign: TextAlign.center,
+                              word.pronunciation,
                               style: TextStyle(
-                                fontSize: 12,
-                                color: palette.muted,
-                              ),
-                            ),
-                          ],
-                          if (word.note.isNotEmpty) ...[
-                            const SizedBox(height: 8),
-                            Text(
-                              '笔记：${word.note}',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
+                                fontSize: 14.5,
                                 color: palette.greenDeep,
                               ),
                             ),
                           ],
+                          const SizedBox(height: 10),
+                          OutlinedButton.icon(
+                            onPressed: () => tts.speakWord(word.lemma),
+                            icon: const Icon(Icons.volume_up_outlined, size: 17),
+                            label: const Text('发音'),
+                          ),
+                          const SizedBox(height: 20),
+                          if (!_revealed)
+                            Text(
+                              '点击卡片显示释义与语境',
+                              style: TextStyle(color: palette.muted),
+                            )
+                          else ...[
+                            Text(
+                              word.contextMeaning.isNotEmpty
+                                  ? word.contextMeaning
+                                  : word.definition,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 16.5,
+                                color: palette.ink,
+                                height: 1.5,
+                              ),
+                            ),
+                            if (word.sentence.isNotEmpty) ...[
+                              const SizedBox(height: 16),
+                              Container(
+                                padding: const EdgeInsets.all(12),
+                                decoration: BoxDecoration(
+                                  color: palette.highlight,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border: Border.all(
+                                    color: palette.highlightBorder,
+                                  ),
+                                ),
+                                child: Column(
+                                  children: [
+                                    Text(
+                                      word.sentence,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 13.5,
+                                        color: palette.inkSoft,
+                                        fontStyle: FontStyle.italic,
+                                        height: 1.45,
+                                      ),
+                                    ),
+                                    if (word.sentenceTranslation.isNotEmpty) ...[
+                                      const SizedBox(height: 6),
+                                      Text(
+                                        word.sentenceTranslation,
+                                        textAlign: TextAlign.center,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: palette.muted,
+                                          height: 1.4,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ],
+                            if (word.sourceTitle.isNotEmpty) ...[
+                              const SizedBox(height: 10),
+                              Text(
+                                '来源：${word.sourceTitle}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  color: palette.muted,
+                                ),
+                              ),
+                            ],
+                            if (word.note.isNotEmpty) ...[
+                              const SizedBox(height: 8),
+                              Text(
+                                '笔记：${word.note}',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: palette.greenDeep,
+                                ),
+                              ),
+                            ],
+                          ],
                         ],
-                      ],
+                      ),
                     ),
                   ),
                 ),
@@ -1081,7 +1182,7 @@ class _VocabTabState extends State<VocabTab> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _reviewAgain(state, word),
+                    onPressed: () => _reviewAgain(state, word, words),
                     icon: const Icon(Icons.replay, size: 18),
                     label: const Text('再练一次'),
                   ),

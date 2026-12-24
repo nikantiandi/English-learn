@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -49,6 +51,8 @@ class ListeningTab extends StatefulWidget {
 }
 
 class _ListeningTabState extends State<ListeningTab> {
+  final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
   String _query = '';
   String _seriesFilter = 'all';
   _ListeningSort _sort = _ListeningSort.newest;
@@ -60,8 +64,37 @@ class _ListeningTabState extends State<ListeningTab> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
     _batchCancelToken?.cancel();
     super.dispose();
+  }
+
+  void _onSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    if (raw.isEmpty) {
+      setState(() => _query = '');
+      return;
+    }
+    setState(() {});
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) setState(() => _query = raw);
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() => _query = '');
+  }
+
+  void _resetFilters() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _seriesFilter = 'all';
+    });
   }
 
   Future<void> _preCacheEpisode(MobileListeningEpisode ep) async {
@@ -420,10 +453,11 @@ class _ListeningTabState extends State<ListeningTab> {
                             },
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: 12,
                                 vertical: 6,
                               ),
-                              minimumSize: const Size(0, 36),
+                              minimumSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.padded,
                               backgroundColor: palette.greenSoft,
                               foregroundColor: palette.greenDeep,
                               side: BorderSide(color: palette.greenBorder),
@@ -483,10 +517,22 @@ class _ListeningTabState extends State<ListeningTab> {
                     ),
                   TextField(
                     key: const ValueKey('listening_search_field'),
-                    onChanged: (v) => setState(() => _query = v),
-                    decoration: const InputDecoration(
+                    controller: _searchCtrl,
+                    onChanged: _onSearchChanged,
+                    decoration: InputDecoration(
                       hintText: '搜索精听标题或系列…',
-                      prefixIcon: Icon(Icons.search, size: 20),
+                      prefixIcon: const Icon(Icons.search, size: 20),
+                      suffixIcon: _searchCtrl.text.isNotEmpty
+                          ? IconButton(
+                              tooltip: '清空搜索',
+                              constraints: const BoxConstraints(
+                                minWidth: 48,
+                                minHeight: 48,
+                              ),
+                              onPressed: _clearSearch,
+                              icon: const Icon(Icons.close, size: 18),
+                            )
+                          : null,
                     ),
                   ),
                 ],
@@ -562,6 +608,19 @@ class _ListeningTabState extends State<ListeningTab> {
                           textAlign: TextAlign.center,
                           style: TextStyle(color: palette.muted, height: 1.45),
                         ),
+                        if (episodes.isNotEmpty &&
+                            (_query.trim().isNotEmpty ||
+                                activeSeries != 'all')) ...[
+                          const SizedBox(height: 16),
+                          Center(
+                            child: OutlinedButton.icon(
+                              onPressed: _resetFilters,
+                              icon: const Icon(Icons.filter_alt_off_outlined,
+                                  size: 18),
+                              label: const Text('重置筛选'),
+                            ),
+                          ),
+                        ],
                       ],
                     )
                   : ListView.separated(
@@ -732,7 +791,10 @@ class _EpisodeCard extends StatelessWidget {
                   ],
                   PopupMenuButton<String>(
                     tooltip: '更多操作',
-                    padding: EdgeInsets.zero,
+                    style: IconButton.styleFrom(
+                      minimumSize: const Size(48, 48),
+                      tapTargetSize: MaterialTapTargetSize.padded,
+                    ),
                     icon: Icon(
                       Icons.more_vert,
                       size: 18,
@@ -828,6 +890,7 @@ class _EpisodeCard extends StatelessWidget {
                           fontSize: 11.5,
                           color: palette.greenDeep,
                           fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
                   ],

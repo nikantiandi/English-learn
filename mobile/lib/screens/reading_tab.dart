@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -38,11 +39,49 @@ class ReadingTab extends StatefulWidget {
 }
 
 class _ReadingTabState extends State<ReadingTab> {
+  final _searchCtrl = TextEditingController();
+  Timer? _searchDebounce;
   String _query = '';
   String _sourceFilter = 'all';
   String _folderFilter = 'all';
   _ReadingStatusFilter _statusFilter = _ReadingStatusFilter.all;
   _ReadingSort _sort = _ReadingSort.recent;
+
+  @override
+  void dispose() {
+    _searchDebounce?.cancel();
+    _searchCtrl.dispose();
+    super.dispose();
+  }
+
+  void _onSearchChanged(String raw) {
+    _searchDebounce?.cancel();
+    if (raw.isEmpty) {
+      setState(() => _query = '');
+      return;
+    }
+    setState(() {});
+    _searchDebounce = Timer(const Duration(milliseconds: 180), () {
+      if (mounted) setState(() => _query = raw);
+    });
+  }
+
+  void _clearSearch() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() => _query = '');
+  }
+
+  void _resetFilters() {
+    _searchDebounce?.cancel();
+    _searchCtrl.clear();
+    setState(() {
+      _query = '';
+      _sourceFilter = 'all';
+      _folderFilter = 'all';
+      _statusFilter = _ReadingStatusFilter.all;
+    });
+  }
 
   List<String> _parseTags(String raw) {
     if (raw.trim().isEmpty) return const [];
@@ -337,10 +376,11 @@ class _ReadingTabState extends State<ReadingTab> {
                             },
                             style: OutlinedButton.styleFrom(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
+                                horizontal: 12,
                                 vertical: 6,
                               ),
-                              minimumSize: const Size(0, 32),
+                              minimumSize: const Size(48, 48),
+                              tapTargetSize: MaterialTapTargetSize.padded,
                               backgroundColor: palette.greenSoft,
                               foregroundColor: palette.greenDeep,
                               side: BorderSide(color: palette.greenBorder),
@@ -359,10 +399,23 @@ class _ReadingTabState extends State<ReadingTab> {
                     ),
                   ),
                 TextField(
-                  onChanged: (v) => setState(() => _query = v),
-                  decoration: const InputDecoration(
+                  key: const ValueKey('reading_search_field'),
+                  controller: _searchCtrl,
+                  onChanged: _onSearchChanged,
+                  decoration: InputDecoration(
                     hintText: '搜索文章标题、正文或标签…',
-                    prefixIcon: Icon(Icons.search, size: 20),
+                    prefixIcon: const Icon(Icons.search, size: 20),
+                    suffixIcon: _searchCtrl.text.isNotEmpty
+                        ? IconButton(
+                            tooltip: '清空搜索',
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            onPressed: _clearSearch,
+                            icon: const Icon(Icons.close, size: 18),
+                          )
+                        : null,
                   ),
                 ),
               ],
@@ -491,6 +544,21 @@ class _ReadingTabState extends State<ReadingTab> {
                           textAlign: TextAlign.center,
                           style: TextStyle(color: palette.muted, height: 1.45),
                         ),
+                        if (state.articles.isNotEmpty &&
+                            (_query.trim().isNotEmpty ||
+                                _sourceFilter != 'all' ||
+                                activeFolder != 'all' ||
+                                _statusFilter != _ReadingStatusFilter.all)) ...[
+                          const SizedBox(height: 16),
+                          Center(
+                            child: OutlinedButton.icon(
+                              onPressed: _resetFilters,
+                              icon: const Icon(Icons.filter_alt_off_outlined,
+                                  size: 18),
+                              label: const Text('重置筛选'),
+                            ),
+                          ),
+                        ],
                       ],
                     )
                   : ListView.separated(
@@ -613,12 +681,19 @@ class _ReadingTabState extends State<ReadingTab> {
                                           style: TextStyle(
                                             fontSize: 11.5,
                                             fontWeight: FontWeight.w700,
+                                            fontFeatures: const [
+                                              FontFeature.tabularFigures(),
+                                            ],
                                             color: palette.greenDeep,
                                           ),
                                         ),
                                       PopupMenuButton<String>(
                                         tooltip: '文章操作',
-                                        padding: EdgeInsets.zero,
+                                        style: IconButton.styleFrom(
+                                          minimumSize: const Size(48, 48),
+                                          tapTargetSize:
+                                              MaterialTapTargetSize.padded,
+                                        ),
                                         icon: Icon(
                                           Icons.more_vert,
                                           size: 18,

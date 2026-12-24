@@ -113,6 +113,7 @@ class MobileAppState extends ChangeNotifier {
   bool _cellularDownloadsApprovedThisSession = false;
   Uri? _cachedArtworkUri;
   PendingSharePayload? _pendingShare;
+  String? _pendingProcessText;
   bool _shareChannelBound = false;
 
   final _uuid = const Uuid();
@@ -197,6 +198,7 @@ class MobileAppState extends ChangeNotifier {
   bool get cellularDownloadsApprovedThisSession =>
       _cellularDownloadsApprovedThisSession;
   PendingSharePayload? get pendingShare => _pendingShare;
+  String? get pendingProcessText => _pendingProcessText;
 
   int get completedArticlesCount => _articles
       .where((a) => _readingProgress[a.id]?.isCompleted == true)
@@ -235,6 +237,20 @@ class MobileAppState extends ChangeNotifier {
     return payload;
   }
 
+  void enqueueProcessText(String text) {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    _pendingProcessText = cleaned;
+    notifyListeners();
+  }
+
+  String? consumePendingProcessText() {
+    final text = _pendingProcessText;
+    if (text == null) return null;
+    _pendingProcessText = null;
+    return text;
+  }
+
   Future<LocalTextFilePickResult?> pickLocalTextFile() async {
     final override = filePickerOverride;
     if (override != null) return override();
@@ -251,13 +267,21 @@ class MobileAppState extends ChangeNotifier {
     _shareChannelBound = true;
     try {
       _shareChannel.setMethodCallHandler((call) async {
-        if (call.method != 'onSharedText') return;
-        final raw = call.arguments;
-        if (raw is! Map) return;
-        final text = (raw['text'] as String?)?.trim() ?? '';
-        final subject = (raw['subject'] as String?)?.trim() ?? '';
-        if (text.isNotEmpty) {
-          enqueueSharedPayload(text, subject: subject);
+        if (call.method == 'onSharedText') {
+          final raw = call.arguments;
+          if (raw is! Map) return;
+          final text = (raw['text'] as String?)?.trim() ?? '';
+          final subject = (raw['subject'] as String?)?.trim() ?? '';
+          if (text.isNotEmpty) {
+            enqueueSharedPayload(text, subject: subject);
+          }
+          return;
+        }
+        if (call.method == 'onProcessText') {
+          final text = (call.arguments as String?)?.trim() ?? '';
+          if (text.isNotEmpty) {
+            enqueueProcessText(text);
+          }
         }
       });
       final initial = await _shareChannel.invokeMethod<dynamic>(
@@ -269,6 +293,13 @@ class MobileAppState extends ChangeNotifier {
         if (text.isNotEmpty) {
           enqueueSharedPayload(text, subject: subject);
         }
+      }
+      final initialProcessText = await _shareChannel.invokeMethod<dynamic>(
+        'consumeInitialProcessText',
+      );
+      if (initialProcessText is String &&
+          initialProcessText.trim().isNotEmpty) {
+        enqueueProcessText(initialProcessText);
       }
     } catch (_) {}
   }

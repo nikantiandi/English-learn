@@ -1,5 +1,4 @@
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
@@ -25,6 +24,7 @@ class _MobileShellScreenState extends State<MobileShellScreen>
     with WidgetsBindingObserver {
   static const _shareChannel = MethodChannel('com.englishlearn.mobile/share');
   int _tabIndex = 0;
+  DateTime? _lastBackPressedAt;
 
   static const _pages = [
     ListeningTab(),
@@ -111,48 +111,75 @@ class _MobileShellScreenState extends State<MobileShellScreen>
     }
   }
 
+  void _handlePopInvoked(bool didPop, Object? _) {
+    if (didPop) return;
+    if (_tabIndex != 0) {
+      setState(() => _tabIndex = 0);
+      return;
+    }
+    final now = DateTime.now();
+    if (_lastBackPressedAt != null &&
+        now.difference(_lastBackPressedAt!) < const Duration(seconds: 2)) {
+      SystemNavigator.pop();
+      return;
+    }
+    _lastBackPressedAt = now;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      const SnackBar(
+        duration: Duration(seconds: 2),
+        content: Text('再按一次返回键退出应用'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final palette = MobileAppPalette.of(context);
-    return Scaffold(
-      body: IndexedStack(index: _tabIndex, children: _pages),
-      bottomNavigationBar: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          const MiniPlayerBar(),
-          DecoratedBox(
-            decoration: BoxDecoration(
-              color: palette.panel,
-              border: Border(top: BorderSide(color: palette.cardBorder)),
+    return PopScope(
+      canPop: false,
+      onPopInvokedWithResult: _handlePopInvoked,
+      child: Scaffold(
+        body: IndexedStack(index: _tabIndex, children: _pages),
+        bottomNavigationBar: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const MiniPlayerBar(),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                color: palette.panel,
+                border: Border(top: BorderSide(color: palette.cardBorder)),
+              ),
+              child: NavigationBar(
+                selectedIndex: _tabIndex,
+                onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                destinations: const [
+                  NavigationDestination(
+                    icon: Icon(Icons.headphones_outlined),
+                    selectedIcon: Icon(Icons.headphones),
+                    label: '精听',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.menu_book_outlined),
+                    selectedIcon: Icon(Icons.menu_book),
+                    label: '精读',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.bookmark_border),
+                    selectedIcon: Icon(Icons.bookmark),
+                    label: '生词',
+                  ),
+                  NavigationDestination(
+                    icon: Icon(Icons.person_outline),
+                    selectedIcon: Icon(Icons.person),
+                    label: '我的',
+                  ),
+                ],
+              ),
             ),
-            child: NavigationBar(
-              selectedIndex: _tabIndex,
-              onDestinationSelected: (i) => setState(() => _tabIndex = i),
-              destinations: const [
-                NavigationDestination(
-                  icon: Icon(Icons.headphones_outlined),
-                  selectedIcon: Icon(Icons.headphones),
-                  label: '精听',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.menu_book_outlined),
-                  selectedIcon: Icon(Icons.menu_book),
-                  label: '精读',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.bookmark_border),
-                  selectedIcon: Icon(Icons.bookmark),
-                  label: '生词',
-                ),
-                NavigationDestination(
-                  icon: Icon(Icons.person_outline),
-                  selectedIcon: Icon(Icons.person),
-                  label: '我的',
-                ),
-              ],
-            ),
-          ),
-        ],
+          ],
+        ),
       ),
     );
   }

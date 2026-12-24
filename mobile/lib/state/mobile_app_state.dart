@@ -106,6 +106,9 @@ class MobileAppState extends ChangeNotifier {
   String? _authNotice;
 
   MobileAppThemeStyle _themeStyle = MobileAppThemeStyle.classic;
+  bool _followSystemTheme = false;
+  MobileAppThemeStyle _preferredLightTheme = MobileAppThemeStyle.classic;
+  MobileAppThemeStyle _preferredDarkTheme = MobileAppThemeStyle.graphiteDark;
   MobileReaderSettings _readerSettings = const MobileReaderSettings();
   double _listeningSpeed = 1.0;
   String _listeningDisplayMode = 'bilingual';
@@ -137,6 +140,9 @@ class MobileAppState extends ChangeNotifier {
   String? get authNotice => _authNotice;
 
   MobileAppThemeStyle get themeStyle => _themeStyle;
+  bool get followSystemTheme => _followSystemTheme;
+  MobileAppThemeStyle get preferredLightTheme => _preferredLightTheme;
+  MobileAppThemeStyle get preferredDarkTheme => _preferredDarkTheme;
   MobileReaderSettings get readerSettings => _readerSettings;
   double get listeningSpeed => _listeningSpeed;
   String get listeningDisplayMode => _listeningDisplayMode;
@@ -186,6 +192,21 @@ class MobileAppState extends ChangeNotifier {
       if (decoded is! Map) return;
       final map = Map<String, dynamic>.from(decoded);
       _themeStyle = MobileAppThemeStyle.fromCode(map['themeStyle'] as String?);
+      _followSystemTheme = map['followSystemTheme'] == true;
+      final savedLight = map['preferredLightTheme'] as String?;
+      if (savedLight != null) {
+        final parsedLight = MobileAppThemeStyle.fromCode(savedLight);
+        if (!parsedLight.isDark) _preferredLightTheme = parsedLight;
+      } else if (!_themeStyle.isDark) {
+        _preferredLightTheme = _themeStyle;
+      }
+      final savedDark = map['preferredDarkTheme'] as String?;
+      if (savedDark != null) {
+        final parsedDark = MobileAppThemeStyle.fromCode(savedDark);
+        if (parsedDark.isDark) _preferredDarkTheme = parsedDark;
+      } else if (_themeStyle.isDark) {
+        _preferredDarkTheme = _themeStyle;
+      }
       if (map['readerSettings'] is Map) {
         _readerSettings = MobileReaderSettings.fromJson(
           Map<String, dynamic>.from(map['readerSettings'] as Map),
@@ -220,6 +241,9 @@ class MobileAppState extends ChangeNotifier {
       await file.writeAsString(
         jsonEncode({
           'themeStyle': _themeStyle.code,
+          'followSystemTheme': _followSystemTheme,
+          'preferredLightTheme': _preferredLightTheme.code,
+          'preferredDarkTheme': _preferredDarkTheme.code,
           'readerSettings': _readerSettings.toJson(),
           'listeningSpeed': _listeningSpeed,
           'listeningDisplayMode': _listeningDisplayMode,
@@ -232,8 +256,22 @@ class MobileAppState extends ChangeNotifier {
   }
 
   Future<void> setThemeStyle(MobileAppThemeStyle style) async {
-    if (_themeStyle == style) return;
+    final changed = _themeStyle != style || _followSystemTheme;
+    if (!changed) return;
     _themeStyle = style;
+    _followSystemTheme = false;
+    if (style.isDark) {
+      _preferredDarkTheme = style;
+    } else {
+      _preferredLightTheme = style;
+    }
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> setFollowSystemTheme(bool enabled) async {
+    if (_followSystemTheme == enabled) return;
+    _followSystemTheme = enabled;
     notifyListeners();
     await _saveLocalPreferences();
   }

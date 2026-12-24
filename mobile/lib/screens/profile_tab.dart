@@ -1,7 +1,7 @@
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 
@@ -287,21 +287,46 @@ class ProfileTab extends StatelessWidget {
                     ],
                   ),
                   const SizedBox(height: 10),
-                  GridView.count(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    crossAxisCount: 2,
-                    mainAxisSpacing: 8,
-                    crossAxisSpacing: 8,
-                    childAspectRatio: 2.7,
-                    children: [
-                      for (final style in MobileAppThemeStyle.values)
-                        _ThemeSwatchTile(
-                          style: style,
-                          selected: state.themeStyle == style,
-                          onTap: () => state.setThemeStyle(style),
-                        ),
-                    ],
+                  SwitchListTile(
+                    contentPadding: EdgeInsets.zero,
+                    dense: true,
+                    title: const Text('跟随系统深浅色'),
+                    subtitle: Text(
+                      '浅色：${state.preferredLightTheme.label} · 深色：${state.preferredDarkTheme.label}',
+                      style: TextStyle(fontSize: 12, color: palette.muted),
+                    ),
+                    value: state.followSystemTheme,
+                    onChanged: (v) => state.setFollowSystemTheme(v),
+                  ),
+                  const SizedBox(height: 6),
+                  LayoutBuilder(
+                    builder: (context, constraints) {
+                      final cols = constraints.maxWidth >= 260 ? 2 : 1;
+                      final tileWidth = cols == 2
+                          ? (constraints.maxWidth - 8) / 2
+                          : constraints.maxWidth;
+                      final activeSystemStyle =
+                          Theme.of(context).brightness == Brightness.dark
+                              ? state.preferredDarkTheme
+                              : state.preferredLightTheme;
+                      return Wrap(
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final style in MobileAppThemeStyle.values)
+                            SizedBox(
+                              width: tileWidth,
+                              child: _ThemeSwatchTile(
+                                style: style,
+                                selected: state.followSystemTheme
+                                    ? activeSystemStyle == style
+                                    : state.themeStyle == style,
+                                onTap: () => state.setThemeStyle(style),
+                              ),
+                            ),
+                        ],
+                      );
+                    },
                   ),
                 ],
               ),
@@ -367,6 +392,54 @@ class ProfileTab extends StatelessWidget {
                   ),
                 ],
                 const Divider(height: 1),
+                ValueListenableBuilder<DictionaryInitState>(
+                  valueListenable: state.dictionary.statusListenable,
+                  builder: (context, dictStatus, _) {
+                    final subtitle = switch (dictStatus) {
+                      DictionaryInitState.ready => '已就绪 · 支持离线查词与词形还原',
+                      DictionaryInitState.extracting => '首次启动解压中，请稍候…',
+                      DictionaryInitState.failed => '初始化失败，点击重试',
+                      DictionaryInitState.idle => '点击预热内置离线词典',
+                    };
+                    return ListTile(
+                      leading: Icon(
+                        Icons.menu_book_outlined,
+                        color: dictStatus == DictionaryInitState.failed
+                            ? palette.danger
+                            : palette.greenDeep,
+                      ),
+                      title: const Text('离线英汉词典'),
+                      subtitle: Text(
+                        subtitle,
+                        style: dictStatus == DictionaryInitState.failed
+                            ? TextStyle(color: palette.danger)
+                            : null,
+                      ),
+                      trailing: dictStatus == DictionaryInitState.extracting
+                          ? const SizedBox(
+                              width: 18,
+                              height: 18,
+                              child: CircularProgressIndicator(strokeWidth: 2),
+                            )
+                          : Icon(
+                              dictStatus == DictionaryInitState.ready
+                                  ? Icons.check_circle_outline
+                                  : Icons.refresh,
+                              size: 20,
+                              color: dictStatus == DictionaryInitState.ready
+                                  ? palette.greenDeep
+                                  : palette.muted,
+                            ),
+                      onTap: dictStatus == DictionaryInitState.ready ||
+                              dictStatus == DictionaryInitState.extracting
+                          ? null
+                          : () {
+                              state.dictionary.ensureReady().catchError((_) {});
+                            },
+                    );
+                  },
+                ),
+                const Divider(height: 1),
                 ListTile(
                   leading: Icon(
                     Icons.cleaning_services_outlined,
@@ -421,53 +494,56 @@ class _ThemeSwatchTile extends StatelessWidget {
     return InkWell(
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
-      child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-        decoration: BoxDecoration(
-          color: selected ? current.greenSoft : current.panelTint,
-          borderRadius: BorderRadius.circular(12),
-          border: Border.all(
-            color: selected ? current.green : current.cardBorder,
-            width: selected ? 1.5 : 1.0,
+      child: ConstrainedBox(
+        constraints: const BoxConstraints(minHeight: 52),
+        child: Container(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+          decoration: BoxDecoration(
+            color: selected ? current.greenSoft : current.panelTint,
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: selected ? current.green : current.cardBorder,
+              width: selected ? 1.5 : 1.0,
+            ),
           ),
-        ),
-        child: Row(
-          children: [
-            Container(
-              width: 24,
-              height: 24,
-              decoration: BoxDecoration(
-                color: p.bg,
-                borderRadius: BorderRadius.circular(7),
-                border: Border.all(color: p.borderStrong),
-              ),
-              child: Center(
-                child: Container(
-                  width: 10,
-                  height: 10,
-                  decoration: BoxDecoration(
-                    color: p.green,
-                    shape: BoxShape.circle,
+          child: Row(
+            children: [
+              Container(
+                width: 24,
+                height: 24,
+                decoration: BoxDecoration(
+                  color: p.bg,
+                  borderRadius: BorderRadius.circular(7),
+                  border: Border.all(color: p.borderStrong),
+                ),
+                child: Center(
+                  child: Container(
+                    width: 10,
+                    height: 10,
+                    decoration: BoxDecoration(
+                      color: p.green,
+                      shape: BoxShape.circle,
+                    ),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                style.label,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                  color: selected ? current.greenDeep : current.ink,
+              const SizedBox(width: 8),
+              Expanded(
+                child: Text(
+                  style.label,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                    color: selected ? current.greenDeep : current.ink,
+                  ),
                 ),
               ),
-            ),
-            if (selected)
-              Icon(Icons.check_circle, size: 16, color: current.greenDeep),
-          ],
+              if (selected)
+                Icon(Icons.check_circle, size: 16, color: current.greenDeep),
+            ],
+          ),
         ),
       ),
     );

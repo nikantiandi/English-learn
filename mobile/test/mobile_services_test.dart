@@ -440,10 +440,17 @@ void main() {
         assetLoader: () => assetFile.readAsBytes(),
         storageDirOverride: tempDir.path,
       );
+      final observedStates = <DictionaryInitState>[dict.status];
+      dict.statusListenable.addListener(() {
+        observedStates.add(dict.status);
+      });
+
       final knowledge = await dict.lookup('knowledge');
       expect(knowledge, isNotNull);
       expect(knowledge!.lemma, 'knowledge');
       expect(knowledge.definition, contains('知识'));
+      expect(observedStates, contains(DictionaryInitState.extracting));
+      expect(dict.status, DictionaryInitState.ready);
 
       final memories = await dict.lookup('memories');
       expect(memories, isNotNull);
@@ -458,6 +465,7 @@ void main() {
       expect(unlikely!.definition, isNotEmpty);
 
       await dict.close();
+      expect(dict.status, DictionaryInitState.idle);
     } finally {
       await tempDir.delete(recursive: true);
     }

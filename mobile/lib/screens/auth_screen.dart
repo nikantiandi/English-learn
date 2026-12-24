@@ -1,5 +1,5 @@
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/mobile_cloud_client.dart';
@@ -22,6 +22,9 @@ class _AuthScreenState extends State<AuthScreen> {
   bool _obscurePassword = true;
   bool _inviteRequired = false;
   bool _allowRegister = true;
+  bool _testingConnection = false;
+  bool? _healthOk;
+  String? _healthStatus;
   String? _error;
 
   late final TextEditingController _serverCtrl;
@@ -54,19 +57,53 @@ class _AuthScreenState extends State<AuthScreen> {
     super.dispose();
   }
 
-  Future<void> _checkServerHealth() async {
+  Future<void> _checkServerHealth({bool userInitiated = false}) async {
+    if (userInitiated) {
+      setState(() {
+        _testingConnection = true;
+        _healthStatus = null;
+        _healthOk = null;
+      });
+    }
     try {
       final health = await context
           .read<MobileAppState>()
           .cloudClient
           .checkHealth(_serverCtrl.text);
       if (!mounted) return;
+      final regHint = !health.allowRegister
+          ? '仅管理员开户'
+          : (health.inviteCodeRequired ? '开放注册·需邀请码' : '开放注册');
       setState(() {
         _allowRegister = health.allowRegister;
         _inviteRequired = health.inviteCodeRequired;
         if (!_allowRegister) _isRegister = false;
+        if (userInitiated) {
+          _healthOk = true;
+          _healthStatus = '连接正常 · 服务版本 ${health.version}（$regHint）';
+        }
       });
-    } catch (_) {}
+    } catch (e) {
+      if (!mounted) return;
+      if (userInitiated) {
+        setState(() {
+          _healthOk = false;
+          _healthStatus = '连接失败：$e';
+        });
+      }
+    } finally {
+      if (mounted && userInitiated) {
+        setState(() => _testingConnection = false);
+      }
+    }
+  }
+
+  bool _isCleartextRemoteUrl(String raw) {
+    final norm = normalizeServerUrl(raw).toLowerCase();
+    if (!norm.startsWith('http://')) return false;
+    final uri = Uri.tryParse(norm);
+    final host = uri?.host ?? '';
+    return host != 'localhost' && host != '127.0.0.1';
   }
 
   Future<void> _submit() async {
@@ -109,6 +146,7 @@ class _AuthScreenState extends State<AuthScreen> {
           password: password,
         );
       }
+      TextInput.finishAutofillContext();
     } catch (e) {
       if (mounted) {
         setState(() => _error = '$e');
@@ -248,76 +286,100 @@ class _AuthScreenState extends State<AuthScreen> {
                             },
                           ),
                           const SizedBox(height: 18),
-                          TextField(
-                            controller: _usernameCtrl,
-                            textInputAction: TextInputAction.next,
-                            decoration: const InputDecoration(
-                              labelText: '用户名',
-                              hintText: '3-32 位字母、数字或下划线',
-                              prefixIcon: Icon(Icons.person_outline),
+                          AutofillGroup(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.stretch,
+                              children: [
+                                TextField(
+                                  controller: _usernameCtrl,
+                                  textInputAction: TextInputAction.next,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  autofillHints: _isRegister
+                                      ? const [AutofillHints.newUsername]
+                                      : const [AutofillHints.username],
+                                  decoration: const InputDecoration(
+                                    labelText: '用户名',
+                                    hintText: '3-32 位字母、数字或下划线',
+                                    prefixIcon: Icon(Icons.person_outline),
+                                  ),
+                                ),
+                                if (_isRegister) ...[
+                                  const SizedBox(height: 12),
+                                  TextField(
+                                    controller: _displayNameCtrl,
+                                    textInputAction: TextInputAction.next,
+                                    autofillHints: const [AutofillHints.name],
+                                    decoration: const InputDecoration(
+                                      labelText: '昵称（可选）',
+                                      prefixIcon: Icon(Icons.badge_outlined),
+                                    ),
+                                  ),
+                                ],
+                                const SizedBox(height: 12),
+                                TextField(
+                                  controller: _passwordCtrl,
+                                  obscureText: _obscurePassword,
+                                  autocorrect: false,
+                                  enableSuggestions: false,
+                                  autofillHints: _isRegister
+                                      ? const [AutofillHints.newPassword]
+                                      : const [AutofillHints.password],
+                                  textInputAction: _isRegister
+                                      ? TextInputAction.next
+                                      : TextInputAction.done,
+                                  onSubmitted: (_) {
+                                    if (!_isRegister && !_busy) _submit();
+                                  },
+                                  decoration: InputDecoration(
+                                    labelText: '密码',
+                                    hintText: '至少 6 位',
+                                    prefixIcon: const Icon(Icons.lock_outline),
+                                    suffixIcon: IconButton(
+                                      tooltip: _obscurePassword ? '显示密码' : '隐藏密码',
+                                      onPressed: () => setState(
+                                        () => _obscurePassword = !_obscurePassword,
+                                      ),
+                                      icon: Icon(
+                                        _obscurePassword
+                                            ? Icons.visibility_outlined
+                                            : Icons.visibility_off_outlined,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                if (_isRegister) ...[
+                                  const SizedBox(height: 12),
+                                  TextField(
+                                    controller: _confirmCtrl,
+                                    obscureText: _obscurePassword,
+                                    autocorrect: false,
+                                    enableSuggestions: false,
+                                    autofillHints: const [
+                                      AutofillHints.newPassword,
+                                    ],
+                                    textInputAction: _inviteRequired
+                                        ? TextInputAction.next
+                                        : TextInputAction.done,
+                                    decoration: const InputDecoration(
+                                      labelText: '确认密码',
+                                      prefixIcon: Icon(Icons.lock_reset_outlined),
+                                    ),
+                                  ),
+                                  if (_inviteRequired) ...[
+                                    const SizedBox(height: 12),
+                                    TextField(
+                                      controller: _inviteCtrl,
+                                      decoration: const InputDecoration(
+                                        labelText: '邀请码',
+                                        prefixIcon: Icon(Icons.vpn_key_outlined),
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ],
                             ),
                           ),
-                          if (_isRegister) ...[
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _displayNameCtrl,
-                              textInputAction: TextInputAction.next,
-                              decoration: const InputDecoration(
-                                labelText: '昵称（可选）',
-                                prefixIcon: Icon(Icons.badge_outlined),
-                              ),
-                            ),
-                          ],
-                          const SizedBox(height: 12),
-                          TextField(
-                            controller: _passwordCtrl,
-                            obscureText: _obscurePassword,
-                            textInputAction: _isRegister
-                                ? TextInputAction.next
-                                : TextInputAction.done,
-                            onSubmitted: (_) {
-                              if (!_isRegister && !_busy) _submit();
-                            },
-                            decoration: InputDecoration(
-                              labelText: '密码',
-                              hintText: '至少 6 位',
-                              prefixIcon: const Icon(Icons.lock_outline),
-                              suffixIcon: IconButton(
-                                onPressed: () => setState(
-                                  () => _obscurePassword = !_obscurePassword,
-                                ),
-                                icon: Icon(
-                                  _obscurePassword
-                                      ? Icons.visibility_outlined
-                                      : Icons.visibility_off_outlined,
-                                ),
-                              ),
-                            ),
-                          ),
-                          if (_isRegister) ...[
-                            const SizedBox(height: 12),
-                            TextField(
-                              controller: _confirmCtrl,
-                              obscureText: _obscurePassword,
-                              textInputAction: _inviteRequired
-                                  ? TextInputAction.next
-                                  : TextInputAction.done,
-                              decoration: const InputDecoration(
-                                labelText: '确认密码',
-                                prefixIcon: Icon(Icons.lock_reset_outlined),
-                              ),
-                            ),
-                            if (_inviteRequired) ...[
-                              const SizedBox(height: 12),
-                              TextField(
-                                controller: _inviteCtrl,
-                                decoration: const InputDecoration(
-                                  labelText: '邀请码',
-                                  prefixIcon: Icon(Icons.vpn_key_outlined),
-                                ),
-                              ),
-                            ],
-                          ],
                           if (_error != null) ...[
                             const SizedBox(height: 12),
                             Container(
@@ -393,15 +455,102 @@ class _AuthScreenState extends State<AuthScreen> {
                   ),
                   if (_showServerSettings) ...[
                     const SizedBox(height: 6),
-                    TextField(
-                      controller: _serverCtrl,
-                      keyboardType: TextInputType.url,
-                      onSubmitted: (_) => _checkServerHealth(),
-                      decoration: const InputDecoration(
-                        labelText: '云端服务器地址',
-                        hintText: defaultCloudServerUrl,
-                      ),
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Expanded(
+                          child: TextField(
+                            key: const ValueKey('auth_server_url_field'),
+                            controller: _serverCtrl,
+                            keyboardType: TextInputType.url,
+                            autocorrect: false,
+                            onChanged: (_) => setState(() {
+                              _healthStatus = null;
+                              _healthOk = null;
+                            }),
+                            onSubmitted: (_) =>
+                                _checkServerHealth(userInitiated: true),
+                            decoration: const InputDecoration(
+                              labelText: '云端服务器地址',
+                              hintText: defaultCloudServerUrl,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        SizedBox(
+                          height: 48,
+                          child: OutlinedButton(
+                            onPressed: _testingConnection
+                                ? null
+                                : () => _checkServerHealth(userInitiated: true),
+                            child: _testingConnection
+                                ? const SizedBox(
+                                    width: 16,
+                                    height: 16,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Text('测试连接'),
+                          ),
+                        ),
+                      ],
                     ),
+                    if (_healthStatus != null) ...[
+                      const SizedBox(height: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _healthOk == true
+                              ? palette.greenSoft
+                              : palette.dangerSoft,
+                          borderRadius: BorderRadius.circular(10),
+                          border: Border.all(
+                            color: _healthOk == true
+                                ? palette.greenBorder
+                                : palette.dangerBorder,
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              _healthOk == true
+                                  ? Icons.check_circle_outline
+                                  : Icons.error_outline,
+                              size: 16,
+                              color: _healthOk == true
+                                  ? palette.greenDeep
+                                  : palette.danger,
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: Text(
+                                _healthStatus!,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: _healthOk == true
+                                      ? palette.greenDeep
+                                      : palette.danger,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                    if (_isCleartextRemoteUrl(_serverCtrl.text)) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        '提示：当前为 HTTP 明文地址，服务端配置 HTTPS 证书后建议切换为 https://。',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: palette.muted,
+                        ),
+                      ),
+                    ],
                   ],
                 ],
               ),

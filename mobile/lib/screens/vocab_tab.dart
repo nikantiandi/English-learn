@@ -1,7 +1,6 @@
 import 'dart:math' as math;
 
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
@@ -417,106 +416,82 @@ class _VocabTabState extends State<VocabTab> {
 
           return Card(
             child: Padding(
-              padding: const EdgeInsets.all(14),
+              padding: const EdgeInsets.fromLTRB(14, 14, 10, 6),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
                       Expanded(
-                        child: Row(
+                        child: Wrap(
+                          spacing: 8,
+                          runSpacing: 2,
+                          crossAxisAlignment: WrapCrossAlignment.center,
                           children: [
-                            Flexible(
-                              child: Text(
-                                w.lemma,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 16.5,
-                                  fontWeight: FontWeight.w700,
-                                  color: palette.ink,
-                                ),
+                            Text(
+                              w.lemma,
+                              style: TextStyle(
+                                fontSize: 16.5,
+                                fontWeight: FontWeight.w700,
+                                color: palette.ink,
                               ),
                             ),
-                            if (w.pronunciation.isNotEmpty) ...[
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  w.pronunciation,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12.5,
-                                    color: palette.greenDeep,
-                                  ),
+                            if (w.pronunciation.isNotEmpty)
+                              Text(
+                                w.pronunciation,
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: palette.greenDeep,
                                 ),
                               ),
-                            ],
                           ],
                         ),
                       ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '朗读单词',
-                        onPressed: () => tts.speakWord(w.lemma),
-                        icon: Icon(
-                          Icons.volume_up_outlined,
-                          size: 18,
-                          color: palette.greenDeep,
-                        ),
-                      ),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 8,
-                          vertical: 2,
-                        ),
-                        decoration: BoxDecoration(
-                          color: palette.greenSoft,
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: palette.greenBorder),
-                        ),
-                        child: Text(
-                          _srcLabel(w.sourceType),
-                          style: TextStyle(
-                            fontSize: 11,
-                            fontWeight: FontWeight.w600,
-                            color: palette.greenDeep,
+                      const SizedBox(width: 8),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4, top: 2),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
                           ),
-                        ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '编辑笔记',
-                        onPressed: () => _editNote(w),
-                        icon: Icon(
-                          Icons.edit_outlined,
-                          size: 18,
-                          color: palette.inkSoft,
-                        ),
-                      ),
-                      IconButton(
-                        visualDensity: VisualDensity.compact,
-                        tooltip: '删除生词',
-                        onPressed: () => _deleteWordWithUndo(w),
-                        icon: Icon(
-                          Icons.delete_outline,
-                          size: 18,
-                          color: palette.muted,
+                          decoration: BoxDecoration(
+                            color: palette.greenSoft,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: palette.greenBorder),
+                          ),
+                          child: Text(
+                            _srcLabel(w.sourceType),
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: palette.greenDeep,
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                  const SizedBox(height: 4),
-                  Text(
-                    w.contextMeaning.isNotEmpty ? w.contextMeaning : w.definition,
-                    style: TextStyle(
-                      fontSize: 14,
-                      color: palette.ink,
-                      height: 1.45,
+                  const SizedBox(height: 6),
+                  Padding(
+                    padding: const EdgeInsets.only(right: 4),
+                    child: Text(
+                      w.contextMeaning.isNotEmpty
+                          ? w.contextMeaning
+                          : w.definition,
+                      style: TextStyle(
+                        fontSize: 14,
+                        color: palette.ink,
+                        height: 1.45,
+                      ),
                     ),
                   ),
                   if (w.sentence.isNotEmpty) ...[
                     const SizedBox(height: 8),
                     Container(
                       width: double.infinity,
+                      margin: const EdgeInsets.only(right: 4),
                       padding: const EdgeInsets.all(9),
                       decoration: BoxDecoration(
                         color: palette.panelTint,
@@ -550,72 +525,121 @@ class _VocabTabState extends State<VocabTab> {
                       ),
                     ),
                   ],
-                  if (w.sourceTitle.isNotEmpty || canJumpSource) ...[
-                    const SizedBox(height: 7),
-                    InkWell(
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: canJumpSource
-                          ? () => _openWordSource(state, w)
-                          : null,
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 2),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              w.sourceType == 'listening'
-                                  ? Icons.headphones_outlined
-                                  : Icons.menu_book_outlined,
-                              size: 13.5,
-                              color: canJumpSource
-                                  ? palette.greenDeep
-                                  : palette.muted,
-                            ),
-                            const SizedBox(width: 4),
-                            Flexible(
-                              child: Text(
-                                w.sourceTitle.isNotEmpty
-                                    ? w.sourceTitle
-                                    : (w.sourceType == 'listening'
-                                        ? '回到原精听剧集'
-                                        : '回到原文章'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: canJumpSource
-                                      ? palette.greenDeep
-                                      : palette.muted,
-                                  fontWeight: canJumpSource
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                ),
-                              ),
-                            ),
-                            if (canJumpSource) ...[
-                              const SizedBox(width: 2),
-                              Icon(
-                                Icons.chevron_right,
-                                size: 15,
-                                color: palette.greenDeep,
-                              ),
-                            ],
-                          ],
+                  if (w.note.isNotEmpty) ...[
+                    const SizedBox(height: 6),
+                    Padding(
+                      padding: const EdgeInsets.only(right: 4),
+                      child: Text(
+                        '笔记：${w.note}',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          color: palette.greenDeep,
+                          fontWeight: FontWeight.w500,
                         ),
                       ),
                     ),
                   ],
-                  if (w.note.isNotEmpty) ...[
-                    const SizedBox(height: 6),
-                    Text(
-                      '笔记：${w.note}',
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: palette.greenDeep,
-                        fontWeight: FontWeight.w500,
+                  const SizedBox(height: 2),
+                  Row(
+                    children: [
+                      Expanded(
+                        child: (w.sourceTitle.isNotEmpty || canJumpSource)
+                            ? InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: canJumpSource
+                                    ? () => _openWordSource(state, w)
+                                    : null,
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(minHeight: 48),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        w.sourceType == 'listening'
+                                            ? Icons.headphones_outlined
+                                            : Icons.menu_book_outlined,
+                                        size: 14,
+                                        color: canJumpSource
+                                            ? palette.greenDeep
+                                            : palette.muted,
+                                      ),
+                                      const SizedBox(width: 4),
+                                      Flexible(
+                                        child: Text(
+                                          w.sourceTitle.isNotEmpty
+                                              ? w.sourceTitle
+                                              : (w.sourceType == 'listening'
+                                                  ? '回到原精听剧集'
+                                                  : '回到原文章'),
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 12,
+                                            color: canJumpSource
+                                                ? palette.greenDeep
+                                                : palette.muted,
+                                            fontWeight: canJumpSource
+                                                ? FontWeight.w600
+                                                : FontWeight.w400,
+                                          ),
+                                        ),
+                                      ),
+                                      if (canJumpSource) ...[
+                                        const SizedBox(width: 2),
+                                        Icon(
+                                          Icons.chevron_right,
+                                          size: 15,
+                                          color: palette.greenDeep,
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                              )
+                            : const SizedBox.shrink(),
                       ),
-                    ),
-                  ],
+                      IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        tooltip: '朗读单词',
+                        onPressed: () => tts.speakWord(w.lemma),
+                        icon: Icon(
+                          Icons.volume_up_outlined,
+                          size: 20,
+                          color: palette.greenDeep,
+                        ),
+                      ),
+                      IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        tooltip: '编辑笔记',
+                        onPressed: () => _editNote(w),
+                        icon: Icon(
+                          Icons.edit_outlined,
+                          size: 20,
+                          color: palette.inkSoft,
+                        ),
+                      ),
+                      IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        tooltip: '删除生词',
+                        onPressed: () => _deleteWordWithUndo(w),
+                        icon: Icon(
+                          Icons.delete_outline,
+                          size: 20,
+                          color: palette.muted,
+                        ),
+                      ),
+                    ],
+                  ),
                 ],
               ),
             ),

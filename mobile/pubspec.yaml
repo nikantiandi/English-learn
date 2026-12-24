@@ -9,6 +9,7 @@ environment:
 dependencies:
   flutter:
     sdk: flutter
+  material_ui: ^1.1.0
   cupertino_icons: ^1.0.8
   just_audio: ^0.10.5
   audio_service: ^0.18.18

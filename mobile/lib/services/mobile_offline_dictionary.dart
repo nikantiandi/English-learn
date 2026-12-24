@@ -2,7 +2,8 @@ import 'dart:io';
 import 'dart:isolate';
 import 'dart:math' as math;
 
-import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
+import 'package:flutter/foundation.dart'
+    show ValueListenable, ValueNotifier, debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -267,6 +268,13 @@ List<String> buildMobileWordCandidates(String raw) {
   return candidates;
 }
 
+enum DictionaryInitState {
+  idle,
+  extracting,
+  ready,
+  failed,
+}
+
 class MobileOfflineDictionary {
   MobileOfflineDictionary({
     this.explicitDbPath,
@@ -293,11 +301,15 @@ class MobileOfflineDictionary {
   bool _hasExamplesTable = false;
   bool _hasLemmasTable = false;
   bool _hasCollinsOxford = false;
+  final ValueNotifier<DictionaryInitState> _status =
+      ValueNotifier<DictionaryInitState>(DictionaryInitState.idle);
   String? _lastError;
   Future<void>? _initFuture;
 
   bool get isReady => _db != null;
   String? get lastError => _lastError;
+  DictionaryInitState get status => _status.value;
+  ValueListenable<DictionaryInitState> get statusListenable => _status;
 
   Future<void> ensureReady() {
     if (_db != null) return Future.value();
@@ -411,6 +423,7 @@ class MobileOfflineDictionary {
     try {
       if (explicitDbPath != null && explicitDbPath!.trim().isNotEmpty) {
         _db = await _openAndInspect(explicitDbPath!.trim());
+        _status.value = DictionaryInitState.ready;
         return;
       }
 
@@ -427,6 +440,7 @@ class MobileOfflineDictionary {
       if (!needsExtract) {
         try {
           _db = await _openAndInspect(dbPath);
+          _status.value = DictionaryInitState.ready;
           return;
         } catch (e) {
           debugPrint('[MobileOfflineDictionary] Existing DB invalid, re-extracting: $e');
@@ -435,11 +449,14 @@ class MobileOfflineDictionary {
       }
 
       if (needsExtract) {
+        _status.value = DictionaryInitState.extracting;
         await _extractTo(dbPath);
       }
       _db = await _openAndInspect(dbPath);
+      _status.value = DictionaryInitState.ready;
     } catch (e) {
       _lastError = '$e';
+      _status.value = DictionaryInitState.failed;
       debugPrint('[MobileOfflineDictionary] Failed to open dictionary: $e');
       rethrow;
     }
@@ -448,6 +465,7 @@ class MobileOfflineDictionary {
   Future<void> close() async {
     await _db?.close();
     _db = null;
+    _status.value = DictionaryInitState.idle;
   }
 
   Future<MobileDictionaryEntry?> lookup(String rawWord) async {

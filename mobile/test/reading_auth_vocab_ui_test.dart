@@ -1,12 +1,15 @@
+import 'dart:async';
 import 'dart:io';
 
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:flutter/foundation.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:english_learn_mobile/data/mobile_local_store.dart';
+import 'package:english_learn_mobile/main.dart';
 import 'package:english_learn_mobile/models/models.dart';
 import 'package:english_learn_mobile/screens/article_reader_screen.dart';
 import 'package:english_learn_mobile/screens/auth_screen.dart';
 import 'package:english_learn_mobile/screens/import_article_sheet.dart';
+import 'package:english_learn_mobile/screens/mobile_shell_screen.dart';
 import 'package:english_learn_mobile/screens/profile_tab.dart';
 import 'package:english_learn_mobile/screens/reading_tab.dart';
 import 'package:english_learn_mobile/screens/vocab_tab.dart';
@@ -16,6 +19,7 @@ import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
 import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
 import 'package:english_learn_mobile/services/mobile_url_article_fetcher.dart';
 import 'package:english_learn_mobile/state/mobile_app_state.dart';
+import 'package:english_learn_mobile/widgets/word_lookup_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -91,6 +95,44 @@ class _FakeUrlFetcher extends MobileUrlArticleFetcher {
       author: 'Alex',
     );
   }
+}
+
+class _FakeHealthCloudClient extends MobileCloudClient {
+  _FakeHealthCloudClient({this.fail = false});
+
+  bool fail;
+
+  @override
+  Future<CloudServerHealth> checkHealth(String serverUrl) async {
+    if (fail) {
+      throw const MobileCloudException('无法连接服务器');
+    }
+    return const CloudServerHealth(
+      status: 'ok',
+      version: '2.1.0',
+      allowRegister: true,
+      inviteCodeRequired: false,
+    );
+  }
+}
+
+class _FakeExtractingDictionary extends MobileOfflineDictionary {
+  _FakeExtractingDictionary(this._completer);
+
+  final Completer<MobileDictionaryEntry?> _completer;
+  final ValueNotifier<DictionaryInitState> _fakeStatus =
+      ValueNotifier<DictionaryInitState>(DictionaryInitState.extracting);
+
+  @override
+  DictionaryInitState get status => _fakeStatus.value;
+
+  @override
+  ValueListenable<DictionaryInitState> get statusListenable => _fakeStatus;
+
+  void markReady() => _fakeStatus.value = DictionaryInitState.ready;
+
+  @override
+  Future<MobileDictionaryEntry?> lookup(String rawWord) => _completer.future;
 }
 
 void main() {
@@ -821,6 +863,267 @@ void main() {
     expect(find.text('笔记与书签 (1)'), findsOneWidget);
     expect(find.text('First note'), findsNothing);
     expect(find.text('Second note'), findsAtLeastNWidgets(1));
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('MobileBootstrapApp renders splash immediately before async init completes', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final bootCompleter = Completer<MobileAppState>();
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_boot_ui_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-boot');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+    });
+
+    await tester.pumpWidget(
+      MobileBootstrapApp(initializer: () => bootCompleter.future),
+    );
+    await tester.pump();
+
+    expect(find.text('English Learn'), findsOneWidget);
+    expect(find.text('正在准备学习环境…'), findsOneWidget);
+
+    bootCompleter.complete(state);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+
+    expect(find.byType(MobileShellScreen), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('AuthScreen wraps credentials in AutofillGroup and tests server connection', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final cloud = _FakeHealthCloudClient(fail: false);
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_auth_p2_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-ap2');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: cloud,
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: AuthScreen(autoCheckHealth: false)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AutofillGroup), findsOneWidget);
+
+    await tester.ensureVisible(find.text('服务器地址设置'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('服务器地址设置'));
+    await tester.pumpAndSettle();
+
+    await tester.ensureVisible(find.text('测试连接'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('测试连接'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接正常 · 服务版本 2.1.0'), findsOneWidget);
+
+    cloud.fail = true;
+    await tester.tap(find.text('测试连接'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('连接失败'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('MobileShellScreen guards back press: returns to tab 0 then prompts before exit', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_shell_back_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-back');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: MobileShellScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Switch to 精读 tab (index 1)
+    await tester.tap(find.text('精读'));
+    await tester.pumpAndSettle();
+    final navBefore = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(navBefore.selectedIndex, 1);
+
+    // Back press on tab 1 returns to tab 0 without popping
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    final navAfter = tester.widget<NavigationBar>(find.byType(NavigationBar));
+    expect(navAfter.selectedIndex, 0);
+
+    // First back press on tab 0 shows double-press hint
+    await tester.binding.handlePopRoute();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('再按一次返回键退出应用'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ProfileTab supports follow-system theme and large text scale without overflow', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_prof_p2_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-pp2');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(360, 740),
+              textScaler: TextScaler.linear(1.6),
+            ),
+            child: ProfileTab(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(find.text('跟随系统深浅色'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('跟随系统深浅色'),
+      160,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('跟随系统深浅色'));
+    await tester.pumpAndSettle();
+    expect(state.followSystemTheme, isTrue);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('WordLookupSheet shows extraction status and enforces >=48dp touch targets', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final lookupCompleter = Completer<MobileDictionaryEntry?>();
+    final fakeDict = _FakeExtractingDictionary(lookupCompleter);
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_dict_p2_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-dp2');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: fakeDict,
+        playback: _StubPlayback(),
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: WordLookupSheet(
+              rawWord: 'resilient',
+              sourceType: 'reading',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump();
+
+    expect(find.textContaining('首次启动正在解压离线词典'), findsOneWidget);
+
+    fakeDict.markReady();
+    lookupCompleter.complete(
+      const MobileDictionaryEntry(
+        lemma: 'resilient',
+        definition: 'adj. 有弹性的；有韧性的',
+        pronunciationUs: '/rɪˈzɪljənt/',
+        examples: [
+          MobileDictionaryExample(
+            en: 'Children are often remarkably resilient.',
+            zh: '孩子们往往非常有韧性。',
+          ),
+        ],
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final usSpeakSize = tester.getSize(
+      find.ancestor(
+        of: find.text('美音'),
+        matching: find.byType(InkWell),
+      ).first,
+    );
+    expect(usSpeakSize.width, greaterThanOrEqualTo(48.0));
+    expect(usSpeakSize.height, greaterThanOrEqualTo(48.0));
+
+    final exAudioSize = tester.getSize(find.byTooltip('朗读例句'));
+    expect(exAudioSize.width, greaterThanOrEqualTo(48.0));
+    expect(exAudioSize.height, greaterThanOrEqualTo(48.0));
 
     await tester.runAsync(() async {
       await store.close();

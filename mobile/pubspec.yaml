@@ -31,5 +31,5 @@ dev_dependencies:
 flutter:
   uses-material-design: true
   assets:
-    - assets/dictionary/offline_dict.sqlite.gz
+    - assets/dictionary/offline_dict.sqlite.bin
     - assets/brand/app_mark.png

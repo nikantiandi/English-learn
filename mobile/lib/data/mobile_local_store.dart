@@ -354,6 +354,18 @@ class MobileLocalStore {
     return rows.map(_rowToAnnotation).toList();
   }
 
+  Future<Map<String, int>> getAnnotationCountsByArticle() async {
+    final rows = await db.rawQuery(
+      'SELECT article_id, COUNT(*) AS cnt FROM annotations '
+      'WHERE deleted_at IS NULL GROUP BY article_id',
+    );
+    return {
+      for (final r in rows)
+        if (r['article_id'] is String)
+          r['article_id'] as String: (r['cnt'] as num?)?.toInt() ?? 0,
+    };
+  }
+
   Future<void> upsertAnnotation(MobileReadingAnnotation ann) async {
     await db.insert(
       'annotations',

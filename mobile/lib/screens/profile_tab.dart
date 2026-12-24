@@ -3,6 +3,7 @@ import 'package:flutter/material.dart';
 import 'package:provider/provider.dart';
 
 import '../state/mobile_app_state.dart';
+import '../theme/mobile_theme.dart';
 
 String _formatBytes(int bytes) {
   if (bytes <= 0) return '0 B';
@@ -34,34 +35,25 @@ class ProfileTab extends StatelessWidget {
               TextField(
                 controller: oldCtrl,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '当前密码',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: '当前密码'),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: newCtrl,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '新密码（至少 6 位）',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: '新密码（至少 6 位）'),
               ),
               const SizedBox(height: 10),
               TextField(
                 controller: confirmCtrl,
                 obscureText: true,
-                decoration: const InputDecoration(
-                  labelText: '确认新密码',
-                  border: OutlineInputBorder(),
-                ),
+                decoration: const InputDecoration(labelText: '确认新密码'),
               ),
               if (error != null) ...[
                 const SizedBox(height: 8),
                 Text(
                   error!,
-                  style: TextStyle(color: Theme.of(ctx).colorScheme.error),
+                  style: TextStyle(color: MobileAppPalette.of(ctx).danger),
                 ),
               ],
             ],
@@ -139,34 +131,35 @@ class ProfileTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<MobileAppState>();
     final user = state.user;
-    final cs = Theme.of(context).colorScheme;
+    final palette = MobileAppPalette.of(context);
     final status = state.accountStatus;
 
     return Scaffold(
-      appBar: AppBar(title: const Text('我的')),
+      appBar: AppBar(
+        title: const Text('我的'),
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: palette.cardBorder),
+        ),
+      ),
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
           Card(
-            elevation: 0,
-            color: cs.primaryContainer.withValues(alpha: 0.45),
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(16),
-            ),
             child: Padding(
               padding: const EdgeInsets.all(16),
               child: Row(
                 children: [
                   CircleAvatar(
                     radius: 26,
-                    backgroundColor: cs.primary,
+                    backgroundColor: palette.accent,
                     child: Text(
                       (user?.displayName.isNotEmpty == true
                               ? user!.displayName[0]
                               : 'U')
                           .toUpperCase(),
                       style: TextStyle(
-                        color: cs.onPrimary,
+                        color: palette.onAccent,
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                       ),
@@ -179,33 +172,43 @@ class ProfileTab extends StatelessWidget {
                       children: [
                         Text(
                           user?.displayName ?? '未登录',
-                          style: Theme.of(context)
-                              .textTheme
-                              .titleMedium
-                              ?.copyWith(fontWeight: FontWeight.w700),
+                          style: TextStyle(
+                            fontSize: 16.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.ink,
+                          ),
                         ),
                         Text(
                           '@${user?.username ?? ''}',
-                          style: Theme.of(context)
-                              .textTheme
-                              .bodySmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                          style: TextStyle(fontSize: 12.5, color: palette.muted),
                         ),
                         const SizedBox(height: 2),
                         Text(
                           state.serverUrl,
-                          style: Theme.of(context)
-                              .textTheme
-                              .labelSmall
-                              ?.copyWith(color: cs.onSurfaceVariant),
+                          style: TextStyle(fontSize: 11.5, color: palette.muted),
                         ),
                       ],
                     ),
                   ),
                   if (user?.isAdmin == true)
-                    Chip(
-                      label: const Text('管理员'),
-                      visualDensity: VisualDensity.compact,
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 9,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.greenSoft,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: palette.greenBorder),
+                      ),
+                      child: Text(
+                        '管理员',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: palette.greenDeep,
+                        ),
+                      ),
                     ),
                 ],
               ),
@@ -222,16 +225,58 @@ class ProfileTab extends StatelessWidget {
             ],
           ),
           const SizedBox(height: 16),
+          // 与电脑端完全一致的 4 套界面风格选择器
           Card(
-            elevation: 0,
-            color: cs.surfaceContainerLow,
-            shape: RoundedRectangleBorder(
-              borderRadius: BorderRadius.circular(14),
+            child: Padding(
+              padding: const EdgeInsets.all(14),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(
+                        Icons.palette_outlined,
+                        size: 18,
+                        color: palette.greenDeep,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '界面风格（与电脑端一致）',
+                        style: TextStyle(
+                          fontSize: 14,
+                          fontWeight: FontWeight.w700,
+                          color: palette.ink,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 10),
+                  GridView.count(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 2.7,
+                    children: [
+                      for (final style in MobileAppThemeStyle.values)
+                        _ThemeSwatchTile(
+                          style: style,
+                          selected: state.themeStyle == style,
+                          onTap: () => state.setThemeStyle(style),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
             ),
+          ),
+          const SizedBox(height: 14),
+          Card(
             child: Column(
               children: [
                 ListTile(
-                  leading: const Icon(Icons.sync),
+                  leading: Icon(Icons.sync, color: palette.greenDeep),
                   title: const Text('立即双向同步'),
                   subtitle: Text(
                     state.lastSyncAt != null
@@ -244,7 +289,7 @@ class ProfileTab extends StatelessWidget {
                           height: 20,
                           child: CircularProgressIndicator(strokeWidth: 2),
                         )
-                      : const Icon(Icons.chevron_right),
+                      : Icon(Icons.chevron_right, color: palette.muted),
                   onTap: state.isSyncing
                       ? null
                       : () async {
@@ -264,39 +309,120 @@ class ProfileTab extends StatelessWidget {
                           }
                         },
                 ),
-                if (status != null)
+                if (status != null) ...[
+                  const Divider(height: 1),
                   ListTile(
-                    leading: const Icon(Icons.cloud_outlined),
+                    leading:
+                        Icon(Icons.cloud_outlined, color: palette.greenDeep),
                     title: const Text('云端空间配额'),
                     subtitle: Text(
                       '${_formatBytes(status.storageUsageBytes)} / ${_formatBytes(status.storageQuotaBytes)}',
                     ),
                   ),
+                ],
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.cleaning_services_outlined),
+                  leading: Icon(
+                    Icons.cleaning_services_outlined,
+                    color: palette.inkSoft,
+                  ),
                   title: const Text('清理音频缓存'),
                   subtitle: Text('当前占用 ${_formatBytes(state.audioCacheBytes)}'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Icon(Icons.chevron_right, color: palette.muted),
                   onTap: () => _confirmClearCache(context),
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: const Icon(Icons.password_outlined),
+                  leading:
+                      Icon(Icons.password_outlined, color: palette.inkSoft),
                   title: const Text('修改密码'),
-                  trailing: const Icon(Icons.chevron_right),
+                  trailing: Icon(Icons.chevron_right, color: palette.muted),
                   onTap: () => _showChangePasswordDialog(context),
                 ),
                 const Divider(height: 1),
                 ListTile(
-                  leading: Icon(Icons.logout, color: cs.error),
-                  title: Text('退出登录', style: TextStyle(color: cs.error)),
+                  leading: Icon(Icons.logout, color: palette.danger),
+                  title: Text(
+                    '退出登录',
+                    style: TextStyle(color: palette.danger),
+                  ),
                   onTap: () => state.logout(),
                 ),
               ],
             ),
           ),
         ],
+      ),
+    );
+  }
+}
+
+class _ThemeSwatchTile extends StatelessWidget {
+  const _ThemeSwatchTile({
+    required this.style,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final MobileAppThemeStyle style;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final p = style.palette;
+    final current = MobileAppPalette.of(context);
+    return InkWell(
+      borderRadius: BorderRadius.circular(12),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+        decoration: BoxDecoration(
+          color: selected ? current.greenSoft : current.panelTint,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? current.green : current.cardBorder,
+            width: selected ? 1.5 : 1.0,
+          ),
+        ),
+        child: Row(
+          children: [
+            Container(
+              width: 24,
+              height: 24,
+              decoration: BoxDecoration(
+                color: p.bg,
+                borderRadius: BorderRadius.circular(7),
+                border: Border.all(color: p.borderStrong),
+              ),
+              child: Center(
+                child: Container(
+                  width: 10,
+                  height: 10,
+                  decoration: BoxDecoration(
+                    color: p.green,
+                    shape: BoxShape.circle,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 8),
+            Expanded(
+              child: Text(
+                style.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: selected ? current.greenDeep : current.ink,
+                ),
+              ),
+            ),
+            if (selected)
+              Icon(Icons.check_circle, size: 16, color: current.greenDeep),
+          ],
+        ),
       ),
     );
   }
@@ -310,30 +436,29 @@ class _StatBox extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final cs = Theme.of(context).colorScheme;
+    final palette = MobileAppPalette.of(context);
     return Expanded(
       child: Container(
         padding: const EdgeInsets.symmetric(vertical: 14),
         decoration: BoxDecoration(
-          color: cs.surfaceContainerLow,
-          borderRadius: BorderRadius.circular(12),
+          color: palette.panel,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: palette.cardBorder),
         ),
         child: Column(
           children: [
             Text(
               value,
-              style: Theme.of(context)
-                  .textTheme
-                  .titleLarge
-                  ?.copyWith(fontWeight: FontWeight.w700, color: cs.primary),
+              style: TextStyle(
+                fontSize: 20,
+                fontWeight: FontWeight.w700,
+                color: palette.greenDeep,
+              ),
             ),
             const SizedBox(height: 2),
             Text(
               label,
-              style: Theme.of(context)
-                  .textTheme
-                  .labelSmall
-                  ?.copyWith(color: cs.onSurfaceVariant),
+              style: TextStyle(fontSize: 11.5, color: palette.muted),
             ),
           ],
         ),

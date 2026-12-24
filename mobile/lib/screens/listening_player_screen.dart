@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../state/mobile_app_state.dart';
+import '../theme/mobile_theme.dart';
 import '../widgets/word_lookup_sheet.dart';
 
 enum ListeningDisplayMode { bilingual, englishOnly, blind }
@@ -65,7 +66,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         onDownloadProgress: (received, total) {
           if (!mounted) return;
           setState(() {
-            _downloadFraction = total > 0 ? (received / total).clamp(0.0, 1.0) : null;
+            _downloadFraction =
+                total > 0 ? (received / total).clamp(0.0, 1.0) : null;
           });
         },
       );
@@ -124,7 +126,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       }
     } catch (e) {
       if (mounted) {
-        ScaffoldMessenger.of(context).showSnackBar(SnackBar(content: Text('$e')));
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('$e')),
+        );
       }
     }
   }
@@ -132,35 +136,55 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   @override
   Widget build(BuildContext context) {
     final playback = context.read<MobileAppState>().playback;
-    final cs = Theme.of(context).colorScheme;
+    final palette = MobileAppPalette.of(context);
 
     return Scaffold(
       appBar: AppBar(
+        backgroundColor: palette.panel,
         title: Text(
           widget.episode.title,
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: palette.ink,
+          ),
         ),
         actions: [
-          TextButton(
-            onPressed: _cycleMode,
-            child: Text(_modeLabel),
+          Padding(
+            padding: const EdgeInsets.symmetric(vertical: 10),
+            child: OutlinedButton(
+              onPressed: _cycleMode,
+              style: OutlinedButton.styleFrom(
+                padding: const EdgeInsets.symmetric(horizontal: 12),
+                minimumSize: const Size(0, 32),
+                backgroundColor: palette.greenSoft,
+                foregroundColor: palette.greenDeep,
+                side: BorderSide(color: palette.greenBorder),
+              ),
+              child: Text(_modeLabel),
+            ),
           ),
           IconButton(
             tooltip: _onlyStarred ? '显示全部句子' : '仅看难句',
             onPressed: () => setState(() => _onlyStarred = !_onlyStarred),
             icon: Icon(
               _onlyStarred ? Icons.star : Icons.star_outline,
-              color: _onlyStarred ? Colors.amber.shade700 : null,
+              color: _onlyStarred ? palette.starActive : palette.inkSoft,
             ),
           ),
           if (!widget.episode.isDemo)
             IconButton(
               tooltip: '删除云端剧集',
               onPressed: _confirmDelete,
-              icon: const Icon(Icons.delete_outline),
+              icon: Icon(Icons.delete_outline, color: palette.inkSoft),
             ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: palette.cardBorder),
+        ),
       ),
       body: Column(
         children: [
@@ -179,6 +203,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                 ? '正在缓存音频到本地 (${(_downloadFraction! * 100).round()}%)…\n缓存后离线播放零流量'
                                 : '正在加载音频与字幕…',
                             textAlign: TextAlign.center,
+                            style: TextStyle(color: palette.inkSoft),
                           ),
                           if (_downloadFraction != null) ...[
                             const SizedBox(height: 12),
@@ -195,7 +220,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           child: Column(
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              Icon(Icons.error_outline, size: 48, color: cs.error),
+                              Icon(
+                                Icons.error_outline,
+                                size: 48,
+                                color: palette.danger,
+                              ),
                               const SizedBox(height: 12),
                               Text(_loadError!, textAlign: TextAlign.center),
                               const SizedBox(height: 16),
@@ -217,7 +246,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                         })>(
                         selector: (_, s) {
                           final p = s.playback;
-                          final loaded = p.currentEpisode?.id == widget.episode.id;
+                          final loaded =
+                              p.currentEpisode?.id == widget.episode.id;
                           return (
                             isLoaded: loaded,
                             subtitleCount: loaded ? p.subtitles.length : 0,
@@ -264,6 +294,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     required void Function(int) onJump,
     required void Function(int) onToggleStar,
   }) {
+    final palette = MobileAppPalette.of(context);
     final visibleIndices = <int>[
       for (var i = 0; i < subtitles.length; i++)
         if (!_onlyStarred || stars.contains(i)) i,
@@ -272,12 +303,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       return Center(
         child: Text(
           _onlyStarred ? '还没有标星难句，点击右侧星标收藏难句。' : '暂无字幕内容',
-          style: Theme.of(context).textTheme.bodyMedium,
+          style: TextStyle(color: palette.muted),
         ),
       );
     }
 
-    final cs = Theme.of(context).colorScheme;
     return ListView.separated(
       padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
       itemCount: visibleIndices.length,
@@ -289,20 +319,18 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         final starred = stars.contains(idx);
         return Container(
           decoration: BoxDecoration(
-            color: active
-                ? cs.primaryContainer.withValues(alpha: 0.55)
-                : cs.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(12),
+            color: active ? palette.greenSoft : palette.panel,
+            borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: active ? cs.primary : cs.outlineVariant.withValues(alpha: 0.4),
+              color: active ? palette.greenBorder : palette.cardBorder,
               width: active ? 1.4 : 1.0,
             ),
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(12),
+            borderRadius: BorderRadius.circular(14),
             onTap: () => onJump(idx),
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(12, 10, 6, 10),
+              padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),
               child: Row(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -312,26 +340,31 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                       children: [
                         Text(
                           '#${item.index} · ${_clockText(Duration(milliseconds: (item.start * 1000).round()))}',
-                          style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                                color: active ? cs.primary : cs.onSurfaceVariant,
-                              ),
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                            color: active ? palette.greenDeep : palette.muted,
+                          ),
                         ),
                         const SizedBox(height: 4),
                         if (_mode == ListeningDisplayMode.blind)
                           Text(
                             '（盲听模式 · 点击播放此句）',
                             style: TextStyle(
-                              color: cs.onSurfaceVariant,
+                              color: palette.muted,
                               fontStyle: FontStyle.italic,
                             ),
                           )
                         else
                           _TappableSentenceText(
                             text: item.text,
-                            style: Theme.of(context).textTheme.bodyLarge?.copyWith(
-                                  height: 1.45,
-                                  fontWeight: active ? FontWeight.w600 : FontWeight.w400,
-                                ),
+                            style: TextStyle(
+                              fontSize: 16,
+                              height: 1.5,
+                              color: palette.ink,
+                              fontWeight:
+                                  active ? FontWeight.w600 : FontWeight.w400,
+                            ),
                             onWordTap: (word) {
                               showWordLookupSheet(
                                 context: context,
@@ -349,10 +382,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           const SizedBox(height: 4),
                           Text(
                             item.zh,
-                            style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                                  color: cs.onSurfaceVariant,
-                                  height: 1.35,
-                                ),
+                            style: TextStyle(
+                              fontSize: 14,
+                              color: palette.inkSoft,
+                              height: 1.4,
+                            ),
                           ),
                         ],
                       ],
@@ -363,7 +397,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     onPressed: () => onToggleStar(idx),
                     icon: Icon(
                       starred ? Icons.star : Icons.star_border,
-                      color: starred ? Colors.amber.shade700 : cs.onSurfaceVariant,
+                      color: starred ? palette.starActive : palette.muted,
                     ),
                   ),
                 ],
@@ -377,7 +411,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   Widget _buildBottomControls(BuildContext context, bool isLoaded) {
     final playback = context.watch<MobileAppState>().playback;
-    final cs = Theme.of(context).colorScheme;
+    final palette = MobileAppPalette.of(context);
     final durMs = playback.duration.inMilliseconds.clamp(1, 999999999);
     final posMs = playback.position.inMilliseconds.clamp(0, durMs);
 
@@ -386,8 +420,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       child: Container(
         padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
         decoration: BoxDecoration(
-          color: cs.surfaceContainer,
-          border: Border(top: BorderSide(color: cs.outlineVariant)),
+          color: palette.panel,
+          border: Border(top: BorderSide(color: palette.cardBorder)),
         ),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -396,7 +430,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
               children: [
                 Text(
                   _clockText(playback.position),
-                  style: Theme.of(context).textTheme.labelSmall,
+                  style: TextStyle(fontSize: 11.5, color: palette.muted),
                 ),
                 Expanded(
                   child: Slider(
@@ -410,7 +444,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                 ),
                 Text(
                   _clockText(playback.duration),
-                  style: Theme.of(context).textTheme.labelSmall,
+                  style: TextStyle(fontSize: 11.5, color: palette.muted),
                 ),
               ],
             ),
@@ -423,14 +457,18 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                   icon: Icon(
                     Icons.repeat_one,
                     color: playback.singleSentenceLoop
-                        ? cs.primary
-                        : cs.onSurfaceVariant,
+                        ? palette.greenDeep
+                        : palette.muted,
                   ),
                 ),
                 IconButton(
                   tooltip: '上一句',
                   onPressed: isLoaded ? playback.previousSentence : null,
-                  icon: const Icon(Icons.skip_previous, size: 30),
+                  icon: Icon(
+                    Icons.skip_previous,
+                    size: 30,
+                    color: palette.inkSoft,
+                  ),
                 ),
                 FilledButton(
                   onPressed: isLoaded ? playback.togglePlayPause : null,
@@ -446,7 +484,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                 IconButton(
                   tooltip: '下一句',
                   onPressed: isLoaded ? playback.nextSentence : null,
-                  icon: const Icon(Icons.skip_next, size: 30),
+                  icon: Icon(
+                    Icons.skip_next,
+                    size: 30,
+                    color: palette.inkSoft,
+                  ),
                 ),
                 TextButton(
                   onPressed: () {
@@ -481,7 +523,8 @@ class _TappableSentenceText extends StatefulWidget {
 }
 
 class _TappableSentenceTextState extends State<_TappableSentenceText> {
-  static final _tokenRegex = RegExp(r"([A-Za-z]+(?:['-][A-Za-z]+)*)|([^A-Za-z]+)");
+  static final _tokenRegex =
+      RegExp(r"([A-Za-z]+(?:['’-][A-Za-z]+)*)|([^A-Za-z]+)");
   final List<TapGestureRecognizer> _recognizers = [];
   List<InlineSpan> _spans = const [];
 

@@ -351,6 +351,17 @@ void main() {
     expect(find.text('@tester'), findsOneWidget);
     expect(state.audioCacheBytes, 2048);
 
+    // Switch theme style matching desktop options
+    await tester.tap(find.text('松纸亮色'));
+    await tester.pumpAndSettle();
+    expect(state.themeStyle.code, 'pinePaper');
+
+    await tester.scrollUntilVisible(
+      find.text('清理音频缓存'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.text('清理音频缓存'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('确认清理'));
@@ -426,6 +437,76 @@ void main() {
     expect(find.text('Desktop Web Article'), findsOneWidget);
     expect(find.text('Desktop Pasted Article'), findsNothing);
 
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ArticleReaderScreen supports in-article search, TOC, and tools sheet', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    const article = MobileReadingArticle(
+      id: 'art-rich-1',
+      title: 'Deep Sleep Guide',
+      content: '# Introduction\n\nSleep consolidates existing knowledge across neural networks.\n\n## Brain Cycles\n\nRest builds stronger memories every night.',
+      sourceType: 'sample',
+      wordCount: 20,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_rich_reader_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-rich');
+      await store.upsertArticle(article);
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: ArticleReaderScreen(article: article),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // TOC button appears because markdown headings exist
+    expect(find.byTooltip('文章目录'), findsOneWidget);
+    await tester.tap(find.byTooltip('文章目录'));
+    await tester.pumpAndSettle();
+    expect(find.text('文章目录 (2)'), findsOneWidget);
+    await tester.tap(find.text('Brain Cycles').last);
+    await tester.pumpAndSettle();
+
+    // In-article search highlights and reports count
+    await tester.tap(find.byTooltip('搜索本篇'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('reader_search_field')),
+      'knowledge',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+
+    // Open notes/words/AI tools sheet
+    await tester.tap(find.byTooltip('本篇笔记与生词'));
+    await tester.pumpAndSettle();
+    expect(find.text('笔记与书签 (0)'), findsOneWidget);
+    expect(find.text('本篇生词 (0)'), findsOneWidget);
+
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
     await tester.runAsync(() async {
       await store.close();
       await tempDir.delete(recursive: true);

@@ -384,4 +384,36 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('MobileOfflineDictionary extracts bundled .bin asset and finds knowledge', () async {
+    final assetFile = File('assets/dictionary/offline_dict.sqlite.bin');
+    expect(assetFile.existsSync(), isTrue);
+    final tempDir = await Directory.systemTemp.createTemp('el_real_dict_');
+    try {
+      final dict = MobileOfflineDictionary(
+        assetLoader: () => assetFile.readAsBytes(),
+        storageDirOverride: tempDir.path,
+      );
+      final knowledge = await dict.lookup('knowledge');
+      expect(knowledge, isNotNull);
+      expect(knowledge!.lemma, 'knowledge');
+      expect(knowledge.definition, contains('知识'));
+
+      final memories = await dict.lookup('memories');
+      expect(memories, isNotNull);
+      expect(memories!.definition, isNotEmpty);
+
+      final strengthen = await dict.lookup('strengthen');
+      expect(strengthen, isNotNull);
+      expect(strengthen!.definition, isNotEmpty);
+
+      final unlikely = await dict.lookup('unlikely');
+      expect(unlikely, isNotNull);
+      expect(unlikely!.definition, isNotEmpty);
+
+      await dict.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

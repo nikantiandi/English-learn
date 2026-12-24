@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../state/mobile_app_state.dart';
+import '../theme/mobile_theme.dart';
 import 'listening_player_screen.dart';
 
 String _formatDuration(double seconds) {
@@ -26,11 +27,25 @@ class ListeningTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final state = context.watch<MobileAppState>();
     final episodes = state.episodes;
-    final cs = Theme.of(context).colorScheme;
+    final palette = MobileAppPalette.of(context);
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('精听'),
+        title: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(7),
+              child: Image.asset(
+                'assets/brand/app_mark.png',
+                width: 24,
+                height: 24,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+            const SizedBox(width: 9),
+            const Text('听力精听'),
+          ],
+        ),
         actions: [
           IconButton(
             tooltip: '同步云端',
@@ -58,9 +73,13 @@ class ListeningTab extends StatelessWidget {
                     height: 18,
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
-                : const Icon(Icons.sync),
+                : Icon(Icons.sync, color: palette.inkSoft),
           ),
         ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(height: 1, color: palette.cardBorder),
+        ),
       ),
       body: RefreshIndicator(
         onRefresh: () async {
@@ -75,22 +94,23 @@ class ListeningTab extends StatelessWidget {
                   const SizedBox(height: 60),
                   Icon(
                     Icons.headphones_outlined,
-                    size: 56,
-                    color: cs.onSurfaceVariant,
+                    size: 52,
+                    color: palette.muted,
                   ),
                   const SizedBox(height: 16),
                   Text(
                     '暂无精听剧集',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.titleMedium,
+                    style: Theme.of(context)
+                        .textTheme
+                        .titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w600),
                   ),
                   const SizedBox(height: 8),
                   Text(
                     '下拉刷新获取云端公共示例音频，或在 Windows 电脑端精听页点击「推送手机」。',
                     textAlign: TextAlign.center,
-                    style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          color: cs.onSurfaceVariant,
-                        ),
+                    style: TextStyle(color: palette.muted, height: 1.45),
                   ),
                 ],
               )
@@ -140,19 +160,16 @@ class _EpisodeCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final palette = MobileAppPalette.of(context);
     final pct = progress?.percent ?? 0.0;
 
     return Card(
-      elevation: 0,
-      color: isCurrent
-          ? cs.primaryContainer.withValues(alpha: 0.45)
-          : cs.surfaceContainerLow,
+      color: isCurrent ? palette.greenSoft : palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(14),
         side: BorderSide(
-          color: isCurrent ? cs.primary : cs.outlineVariant.withValues(alpha: 0.5),
+          color: isCurrent ? palette.greenBorder : palette.cardBorder,
+          width: isCurrent ? 1.4 : 1.0,
         ),
       ),
       child: InkWell(
@@ -168,16 +185,18 @@ class _EpisodeCard extends StatelessWidget {
                   Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 8,
-                      vertical: 3,
+                      vertical: 2.5,
                     ),
                     decoration: BoxDecoration(
-                      color: cs.secondaryContainer,
-                      borderRadius: BorderRadius.circular(6),
+                      color: palette.greenSoft,
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(color: palette.greenBorder),
                     ),
                     child: Text(
                       episode.series,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: cs.onSecondaryContainer,
+                      style: TextStyle(
+                        fontSize: 11,
+                        color: palette.greenDeep,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -187,16 +206,18 @@ class _EpisodeCard extends StatelessWidget {
                     Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 8,
-                        vertical: 3,
+                        vertical: 2.5,
                       ),
                       decoration: BoxDecoration(
-                        color: cs.tertiaryContainer,
-                        borderRadius: BorderRadius.circular(6),
+                        color: palette.highlight,
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(color: palette.highlightBorder),
                       ),
                       child: Text(
                         '公共示例',
-                        style: theme.textTheme.labelSmall?.copyWith(
-                          color: cs.onTertiaryContainer,
+                        style: TextStyle(
+                          fontSize: 11,
+                          color: palette.starActive,
                           fontWeight: FontWeight.w600,
                         ),
                       ),
@@ -205,23 +226,28 @@ class _EpisodeCard extends StatelessWidget {
                   const Spacer(),
                   Icon(
                     cached ? Icons.offline_pin : Icons.cloud_download_outlined,
-                    size: 16,
-                    color: cached ? cs.primary : cs.onSurfaceVariant,
+                    size: 15,
+                    color: cached ? palette.greenDeep : palette.muted,
                   ),
                   const SizedBox(width: 4),
                   Text(
                     cached ? '已缓存' : _formatBytes(episode.audioSizeBytes),
-                    style: theme.textTheme.labelSmall?.copyWith(
-                      color: cached ? cs.primary : cs.onSurfaceVariant,
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      color: cached ? palette.greenDeep : palette.muted,
+                      fontWeight: cached ? FontWeight.w600 : FontWeight.w400,
                     ),
                   ),
                 ],
               ),
-              const SizedBox(height: 8),
+              const SizedBox(height: 9),
               Text(
                 episode.title,
-                style: theme.textTheme.titleMedium?.copyWith(
-                  fontWeight: FontWeight.w600,
+                style: TextStyle(
+                  fontSize: 15.5,
+                  fontWeight: FontWeight.w700,
+                  color: palette.ink,
+                  height: 1.35,
                 ),
               ),
               const SizedBox(height: 6),
@@ -229,19 +255,16 @@ class _EpisodeCard extends StatelessWidget {
                 children: [
                   Text(
                     '${episode.sentenceCount} 句 · ${_formatDuration(episode.duration)}',
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: cs.onSurfaceVariant,
-                    ),
+                    style: TextStyle(fontSize: 12, color: palette.muted),
                   ),
-                  if (progress != null && progress!.starredIndices.isNotEmpty) ...[
+                  if (progress != null &&
+                      progress!.starredIndices.isNotEmpty) ...[
                     const SizedBox(width: 10),
-                    Icon(Icons.star, size: 14, color: Colors.amber.shade700),
+                    Icon(Icons.star, size: 14, color: palette.starActive),
                     const SizedBox(width: 2),
                     Text(
                       '${progress!.starredIndices.length} 难句',
-                      style: theme.textTheme.bodySmall?.copyWith(
-                        color: cs.onSurfaceVariant,
-                      ),
+                      style: TextStyle(fontSize: 12, color: palette.muted),
                     ),
                   ],
                   const Spacer(),
@@ -250,20 +273,21 @@ class _EpisodeCard extends StatelessWidget {
                       progress?.completed == true
                           ? '已完成'
                           : '${(pct * 100).round()}%',
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: cs.primary,
-                        fontWeight: FontWeight.w600,
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        color: palette.greenDeep,
+                        fontWeight: FontWeight.w700,
                       ),
                     ),
                 ],
               ),
               if (pct > 0) ...[
-                const SizedBox(height: 8),
+                const SizedBox(height: 9),
                 ClipRRect(
                   borderRadius: BorderRadius.circular(4),
                   child: LinearProgressIndicator(
                     value: pct,
-                    minHeight: 4,
+                    minHeight: 3.5,
                   ),
                 ),
               ],

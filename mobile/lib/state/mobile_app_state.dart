@@ -1,7 +1,9 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -13,7 +15,9 @@ import '../services/mobile_auth_store.dart';
 import '../services/mobile_cloud_client.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../services/mobile_sync_coordinator.dart';
+import '../services/mobile_tts_service.dart';
 import '../services/mobile_url_article_fetcher.dart';
+import '../theme/mobile_theme.dart';
 
 class MobileAppState extends ChangeNotifier {
   MobileAppState({
@@ -22,9 +26,10 @@ class MobileAppState extends ChangeNotifier {
     required this.dictionary,
     required this.urlFetcher,
     required this.playback,
+    MobileTtsService? tts,
     this.audioCacheOverride,
     this.dbBaseDirOverride,
-  }) {
+  }) : tts = tts ?? MobileTtsService() {
     playback.addListener(_onPlaybackChanged);
   }
 
@@ -35,6 +40,7 @@ class MobileAppState extends ChangeNotifier {
     required MobileOfflineDictionary dictionary,
     required ListeningPlaybackController playback,
     MobileUrlArticleFetcher? urlFetcher,
+    MobileTtsService? tts,
     AuthSession? session,
   }) {
     final state = MobileAppState(
@@ -43,6 +49,7 @@ class MobileAppState extends ChangeNotifier {
       dictionary: dictionary,
       urlFetcher: urlFetcher ?? MobileUrlArticleFetcher(),
       playback: playback,
+      tts: tts,
       audioCacheOverride: audioCache,
     );
     state._store = store;
@@ -71,6 +78,7 @@ class MobileAppState extends ChangeNotifier {
   final MobileOfflineDictionary dictionary;
   final MobileUrlArticleFetcher urlFetcher;
   final ListeningPlaybackController playback;
+  final MobileTtsService tts;
   final MobileAudioCache? audioCacheOverride;
   final String? dbBaseDirOverride;
 
@@ -86,11 +94,17 @@ class MobileAppState extends ChangeNotifier {
   String? _lastSyncAt;
   String? _syncError;
 
+  MobileAppThemeStyle _themeStyle = MobileAppThemeStyle.classic;
+  MobileReaderSettings _readerSettings = const MobileReaderSettings();
+  String? _prefsFilePath;
+
   List<MobileListeningEpisode> _episodes = const [];
   Map<String, MobileEpisodeProgress> _episodeProgress = const {};
   List<MobileReadingArticle> _articles = const [];
   Map<String, MobileReadingProgress> _readingProgress = const {};
+  Map<String, int> _annotationCounts = const {};
   List<MobileSavedWord> _savedWords = const [];
+  Set<String> _savedWordLemmas = const {};
   int _audioCacheBytes = 0;
 
   bool get initialized => _initialized;
@@ -105,18 +119,72 @@ class MobileAppState extends ChangeNotifier {
   String? get lastSyncAt => _lastSyncAt;
   String? get syncError => _syncError;
 
+  MobileAppThemeStyle get themeStyle => _themeStyle;
+  MobileReaderSettings get readerSettings => _readerSettings;
+
   List<MobileListeningEpisode> get episodes => _episodes;
   Map<String, MobileEpisodeProgress> get episodeProgress => _episodeProgress;
   List<MobileReadingArticle> get articles => _articles;
   Map<String, MobileReadingProgress> get readingProgress => _readingProgress;
+  Map<String, int> get annotationCounts => _annotationCounts;
   List<MobileSavedWord> get savedWords => _savedWords;
+  Set<String> get savedWordLemmas => _savedWordLemmas;
   int get audioCacheBytes => _audioCacheBytes;
 
   void _onPlaybackChanged() {
     notifyListeners();
   }
 
+  Future<void> _loadLocalPreferences() async {
+    try {
+      final dir = dbBaseDirOverride ??
+          (await getApplicationSupportDirectory()).path;
+      _prefsFilePath = p.join(dir, 'mobile_ui_prefs.json');
+      final file = File(_prefsFilePath!);
+      if (!await file.exists()) return;
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return;
+      final map = Map<String, dynamic>.from(decoded);
+      _themeStyle = MobileAppThemeStyle.fromCode(map['themeStyle'] as String?);
+      if (map['readerSettings'] is Map) {
+        _readerSettings = MobileReaderSettings.fromJson(
+          Map<String, dynamic>.from(map['readerSettings'] as Map),
+        );
+      }
+    } catch (_) {}
+  }
+
+  Future<void> _saveLocalPreferences() async {
+    final path = _prefsFilePath;
+    if (path == null) return;
+    try {
+      final file = File(path);
+      await file.parent.create(recursive: true);
+      await file.writeAsString(
+        jsonEncode({
+          'themeStyle': _themeStyle.code,
+          'readerSettings': _readerSettings.toJson(),
+        }),
+        flush: true,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> setThemeStyle(MobileAppThemeStyle style) async {
+    if (_themeStyle == style) return;
+    _themeStyle = style;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> updateReaderSettings(MobileReaderSettings next) async {
+    _readerSettings = next;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
   Future<void> initialize() async {
+    await _loadLocalPreferences();
     _serverUrl = await authStore.loadServerUrl();
     if (audioCacheOverride != null) {
       _audioCache = audioCacheOverride;
@@ -202,7 +270,9 @@ class MobileAppState extends ChangeNotifier {
     _episodeProgress = const {};
     _articles = const [];
     _readingProgress = const {};
+    _annotationCounts = const {};
     _savedWords = const [];
+    _savedWordLemmas = const {};
     _syncError = null;
     notifyListeners();
   }
@@ -228,7 +298,12 @@ class MobileAppState extends ChangeNotifier {
     _episodeProgress = await st.getAllEpisodeProgressMap();
     _articles = await st.listArticles();
     _readingProgress = await st.getAllProgressMap();
+    _annotationCounts = await st.getAnnotationCountsByArticle();
     _savedWords = await st.listSavedWords();
+    _savedWordLemmas = {
+      for (final w in _savedWords)
+        if (w.lemma.trim().isNotEmpty) w.lemma.trim().toLowerCase(),
+    };
     _lastSyncAt = await st.getSyncCursor('last_sync_at');
     if (_audioCache != null) {
       _audioCacheBytes = await _audioCache!.totalCacheBytes();
@@ -443,7 +518,7 @@ class MobileAppState extends ChangeNotifier {
     bool markCompleted = false,
   }) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final existing = await st.getProgress(articleId);
     final completedAt = markCompleted
@@ -466,7 +541,7 @@ class MobileAppState extends ChangeNotifier {
     required int paragraphIndex,
     required String selectedText,
     required String note,
-    String kind = 'highlight',
+    String kind = 'note',
     String color = 'yellow',
   }) async {
     final st = _store!;
@@ -483,9 +558,37 @@ class MobileAppState extends ChangeNotifier {
       updatedAt: nowIso,
     );
     await st.upsertAnnotation(ann);
+    _annotationCounts = await st.getAnnotationCountsByArticle();
     notifyListeners();
     syncNow().catchError((_) => null);
     return ann;
+  }
+
+  Future<void> updateAnnotation(
+    MobileReadingAnnotation existing, {
+    required String note,
+    String? selectedText,
+  }) async {
+    final st = _store;
+    if (st == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final updated = MobileReadingAnnotation(
+      id: existing.id,
+      articleId: existing.articleId,
+      paragraphIndex: existing.paragraphIndex,
+      kind: existing.kind,
+      selectedText: (selectedText ?? existing.selectedText).trim(),
+      note: note.trim(),
+      meaning: existing.meaning,
+      color: existing.color,
+      startOffset: existing.startOffset,
+      endOffset: existing.endOffset,
+      createdAt: existing.createdAt,
+      updatedAt: nowIso,
+    );
+    await st.upsertAnnotation(updated);
+    notifyListeners();
+    syncNow().catchError((_) => null);
   }
 
   Future<void> deleteAnnotation(String annotationId) async {
@@ -495,6 +598,7 @@ class MobileAppState extends ChangeNotifier {
       annotationId,
       DateTime.now().toUtc().toIso8601String(),
     );
+    _annotationCounts = await st.getAnnotationCountsByArticle();
     notifyListeners();
     syncNow().catchError((_) => null);
   }

@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import '../services/mobile_cloud_client.dart';
 import '../state/mobile_app_state.dart';
+import '../theme/mobile_theme.dart';
 
 class AuthScreen extends StatefulWidget {
   const AuthScreen({super.key, this.autoCheckHealth = true});
@@ -122,13 +123,13 @@ class _AuthScreenState extends State<AuthScreen> {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
-    final cs = theme.colorScheme;
+    final palette = MobileAppPalette.of(context);
 
     return Scaffold(
       body: SafeArea(
         child: Center(
           child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 20),
+            padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 20),
             child: ConstrainedBox(
               constraints: const BoxConstraints(maxWidth: 420),
               child: Column(
@@ -139,16 +140,16 @@ class _AuthScreenState extends State<AuthScreen> {
                       borderRadius: BorderRadius.circular(18),
                       child: Image.asset(
                         'assets/brand/app_mark.png',
-                        width: 68,
-                        height: 68,
+                        width: 72,
+                        height: 72,
                         errorBuilder: (_, _, _) => CircleAvatar(
-                          radius: 34,
-                          backgroundColor: cs.primaryContainer,
+                          radius: 36,
+                          backgroundColor: palette.accent,
                           child: Text(
                             'EL',
                             style: theme.textTheme.headlineSmall?.copyWith(
                               fontWeight: FontWeight.w700,
-                              color: cs.onPrimaryContainer,
+                              color: palette.onAccent,
                             ),
                           ),
                         ),
@@ -161,135 +162,156 @@ class _AuthScreenState extends State<AuthScreen> {
                     textAlign: TextAlign.center,
                     style: theme.textTheme.headlineSmall?.copyWith(
                       fontWeight: FontWeight.w700,
+                      color: palette.ink,
+                      letterSpacing: -0.3,
                     ),
                   ),
-                  const SizedBox(height: 4),
+                  const SizedBox(height: 5),
                   Text(
-                    '随身精听与精读 · 与电脑端实时双向同步',
+                    '随身精听与深度精读 · 与电脑端实时双向同步',
                     textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: cs.onSurfaceVariant,
+                    style: TextStyle(
+                      fontSize: 13.5,
+                      color: palette.muted,
                     ),
                   ),
                   const SizedBox(height: 22),
-                  SegmentedButton<bool>(
-                    segments: [
-                      const ButtonSegment(value: false, label: Text('登录')),
-                      if (_allowRegister)
-                        const ButtonSegment(value: true, label: Text('注册新账号')),
-                    ],
-                    selected: {_isRegister},
-                    onSelectionChanged: (sel) {
-                      setState(() {
-                        _isRegister = sel.first;
-                        _error = null;
-                      });
-                    },
+                  Card(
+                    child: Padding(
+                      padding: const EdgeInsets.all(20),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          SegmentedButton<bool>(
+                            segments: [
+                              const ButtonSegment(
+                                value: false,
+                                label: Text('登录'),
+                              ),
+                              if (_allowRegister)
+                                const ButtonSegment(
+                                  value: true,
+                                  label: Text('注册新账号'),
+                                ),
+                            ],
+                            selected: {_isRegister},
+                            onSelectionChanged: (sel) {
+                              setState(() {
+                                _isRegister = sel.first;
+                                _error = null;
+                              });
+                            },
+                          ),
+                          const SizedBox(height: 18),
+                          TextField(
+                            controller: _usernameCtrl,
+                            textInputAction: TextInputAction.next,
+                            decoration: const InputDecoration(
+                              labelText: '用户名',
+                              hintText: '3-32 位字母、数字或下划线',
+                              prefixIcon: Icon(Icons.person_outline),
+                            ),
+                          ),
+                          if (_isRegister) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _displayNameCtrl,
+                              textInputAction: TextInputAction.next,
+                              decoration: const InputDecoration(
+                                labelText: '昵称（可选）',
+                                prefixIcon: Icon(Icons.badge_outlined),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 12),
+                          TextField(
+                            controller: _passwordCtrl,
+                            obscureText: _obscurePassword,
+                            textInputAction: _isRegister
+                                ? TextInputAction.next
+                                : TextInputAction.done,
+                            onSubmitted: (_) {
+                              if (!_isRegister && !_busy) _submit();
+                            },
+                            decoration: InputDecoration(
+                              labelText: '密码',
+                              hintText: '至少 6 位',
+                              prefixIcon: const Icon(Icons.lock_outline),
+                              suffixIcon: IconButton(
+                                onPressed: () => setState(
+                                  () => _obscurePassword = !_obscurePassword,
+                                ),
+                                icon: Icon(
+                                  _obscurePassword
+                                      ? Icons.visibility_outlined
+                                      : Icons.visibility_off_outlined,
+                                ),
+                              ),
+                            ),
+                          ),
+                          if (_isRegister) ...[
+                            const SizedBox(height: 12),
+                            TextField(
+                              controller: _confirmCtrl,
+                              obscureText: _obscurePassword,
+                              textInputAction: _inviteRequired
+                                  ? TextInputAction.next
+                                  : TextInputAction.done,
+                              decoration: const InputDecoration(
+                                labelText: '确认密码',
+                                prefixIcon: Icon(Icons.lock_reset_outlined),
+                              ),
+                            ),
+                            if (_inviteRequired) ...[
+                              const SizedBox(height: 12),
+                              TextField(
+                                controller: _inviteCtrl,
+                                decoration: const InputDecoration(
+                                  labelText: '邀请码',
+                                  prefixIcon: Icon(Icons.vpn_key_outlined),
+                                ),
+                              ),
+                            ],
+                          ],
+                          if (_error != null) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(10),
+                              decoration: BoxDecoration(
+                                color: palette.dangerSoft,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: palette.dangerBorder),
+                              ),
+                              child: Text(
+                                _error!,
+                                style: TextStyle(
+                                  color: palette.danger,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                          const SizedBox(height: 18),
+                          FilledButton(
+                            onPressed: _busy ? null : _submit,
+                            style: FilledButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(vertical: 14),
+                            ),
+                            child: _busy
+                                ? const SizedBox(
+                                    width: 20,
+                                    height: 20,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : Text(_isRegister ? '注册并开始学习' : '登录'),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const SizedBox(height: 18),
-                  TextField(
-                    controller: _usernameCtrl,
-                    textInputAction: TextInputAction.next,
-                    decoration: const InputDecoration(
-                      labelText: '用户名',
-                      hintText: '3-32 位字母、数字或下划线',
-                      prefixIcon: Icon(Icons.person_outline),
-                      border: OutlineInputBorder(),
-                    ),
-                  ),
-                  if (_isRegister) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _displayNameCtrl,
-                      textInputAction: TextInputAction.next,
-                      decoration: const InputDecoration(
-                        labelText: '昵称（可选）',
-                        prefixIcon: Icon(Icons.badge_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 12),
-                  TextField(
-                    controller: _passwordCtrl,
-                    obscureText: _obscurePassword,
-                    textInputAction:
-                        _isRegister ? TextInputAction.next : TextInputAction.done,
-                    onSubmitted: (_) {
-                      if (!_isRegister && !_busy) _submit();
-                    },
-                    decoration: InputDecoration(
-                      labelText: '密码',
-                      hintText: '至少 6 位',
-                      prefixIcon: const Icon(Icons.lock_outline),
-                      suffixIcon: IconButton(
-                        onPressed: () => setState(
-                          () => _obscurePassword = !_obscurePassword,
-                        ),
-                        icon: Icon(
-                          _obscurePassword
-                              ? Icons.visibility_outlined
-                              : Icons.visibility_off_outlined,
-                        ),
-                      ),
-                      border: const OutlineInputBorder(),
-                    ),
-                  ),
-                  if (_isRegister) ...[
-                    const SizedBox(height: 12),
-                    TextField(
-                      controller: _confirmCtrl,
-                      obscureText: _obscurePassword,
-                      textInputAction: _inviteRequired
-                          ? TextInputAction.next
-                          : TextInputAction.done,
-                      decoration: const InputDecoration(
-                        labelText: '确认密码',
-                        prefixIcon: Icon(Icons.lock_reset_outlined),
-                        border: OutlineInputBorder(),
-                      ),
-                    ),
-                    if (_inviteRequired) ...[
-                      const SizedBox(height: 12),
-                      TextField(
-                        controller: _inviteCtrl,
-                        decoration: const InputDecoration(
-                          labelText: '邀请码',
-                          prefixIcon: Icon(Icons.vpn_key_outlined),
-                          border: OutlineInputBorder(),
-                        ),
-                      ),
-                    ],
-                  ],
-                  if (_error != null) ...[
-                    const SizedBox(height: 12),
-                    Container(
-                      padding: const EdgeInsets.all(10),
-                      decoration: BoxDecoration(
-                        color: cs.errorContainer,
-                        borderRadius: BorderRadius.circular(10),
-                      ),
-                      child: Text(
-                        _error!,
-                        style: TextStyle(color: cs.onErrorContainer),
-                      ),
-                    ),
-                  ],
-                  const SizedBox(height: 18),
-                  FilledButton(
-                    onPressed: _busy ? null : _submit,
-                    style: FilledButton.styleFrom(
-                      padding: const EdgeInsets.symmetric(vertical: 14),
-                    ),
-                    child: _busy
-                        ? const SizedBox(
-                            width: 20,
-                            height: 20,
-                            child: CircularProgressIndicator(strokeWidth: 2),
-                          )
-                        : Text(_isRegister ? '注册并开始学习' : '登录'),
-                  ),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 14),
                   InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => setState(
@@ -303,13 +325,14 @@ class _AuthScreenState extends State<AuthScreen> {
                           Icon(
                             Icons.dns_outlined,
                             size: 16,
-                            color: cs.onSurfaceVariant,
+                            color: palette.muted,
                           ),
                           const SizedBox(width: 6),
                           Text(
                             '服务器地址设置',
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: cs.onSurfaceVariant,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: palette.muted,
                             ),
                           ),
                           Icon(
@@ -317,7 +340,7 @@ class _AuthScreenState extends State<AuthScreen> {
                                 ? Icons.expand_less
                                 : Icons.expand_more,
                             size: 18,
-                            color: cs.onSurfaceVariant,
+                            color: palette.muted,
                           ),
                         ],
                       ),
@@ -332,8 +355,6 @@ class _AuthScreenState extends State<AuthScreen> {
                       decoration: const InputDecoration(
                         labelText: '云端服务器地址',
                         hintText: defaultCloudServerUrl,
-                        border: OutlineInputBorder(),
-                        isDense: true,
                       ),
                     ),
                   ],

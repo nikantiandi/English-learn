@@ -11,6 +11,7 @@ import 'services/mobile_cloud_client.dart';
 import 'services/mobile_offline_dictionary.dart';
 import 'services/mobile_url_article_fetcher.dart';
 import 'state/mobile_app_state.dart';
+import 'theme/mobile_theme.dart';
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
@@ -52,25 +53,13 @@ class EnglishLearnMobileApp extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final seed = const Color(0xFF1B6499);
+    final themeStyle = context.select<MobileAppState, MobileAppThemeStyle>(
+      (s) => s.themeStyle,
+    );
     return MaterialApp(
       title: 'English Learn',
       debugShowCheckedModeBanner: false,
-      theme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.light,
-        ),
-        useMaterial3: true,
-      ),
-      darkTheme: ThemeData(
-        colorScheme: ColorScheme.fromSeed(
-          seedColor: seed,
-          brightness: Brightness.dark,
-        ),
-        useMaterial3: true,
-      ),
-      themeMode: ThemeMode.system,
+      theme: buildMobileAppTheme(themeStyle),
       home: Consumer<MobileAppState>(
         builder: (context, state, _) {
           if (!state.initialized) {

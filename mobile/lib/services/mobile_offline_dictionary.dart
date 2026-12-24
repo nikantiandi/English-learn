@@ -1,6 +1,8 @@
 import 'dart:io';
 import 'dart:isolate';
+import 'dart:math' as math;
 
+import 'package:flutter/foundation.dart' show debugPrint, visibleForTesting;
 import 'package:flutter/services.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
@@ -18,6 +20,13 @@ class MobileDictionaryExample {
   final String? zh;
   final String? pos;
   final String? sense;
+
+  String get senseLabel {
+    final pStr = pos?.trim() ?? '';
+    final sStr = sense?.trim() ?? '';
+    if (pStr.isNotEmpty && sStr.isNotEmpty) return '$pStr $sStr';
+    return pStr.isNotEmpty ? pStr : sStr;
+  }
 }
 
 class MobileDictionaryEntry {
@@ -29,6 +38,8 @@ class MobileDictionaryEntry {
     this.pronunciationUs,
     this.englishDefinition,
     this.examTags = const [],
+    this.collinsStars = 0,
+    this.isOxford3000 = false,
     this.wordForms = const [],
     this.examples = const [],
   });
@@ -40,6 +51,8 @@ class MobileDictionaryEntry {
   final String? pronunciationUs;
   final String? englishDefinition;
   final List<String> examTags;
+  final int collinsStars;
+  final bool isOxford3000;
   final List<String> wordForms;
   final List<MobileDictionaryExample> examples;
 
@@ -91,9 +104,19 @@ List<String> _parseWordForms(String? raw) {
   }
 
   add('复数', byCode['s']);
+  final irregularPlural = byCode['f'];
+  if (irregularPlural != null && irregularPlural != byCode['s']) {
+    add('复数', irregularPlural);
+  }
   add('三单', byCode['3']);
-  add('过去式', byCode['p']);
-  add('过去分词', byCode['d']);
+  final past = byCode['p'];
+  final pastParticiple = byCode['d'];
+  if (past != null && pastParticiple != null && past == pastParticiple) {
+    out.add('过去式/分词 $past');
+  } else {
+    add('过去式', past);
+    add('过去分词', pastParticiple);
+  }
   add('现在分词', byCode['i']);
   add('比较级', byCode['r']);
   add('最高级', byCode['t']);
@@ -111,68 +134,315 @@ String? _formatIpa(Object? raw) {
   return '/$s/';
 }
 
-void _decompressGzipToFile(Uint8List compressed, String tempPath) {
+class _FileChunkSink implements Sink<List<int>> {
+  _FileChunkSink(this._raf);
+
+  final RandomAccessFile _raf;
+
+  @override
+  void add(List<int> data) {
+    if (data.isNotEmpty) {
+      _raf.writeFromSync(data);
+    }
+  }
+
+  @override
+  void close() {}
+}
+
+bool _isGzipBytes(Uint8List bytes) {
+  return bytes.length >= 2 && bytes[0] == 0x1F && bytes[1] == 0x8B;
+}
+
+/// 将压缩或原始 SQLite 词典字节流式落盘到临时文件，避免 20MB+ 整包解压内存峰值。
+@visibleForTesting
+void writeDictionaryPayloadToTempFile(Uint8List payload, String tempPath) {
+  const chunkSize = 64 * 1024;
   final file = File(tempPath);
   file.parent.createSync(recursive: true);
-  final decoded = gzip.decode(compressed);
-  file.writeAsBytesSync(decoded, flush: true);
+  final raf = file.openSync(mode: FileMode.writeOnly);
+  try {
+    if (_isGzipBytes(payload)) {
+      final fileSink = _FileChunkSink(raf);
+      final decodeSink = gzip.decoder.startChunkedConversion(fileSink);
+      for (var offset = 0; offset < payload.length; offset += chunkSize) {
+        final end = math.min(offset + chunkSize, payload.length);
+        decodeSink.add(Uint8List.sublistView(payload, offset, end));
+      }
+      decodeSink.close();
+    } else {
+      for (var offset = 0; offset < payload.length; offset += chunkSize) {
+        final end = math.min(offset + chunkSize, payload.length);
+        raf.writeFromSync(Uint8List.sublistView(payload, offset, end));
+      }
+    }
+    raf.flushSync();
+  } finally {
+    raf.closeSync();
+  }
+}
+
+/// 生成英文词形还原候选（与电脑端保持一致的查词容错能力）。
+List<String> buildMobileWordCandidates(String raw) {
+  var token = raw
+      .trim()
+      .replaceAll('’', "'")
+      .replaceAll('‘', "'")
+      .toLowerCase();
+  token = token.replaceAll(RegExp(r"^[^a-z]+|[^a-z'-]+$"), '');
+  if (token.isEmpty) return const [];
+
+  final seen = <String>{};
+  final candidates = <String>[];
+  void add(String value) {
+    final cleaned = value.trim().toLowerCase();
+    if (cleaned.isNotEmpty && seen.add(cleaned)) {
+      candidates.add(cleaned);
+    }
+  }
+
+  add(token);
+
+  if (token.endsWith("'s") && token.length > 2) {
+    add(token.substring(0, token.length - 2));
+  } else if (token.endsWith("s'") && token.length > 2) {
+    add(token.substring(0, token.length - 1));
+  }
+
+  final base = candidates.last;
+  if (base.endsWith('ies') && base.length > 4) {
+    add('${base.substring(0, base.length - 3)}y');
+  }
+  if (base.endsWith('ves') && base.length > 4) {
+    add('${base.substring(0, base.length - 3)}f');
+    add('${base.substring(0, base.length - 3)}fe');
+  }
+  if (base.endsWith('es') && base.length > 3) {
+    add(base.substring(0, base.length - 2));
+  }
+  if (base.endsWith('s') && base.length > 2 && !base.endsWith('ss')) {
+    add(base.substring(0, base.length - 1));
+  }
+  if (base.endsWith('ied') && base.length > 4) {
+    add('${base.substring(0, base.length - 3)}y');
+  }
+  if (base.endsWith('ed') && base.length > 3) {
+    final stem = base.substring(0, base.length - 2);
+    add(stem);
+    add('${stem}e');
+    if (stem.length >= 2 && stem[stem.length - 1] == stem[stem.length - 2]) {
+      add(stem.substring(0, stem.length - 1));
+    }
+  }
+  if (base.endsWith('ing') && base.length > 4) {
+    final stem = base.substring(0, base.length - 3);
+    add(stem);
+    add('${stem}e');
+    if (stem.length >= 2 && stem[stem.length - 1] == stem[stem.length - 2]) {
+      add(stem.substring(0, stem.length - 1));
+    }
+  }
+  if (base.endsWith('ier') && base.length > 4) {
+    add('${base.substring(0, base.length - 3)}y');
+  }
+  if (base.endsWith('er') && base.length > 4) {
+    final stem = base.substring(0, base.length - 2);
+    add(stem);
+    add('${stem}e');
+  }
+  if (base.endsWith('iest') && base.length > 5) {
+    add('${base.substring(0, base.length - 4)}y');
+  }
+  if (base.endsWith('est') && base.length > 5) {
+    final stem = base.substring(0, base.length - 3);
+    add(stem);
+    add('${stem}e');
+  }
+  if (base.endsWith('ly') && base.length > 4) {
+    add(base.substring(0, base.length - 2));
+    if (base.endsWith('ily') && base.length > 5) {
+      add('${base.substring(0, base.length - 3)}y');
+    }
+  }
+  return candidates;
 }
 
 class MobileOfflineDictionary {
   MobileOfflineDictionary({
     this.explicitDbPath,
-    this.assetPath = 'assets/dictionary/offline_dict.sqlite.gz',
-  });
+    this.assetPath = defaultAssetPath,
+    this.versionTag = defaultVersionTag,
+    Future<Uint8List> Function()? assetLoader,
+    this.storageDirOverride,
+  }) : _assetLoader = assetLoader;
+
+  /// 使用非 `.gz` 扩展名避免 Android AAPT2 在打包 APK 时自动解压并剥离 `.gz` 后缀。
+  static const String defaultAssetPath =
+      'assets/dictionary/offline_dict.sqlite.bin';
+  static const String defaultVersionTag = 'v7';
+  static const int _maxLemmaHops = 5;
 
   final String? explicitDbPath;
   final String assetPath;
+  final String versionTag;
+  final Future<Uint8List> Function()? _assetLoader;
+  final String? storageDirOverride;
 
   Database? _db;
   bool _hasDualPhonetics = false;
   bool _hasExamplesTable = false;
+  bool _hasLemmasTable = false;
+  bool _hasCollinsOxford = false;
+  String? _lastError;
   Future<void>? _initFuture;
 
   bool get isReady => _db != null;
+  String? get lastError => _lastError;
 
   Future<void> ensureReady() {
     if (_db != null) return Future.value();
     return _initFuture ??= _open().whenComplete(() => _initFuture = null);
   }
 
-  Future<void> _open() async {
-    final String dbPath;
-    if (explicitDbPath != null && explicitDbPath!.trim().isNotEmpty) {
-      dbPath = explicitDbPath!.trim();
-    } else {
-      final supportDir = await getApplicationSupportDirectory();
-      dbPath = p.join(supportDir.path, 'dictionary', 'offline_dict.sqlite');
-      final target = File(dbPath);
-      if (!await target.exists() || await target.length() < 1024 * 1024) {
-        final data = await rootBundle.load(assetPath);
+  Future<Uint8List> _loadAssetBytes() async {
+    final custom = _assetLoader;
+    if (custom != null) {
+      return custom();
+    }
+    final candidates = <String>[
+      assetPath,
+      if (assetPath != defaultAssetPath) defaultAssetPath,
+      'assets/dictionary/offline_dict.sqlite',
+      'assets/dictionary/offline_dict.sqlite.gz',
+    ];
+    Object? lastErr;
+    for (final path in candidates) {
+      try {
+        final data = await rootBundle.load(path);
         final bytes = data.buffer.asUint8List(
           data.offsetInBytes,
           data.lengthInBytes,
         );
-        final tempPath = '$dbPath.tmp';
-        await Isolate.run(() => _decompressGzipToFile(bytes, tempPath));
-        final tempFile = File(tempPath);
-        if (await target.exists()) {
-          await target.delete();
-        }
-        await tempFile.rename(dbPath);
+        if (bytes.isNotEmpty) return bytes;
+      } catch (e) {
+        lastErr = e;
       }
     }
+    throw StateError('无法加载内置离线词典资源 ($assetPath): $lastErr');
+  }
 
+  Future<void> _extractTo(String dbPath) async {
+    final bytes = await _loadAssetBytes();
+    final target = File(dbPath);
+    final tempPath =
+        '$dbPath.${DateTime.now().microsecondsSinceEpoch}.tmp';
+    final tempFile = File(tempPath);
+    try {
+      if (bytes.length >= 64 * 1024) {
+        await Isolate.run(
+          () => writeDictionaryPayloadToTempFile(bytes, tempPath),
+        );
+      } else {
+        writeDictionaryPayloadToTempFile(bytes, tempPath);
+      }
+      if (await target.exists()) {
+        await target.delete();
+      }
+      await tempFile.rename(dbPath);
+    } catch (_) {
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+      rethrow;
+    }
+    _cleanupStaleFiles(target.parent, p.basename(dbPath));
+  }
+
+  void _cleanupStaleFiles(Directory dir, String activeName) {
+    try {
+      if (!dir.existsSync()) return;
+      for (final entity in dir.listSync(followLinks: false)) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if (name == activeName) continue;
+        if (name.startsWith('offline_dict') &&
+            (name.endsWith('.sqlite') || name.endsWith('.tmp'))) {
+          try {
+            entity.deleteSync();
+          } catch (_) {}
+        }
+      }
+    } catch (_) {}
+  }
+
+  Future<Database> _openAndInspect(String dbPath) async {
     final db = await openDatabase(dbPath, readOnly: true);
-    final cols = await db.rawQuery('PRAGMA table_info(entries)');
-    final colNames = {for (final r in cols) r['name'] as String? ?? ''};
-    _hasDualPhonetics =
-        colNames.contains('phonetic_uk') && colNames.contains('phonetic_us');
-    final tables = await db.rawQuery(
-      "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'examples'",
-    );
-    _hasExamplesTable = tables.isNotEmpty;
-    _db = db;
+    try {
+      final cols = await db.rawQuery('PRAGMA table_info(entries)');
+      final colNames = {for (final r in cols) r['name'] as String? ?? ''};
+      if (!colNames.contains('key') || !colNames.contains('translation')) {
+        throw StateError('词典表结构不完整: $colNames');
+      }
+      final probe = await db.rawQuery('SELECT 1 FROM entries LIMIT 1');
+      if (probe.isEmpty) {
+        throw StateError('词典数据为空');
+      }
+      final tableRows = await db.rawQuery(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      );
+      final tableNames = {
+        for (final r in tableRows) r['name'] as String? ?? '',
+      };
+      _hasDualPhonetics =
+          colNames.contains('phonetic_uk') && colNames.contains('phonetic_us');
+      _hasCollinsOxford =
+          colNames.contains('collins') && colNames.contains('oxford');
+      _hasExamplesTable = tableNames.contains('examples');
+      _hasLemmasTable = tableNames.contains('lemmas');
+      return db;
+    } catch (_) {
+      await db.close();
+      rethrow;
+    }
+  }
+
+  Future<void> _open() async {
+    _lastError = null;
+    try {
+      if (explicitDbPath != null && explicitDbPath!.trim().isNotEmpty) {
+        _db = await _openAndInspect(explicitDbPath!.trim());
+        return;
+      }
+
+      final baseDir = storageDirOverride ??
+          (await getApplicationSupportDirectory()).path;
+      final dbPath = p.join(
+        baseDir,
+        'dictionary',
+        'offline_dict_$versionTag.sqlite',
+      );
+      final target = File(dbPath);
+      var needsExtract =
+          !await target.exists() || await target.length() < 1024 * 1024;
+      if (!needsExtract) {
+        try {
+          _db = await _openAndInspect(dbPath);
+          return;
+        } catch (e) {
+          debugPrint('[MobileOfflineDictionary] Existing DB invalid, re-extracting: $e');
+          needsExtract = true;
+        }
+      }
+
+      if (needsExtract) {
+        await _extractTo(dbPath);
+      }
+      _db = await _openAndInspect(dbPath);
+    } catch (e) {
+      _lastError = '$e';
+      debugPrint('[MobileOfflineDictionary] Failed to open dictionary: $e');
+      rethrow;
+    }
   }
 
   Future<void> close() async {
@@ -180,92 +450,86 @@ class MobileOfflineDictionary {
     _db = null;
   }
 
-  String _cleanToken(String raw) {
-    var token = raw.trim().toLowerCase();
-    token = token.replaceAll(RegExp(r"^[^a-z]+|[^a-z'-]+$"), '');
-    return token;
-  }
-
-  List<String> _heuristicCandidates(String word) {
-    final c = <String>[];
-    if (word.endsWith('ies') && word.length > 4) {
-      c.add('${word.substring(0, word.length - 3)}y');
-    }
-    if (word.endsWith('es') && word.length > 3) {
-      c.add(word.substring(0, word.length - 2));
-    }
-    if (word.endsWith('s') && word.length > 2) {
-      c.add(word.substring(0, word.length - 1));
-    }
-    if (word.endsWith('ied') && word.length > 4) {
-      c.add('${word.substring(0, word.length - 3)}y');
-    }
-    if (word.endsWith('ed') && word.length > 3) {
-      final stem = word.substring(0, word.length - 2);
-      c.add(stem);
-      c.add('${stem}e');
-      if (stem.length >= 2 && stem[stem.length - 1] == stem[stem.length - 2]) {
-        c.add(stem.substring(0, stem.length - 1));
-      }
-    }
-    if (word.endsWith('ing') && word.length > 4) {
-      final stem = word.substring(0, word.length - 3);
-      c.add(stem);
-      c.add('${stem}e');
-      if (stem.length >= 2 && stem[stem.length - 1] == stem[stem.length - 2]) {
-        c.add(stem.substring(0, stem.length - 1));
-      }
-    }
-    return c;
-  }
-
   Future<MobileDictionaryEntry?> lookup(String rawWord) async {
-    final cleaned = _cleanToken(rawWord);
-    if (cleaned.isEmpty) return null;
+    final candidates = buildMobileWordCandidates(rawWord);
+    if (candidates.isEmpty) return null;
     await ensureReady();
     final db = _db;
     if (db == null) return null;
 
+    final primary = candidates.first;
+
     // 1. Direct exact lookup
-    final direct = await _queryEntry(db, cleaned);
+    final direct = await _queryEntry(db, primary);
     if (direct != null) return direct;
 
-    // 2. Lemma table lookup
-    try {
-      final lemmaRows = await db.rawQuery(
-        'SELECT lemma FROM lemmas WHERE inflected = ? LIMIT 1',
-        [cleaned],
-      );
-      if (lemmaRows.isNotEmpty) {
-        final lemma = (lemmaRows.first['lemma'] as String?)?.trim();
-        if (lemma != null && lemma.isNotEmpty) {
-          final byLemma = await _queryEntry(db, lemma.toLowerCase());
+    // 2. Multi-hop lemma table lookup
+    if (_hasLemmasTable) {
+      final lemma = await _resolveLemmaChain(db, primary);
+      if (lemma != null && lemma != primary) {
+        final byLemma = await _queryEntry(db, lemma);
+        if (byLemma != null) return byLemma;
+      }
+    }
+
+    // 3. Heuristic English inflection fallback (skip primary already checked)
+    for (final candidate in candidates.skip(1)) {
+      final hit = await _queryEntry(db, candidate);
+      if (hit != null) return hit;
+      if (_hasLemmasTable) {
+        final lemma = await _resolveLemmaChain(db, candidate);
+        if (lemma != null && lemma != candidate) {
+          final byLemma = await _queryEntry(db, lemma);
           if (byLemma != null) return byLemma;
         }
       }
-    } catch (_) {}
-
-    // 3. Heuristic English inflection fallback
-    for (final candidate in _heuristicCandidates(cleaned)) {
-      final hit = await _queryEntry(db, candidate);
-      if (hit != null) return hit;
     }
 
     return null;
   }
 
+  Future<String?> _resolveLemmaChain(Database db, String inflected) async {
+    var current = inflected;
+    final visited = <String>{current};
+    for (var hop = 0; hop < _maxLemmaHops; hop++) {
+      try {
+        final rows = await db.rawQuery(
+          'SELECT lemma FROM lemmas WHERE inflected = ? LIMIT 1',
+          [current],
+        );
+        if (rows.isEmpty) break;
+        final next = (rows.first['lemma'] as String?)?.trim().toLowerCase();
+        if (next == null || next.isEmpty || !visited.add(next)) break;
+        current = next;
+      } catch (_) {
+        break;
+      }
+    }
+    return current == inflected ? null : current;
+  }
+
   Future<MobileDictionaryEntry?> _queryEntry(Database db, String key) async {
-    final sql = _hasDualPhonetics
-        ? 'SELECT key, word, phonetic, phonetic_uk, phonetic_us, translation, '
-            'en_definition, tags, exchange, example, example_zh '
-            'FROM entries WHERE key = ? LIMIT 1'
-        : 'SELECT key, word, phonetic, translation, en_definition, tags, '
-            'exchange, example, example_zh '
-            'FROM entries WHERE key = ? LIMIT 1';
-    final rows = await db.rawQuery(sql, [key]);
+    final cols = <String>[
+      'key',
+      'word',
+      'phonetic',
+      if (_hasDualPhonetics) ...['phonetic_uk', 'phonetic_us'],
+      'translation',
+      'en_definition',
+      'tags',
+      if (_hasCollinsOxford) ...['collins', 'oxford'],
+      'exchange',
+      'example',
+      'example_zh',
+    ].join(', ');
+    final rows = await db.rawQuery(
+      'SELECT $cols FROM entries WHERE key = ? LIMIT 1',
+      [key],
+    );
     if (rows.isEmpty) return null;
     final row = rows.first;
-    final lemma = ((row['word'] as String?) ?? (row['key'] as String?) ?? key).trim();
+    final lemma =
+        ((row['word'] as String?) ?? (row['key'] as String?) ?? key).trim();
     final translation = ((row['translation'] as String?) ?? '').trim();
     final enDef = ((row['en_definition'] as String?) ?? '').trim();
     final definition = translation.isNotEmpty ? translation : enDef;
@@ -275,7 +539,7 @@ class MobileOfflineDictionary {
       try {
         final exRows = await db.rawQuery(
           'SELECT pos, sense, en, zh FROM examples '
-          'WHERE entry_key = ? ORDER BY sort_order ASC, id ASC LIMIT 5',
+          'WHERE entry_key = ? ORDER BY sort_order ASC, id ASC LIMIT 6',
           [key],
         );
         for (final ex in exRows) {
@@ -312,6 +576,12 @@ class MobileOfflineDictionary {
       pronunciationUs: _hasDualPhonetics ? _formatIpa(row['phonetic_us']) : null,
       englishDefinition: enDef.isEmpty ? null : enDef,
       examTags: _parseTags(row['tags'] as String?),
+      collinsStars: _hasCollinsOxford
+          ? ((row['collins'] as num?)?.toInt() ?? 0)
+          : 0,
+      isOxford3000: _hasCollinsOxford
+          ? ((row['oxford'] as num?)?.toInt() ?? 0) == 1
+          : false,
       wordForms: _parseWordForms(row['exchange'] as String?),
       examples: examples,
     );

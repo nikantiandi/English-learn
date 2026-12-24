@@ -1,0 +1,374 @@
+import 'dart:convert';
+import 'dart:io';
+import 'dart:typed_data';
+
+import '../models/models.dart';
+
+const String defaultCloudServerUrl = 'http://47.93.63.138:8765';
+
+String normalizeServerUrl(String raw) {
+  var trimmed = raw.trim();
+  if (trimmed.isEmpty) return defaultCloudServerUrl;
+  if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
+    trimmed = 'http://$trimmed';
+  }
+  while (trimmed.endsWith('/')) {
+    trimmed = trimmed.substring(0, trimmed.length - 1);
+  }
+  return trimmed;
+}
+
+class MobileCloudException implements Exception {
+  const MobileCloudException(this.message, {this.statusCode});
+
+  final String message;
+  final int? statusCode;
+
+  bool get isUnauthorized => statusCode == 401;
+
+  @override
+  String toString() => message;
+}
+
+class MobileCloudClient {
+  MobileCloudClient({HttpClient Function()? httpClientFactory})
+      : _httpClientFactory = httpClientFactory ?? _defaultClient;
+
+  final HttpClient Function() _httpClientFactory;
+
+  static HttpClient _defaultClient() {
+    return HttpClient()
+      ..connectionTimeout = const Duration(seconds: 15)
+      ..idleTimeout = const Duration(seconds: 15);
+  }
+
+  Uri _uri(String serverUrl, String path) {
+    return Uri.parse('${normalizeServerUrl(serverUrl)}$path');
+  }
+
+  Future<CloudServerHealth> checkHealth(String serverUrl) async {
+    final json = await _requestJson(
+      method: 'GET',
+      uri: _uri(serverUrl, '/api/health'),
+    );
+    return CloudServerHealth.fromJson(json);
+  }
+
+  Future<AuthSession> register({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String displayName = '',
+    String inviteCode = '',
+    String deviceName = 'Android Phone',
+  }) async {
+    final normUrl = normalizeServerUrl(serverUrl);
+    final json = await _requestJson(
+      method: 'POST',
+      uri: _uri(normUrl, '/api/auth/register'),
+      jsonBody: {
+        'username': username.trim(),
+        'password': password,
+        'displayName': displayName.trim(),
+        'inviteCode': inviteCode.trim(),
+        'deviceName': deviceName,
+      },
+    );
+    return AuthSession(
+      serverUrl: normUrl,
+      accessToken: (json['accessToken'] as String?) ?? '',
+      expiresAt: (json['expiresAt'] as String?) ?? '',
+      user: MobileUser.fromJson(
+        Map<String, dynamic>.from((json['user'] as Map?) ?? const {}),
+      ),
+    );
+  }
+
+  Future<AuthSession> login({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String deviceName = 'Android Phone',
+  }) async {
+    final normUrl = normalizeServerUrl(serverUrl);
+    final json = await _requestJson(
+      method: 'POST',
+      uri: _uri(normUrl, '/api/auth/login'),
+      jsonBody: {
+        'username': username.trim(),
+        'password': password,
+        'deviceName': deviceName,
+      },
+    );
+    return AuthSession(
+      serverUrl: normUrl,
+      accessToken: (json['accessToken'] as String?) ?? '',
+      expiresAt: (json['expiresAt'] as String?) ?? '',
+      user: MobileUser.fromJson(
+        Map<String, dynamic>.from((json['user'] as Map?) ?? const {}),
+      ),
+    );
+  }
+
+  Future<void> logout({
+    required String serverUrl,
+    required String token,
+  }) async {
+    try {
+      await _requestJson(
+        method: 'POST',
+        uri: _uri(serverUrl, '/api/auth/logout'),
+        token: token,
+      );
+    } catch (_) {
+      // Best-effort server revoke on logout
+    }
+  }
+
+  Future<MobileUser> fetchMe({
+    required String serverUrl,
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      method: 'GET',
+      uri: _uri(serverUrl, '/api/auth/me'),
+      token: token,
+    );
+    return MobileUser.fromJson(
+      Map<String, dynamic>.from((json['user'] as Map?) ?? const {}),
+    );
+  }
+
+  Future<void> changePassword({
+    required String serverUrl,
+    required String token,
+    required String oldPassword,
+    required String newPassword,
+  }) async {
+    await _requestJson(
+      method: 'POST',
+      uri: _uri(serverUrl, '/api/auth/change-password'),
+      token: token,
+      jsonBody: {'oldPassword': oldPassword, 'newPassword': newPassword},
+    );
+  }
+
+  Future<CloudAccountStatus> fetchStatus({
+    required String serverUrl,
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      method: 'GET',
+      uri: _uri(serverUrl, '/api/status'),
+      token: token,
+    );
+    return CloudAccountStatus.fromJson(json);
+  }
+
+  Future<Map<String, dynamic>> syncReading({
+    required String serverUrl,
+    required String token,
+    required Map<String, dynamic> payload,
+  }) {
+    return _requestJson(
+      method: 'POST',
+      uri: _uri(serverUrl, '/api/sync/reading'),
+      token: token,
+      jsonBody: payload,
+      timeout: const Duration(seconds: 45),
+    );
+  }
+
+  Future<Map<String, dynamic>> syncListening({
+    required String serverUrl,
+    required String token,
+    required Map<String, dynamic> payload,
+  }) {
+    return _requestJson(
+      method: 'POST',
+      uri: _uri(serverUrl, '/api/sync/listening'),
+      token: token,
+      jsonBody: payload,
+      timeout: const Duration(seconds: 30),
+    );
+  }
+
+  Future<List<MobileListeningEpisode>> listEpisodes({
+    required String serverUrl,
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      method: 'GET',
+      uri: _uri(serverUrl, '/api/episodes'),
+      token: token,
+    );
+    final raw = json['episodes'];
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map)
+          MobileListeningEpisode.fromJson(Map<String, dynamic>.from(item)),
+    ];
+  }
+
+  Future<({MobileListeningEpisode episode, List<MobileSubtitleItem> sentences})>
+      fetchEpisodeDetail({
+    required String serverUrl,
+    required String token,
+    required String episodeId,
+  }) async {
+    final json = await _requestJson(
+      method: 'GET',
+      uri: _uri(serverUrl, '/api/episodes/${Uri.encodeComponent(episodeId)}'),
+      token: token,
+    );
+    final ep = MobileListeningEpisode.fromJson(json);
+    final rawSentences = json['sentences'];
+    final sentences = <MobileSubtitleItem>[
+      if (rawSentences is List)
+        for (final s in rawSentences)
+          if (s is Map)
+            MobileSubtitleItem.fromJson(Map<String, dynamic>.from(s)),
+    ];
+    return (episode: ep, sentences: sentences);
+  }
+
+  Future<void> deleteEpisode({
+    required String serverUrl,
+    required String token,
+    required String episodeId,
+  }) async {
+    await _requestJson(
+      method: 'DELETE',
+      uri: _uri(serverUrl, '/api/episodes/${Uri.encodeComponent(episodeId)}'),
+      token: token,
+    );
+  }
+
+  Future<void> downloadEpisodeAudio({
+    required String serverUrl,
+    required String token,
+    required String episodeId,
+    required File destinationFile,
+    void Function(int received, int total)? onProgress,
+  }) async {
+    final client = _httpClientFactory();
+    IOSink? sink;
+    try {
+      final uri = _uri(
+        serverUrl,
+        '/api/episodes/${Uri.encodeComponent(episodeId)}/audio',
+      );
+      final req = await client.getUrl(uri).timeout(const Duration(seconds: 25));
+      req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      final resp = await req.close().timeout(const Duration(minutes: 5));
+      if (resp.statusCode < 200 || resp.statusCode >= 300) {
+        final bytes = await _collectBytes(resp);
+        throw MobileCloudException(
+          _extractDetail(bytes, fallback: '音频下载失败（HTTP ${resp.statusCode}）'),
+          statusCode: resp.statusCode,
+        );
+      }
+      final total = resp.contentLength;
+      await destinationFile.parent.create(recursive: true);
+      sink = destinationFile.openWrite();
+      var received = 0;
+      await for (final chunk in resp.timeout(const Duration(minutes: 5))) {
+        sink.add(chunk);
+        received += chunk.length;
+        onProgress?.call(received, total);
+      }
+      await sink.flush();
+      await sink.close();
+      sink = null;
+    } on MobileCloudException {
+      rethrow;
+    } catch (e) {
+      throw MobileCloudException('下载音频失败：$e');
+    } finally {
+      if (sink != null) {
+        try {
+          await sink.close();
+        } catch (_) {}
+      }
+      client.close(force: true);
+    }
+  }
+
+  Future<Map<String, dynamic>> _requestJson({
+    required String method,
+    required Uri uri,
+    String? token,
+    Map<String, dynamic>? jsonBody,
+    Duration timeout = const Duration(seconds: 25),
+  }) async {
+    final client = _httpClientFactory();
+    try {
+      final req = await client.openUrl(method, uri).timeout(timeout);
+      if (token != null && token.trim().isNotEmpty) {
+        req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${token.trim()}');
+      }
+      req.headers.set(HttpHeaders.acceptHeader, 'application/json');
+      if (jsonBody != null) {
+        final encoded = utf8.encode(jsonEncode(jsonBody));
+        req.headers.set(
+          HttpHeaders.contentTypeHeader,
+          'application/json; charset=utf-8',
+        );
+        req.contentLength = encoded.length;
+        req.add(encoded);
+      }
+      final resp = await req.close().timeout(timeout);
+      final data = await _collectBytes(resp, timeout: timeout);
+      if (resp.statusCode >= 200 && resp.statusCode < 300) {
+        final decoded = jsonDecode(utf8.decode(data));
+        if (decoded is Map) {
+          return Map<String, dynamic>.from(decoded);
+        }
+        return <String, dynamic>{};
+      }
+      throw MobileCloudException(
+        _extractDetail(
+          data,
+          fallback: resp.statusCode == 401
+              ? '登录状态已过期，请重新登录。'
+              : '请求失败（HTTP ${resp.statusCode}）',
+        ),
+        statusCode: resp.statusCode,
+      );
+    } on MobileCloudException {
+      rethrow;
+    } on SocketException catch (e) {
+      throw MobileCloudException('无法连接服务器（${e.message}），请检查网络或服务器地址。');
+    } on HttpException catch (e) {
+      throw MobileCloudException('网络请求失败：${e.message}');
+    } catch (e) {
+      throw MobileCloudException('请求异常：$e');
+    } finally {
+      client.close(force: true);
+    }
+  }
+
+  Future<Uint8List> _collectBytes(
+    HttpClientResponse resp, {
+    Duration timeout = const Duration(seconds: 30),
+  }) async {
+    final builder = BytesBuilder(copy: false);
+    await for (final chunk in resp.timeout(timeout)) {
+      builder.add(chunk);
+    }
+    return builder.takeBytes();
+  }
+
+  String _extractDetail(Uint8List data, {required String fallback}) {
+    if (data.isEmpty) return fallback;
+    try {
+      final decoded = jsonDecode(utf8.decode(data, allowMalformed: true));
+      if (decoded is Map && decoded['detail'] is String) {
+        final text = (decoded['detail'] as String).trim();
+        if (text.isNotEmpty) return text;
+      }
+    } catch (_) {}
+    return fallback;
+  }
+}

@@ -1,0 +1,387 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:crypto/crypto.dart';
+import 'package:english_learn_mobile/data/mobile_local_store.dart';
+import 'package:english_learn_mobile/models/models.dart';
+import 'package:english_learn_mobile/services/mobile_audio_cache.dart';
+import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
+import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
+import 'package:english_learn_mobile/services/mobile_sync_coordinator.dart';
+import 'package:english_learn_mobile/services/mobile_url_article_fetcher.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:path/path.dart' as p;
+import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+void main() {
+  setUpAll(() {
+    sqfliteFfiInit();
+    databaseFactory = databaseFactoryFfi;
+  });
+
+  test('MobileCloudClient auth, sync, and episodes against local HttpServer', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final baseUrl = 'http://127.0.0.1:${server.port}';
+    final sub = server.listen((req) async {
+      final path = req.uri.path;
+      final body = await utf8.decoder.bind(req).join();
+      req.response.headers.contentType = ContentType.json;
+      if (path == '/api/health') {
+        req.response.write(jsonEncode({
+          'status': 'ok',
+          'version': '2.0.0',
+          'allowRegister': true,
+          'inviteCodeRequired': false,
+        }));
+      } else if (path == '/api/auth/register' || path == '/api/auth/login') {
+        final json = jsonDecode(body) as Map<String, dynamic>;
+        req.response.statusCode = path.endsWith('register') ? 201 : 200;
+        req.response.write(jsonEncode({
+          'user': {
+            'id': 'u-1',
+            'username': json['username'],
+            'displayName': json['displayName'] ?? json['username'],
+            'role': 'user',
+            'storageQuotaBytes': 314572800,
+            'maxBackups': 3,
+            'createdAt': '2026-12-24T00:00:00Z',
+          },
+          'accessToken': 'tok-123',
+          'expiresAt': '2027-01-24T00:00:00Z',
+        }));
+      } else if (path == '/api/episodes') {
+        expect(req.headers.value('authorization'), 'Bearer tok-123');
+        req.response.write(jsonEncode({
+          'episodes': [
+            {
+              'id': 'demo-welcome',
+              'series': '精选示例',
+              'title': 'Welcome',
+              'duration': 44.0,
+              'sentenceCount': 7,
+              'audioFile': 'audio.mp3',
+              'audioExt': '.mp3',
+              'audioSizeBytes': 1000,
+              'audioSha256': 'deadbeef',
+              'isDemo': true,
+              'pushedAt': '2026-01-01T00:00:00Z',
+            },
+          ],
+        }));
+      } else if (path == '/api/sync/reading') {
+        req.response.write(jsonEncode({
+          'articles': [],
+          'progress': [],
+          'annotations': [],
+          'savedWords': [],
+          'aiCache': [],
+          'serverTime': '2026-12-24T05:00:00Z',
+        }));
+      } else if (path == '/api/sync/listening') {
+        req.response.write(jsonEncode({
+          'progress': [],
+          'serverTime': '2026-12-24T05:00:00Z',
+        }));
+      } else {
+        req.response.statusCode = 404;
+        req.response.write(jsonEncode({'detail': 'Not found'}));
+      }
+      await req.response.close();
+    });
+
+    try {
+      final client = MobileCloudClient();
+      final health = await client.checkHealth(baseUrl);
+      expect(health.allowRegister, isTrue);
+
+      final session = await client.register(
+        serverUrl: baseUrl,
+        username: 'alice',
+        password: 'password123',
+        displayName: 'Alice',
+      );
+      expect(session.accessToken, 'tok-123');
+      expect(session.user.username, 'alice');
+
+      final episodes = await client.listEpisodes(
+        serverUrl: baseUrl,
+        token: session.accessToken,
+      );
+      expect(episodes.length, 1);
+      expect(episodes.first.isDemo, isTrue);
+
+      final syncRes = await client.syncReading(
+        serverUrl: baseUrl,
+        token: session.accessToken,
+        payload: const {'since': null},
+      );
+      expect(syncRes['serverTime'], '2026-12-24T05:00:00Z');
+    } finally {
+      await sub.cancel();
+      await server.close(force: true);
+    }
+  });
+
+  test('MobileAudioCache verifies SHA-256, reuses cache, and cleans corrupt downloads', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_audio_cache_');
+    try {
+      final cache = MobileAudioCache(tempDir);
+      final goodBytes = utf8.encode('FAKE-MP3-AUDIO-PAYLOAD-FOR-TEST');
+      final goodSha = sha256.convert(goodBytes).toString();
+      final ep = MobileListeningEpisode(
+        id: 'ep-cache-1',
+        series: 'Test',
+        title: 'Cache Test',
+        duration: 10.0,
+        sentenceCount: 2,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: goodBytes.length,
+        audioSha256: goodSha,
+      );
+
+      // 1. Corrupt / truncated download must throw and leave zero files behind
+      await expectLater(
+        () => cache.ensureCached(
+          ep,
+          (destPartFile, onProgress) async {
+            await destPartFile.writeAsBytes(utf8.encode('TRUNCATED'));
+          },
+        ),
+        throwsA(isA<AudioCacheIntegrityException>()),
+      );
+      expect(tempDir.listSync(recursive: true).whereType<File>(), isEmpty);
+
+      // 2. Valid download succeeds and second call reuses cache without downloading again
+      var downloadCalls = 0;
+      final cached1 = await cache.ensureCached(
+        ep,
+        (destPartFile, onProgress) async {
+          downloadCalls++;
+          await destPartFile.writeAsBytes(goodBytes);
+          onProgress?.call(goodBytes.length, goodBytes.length);
+        },
+      );
+      expect(downloadCalls, 1);
+      expect(await cached1.readAsBytes(), goodBytes);
+
+      final cached2 = await cache.ensureCached(
+        ep,
+        (destPartFile, onProgress) async {
+          downloadCalls++;
+          await destPartFile.writeAsBytes(goodBytes);
+        },
+      );
+      expect(downloadCalls, 1); // zero extra downloads!
+      expect(cached2.path, cached1.path);
+      expect(await cache.totalCacheBytes(), goodBytes.length);
+
+      await cache.clearAll();
+      expect(await cache.totalCacheBytes(), 0);
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('MobileUrlArticleFetcher extracts title and clean paragraphs from HTML', () {
+    const sampleHtml = '''
+<!DOCTYPE html>
+<html>
+<head>
+  <title>How Deep Work Shapes Focus - Tech Daily</title>
+  <meta property="og:site_name" content="Tech Daily" />
+  <meta name="author" content="Jane Doe" />
+</head>
+<body>
+  <header><nav><a href="/">Home</a><a href="/about">About</a></nav></header>
+  <script>console.log("ignore this script");</script>
+  <article>
+    <h1>How Deep Work Shapes Focus</h1>
+    <p>Focused attention has become one of the rarest resources in modern knowledge work. Constant notifications break complex thoughts into shallow fragments.</p>
+    <p>By dedicating uninterrupted blocks of sixty to ninety minutes to reading and listening, learners form stronger neural pathways and retain vocabulary much longer.</p>
+  </article>
+  <footer>Copyright 2026 Tech Daily</footer>
+</body>
+</html>
+''';
+
+    final fetcher = MobileUrlArticleFetcher();
+    final extracted = fetcher.extractArticleFromHtml(
+      sampleHtml,
+      Uri.parse('https://example.com/articles/deep-work'),
+    );
+    expect(extracted.title, 'How Deep Work Shapes Focus');
+    expect(extracted.siteName, 'Tech Daily');
+    expect(extracted.author, 'Jane Doe');
+    expect(extracted.content, contains('Focused attention has become'));
+    expect(extracted.content, contains('stronger neural pathways'));
+    expect(extracted.content, isNot(contains('ignore this script')));
+    expect(extracted.content, isNot(contains('Copyright 2026')));
+    expect(extracted.wordCount, greaterThan(30));
+  });
+
+  test('MobileSyncCoordinator propagates tombstones and merges remote changes', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_sync_coord_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final baseUrl = 'http://127.0.0.1:${server.port}';
+    Map<String, dynamic>? receivedReadingPayload;
+
+    final sub = server.listen((req) async {
+      final path = req.uri.path;
+      final body = await utf8.decoder.bind(req).join();
+      req.response.headers.contentType = ContentType.json;
+      if (path == '/api/sync/reading') {
+        receivedReadingPayload = jsonDecode(body) as Map<String, dynamic>;
+        req.response.write(jsonEncode({
+          'articles': [
+            {
+              'id': 'remote-art-1',
+              'title': 'Synced From PC',
+              'content': 'Body from PC.',
+              'sourceType': 'manual',
+              'wordCount': 3,
+              'createdAt': '2026-12-24T06:00:00Z',
+              'updatedAt': '2026-12-24T06:00:00Z',
+              'deletedAt': null,
+            },
+          ],
+          'progress': [],
+          'annotations': [],
+          'savedWords': [],
+          'aiCache': [],
+          'serverTime': '2026-12-24T06:05:00Z',
+        }));
+      } else if (path == '/api/sync/listening') {
+        req.response.write(jsonEncode({
+          'progress': [],
+          'serverTime': '2026-12-24T06:05:00Z',
+        }));
+      } else if (path == '/api/episodes') {
+        req.response.write(jsonEncode({'episodes': []}));
+      } else {
+        req.response.statusCode = 404;
+        req.response.write('{}');
+      }
+      await req.response.close();
+    });
+
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'u-sync');
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-del',
+          lemma: 'obsolete',
+          definition: 'out of date',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.softDeleteSavedWord('w-del', '2026-12-24T02:00:00Z');
+
+      final coordinator = MobileSyncCoordinator(
+        client: MobileCloudClient(),
+        store: store,
+        serverUrl: baseUrl,
+        accessToken: 'tok-xyz',
+      );
+      final summary = await coordinator.syncAll();
+      expect(summary.articleCount, 1);
+
+      // Tombstone was sent to server
+      final sentWords = (receivedReadingPayload?['savedWords'] as List?) ?? [];
+      expect(
+        sentWords.any((w) => w['id'] == 'w-del' && w['deletedAt'] == '2026-12-24T02:00:00Z'),
+        isTrue,
+      );
+      // Remote article was merged locally
+      final articles = await store.listArticles();
+      expect(articles.any((a) => a.id == 'remote-art-1'), isTrue);
+      await store.close();
+    } finally {
+      await sub.cancel();
+      await server.close(force: true);
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('MobileOfflineDictionary resolves exact word and inflected forms', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_dict_test_');
+    try {
+      final dbPath = p.join(tempDir.path, 'mini_dict.sqlite');
+      final db = await databaseFactory.openDatabase(
+        dbPath,
+        options: OpenDatabaseOptions(
+          version: 1,
+          onCreate: (db, version) async {
+            await db.execute('''
+              CREATE TABLE entries (
+                key TEXT PRIMARY KEY,
+                word TEXT,
+                phonetic TEXT,
+                phonetic_uk TEXT,
+                phonetic_us TEXT,
+                translation TEXT,
+                en_definition TEXT,
+                tags TEXT,
+                collins INTEGER,
+                oxford INTEGER,
+                exchange TEXT,
+                example TEXT,
+                example_zh TEXT
+              )
+            ''');
+            await db.execute('''
+              CREATE TABLE lemmas (
+                inflected TEXT PRIMARY KEY,
+                lemma TEXT NOT NULL
+              )
+            ''');
+            await db.insert('entries', {
+              'key': 'consolidate',
+              'word': 'consolidate',
+              'phonetic': "kən'sɒlideit",
+              'phonetic_uk': "kən'sɒlɪdeɪt",
+              'phonetic_us': "kən'sɑːlɪdeɪt",
+              'translation': 'vt. 巩固，加强；合并',
+              'en_definition': 'make physically stronger or more solid',
+              'tags': 'cet6 ky toefl',
+              'collins': 2,
+              'oxford': 1,
+              'exchange': 'p:consolidated/d:consolidated/i:consolidating/3:consolidates',
+              'example': 'Sleep helps consolidate new memories.',
+              'example_zh': '睡眠有助于巩固新记忆。',
+            });
+            await db.insert('lemmas', {
+              'inflected': 'consolidating',
+              'lemma': 'consolidate',
+            });
+          },
+        ),
+      );
+      await db.close();
+
+      final dict = MobileOfflineDictionary(explicitDbPath: dbPath);
+      await dict.ensureReady();
+
+      final direct = await dict.lookup('Consolidate.');
+      expect(direct, isNotNull);
+      expect(direct!.lemma, 'consolidate');
+      expect(direct.definition, contains('巩固'));
+      expect(direct.examTags, containsAll(['六级', '考研', '托福']));
+      expect(direct.wordForms, isNotEmpty);
+
+      final inflected = await dict.lookup('consolidating');
+      expect(inflected, isNotNull);
+      expect(inflected!.lemma, 'consolidate');
+
+      // Heuristic suffix fallback when not explicitly in lemmas table
+      final heuristic = await dict.lookup('consolidated');
+      expect(heuristic, isNotNull);
+      expect(heuristic!.lemma, 'consolidate');
+
+      await dict.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+}

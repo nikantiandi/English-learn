@@ -1,0 +1,51 @@
+[
+    {
+        "index":  1,
+        "start":  0,
+        "end":  5.49,
+        "text":  "Welcome to English Learn, your personal pocket studio for active listening and deep reading.",
+        "zh":  "欢迎使用 English Learn，你的随身精听与精读英语学习工作室。"
+    },
+    {
+        "index":  2,
+        "start":  5.84,
+        "end":  11.25,
+        "text":  "Every sentence in this audio track is synchronized so you can tap any line to jump right back.",
+        "zh":  "这段音频中的每一句话都已精准对齐，点击任意字幕即可随时回跳。"
+    },
+    {
+        "index":  3,
+        "start":  11.6,
+        "end":  18.62,
+        "text":  "If you hear an unfamiliar word, simply tap it to look up its meaning offline and save it to your vocabulary list.",
+        "zh":  "听到生词时，只需轻点单词即可离线查询释义，并一键加入生词本。"
+    },
+    {
+        "index":  4,
+        "start":  18.97,
+        "end":  25.6,
+        "text":  "Try switching between bilingual subtitles, English only, and blind listening to challenge your ear.",
+        "zh":  "试试在双语字幕、纯英模式和盲听模式之间切换，循序渐进地锻炼听力。"
+    },
+    {
+        "index":  5,
+        "start":  25.95,
+        "end":  30.82,
+        "text":  "You can also turn on single-sentence loop or star difficult lines to review them later.",
+        "zh":  "你还可以开启单句循环，或把难句标星收藏，方便日后反复复习。"
+    },
+    {
+        "index":  6,
+        "start":  31.17,
+        "end":  37.63,
+        "text":  "Even when you lock your screen, playback continues smoothly with sentence controls on your notification bar.",
+        "zh":  "即使锁屏或切到后台，音频也能稳定播放，并支持通过通知栏切换上一句或下一句。"
+    },
+    {
+        "index":  7,
+        "start":  37.98,
+        "end":  43.99,
+        "text":  "Consistent daily practice turns small moments into lasting fluency. Let us begin.",
+        "zh":  "每天坚持一点点，碎片时间也能积累出持久的英语流利度。现在就开始吧。"
+    }
+]

@@ -1,0 +1,376 @@
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+CLOUD_ROOT = Path(__file__).resolve().parent.parent
+if str(CLOUD_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLOUD_ROOT))
+
+from server.auth import (
+    SlidingRateLimiter,
+    extract_bearer_token,
+    generate_session_token,
+    hash_password,
+    hash_session_token,
+    verify_password,
+)
+from server.config import CloudSettings
+from server.db import CloudDatabase, ConflictError, QuotaLimitError
+from server.seed_data import build_sample_article_for_user
+
+
+def test_password_scrypt_roundtrip_and_wrong_password_rejected() -> None:
+    h1 = hash_password("MyStrongPass123!")
+    h2 = hash_password("MyStrongPass123!")
+    assert h1.startswith("scrypt$")
+    assert h1 != h2  # distinct random salts
+    assert verify_password("MyStrongPass123!", h1) is True
+    assert verify_password("MyStrongPass123!", h2) is True
+    assert verify_password("WrongPass123!", h1) is False
+    assert verify_password("", h1) is False
+    assert verify_password("MyStrongPass123!", "invalid-hash") is False
+
+    raw_token, token_hash = generate_session_token()
+    assert len(raw_token) >= 32
+    assert hash_session_token(raw_token) == token_hash
+    assert extract_bearer_token(f"Bearer {raw_token}") == raw_token
+    assert extract_bearer_token("Basic abc") is None
+    assert extract_bearer_token(None) is None
+
+
+def test_sliding_rate_limiter() -> None:
+    limiter = SlidingRateLimiter(max_attempts=2, window_seconds=60)
+    assert limiter.is_blocked("1.2.3.4", now=100.0) is False
+    limiter.record("1.2.3.4", now=100.0)
+    assert limiter.is_blocked("1.2.3.4", now=110.0) is False
+    limiter.record("1.2.3.4", now=110.0)
+    assert limiter.is_blocked("1.2.3.4", now=120.0) is True
+    assert limiter.is_blocked("1.2.3.4", now=161.0) is False
+    limiter.reset("1.2.3.4")
+    assert limiter.is_blocked("1.2.3.4", now=120.0) is False
+
+
+def test_register_seeds_one_sample_article_and_respects_admin_and_max_users(tmp_path: Path) -> None:
+    settings = CloudSettings(
+        data_dir=tmp_path,
+        admin_users=frozenset({"owner"}),
+        max_users=2,
+    )
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        alice = db.create_user(
+            username="alice",
+            password="password123",
+            display_name="Alice",
+            settings=settings,
+        )
+        assert alice["role"] == "user"
+        assert alice["storageQuotaBytes"] == 300 * 1024 * 1024
+        assert alice["maxBackups"] == 3
+
+        # Seeded with exactly 1 sample article
+        sync_res = db.sync_reading(alice["id"], {"since": None})
+        assert len(sync_res["articles"]) == 1
+        seeded = sync_res["articles"][0]
+        assert seeded["sourceType"] == "sample"
+        assert seeded["wordCount"] > 100
+        assert "Sleep" in seeded["title"]
+
+        # Duplicate username (case-insensitive) raises ConflictError
+        with pytest.raises(ConflictError):
+            db.create_user(
+                username="Alice",
+                password="password456",
+                display_name="Alice 2",
+                settings=settings,
+            )
+
+        # Admin user receives admin role + 5 GiB quota + 10 backups
+        owner = db.create_user(
+            username="Owner",
+            password="ownerpassword",
+            display_name="Owner",
+            settings=settings,
+        )
+        assert owner["role"] == "admin"
+        assert owner["storageQuotaBytes"] == 5 * 1024 * 1024 * 1024
+        assert owner["maxBackups"] == 10
+        assert db.count_users() == 2
+
+        # Exceeding max_users raises QuotaLimitError
+        with pytest.raises(QuotaLimitError):
+            db.create_user(
+                username="bob",
+                password="bobpassword",
+                display_name="Bob",
+                settings=settings,
+            )
+    finally:
+        db.close()
+
+
+def test_session_lifecycle_and_change_password_revokes_other_sessions(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="reader1",
+            password="oldpassword",
+            display_name="Reader 1",
+            settings=settings,
+        )
+        assert db.authenticate_user("reader1", "oldpassword") is not None
+        assert db.authenticate_user("reader1", "wrongpass") is None
+
+        s1 = db.create_session(user["id"], device_name="Android Phone", ttl_seconds=3600)
+        s2 = db.create_session(user["id"], device_name="Windows PC", ttl_seconds=3600)
+        assert db.resolve_session(s1["accessToken"])["user"]["id"] == user["id"]
+        assert db.resolve_session(s2["accessToken"])["user"]["id"] == user["id"]
+
+        # Change password keeping s1 active; s2 must be revoked
+        keep_hash = hash_session_token(s1["accessToken"])
+        db.change_password(
+            user["id"],
+            old_password="oldpassword",
+            new_password="newpassword999",
+            keep_token_hash=keep_hash,
+        )
+        assert db.resolve_session(s1["accessToken"]) is not None
+        assert db.resolve_session(s2["accessToken"]) is None
+        assert db.authenticate_user("reader1", "oldpassword") is None
+        assert db.authenticate_user("reader1", "newpassword999") is not None
+
+        db.revoke_session(s1["accessToken"])
+        assert db.resolve_session(s1["accessToken"]) is None
+    finally:
+        db.close()
+
+
+def test_lww_reading_sync_merges_and_preserves_tombstones(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="syncuser",
+            password="password123",
+            display_name="Sync",
+            settings=settings,
+        )
+        uid = user["id"]
+
+        # Initial upload at T1
+        res1 = db.sync_reading(
+            uid,
+            {
+                "since": None,
+                "articles": [
+                    {
+                        "id": "art-1",
+                        "title": "Title V1",
+                        "content": "Paragraph one.\n\nParagraph two.",
+                        "sourceType": "manual",
+                        "wordCount": 4,
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+                "progress": [
+                    {
+                        "articleId": "art-1",
+                        "paragraphIndex": 1,
+                        "percent": 0.5,
+                        "updatedAt": "2026-12-24T01:05:00Z",
+                        "completedAt": "2026-12-24T01:05:00Z",
+                    }
+                ],
+                "savedWords": [
+                    {
+                        "id": "word-1",
+                        "articleId": "art-1",
+                        "sourceType": "reading",
+                        "lemma": "resilient",
+                        "definition": "able to recover quickly",
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+                "annotations": [
+                    {
+                        "id": "ann-1",
+                        "articleId": "art-1",
+                        "paragraphIndex": 0,
+                        "kind": "highlight",
+                        "selectedText": "Paragraph one.",
+                        "note": "Nice opening",
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+            },
+        )
+        assert any(a["id"] == "art-1" and a["title"] == "Title V1" for a in res1["articles"])
+
+        # Soft-delete word-1 and update art-1 at T2
+        db.sync_reading(
+            uid,
+            {
+                "since": None,
+                "articles": [
+                    {
+                        "id": "art-1",
+                        "title": "Title V2",
+                        "content": "Paragraph one.\n\nParagraph two.",
+                        "sourceType": "manual",
+                        "wordCount": 4,
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T02:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+                "progress": [
+                    {
+                        "articleId": "art-1",
+                        "paragraphIndex": 0,
+                        "percent": 0.3,
+                        "updatedAt": "2026-12-24T02:05:00Z",
+                        "completedAt": None,
+                    }
+                ],
+                "savedWords": [
+                    {
+                        "id": "word-1",
+                        "articleId": "art-1",
+                        "sourceType": "reading",
+                        "lemma": "resilient",
+                        "definition": "able to recover quickly",
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T02:00:00Z",
+                        "deletedAt": "2026-12-24T02:00:00Z",
+                    }
+                ],
+            },
+        )
+
+        # Stale offline client syncs old T1 copies — must NOT resurrect word-1 or downgrade art-1
+        res_stale = db.sync_reading(
+            uid,
+            {
+                "since": "2026-12-24T01:30:00Z",
+                "articles": [
+                    {
+                        "id": "art-1",
+                        "title": "Stale Title",
+                        "content": "Old",
+                        "sourceType": "manual",
+                        "wordCount": 1,
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+                "savedWords": [
+                    {
+                        "id": "word-1",
+                        "articleId": "art-1",
+                        "sourceType": "reading",
+                        "lemma": "resilient",
+                        "definition": "old def",
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+            },
+        )
+        art1 = next(a for a in res_stale["articles"] if a["id"] == "art-1")
+        assert art1["title"] == "Title V2"
+        word1 = next(w for w in res_stale["savedWords"] if w["id"] == "word-1")
+        assert word1["deletedAt"] == "2026-12-24T02:00:00Z"
+        # Progress keeps completedAt even though T2 had completedAt=None
+        prog1 = next(p for p in res_stale["progress"] if p["articleId"] == "art-1")
+        assert prog1["completedAt"] == "2026-12-24T01:05:00Z"
+        # Cursor filtering: ann-1 was at 01:00 < since 01:30 so not returned
+        assert all(a["id"] != "ann-1" for a in res_stale["annotations"])
+    finally:
+        db.close()
+
+
+def test_lww_listening_sync_monotonic_max_reached_and_completed(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="listener1",
+            password="password123",
+            display_name="Listener",
+            settings=settings,
+        )
+        uid = user["id"]
+
+        db.sync_listening(
+            uid,
+            {
+                "since": None,
+                "progress": [
+                    {
+                        "episodeId": "demo-welcome",
+                        "positionMs": 12000,
+                        "durationMs": 30000,
+                        "activeSentenceIndex": 3,
+                        "totalSentences": 6,
+                        "maxReachedIndex": 5,
+                        "starredIndices": [1, 3],
+                        "listenedSeconds": 90,
+                        "completed": True,
+                        "lastStudiedAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                    }
+                ],
+            },
+        )
+
+        # Newer playback from another device that rewound to sentence 1
+        res = db.sync_listening(
+            uid,
+            {
+                "since": None,
+                "progress": [
+                    {
+                        "episodeId": "demo-welcome",
+                        "positionMs": 4000,
+                        "durationMs": 30000,
+                        "activeSentenceIndex": 1,
+                        "totalSentences": 6,
+                        "maxReachedIndex": 2,
+                        "starredIndices": [1, 4],
+                        "listenedSeconds": 40,
+                        "completed": False,
+                        "lastStudiedAt": "2026-12-24T02:00:00Z",
+                        "updatedAt": "2026-12-24T02:00:00Z",
+                    }
+                ],
+            },
+        )
+        item = next(p for p in res["progress"] if p["episodeId"] == "demo-welcome")
+        assert item["positionMs"] == 4000
+        assert item["activeSentenceIndex"] == 1
+        assert item["maxReachedIndex"] == 5
+        assert item["listenedSeconds"] == 90
+        assert item["completed"] is True
+        assert item["starredIndices"] == [1, 4]
+    finally:
+        db.close()
+
+
+def test_sample_article_builder_structure() -> None:
+    article = build_sample_article_for_user("2026-12-24T00:00:00Z")
+    assert article["id"] == "sample-science-sleep"
+    assert article["sourceType"] == "sample"
+    assert article["wordCount"] > 150
+    assert "What Sleep Builds in the Brain" in article["title"]

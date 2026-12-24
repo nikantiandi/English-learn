@@ -1,0 +1,13 @@
+{
+    "id":  "demo-welcome",
+    "series":  "精选示例",
+    "title":  "Welcome to English Learn (精听体验)",
+    "duration":  44.02,
+    "sentenceCount":  7,
+    "audioFile":  "audio.mp3",
+    "audioExt":  ".mp3",
+    "audioSizeBytes":  352801,
+    "audioSha256":  "4c57b41b4ba585b960f56cf47619cbc571c04762ee4caf79a4a8cfb41d6aca69",
+    "isDemo":  true,
+    "pushedAt":  "2026-01-01T00:00:00Z"
+}

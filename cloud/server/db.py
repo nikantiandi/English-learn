@@ -1,0 +1,1234 @@
+from __future__ import annotations
+
+import json
+import re
+import sqlite3
+import threading
+import uuid
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
+from typing import Any
+
+from server.auth import (
+    DEFAULT_SESSION_TTL_SECONDS,
+    generate_session_token,
+    hash_password,
+    hash_session_token,
+    verify_password,
+)
+from server.config import CloudSettings
+from server.seed_data import build_sample_article_for_user
+
+USERNAME_RE = re.compile(r"^[A-Za-z0-9_-]{3,32}$")
+
+
+class DatabaseError(ValueError):
+    """Base error for user/auth/db validation failures."""
+
+
+class ConflictError(DatabaseError):
+    """Raised on duplicate username or conflicting state."""
+
+
+class QuotaLimitError(DatabaseError):
+    """Raised when registration or quota limits are reached."""
+
+
+class AuthError(DatabaseError):
+    """Raised when credentials are invalid."""
+
+
+def utc_now_iso() -> str:
+    return (
+        datetime.now(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
+
+
+def parse_iso_utc(raw: str | None) -> datetime:
+    if not raw or not isinstance(raw, str):
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+    text = raw.strip()
+    if not text:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return datetime(1970, 1, 1, tzinfo=timezone.utc)
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _newer_or_equal(incoming: str | None, existing: str | None) -> bool:
+    return parse_iso_utc(incoming) >= parse_iso_utc(existing)
+
+
+def _strictly_newer(incoming: str | None, existing: str | None) -> bool:
+    return parse_iso_utc(incoming) > parse_iso_utc(existing)
+
+
+SCHEMA_SQL = """
+CREATE TABLE IF NOT EXISTS users (
+    id TEXT PRIMARY KEY,
+    username TEXT NOT NULL UNIQUE COLLATE NOCASE,
+    display_name TEXT NOT NULL DEFAULT '',
+    password_hash TEXT NOT NULL,
+    role TEXT NOT NULL DEFAULT 'user',
+    storage_quota_bytes INTEGER NOT NULL,
+    max_backups INTEGER NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE TABLE IF NOT EXISTS sessions (
+    token_hash TEXT PRIMARY KEY,
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    device_name TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    revoked_at TEXT
+);
+CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+
+CREATE TABLE IF NOT EXISTS user_articles (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    content TEXT NOT NULL,
+    source_type TEXT NOT NULL DEFAULT 'manual',
+    source_name TEXT NOT NULL DEFAULT '',
+    author TEXT NOT NULL DEFAULT '',
+    published_at TEXT NOT NULL DEFAULT '',
+    summary TEXT NOT NULL DEFAULT '',
+    site_name TEXT NOT NULL DEFAULT '',
+    word_count INTEGER NOT NULL DEFAULT 0,
+    difficulty TEXT NOT NULL DEFAULT '',
+    folder TEXT NOT NULL DEFAULT '',
+    tags TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    PRIMARY KEY (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_articles_updated ON user_articles(user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS user_reading_progress (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    article_id TEXT NOT NULL,
+    paragraph_index INTEGER NOT NULL DEFAULT 0,
+    percent REAL NOT NULL DEFAULT 0.0,
+    updated_at TEXT NOT NULL,
+    completed_at TEXT,
+    PRIMARY KEY (user_id, article_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_annotations (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    article_id TEXT NOT NULL,
+    paragraph_index INTEGER NOT NULL DEFAULT 0,
+    kind TEXT NOT NULL DEFAULT 'highlight',
+    selected_text TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    meaning TEXT NOT NULL DEFAULT '',
+    color TEXT NOT NULL DEFAULT 'yellow',
+    start_offset INTEGER NOT NULL DEFAULT 0,
+    end_offset INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    PRIMARY KEY (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_annotations_updated ON user_annotations(user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS user_saved_words (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    id TEXT NOT NULL,
+    article_id TEXT NOT NULL DEFAULT '',
+    source_type TEXT NOT NULL DEFAULT 'reading',
+    source_id TEXT NOT NULL DEFAULT '',
+    source_title TEXT NOT NULL DEFAULT '',
+    word_id TEXT NOT NULL DEFAULT '',
+    lemma TEXT NOT NULL,
+    definition TEXT NOT NULL DEFAULT '',
+    pronunciation TEXT NOT NULL DEFAULT '',
+    context_meaning TEXT NOT NULL DEFAULT '',
+    note TEXT NOT NULL DEFAULT '',
+    sentence TEXT NOT NULL DEFAULT '',
+    sentence_translation TEXT NOT NULL DEFAULT '',
+    paragraph_index INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    PRIMARY KEY (user_id, id)
+);
+CREATE INDEX IF NOT EXISTS idx_user_saved_words_updated ON user_saved_words(user_id, updated_at);
+
+CREATE TABLE IF NOT EXISTS user_ai_cache (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    cache_key TEXT NOT NULL,
+    kind TEXT NOT NULL DEFAULT '',
+    content TEXT NOT NULL DEFAULT '',
+    created_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, cache_key)
+);
+
+CREATE TABLE IF NOT EXISTS user_episodes (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL,
+    series TEXT NOT NULL DEFAULT '未分类',
+    title TEXT NOT NULL,
+    duration REAL NOT NULL DEFAULT 0.0,
+    sentence_count INTEGER NOT NULL DEFAULT 0,
+    audio_filename TEXT NOT NULL,
+    audio_size_bytes INTEGER NOT NULL DEFAULT 0,
+    audio_sha256 TEXT NOT NULL DEFAULT '',
+    pushed_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    deleted_at TEXT,
+    PRIMARY KEY (user_id, episode_id)
+);
+
+CREATE TABLE IF NOT EXISTS user_listening_progress (
+    user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+    episode_id TEXT NOT NULL,
+    position_ms INTEGER NOT NULL DEFAULT 0,
+    duration_ms INTEGER NOT NULL DEFAULT 0,
+    active_sentence_index INTEGER NOT NULL DEFAULT 0,
+    total_sentences INTEGER NOT NULL DEFAULT 0,
+    max_reached_index INTEGER NOT NULL DEFAULT 0,
+    starred_indices_json TEXT NOT NULL DEFAULT '[]',
+    listened_seconds INTEGER NOT NULL DEFAULT 0,
+    completed INTEGER NOT NULL DEFAULT 0,
+    last_studied_at TEXT NOT NULL DEFAULT '',
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (user_id, episode_id)
+);
+"""
+
+
+class CloudDatabase:
+    def __init__(self, db_path: Path) -> None:
+        self.db_path = Path(db_path)
+        self.db_path.parent.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+        self._conn = sqlite3.connect(str(self.db_path), check_same_thread=False)
+        self._conn.row_factory = sqlite3.Row
+        with self._lock:
+            self._conn.execute("PRAGMA journal_mode=WAL;")
+            self._conn.execute("PRAGMA foreign_keys=ON;")
+            self._conn.executescript(SCHEMA_SQL)
+            self._conn.commit()
+
+    def close(self) -> None:
+        with self._lock:
+            self._conn.close()
+
+    # ------------------------------------------------------------------
+    # Users & Sessions
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_to_user(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "username": row["username"],
+            "displayName": row["display_name"],
+            "role": row["role"],
+            "storageQuotaBytes": int(row["storage_quota_bytes"]),
+            "maxBackups": int(row["max_backups"]),
+            "createdAt": row["created_at"],
+        }
+
+    def count_users(self) -> int:
+        with self._lock:
+            row = self._conn.execute("SELECT COUNT(*) AS cnt FROM users").fetchone()
+            return int(row["cnt"]) if row else 0
+
+    def get_user(self, user_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def get_user_by_username(self, username: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                (username.strip(),),
+            ).fetchone()
+            return self._row_to_user(row) if row else None
+
+    def set_user_role_and_quota(
+        self,
+        user_id: str,
+        *,
+        role: str,
+        quota_bytes: int,
+        max_backups: int,
+    ) -> dict[str, Any]:
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                UPDATE users
+                SET role = ?, storage_quota_bytes = ?, max_backups = ?
+                WHERE id = ?
+                """,
+                (role, int(quota_bytes), int(max_backups), user_id),
+            )
+            self._conn.commit()
+            if cur.rowcount == 0:
+                raise DatabaseError("找不到指定用户。")
+            user = self.get_user(user_id)
+            assert user is not None
+            return user
+
+    def create_user(
+        self,
+        *,
+        username: str,
+        password: str,
+        display_name: str = "",
+        settings: CloudSettings,
+        seed_sample: bool = True,
+    ) -> dict[str, Any]:
+        clean_username = username.strip()
+        if not USERNAME_RE.match(clean_username):
+            raise DatabaseError("用户名需为 3-32 位字母、数字、下划线或连字符。")
+        pwd_hash = hash_password(password)
+        clean_display = display_name.strip() or clean_username
+
+        is_admin = clean_username.lower() in settings.admin_users
+        role = "admin" if is_admin else "user"
+        quota_bytes = settings.admin_quota_bytes if is_admin else settings.user_quota_bytes
+        max_backups = settings.admin_max_backups if is_admin else settings.user_max_backups
+        user_id = str(uuid.uuid4())
+        now_iso = utc_now_iso()
+
+        with self._lock:
+            existing = self._conn.execute(
+                "SELECT id FROM users WHERE username = ? COLLATE NOCASE",
+                (clean_username,),
+            ).fetchone()
+            if existing is not None:
+                raise ConflictError("该用户名已被注册，请换一个用户名。")
+
+            if self.count_users() >= settings.max_users:
+                raise QuotaLimitError("注册人数已达服务器上限，请联系管理员。")
+
+            self._conn.execute(
+                """
+                INSERT INTO users (
+                    id, username, display_name, password_hash, role,
+                    storage_quota_bytes, max_backups, created_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                """,
+                (
+                    user_id,
+                    clean_username,
+                    clean_display,
+                    pwd_hash,
+                    role,
+                    quota_bytes,
+                    max_backups,
+                    now_iso,
+                ),
+            )
+            if seed_sample:
+                sample = build_sample_article_for_user(now_iso)
+                self._insert_article_row(user_id, sample)
+            self._conn.commit()
+            user = self.get_user(user_id)
+            assert user is not None
+            return user
+
+    def authenticate_user(self, username: str, password: str) -> dict[str, Any] | None:
+        clean_username = username.strip()
+        if not clean_username or not password:
+            return None
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE username = ? COLLATE NOCASE",
+                (clean_username,),
+            ).fetchone()
+            if row is None:
+                return None
+            if not verify_password(password, row["password_hash"]):
+                return None
+            return self._row_to_user(row)
+
+    def create_session(
+        self,
+        user_id: str,
+        *,
+        device_name: str = "",
+        ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS,
+    ) -> dict[str, Any]:
+        raw_token, token_hash = generate_session_token()
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        exp_iso = (
+            (now_dt + timedelta(seconds=max(60, int(ttl_seconds))))
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        )
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO sessions (
+                    token_hash, user_id, device_name, created_at, expires_at, last_seen_at, revoked_at
+                ) VALUES (?, ?, ?, ?, ?, ?, NULL)
+                """,
+                (token_hash, user_id, device_name.strip()[:120], now_iso, exp_iso, now_iso),
+            )
+            self._conn.commit()
+        return {
+            "accessToken": raw_token,
+            "tokenHash": token_hash,
+            "expiresAt": exp_iso,
+        }
+
+    def resolve_session(self, raw_token: str | None) -> dict[str, Any] | None:
+        if not raw_token or not raw_token.strip():
+            return None
+        token_hash = hash_session_token(raw_token)
+        now_dt = datetime.now(timezone.utc)
+        now_iso = now_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT s.token_hash, s.user_id, s.device_name, s.expires_at, s.revoked_at,
+                       u.id, u.username, u.display_name, u.role, u.storage_quota_bytes,
+                       u.max_backups, u.created_at
+                FROM sessions s
+                JOIN users u ON u.id = s.user_id
+                WHERE s.token_hash = ?
+                """,
+                (token_hash,),
+            ).fetchone()
+            if row is None or row["revoked_at"] is not None:
+                return None
+            if parse_iso_utc(row["expires_at"]) <= now_dt:
+                return None
+            self._conn.execute(
+                "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
+                (now_iso, token_hash),
+            )
+            self._conn.commit()
+            return {
+                "tokenHash": row["token_hash"],
+                "deviceName": row["device_name"],
+                "expiresAt": row["expires_at"],
+                "user": {
+                    "id": row["id"],
+                    "username": row["username"],
+                    "displayName": row["display_name"],
+                    "role": row["role"],
+                    "storageQuotaBytes": int(row["storage_quota_bytes"]),
+                    "maxBackups": int(row["max_backups"]),
+                    "createdAt": row["created_at"],
+                },
+            }
+
+    def revoke_session(self, raw_token: str | None) -> None:
+        if not raw_token or not raw_token.strip():
+            return
+        token_hash = hash_session_token(raw_token)
+        now_iso = utc_now_iso()
+        with self._lock:
+            self._conn.execute(
+                "UPDATE sessions SET revoked_at = ? WHERE token_hash = ? AND revoked_at IS NULL",
+                (now_iso, token_hash),
+            )
+            self._conn.commit()
+
+    def change_password(
+        self,
+        user_id: str,
+        *,
+        old_password: str,
+        new_password: str,
+        keep_token_hash: str | None = None,
+    ) -> dict[str, Any]:
+        new_hash = hash_password(new_password)
+        now_iso = utc_now_iso()
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT * FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            if row is None:
+                raise AuthError("用户不存在。")
+            if not verify_password(old_password, row["password_hash"]):
+                raise AuthError("当前密码不正确。")
+            self._conn.execute(
+                "UPDATE users SET password_hash = ? WHERE id = ?",
+                (new_hash, user_id),
+            )
+            if keep_token_hash:
+                self._conn.execute(
+                    """
+                    UPDATE sessions SET revoked_at = ?
+                    WHERE user_id = ? AND token_hash != ? AND revoked_at IS NULL
+                    """,
+                    (now_iso, user_id, keep_token_hash),
+                )
+            else:
+                self._conn.execute(
+                    """
+                    UPDATE sessions SET revoked_at = ?
+                    WHERE user_id = ? AND revoked_at IS NULL
+                    """,
+                    (now_iso, user_id),
+                )
+            self._conn.commit()
+            return self._row_to_user(row)
+
+    # ------------------------------------------------------------------
+    # Reading LWW Sync
+    # ------------------------------------------------------------------
+
+    def _insert_article_row(self, user_id: str, art: dict[str, Any]) -> None:
+        now_iso = utc_now_iso()
+        created_at = str(art.get("createdAt") or now_iso)
+        updated_at = str(art.get("updatedAt") or created_at)
+        deleted_at = art.get("deletedAt")
+        if deleted_at is not None:
+            deleted_at = str(deleted_at) or None
+        content = str(art.get("content") or "")
+        word_count = int(art.get("wordCount") or len(content.split()))
+        self._conn.execute(
+            """
+            INSERT INTO user_articles (
+                user_id, id, title, content, source_type, source_name, author,
+                published_at, summary, site_name, word_count, difficulty, folder,
+                tags, created_at, updated_at, deleted_at
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            ON CONFLICT(user_id, id) DO UPDATE SET
+                title = excluded.title,
+                content = excluded.content,
+                source_type = excluded.source_type,
+                source_name = excluded.source_name,
+                author = excluded.author,
+                published_at = excluded.published_at,
+                summary = excluded.summary,
+                site_name = excluded.site_name,
+                word_count = excluded.word_count,
+                difficulty = excluded.difficulty,
+                folder = excluded.folder,
+                tags = excluded.tags,
+                created_at = excluded.created_at,
+                updated_at = excluded.updated_at,
+                deleted_at = excluded.deleted_at
+            """,
+            (
+                user_id,
+                str(art["id"]),
+                str(art.get("title") or "Untitled"),
+                content,
+                str(art.get("sourceType") or "manual"),
+                str(art.get("sourceName") or ""),
+                str(art.get("author") or ""),
+                str(art.get("publishedAt") or ""),
+                str(art.get("summary") or ""),
+                str(art.get("siteName") or ""),
+                word_count,
+                str(art.get("difficulty") or ""),
+                str(art.get("folder") or ""),
+                str(art.get("tags") or ""),
+                created_at,
+                updated_at,
+                deleted_at,
+            ),
+        )
+
+    @staticmethod
+    def _row_to_article(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "title": row["title"],
+            "content": row["content"],
+            "sourceType": row["source_type"],
+            "sourceName": row["source_name"],
+            "author": row["author"],
+            "publishedAt": row["published_at"],
+            "summary": row["summary"],
+            "siteName": row["site_name"],
+            "wordCount": int(row["word_count"]),
+            "difficulty": row["difficulty"],
+            "folder": row["folder"],
+            "tags": row["tags"],
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "deletedAt": row["deleted_at"],
+        }
+
+    @staticmethod
+    def _row_to_progress(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "articleId": row["article_id"],
+            "paragraphIndex": int(row["paragraph_index"]),
+            "percent": float(row["percent"]),
+            "updatedAt": row["updated_at"],
+            "completedAt": row["completed_at"],
+        }
+
+    @staticmethod
+    def _row_to_annotation(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "articleId": row["article_id"],
+            "paragraphIndex": int(row["paragraph_index"]),
+            "kind": row["kind"],
+            "selectedText": row["selected_text"],
+            "note": row["note"],
+            "meaning": row["meaning"],
+            "color": row["color"],
+            "startOffset": int(row["start_offset"]),
+            "endOffset": int(row["end_offset"]),
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "deletedAt": row["deleted_at"],
+        }
+
+    @staticmethod
+    def _row_to_saved_word(row: sqlite3.Row) -> dict[str, Any]:
+        return {
+            "id": row["id"],
+            "articleId": row["article_id"],
+            "sourceType": row["source_type"],
+            "sourceId": row["source_id"],
+            "sourceTitle": row["source_title"],
+            "wordId": row["word_id"],
+            "lemma": row["lemma"],
+            "definition": row["definition"],
+            "pronunciation": row["pronunciation"],
+            "contextMeaning": row["context_meaning"],
+            "note": row["note"],
+            "sentence": row["sentence"],
+            "sentenceTranslation": row["sentence_translation"],
+            "paragraphIndex": int(row["paragraph_index"]),
+            "createdAt": row["created_at"],
+            "updatedAt": row["updated_at"],
+            "deletedAt": row["deleted_at"],
+        }
+
+    def sync_reading(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        since_raw = payload.get("since")
+        since_dt = parse_iso_utc(since_raw) if isinstance(since_raw, str) and since_raw.strip() else None
+
+        stale_article_ids: set[str] = set()
+        stale_word_ids: set[str] = set()
+        stale_ann_ids: set[str] = set()
+        stale_progress_ids: set[str] = set()
+
+        with self._lock:
+            # 1. Articles (LWW with tombstone protection)
+            for art in payload.get("articles") or []:
+                if not isinstance(art, dict) or not art.get("id"):
+                    continue
+                art_id = str(art["id"])
+                inc_updated = str(art.get("updatedAt") or art.get("createdAt") or utc_now_iso())
+                inc_deleted = art.get("deletedAt")
+                existing = self._conn.execute(
+                    "SELECT updated_at, deleted_at FROM user_articles WHERE user_id = ? AND id = ?",
+                    (user_id, art_id),
+                ).fetchone()
+                if existing is not None:
+                    ex_updated = existing["updated_at"]
+                    ex_deleted = existing["deleted_at"]
+                    if not _newer_or_equal(inc_updated, ex_updated):
+                        stale_article_ids.add(art_id)
+                        continue
+                    if (
+                        parse_iso_utc(inc_updated) == parse_iso_utc(ex_updated)
+                        and ex_deleted is not None
+                        and not inc_deleted
+                    ):
+                        stale_article_ids.add(art_id)
+                        continue
+                self._insert_article_row(user_id, {**art, "updatedAt": inc_updated})
+
+            # 2. Reading Progress (LWW + preserve completedAt)
+            for prog in payload.get("progress") or []:
+                if not isinstance(prog, dict) or not prog.get("articleId"):
+                    continue
+                art_id = str(prog["articleId"])
+                inc_updated = str(prog.get("updatedAt") or utc_now_iso())
+                inc_completed = prog.get("completedAt")
+                if inc_completed is not None:
+                    inc_completed = str(inc_completed) or None
+                existing = self._conn.execute(
+                    "SELECT * FROM user_reading_progress WHERE user_id = ? AND article_id = ?",
+                    (user_id, art_id),
+                ).fetchone()
+                if existing is not None:
+                    merged_completed = existing["completed_at"] or inc_completed
+                    if existing["completed_at"] and inc_completed:
+                        merged_completed = (
+                            existing["completed_at"]
+                            if parse_iso_utc(existing["completed_at"]) <= parse_iso_utc(inc_completed)
+                            else inc_completed
+                        )
+                    if _newer_or_equal(inc_updated, existing["updated_at"]):
+                        self._conn.execute(
+                            """
+                            UPDATE user_reading_progress
+                            SET paragraph_index = ?, percent = ?, updated_at = ?, completed_at = ?
+                            WHERE user_id = ? AND article_id = ?
+                            """,
+                            (
+                                int(prog.get("paragraphIndex") or 0),
+                                float(prog.get("percent") or 0.0),
+                                inc_updated,
+                                merged_completed,
+                                user_id,
+                                art_id,
+                            ),
+                        )
+                    else:
+                        if merged_completed != existing["completed_at"]:
+                            self._conn.execute(
+                                "UPDATE user_reading_progress SET completed_at = ? WHERE user_id = ? AND article_id = ?",
+                                (merged_completed, user_id, art_id),
+                            )
+                        stale_progress_ids.add(art_id)
+                else:
+                    self._conn.execute(
+                        """
+                        INSERT INTO user_reading_progress (
+                            user_id, article_id, paragraph_index, percent, updated_at, completed_at
+                        ) VALUES (?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            user_id,
+                            art_id,
+                            int(prog.get("paragraphIndex") or 0),
+                            float(prog.get("percent") or 0.0),
+                            inc_updated,
+                            inc_completed,
+                        ),
+                    )
+
+            # 3. Annotations (LWW with tombstone protection)
+            for ann in payload.get("annotations") or []:
+                if not isinstance(ann, dict) or not ann.get("id"):
+                    continue
+                ann_id = str(ann["id"])
+                created_at = str(ann.get("createdAt") or utc_now_iso())
+                inc_updated = str(ann.get("updatedAt") or created_at)
+                inc_deleted = ann.get("deletedAt")
+                if inc_deleted is not None:
+                    inc_deleted = str(inc_deleted) or None
+                existing = self._conn.execute(
+                    "SELECT updated_at, deleted_at FROM user_annotations WHERE user_id = ? AND id = ?",
+                    (user_id, ann_id),
+                ).fetchone()
+                if existing is not None:
+                    if not _newer_or_equal(inc_updated, existing["updated_at"]):
+                        stale_ann_ids.add(ann_id)
+                        continue
+                    if (
+                        parse_iso_utc(inc_updated) == parse_iso_utc(existing["updated_at"])
+                        and existing["deleted_at"] is not None
+                        and not inc_deleted
+                    ):
+                        stale_ann_ids.add(ann_id)
+                        continue
+                self._conn.execute(
+                    """
+                    INSERT INTO user_annotations (
+                        user_id, id, article_id, paragraph_index, kind, selected_text,
+                        note, meaning, color, start_offset, end_offset, created_at, updated_at, deleted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, id) DO UPDATE SET
+                        article_id = excluded.article_id,
+                        paragraph_index = excluded.paragraph_index,
+                        kind = excluded.kind,
+                        selected_text = excluded.selected_text,
+                        note = excluded.note,
+                        meaning = excluded.meaning,
+                        color = excluded.color,
+                        start_offset = excluded.start_offset,
+                        end_offset = excluded.end_offset,
+                        updated_at = excluded.updated_at,
+                        deleted_at = excluded.deleted_at
+                    """,
+                    (
+                        user_id,
+                        ann_id,
+                        str(ann.get("articleId") or ""),
+                        int(ann.get("paragraphIndex") or 0),
+                        str(ann.get("kind") or "highlight"),
+                        str(ann.get("selectedText") or ""),
+                        str(ann.get("note") or ""),
+                        str(ann.get("meaning") or ""),
+                        str(ann.get("color") or "yellow"),
+                        int(ann.get("startOffset") or 0),
+                        int(ann.get("endOffset") or 0),
+                        created_at,
+                        inc_updated,
+                        inc_deleted,
+                    ),
+                )
+
+            # 4. Saved Words (LWW with tombstone protection)
+            for word in payload.get("savedWords") or []:
+                if not isinstance(word, dict) or not word.get("id"):
+                    continue
+                word_id = str(word["id"])
+                created_at = str(word.get("createdAt") or utc_now_iso())
+                inc_updated = str(word.get("updatedAt") or created_at)
+                inc_deleted = word.get("deletedAt")
+                if inc_deleted is not None:
+                    inc_deleted = str(inc_deleted) or None
+                existing = self._conn.execute(
+                    "SELECT updated_at, deleted_at FROM user_saved_words WHERE user_id = ? AND id = ?",
+                    (user_id, word_id),
+                ).fetchone()
+                if existing is not None:
+                    if not _newer_or_equal(inc_updated, existing["updated_at"]):
+                        stale_word_ids.add(word_id)
+                        continue
+                    if (
+                        parse_iso_utc(inc_updated) == parse_iso_utc(existing["updated_at"])
+                        and existing["deleted_at"] is not None
+                        and not inc_deleted
+                    ):
+                        stale_word_ids.add(word_id)
+                        continue
+                self._conn.execute(
+                    """
+                    INSERT INTO user_saved_words (
+                        user_id, id, article_id, source_type, source_id, source_title,
+                        word_id, lemma, definition, pronunciation, context_meaning,
+                        note, sentence, sentence_translation, paragraph_index,
+                        created_at, updated_at, deleted_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, id) DO UPDATE SET
+                        article_id = excluded.article_id,
+                        source_type = excluded.source_type,
+                        source_id = excluded.source_id,
+                        source_title = excluded.source_title,
+                        word_id = excluded.word_id,
+                        lemma = excluded.lemma,
+                        definition = excluded.definition,
+                        pronunciation = excluded.pronunciation,
+                        context_meaning = excluded.context_meaning,
+                        note = excluded.note,
+                        sentence = excluded.sentence,
+                        sentence_translation = excluded.sentence_translation,
+                        paragraph_index = excluded.paragraph_index,
+                        updated_at = excluded.updated_at,
+                        deleted_at = excluded.deleted_at
+                    """,
+                    (
+                        user_id,
+                        word_id,
+                        str(word.get("articleId") or ""),
+                        str(word.get("sourceType") or "reading"),
+                        str(word.get("sourceId") or ""),
+                        str(word.get("sourceTitle") or ""),
+                        str(word.get("wordId") or ""),
+                        str(word.get("lemma") or ""),
+                        str(word.get("definition") or ""),
+                        str(word.get("pronunciation") or ""),
+                        str(word.get("contextMeaning") or ""),
+                        str(word.get("note") or ""),
+                        str(word.get("sentence") or ""),
+                        str(word.get("sentenceTranslation") or ""),
+                        int(word.get("paragraphIndex") or 0),
+                        created_at,
+                        inc_updated,
+                        inc_deleted,
+                    ),
+                )
+
+            # 5. AI Cache (LWW by createdAt)
+            for item in payload.get("aiCache") or []:
+                if not isinstance(item, dict) or not item.get("key"):
+                    continue
+                cache_key = str(item["key"])
+                inc_created = str(item.get("createdAt") or utc_now_iso())
+                existing = self._conn.execute(
+                    "SELECT created_at FROM user_ai_cache WHERE user_id = ? AND cache_key = ?",
+                    (user_id, cache_key),
+                ).fetchone()
+                if existing is not None and not _newer_or_equal(inc_created, existing["created_at"]):
+                    continue
+                self._conn.execute(
+                    """
+                    INSERT INTO user_ai_cache (user_id, cache_key, kind, content, created_at)
+                    VALUES (?, ?, ?, ?, ?)
+                    ON CONFLICT(user_id, cache_key) DO UPDATE SET
+                        kind = excluded.kind,
+                        content = excluded.content,
+                        created_at = excluded.created_at
+                    """,
+                    (
+                        user_id,
+                        cache_key,
+                        str(item.get("kind") or ""),
+                        str(item.get("content") or ""),
+                        inc_created,
+                    ),
+                )
+
+            self._conn.commit()
+
+            # Read canonical state filtered by since (plus any stale-rejected IDs)
+            articles = []
+            for row in self._conn.execute(
+                "SELECT * FROM user_articles WHERE user_id = ? ORDER BY updated_at DESC",
+                (user_id,),
+            ):
+                if (
+                    since_dt is None
+                    or parse_iso_utc(row["updated_at"]) > since_dt
+                    or row["id"] in stale_article_ids
+                ):
+                    articles.append(self._row_to_article(row))
+
+            progress = []
+            for row in self._conn.execute(
+                "SELECT * FROM user_reading_progress WHERE user_id = ?",
+                (user_id,),
+            ):
+                if (
+                    since_dt is None
+                    or parse_iso_utc(row["updated_at"]) > since_dt
+                    or row["article_id"] in stale_progress_ids
+                ):
+                    progress.append(self._row_to_progress(row))
+
+            annotations = []
+            for row in self._conn.execute(
+                "SELECT * FROM user_annotations WHERE user_id = ? ORDER BY updated_at DESC",
+                (user_id,),
+            ):
+                if (
+                    since_dt is None
+                    or parse_iso_utc(row["updated_at"]) > since_dt
+                    or row["id"] in stale_ann_ids
+                ):
+                    annotations.append(self._row_to_annotation(row))
+
+            saved_words = []
+            for row in self._conn.execute(
+                "SELECT * FROM user_saved_words WHERE user_id = ? ORDER BY updated_at DESC",
+                (user_id,),
+            ):
+                if (
+                    since_dt is None
+                    or parse_iso_utc(row["updated_at"]) > since_dt
+                    or row["id"] in stale_word_ids
+                ):
+                    saved_words.append(self._row_to_saved_word(row))
+
+            ai_cache = []
+            for row in self._conn.execute(
+                "SELECT * FROM user_ai_cache WHERE user_id = ?",
+                (user_id,),
+            ):
+                if since_dt is None or parse_iso_utc(row["created_at"]) > since_dt:
+                    ai_cache.append(
+                        {
+                            "key": row["cache_key"],
+                            "kind": row["kind"],
+                            "content": row["content"],
+                            "createdAt": row["created_at"],
+                        }
+                    )
+
+        return {
+            "articles": articles,
+            "progress": progress,
+            "annotations": annotations,
+            "savedWords": saved_words,
+            "aiCache": ai_cache,
+            "serverTime": utc_now_iso(),
+        }
+
+    # ------------------------------------------------------------------
+    # Listening LWW Sync & Episodes Metadata
+    # ------------------------------------------------------------------
+
+    @staticmethod
+    def _row_to_listening_progress(row: sqlite3.Row) -> dict[str, Any]:
+        try:
+            starred = json.loads(row["starred_indices_json"] or "[]")
+            if not isinstance(starred, list):
+                starred = []
+        except json.JSONDecodeError:
+            starred = []
+        return {
+            "episodeId": row["episode_id"],
+            "positionMs": int(row["position_ms"]),
+            "durationMs": int(row["duration_ms"]),
+            "activeSentenceIndex": int(row["active_sentence_index"]),
+            "totalSentences": int(row["total_sentences"]),
+            "maxReachedIndex": int(row["max_reached_index"]),
+            "starredIndices": sorted({int(x) for x in starred if isinstance(x, (int, float))}),
+            "listenedSeconds": int(row["listened_seconds"]),
+            "completed": bool(row["completed"]),
+            "lastStudiedAt": row["last_studied_at"],
+            "updatedAt": row["updated_at"],
+        }
+
+    def sync_listening(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        since_raw = payload.get("since")
+        since_dt = parse_iso_utc(since_raw) if isinstance(since_raw, str) and since_raw.strip() else None
+        stale_ids: set[str] = set()
+
+        with self._lock:
+            for item in payload.get("progress") or []:
+                if not isinstance(item, dict) or not item.get("episodeId"):
+                    continue
+                ep_id = str(item["episodeId"])
+                inc_updated = str(item.get("updatedAt") or item.get("lastStudiedAt") or utc_now_iso())
+                inc_starred = item.get("starredIndices")
+                norm_starred = (
+                    sorted({int(x) for x in inc_starred if isinstance(x, (int, float))})
+                    if isinstance(inc_starred, list)
+                    else []
+                )
+                existing = self._conn.execute(
+                    "SELECT * FROM user_listening_progress WHERE user_id = ? AND episode_id = ?",
+                    (user_id, ep_id),
+                ).fetchone()
+                if existing is not None:
+                    inc_is_newer = _newer_or_equal(inc_updated, existing["updated_at"])
+                    merged_max_reached = max(
+                        int(existing["max_reached_index"]),
+                        int(item.get("maxReachedIndex") or 0),
+                    )
+                    merged_listened = max(
+                        int(existing["listened_seconds"]),
+                        int(item.get("listenedSeconds") or 0),
+                    )
+                    merged_completed = 1 if (bool(existing["completed"]) or bool(item.get("completed"))) else 0
+                    merged_total = max(
+                        int(existing["total_sentences"]),
+                        int(item.get("totalSentences") or 0),
+                    )
+                    merged_duration = max(
+                        int(existing["duration_ms"]),
+                        int(item.get("durationMs") or 0),
+                    )
+                    if inc_is_newer:
+                        pos_ms = int(item.get("positionMs") or 0)
+                        active_idx = int(item.get("activeSentenceIndex") or 0)
+                        starred_json = json.dumps(norm_starred)
+                        last_studied = str(item.get("lastStudiedAt") or inc_updated)
+                        updated_at = inc_updated
+                    else:
+                        pos_ms = int(existing["position_ms"])
+                        active_idx = int(existing["active_sentence_index"])
+                        starred_json = existing["starred_indices_json"]
+                        last_studied = existing["last_studied_at"]
+                        updated_at = existing["updated_at"]
+                        stale_ids.add(ep_id)
+
+                    self._conn.execute(
+                        """
+                        UPDATE user_listening_progress
+                        SET position_ms = ?, duration_ms = ?, active_sentence_index = ?,
+                            total_sentences = ?, max_reached_index = ?, starred_indices_json = ?,
+                            listened_seconds = ?, completed = ?, last_studied_at = ?, updated_at = ?
+                        WHERE user_id = ? AND episode_id = ?
+                        """,
+                        (
+                            pos_ms,
+                            merged_duration,
+                            active_idx,
+                            merged_total,
+                            merged_max_reached,
+                            starred_json,
+                            merged_listened,
+                            merged_completed,
+                            last_studied,
+                            updated_at,
+                            user_id,
+                            ep_id,
+                        ),
+                    )
+                else:
+                    self._conn.execute(
+                        """
+                        INSERT INTO user_listening_progress (
+                            user_id, episode_id, position_ms, duration_ms, active_sentence_index,
+                            total_sentences, max_reached_index, starred_indices_json,
+                            listened_seconds, completed, last_studied_at, updated_at
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        """,
+                        (
+                            user_id,
+                            ep_id,
+                            int(item.get("positionMs") or 0),
+                            int(item.get("durationMs") or 0),
+                            int(item.get("activeSentenceIndex") or 0),
+                            int(item.get("totalSentences") or 0),
+                            int(item.get("maxReachedIndex") or 0),
+                            json.dumps(norm_starred),
+                            int(item.get("listenedSeconds") or 0),
+                            1 if item.get("completed") else 0,
+                            str(item.get("lastStudiedAt") or inc_updated),
+                            inc_updated,
+                        ),
+                    )
+            self._conn.commit()
+
+            results = []
+            for row in self._conn.execute(
+                "SELECT * FROM user_listening_progress WHERE user_id = ?",
+                (user_id,),
+            ):
+                if (
+                    since_dt is None
+                    or parse_iso_utc(row["updated_at"]) > since_dt
+                    or row["episode_id"] in stale_ids
+                ):
+                    results.append(self._row_to_listening_progress(row))
+
+        return {
+            "progress": results,
+            "serverTime": utc_now_iso(),
+        }
+
+    def get_listening_progress_map(self, user_id: str) -> dict[str, dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                "SELECT * FROM user_listening_progress WHERE user_id = ?",
+                (user_id,),
+            ).fetchall()
+            return {r["episode_id"]: self._row_to_listening_progress(r) for r in rows}
+
+    def upsert_episode(self, user_id: str, meta: dict[str, Any]) -> dict[str, Any]:
+        now_iso = utc_now_iso()
+        ep_id = str(meta["id"])
+        pushed_at = str(meta.get("pushedAt") or now_iso)
+        with self._lock:
+            self._conn.execute(
+                """
+                INSERT INTO user_episodes (
+                    user_id, episode_id, series, title, duration, sentence_count,
+                    audio_filename, audio_size_bytes, audio_sha256, pushed_at, updated_at, deleted_at
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL)
+                ON CONFLICT(user_id, episode_id) DO UPDATE SET
+                    series = excluded.series,
+                    title = excluded.title,
+                    duration = excluded.duration,
+                    sentence_count = excluded.sentence_count,
+                    audio_filename = excluded.audio_filename,
+                    audio_size_bytes = excluded.audio_size_bytes,
+                    audio_sha256 = excluded.audio_sha256,
+                    pushed_at = excluded.pushed_at,
+                    updated_at = excluded.updated_at,
+                    deleted_at = NULL
+                """,
+                (
+                    user_id,
+                    ep_id,
+                    str(meta.get("series") or "未分类"),
+                    str(meta.get("title") or ep_id),
+                    float(meta.get("duration") or 0.0),
+                    int(meta.get("sentenceCount") or 0),
+                    str(meta.get("audioFile") or "audio.m4a"),
+                    int(meta.get("audioSizeBytes") or 0),
+                    str(meta.get("audioSha256") or ""),
+                    pushed_at,
+                    now_iso,
+                ),
+            )
+            self._conn.commit()
+            res = self.get_episode(user_id, ep_id)
+            assert res is not None
+            return res
+
+    @staticmethod
+    def _row_to_episode(row: sqlite3.Row) -> dict[str, Any]:
+        audio_file = str(row["audio_filename"])
+        ext = Path(audio_file).suffix.lower()
+        return {
+            "id": row["episode_id"],
+            "series": row["series"],
+            "title": row["title"],
+            "duration": float(row["duration"]),
+            "sentenceCount": int(row["sentence_count"]),
+            "audioFile": audio_file,
+            "audioExt": ext,
+            "audioSizeBytes": int(row["audio_size_bytes"]),
+            "audioSha256": row["audio_sha256"],
+            "pushedAt": row["pushed_at"],
+            "updatedAt": row["updated_at"],
+            "isDemo": False,
+        }
+
+    def list_episodes(self, user_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT * FROM user_episodes
+                WHERE user_id = ? AND deleted_at IS NULL
+                ORDER BY pushed_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            return [self._row_to_episode(r) for r in rows]
+
+    def get_episode(self, user_id: str, episode_id: str) -> dict[str, Any] | None:
+        with self._lock:
+            row = self._conn.execute(
+                """
+                SELECT * FROM user_episodes
+                WHERE user_id = ? AND episode_id = ? AND deleted_at IS NULL
+                """,
+                (user_id, episode_id),
+            ).fetchone()
+            return self._row_to_episode(row) if row else None
+
+    def soft_delete_episode(self, user_id: str, episode_id: str) -> bool:
+        now_iso = utc_now_iso()
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                UPDATE user_episodes
+                SET deleted_at = ?, updated_at = ?
+                WHERE user_id = ? AND episode_id = ? AND deleted_at IS NULL
+                """,
+                (now_iso, now_iso, user_id, episode_id),
+            )
+            self._conn.commit()
+            return cur.rowcount > 0
+
+    def get_user_reading_counts(self, user_id: str) -> dict[str, int]:
+        with self._lock:
+            art_cnt = self._conn.execute(
+                "SELECT COUNT(*) FROM user_articles WHERE user_id = ? AND deleted_at IS NULL",
+                (user_id,),
+            ).fetchone()[0]
+            comp_cnt = self._conn.execute(
+                """
+                SELECT COUNT(*) FROM user_reading_progress p
+                JOIN user_articles a ON a.user_id = p.user_id AND a.id = p.article_id
+                WHERE p.user_id = ? AND a.deleted_at IS NULL AND p.completed_at IS NOT NULL
+                """,
+                (user_id,),
+            ).fetchone()[0]
+            word_cnt = self._conn.execute(
+                "SELECT COUNT(*) FROM user_saved_words WHERE user_id = ? AND deleted_at IS NULL",
+                (user_id,),
+            ).fetchone()[0]
+            ann_cnt = self._conn.execute(
+                "SELECT COUNT(*) FROM user_annotations WHERE user_id = ? AND deleted_at IS NULL",
+                (user_id,),
+            ).fetchone()[0]
+            return {
+                "articleCount": int(art_cnt),
+                "completedArticleCount": int(comp_cnt),
+                "savedWordCount": int(word_cnt),
+                "annotationCount": int(ann_cnt),
+            }

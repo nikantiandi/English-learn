@@ -1,7 +1,9 @@
 from __future__ import annotations
 
+import base64
 import hashlib
 import hmac
+import secrets
 import threading
 import time
 from collections import deque
@@ -9,72 +11,83 @@ from collections import deque
 SESSION_COOKIE_NAME = "el_cloud_session"
 DEFAULT_SESSION_TTL_SECONDS = 30 * 24 * 3600
 
+_SCRYPT_N = 16384
+_SCRYPT_R = 8
+_SCRYPT_P = 1
+_SCRYPT_DKLEN = 32
 
-def verify_token_value(candidate: str | None, expected_token: str) -> bool:
-    if not expected_token or not candidate:
+
+def hash_password(password: str) -> str:
+    if not isinstance(password, str) or len(password) < 6 or len(password) > 128:
+        raise ValueError("密码长度需在 6 到 128 个字符之间。")
+    salt = secrets.token_bytes(16)
+    derived = hashlib.scrypt(
+        password.encode("utf-8"),
+        salt=salt,
+        n=_SCRYPT_N,
+        r=_SCRYPT_R,
+        p=_SCRYPT_P,
+        dklen=_SCRYPT_DKLEN,
+    )
+    salt_b64 = base64.b64encode(salt).decode("ascii")
+    hash_b64 = base64.b64encode(derived).decode("ascii")
+    return f"scrypt${salt_b64}${hash_b64}"
+
+
+def verify_password(password: str, stored_hash: str) -> bool:
+    if not password or not stored_hash or not isinstance(stored_hash, str):
         return False
-    return hmac.compare_digest(candidate.strip(), expected_token)
-
-
-def verify_bearer_token(header: str | None, expected_token: str) -> bool:
-    if not header or not expected_token:
+    parts = stored_hash.split("$")
+    if len(parts) != 3 or parts[0] != "scrypt":
         return False
-    parts = header.strip().split(None, 1)
-    if len(parts) != 2 or parts[0].lower() != "bearer":
-        return False
-    return hmac.compare_digest(parts[1].strip(), expected_token)
-
-
-def _sign_expiry(token: str, expiry: int) -> str:
-    msg = f"el-cloud-session:{expiry}".encode("utf-8")
-    return hmac.new(token.encode("utf-8"), msg, hashlib.sha256).hexdigest()
-
-
-def create_session_cookie(
-    token: str,
-    *,
-    now: int | None = None,
-    ttl_seconds: int = DEFAULT_SESSION_TTL_SECONDS,
-) -> str:
-    if not token:
-        raise ValueError("Cloud token must not be empty")
-    ts = int(time.time()) if now is None else int(now)
-    expiry = ts + max(60, int(ttl_seconds))
-    sig = _sign_expiry(token, expiry)
-    return f"{expiry}.{sig}"
-
-
-def verify_session_cookie(
-    cookie: str | None,
-    token: str,
-    *,
-    now: int | None = None,
-) -> bool:
-    if not cookie or not token:
-        return False
-    parts = cookie.strip().split(".", 1)
-    if len(parts) != 2:
-        return False
-    exp_raw, sig = parts
     try:
-        expiry = int(exp_raw)
+        salt = base64.b64decode(parts[1].encode("ascii"), validate=True)
+        expected = base64.b64decode(parts[2].encode("ascii"), validate=True)
+    except Exception:
+        return False
+    if not salt or not expected:
+        return False
+    try:
+        derived = hashlib.scrypt(
+            password.encode("utf-8"),
+            salt=salt,
+            n=_SCRYPT_N,
+            r=_SCRYPT_R,
+            p=_SCRYPT_P,
+            dklen=len(expected),
+        )
     except ValueError:
         return False
-    ts = int(time.time()) if now is None else int(now)
-    if expiry < ts:
-        return False
-    expected = _sign_expiry(token, expiry)
-    return hmac.compare_digest(sig, expected)
+    return hmac.compare_digest(derived, expected)
 
 
-class LoginRateLimiter:
-    """In-memory per-IP sliding-window failed-login limiter."""
+def hash_session_token(raw_token: str) -> str:
+    return hashlib.sha256(raw_token.strip().encode("utf-8")).hexdigest()
 
-    def __init__(self, max_failures: int = 10, window_seconds: int = 300) -> None:
-        self._max_failures = max(1, int(max_failures))
+
+def generate_session_token() -> tuple[str, str]:
+    raw_token = secrets.token_urlsafe(32)
+    return raw_token, hash_session_token(raw_token)
+
+
+def extract_bearer_token(header: str | None) -> str | None:
+    if not header:
+        return None
+    parts = header.strip().split(None, 1)
+    if len(parts) != 2 or parts[0].lower() != "bearer":
+        return None
+    token = parts[1].strip()
+    return token or None
+
+
+class SlidingRateLimiter:
+    """In-memory per-key sliding-window rate limiter."""
+
+    def __init__(self, max_attempts: int = 10, window_seconds: int = 300) -> None:
+        self._max_attempts = max(1, int(max_attempts))
         self._window_seconds = max(1, int(window_seconds))
         self._lock = threading.Lock()
-        self._failures: dict[str, deque[float]] = {}
+        self._events: dict[str, deque[float]] = {}
 
     def _prune(self, bucket: deque[float], ts: float) -> None:
         cutoff = ts - self._window_seconds
@@ -84,22 +97,28 @@ class LoginRateLimiter:
     def is_blocked(self, key: str, *, now: float | None = None) -> bool:
         ts = time.time() if now is None else float(now)
         with self._lock:
-            bucket = self._failures.get(key)
+            bucket = self._events.get(key)
             if not bucket:
                 return False
             self._prune(bucket, ts)
             if not bucket:
-                self._failures.pop(key, None)
+                self._events.pop(key, None)
                 return False
-            return len(bucket) >= self._max_failures
+            return len(bucket) >= self._max_attempts
 
-    def record_failure(self, key: str, *, now: float | None = None) -> None:
+    def record(self, key: str, *, now: float | None = None) -> None:
         ts = time.time() if now is None else float(now)
         with self._lock:
-            bucket = self._failures.setdefault(key, deque())
+            bucket = self._events.setdefault(key, deque())
             self._prune(bucket, ts)
             bucket.append(ts)
 
+    def record_failure(self, key: str, *, now: float | None = None) -> None:
+        self.record(key, now=now)
+
     def reset(self, key: str) -> None:
         with self._lock:
-            self._failures.pop(key, None)
+            self._events.pop(key, None)
+
+
+LoginRateLimiter = SlidingRateLimiter

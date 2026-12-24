@@ -36,7 +36,7 @@ void main() {
     expect(() => normalizeCloudServerUrl('not-a-url'), throwsFormatException);
   });
 
-  test('CloudSyncStore keeps token exclusively in SecretStore', () async {
+  test('CloudSyncStore keeps session token exclusively in SecretStore and tracks boundUserId', () async {
     final temp = await Directory.systemTemp.createTemp('el-cloud-store-');
     addTearDown(() => temp.delete(recursive: true));
 
@@ -47,38 +47,41 @@ void main() {
     expect(initial.isConfigured, isFalse);
     expect(initial.hasToken, isFalse);
 
-    final saved = await store.save(
+    final saved = await store.saveAccountSession(
       serverUrl: 'http://47.93.63.138:8765/',
-      token: 'super-secret-cloud-token',
+      accessToken: 'super-secret-session-token',
+      userId: 'user-1',
+      username: 'alice',
+      displayName: 'Alice',
     );
     expect(saved.serverUrl, 'http://47.93.63.138:8765');
     expect(saved.hasToken, isTrue);
     expect(saved.isConfigured, isTrue);
-    expect(await store.readToken(), 'super-secret-cloud-token');
+    expect(saved.userId, 'user-1');
+    expect(saved.username, 'alice');
+    expect(await store.readToken(), 'super-secret-session-token');
 
-    // Verify plaintext file never contains the secret token.
+    // Verify plaintext JSON never contains the secret token.
     final rawJson = await File(p.join(temp.path, 'cloud_sync.json')).readAsString();
     expect(rawJson, contains('http://47.93.63.138:8765'));
-    expect(rawJson, isNot(contains('super-secret-cloud-token')));
+    expect(rawJson, contains('alice'));
+    expect(rawJson, isNot(contains('super-secret-session-token')));
 
-    // Recording backup metadata preserves URL and token.
-    final syncedAt = DateTime.utc(2026, 12, 23, 14, 30);
-    final updated = await store.recordBackupSuccess(
-      syncedAt: syncedAt,
-      sha256: 'abc123',
-      sizeBytes: 4096,
+    // Recording sync binds local data to user-1.
+    final syncTime = DateTime.utc(2026, 12, 24, 5, 0);
+    final synced = await store.recordSyncSuccess(
+      boundUserId: 'user-1',
+      syncedAt: syncTime,
     );
-    expect(updated.lastBackupAt, syncedAt);
-    expect(updated.lastBackupSha256, 'abc123');
-    expect(updated.lastBackupSizeBytes, 4096);
-    expect(await store.readToken(), 'super-secret-cloud-token');
+    expect(synced.boundUserId, 'user-1');
+    expect(synced.lastReadingSyncAt, syncTime);
 
-    // Clearing token removes it from SecretStore.
-    final cleared = await store.save(
-      serverUrl: 'http://47.93.63.138:8765',
-      clearToken: true,
-    );
-    expect(cleared.hasToken, isFalse);
+    // Clearing session keeps serverUrl and boundUserId but removes accessToken & active user.
+    final loggedOut = await store.clearAccountSession();
+    expect(loggedOut.hasToken, isFalse);
+    expect(loggedOut.userId, isNull);
+    expect(loggedOut.boundUserId, 'user-1');
+    expect(loggedOut.serverUrl, 'http://47.93.63.138:8765');
     expect(await store.readToken(), isNull);
   });
 }

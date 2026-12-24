@@ -1,0 +1,299 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:bilisub_studio/reading/data/reading_backup.dart';
+import 'package:bilisub_studio/services/cloud_sync_service.dart';
+import 'package:bilisub_studio/services/cloud_sync_store.dart';
+import 'package:bilisub_studio/services/desktop_sync_coordinator.dart';
+import 'package:bilisub_studio/services/secret_store.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+class _MemSecrets implements SecretStore {
+  final Map<String, String> _m = {};
+  @override
+  Future<bool> containsKey(String key) async => _m.containsKey(key);
+  @override
+  Future<void> delete(String key) async => _m.remove(key);
+  @override
+  Future<String?> read(String key) async => _m[key];
+  @override
+  Future<void> write(String key, String value) async => _m[key] = value;
+}
+
+class _FakeSyncService extends CloudSyncService {
+  Map<String, dynamic>? lastReadingPayload;
+  Map<String, dynamic> readingResponse = {
+    'articles': [],
+    'progress': [],
+    'annotations': [],
+    'savedWords': [],
+    'aiCache': [],
+    'serverTime': '2026-12-24T06:00:00Z',
+  };
+  Map<String, dynamic> listeningResponse = {
+    'progress': [],
+    'serverTime': '2026-12-24T06:00:00Z',
+  };
+
+  @override
+  Future<Map<String, dynamic>> syncReading({
+    required String serverUrl,
+    required String token,
+    required Map<String, dynamic> payload,
+  }) async {
+    lastReadingPayload = payload;
+    return readingResponse;
+  }
+
+  @override
+  Future<Map<String, dynamic>> syncListening({
+    required String serverUrl,
+    required String token,
+    required Map<String, dynamic> payload,
+  }) async {
+    return listeningResponse;
+  }
+}
+
+String _sampleDesktopReadingJson({
+  List<Map<String, dynamic>>? articles,
+  List<Map<String, dynamic>>? savedWords,
+}) {
+  return ReadingBackupDocument.fromRows(
+    articles: articles ??
+        [
+          {
+            'id': 'pc-art-1',
+            'title': 'PC Article',
+            'content': 'Desktop content.',
+            'sourceType': 'manual',
+            'sourceName': null,
+            'author': null,
+            'publishedAt': null,
+            'summary': null,
+            'siteName': null,
+            'wordCount': 2,
+            'difficulty': null,
+            'folder': null,
+            'tags': null,
+            'createdAt': '2026-12-24T01:00:00Z',
+            'updatedAt': '2026-12-24T01:00:00Z',
+            'deletedAt': null,
+          },
+        ],
+    progress: const [],
+    annotations: const [],
+    savedWords: savedWords ??
+        [
+          {
+            'id': 'pc-word-1',
+            'articleId': 'pc-art-1',
+            'sourceType': 'reading',
+            'sourceId': 'pc-art-1',
+            'sourceTitle': 'PC Article',
+            'wordId': null,
+            'lemma': 'lucid',
+            'definition': 'clear',
+            'pronunciation': null,
+            'contextMeaning': null,
+            'note': null,
+            'sentence': 'A lucid explanation.',
+            'sentenceTranslation': null,
+            'paragraphIndex': 0,
+            'createdAt': '2026-12-24T01:00:00Z',
+          },
+        ],
+    dailyStats: const [],
+    aiCache: const [],
+    settings: const [],
+    customFeeds: const [],
+    exportedAt: DateTime.utc(2026, 12, 24, 1, 0),
+  ).encode();
+}
+
+void main() {
+  test('bidirectional sync merges mobile articles and words into desktop reading repo', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-sync-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-1',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+
+    final service = _FakeSyncService()
+      ..readingResponse = {
+        'articles': [
+          {
+            'id': 'mobile-art-1',
+            'title': 'Imported on Android',
+            'content': 'Mobile article text.',
+            'sourceType': 'url',
+            'wordCount': 3,
+            'createdAt': '2026-12-24T04:00:00Z',
+            'updatedAt': '2026-12-24T04:00:00Z',
+            'deletedAt': null,
+          },
+        ],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [
+          {
+            'id': 'mobile-word-1',
+            'articleId': 'mobile-art-1',
+            'sourceType': 'reading',
+            'lemma': 'resilient',
+            'definition': 'able to recover',
+            'sentence': 'Stay resilient.',
+            'paragraphIndex': 0,
+            'createdAt': '2026-12-24T04:05:00Z',
+            'updatedAt': '2026-12-24T04:05:00Z',
+            'deletedAt': null,
+          },
+        ],
+        'aiCache': [],
+        'serverTime': '2026-12-24T04:10:00Z',
+      };
+
+    var localReadingJson = _sampleDesktopReadingJson();
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+
+    final result = await coordinator.syncNow(
+      exportReading: () async => localReadingJson,
+      importReading: (raw) async => localReadingJson = raw,
+    );
+
+    expect(result.articleCount, 2);
+    expect(result.savedWordCount, 2);
+    final merged = jsonDecode(localReadingJson) as Map<String, dynamic>;
+    final artIds = (merged['articles'] as List).map((a) => a['id']).toSet();
+    expect(artIds, containsAll(['pc-art-1', 'mobile-art-1']));
+    final wordIds = (merged['savedWords'] as List).map((w) => w['id']).toSet();
+    expect(wordIds, containsAll(['pc-word-1', 'mobile-word-1']));
+  });
+
+  test('account switch blocks silent merge until explicitly confirmed', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-guard-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-a',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+    await store.recordSyncSuccess(
+      boundUserId: 'user-a',
+      syncedAt: DateTime.utc(2026, 12, 24, 1, 0),
+    );
+
+    // Switch logged-in account to user-b
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-b',
+      userId: 'user-b',
+      username: 'bob',
+      displayName: 'Bob',
+    );
+
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: _FakeSyncService(),
+      baseDir: temp.path,
+    );
+
+    await expectLater(
+      () => coordinator.syncNow(
+        exportReading: () async => _sampleDesktopReadingJson(),
+        importReading: (_) async {},
+      ),
+      throwsA(isA<AccountSwitchConfirmationRequired>()),
+    );
+
+    // Explicitly confirming account rebind allows sync to proceed
+    await coordinator.syncNow(
+      allowAccountRebind: true,
+      exportReading: () async => _sampleDesktopReadingJson(),
+      importReading: (_) async {},
+    );
+    final updated = await store.load();
+    expect(updated.boundUserId, 'user-b');
+  });
+
+  test('reconcileAfterBackupRestore keeps newer mobile records without false tombstones', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-reconcile-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-a',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+
+    final service = _FakeSyncService()
+      ..readingResponse = {
+        'articles': [],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [
+          {
+            'id': 'mobile-new-word',
+            'articleId': 'pc-art-1',
+            'sourceType': 'reading',
+            'lemma': 'serendipity',
+            'definition': 'happy chance',
+            'sentence': 'Pure serendipity.',
+            'paragraphIndex': 0,
+            'createdAt': '2026-12-24T05:00:00Z',
+            'updatedAt': '2026-12-24T05:00:00Z',
+            'deletedAt': null,
+          },
+        ],
+        'aiCache': [],
+        'serverTime': '2026-12-24T05:05:00Z',
+      };
+
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+
+    // First sync learns about mobile-new-word
+    var localJson = _sampleDesktopReadingJson();
+    await coordinator.syncNow(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+    );
+    expect(localJson, contains('mobile-new-word'));
+
+    // Now simulate restoring an OLDER desktop backup ZIP that didn't have mobile-new-word!
+    localJson = _sampleDesktopReadingJson();
+    await coordinator.reconcileAfterBackupRestore(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+    );
+
+    // Must NOT have sent a false tombstone for mobile-new-word!
+    final sentWords = (service.lastReadingPayload?['savedWords'] as List?) ?? [];
+    expect(
+      sentWords.any((w) => w['id'] == 'mobile-new-word' && w['deletedAt'] != null),
+      isFalse,
+    );
+    // And mobile-new-word is restored back into desktop local DB!
+    expect(localJson, contains('mobile-new-word'));
+  });
+}

@@ -1,0 +1,589 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
+import '../models.dart';
+import '../reading/data/reading_backup.dart';
+import 'app_paths.dart';
+import 'cloud_sync_service.dart';
+import 'cloud_sync_store.dart';
+import 'listening_progress_service.dart';
+
+class AccountSwitchConfirmationRequired implements Exception {
+  const AccountSwitchConfirmationRequired({
+    required this.previousBoundUserId,
+    required this.currentUserId,
+    required this.currentUsername,
+  });
+
+  final String previousBoundUserId;
+  final String currentUserId;
+  final String currentUsername;
+
+  @override
+  String toString() =>
+      '当前本机数据此前绑定了另一个云端账号，切换到 @$currentUsername 同步前请先确认是否合并。';
+}
+
+class DesktopSyncResult {
+  const DesktopSyncResult({
+    required this.articleCount,
+    required this.savedWordCount,
+    required this.syncedEpisodes,
+    required this.syncedAt,
+  });
+
+  final int articleCount;
+  final int savedWordCount;
+  final int syncedEpisodes;
+  final DateTime syncedAt;
+}
+
+class _TombstoneTracker {
+  _TombstoneTracker(this.filePath);
+
+  final String filePath;
+
+  Future<({Set<String> wordIds, Set<String> annIds})> load() async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      return (wordIds: <String>{}, annIds: <String>{});
+    }
+    try {
+      final decoded = jsonDecode(await file.readAsString());
+      if (decoded is! Map) return (wordIds: <String>{}, annIds: <String>{});
+      final words = <String>{
+        for (final x in (decoded['wordIds'] as List?) ?? const [])
+          if (x is String && x.isNotEmpty) x,
+      };
+      final anns = <String>{
+        for (final x in (decoded['annIds'] as List?) ?? const [])
+          if (x is String && x.isNotEmpty) x,
+      };
+      return (wordIds: words, annIds: anns);
+    } catch (_) {
+      return (wordIds: <String>{}, annIds: <String>{});
+    }
+  }
+
+  Future<void> save({
+    required Set<String> wordIds,
+    required Set<String> annIds,
+  }) async {
+    final file = File(filePath);
+    await file.parent.create(recursive: true);
+    await file.writeAsString(
+      jsonEncode({
+        'wordIds': wordIds.toList()..sort(),
+        'annIds': annIds.toList()..sort(),
+      }),
+    );
+  }
+
+  Future<void> clear() async {
+    final file = File(filePath);
+    if (await file.exists()) {
+      await file.delete();
+    }
+  }
+}
+
+DateTime _parseIsoUtc(Object? raw) {
+  if (raw is String && raw.trim().isNotEmpty) {
+    final dt = DateTime.tryParse(raw.trim());
+    if (dt != null) return dt.toUtc();
+  }
+  return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+}
+
+bool _isNewerOrEqual(Object? incoming, Object? existing) {
+  return !_parseIsoUtc(incoming).isBefore(_parseIsoUtc(existing));
+}
+
+String? _nullIfEmpty(Object? raw) {
+  if (raw is! String) return null;
+  final trimmed = raw.trim();
+  return trimmed.isEmpty ? null : trimmed;
+}
+
+String _encodeTagsForDesktop(Object? raw) {
+  if (raw == null) return '';
+  if (raw is List) {
+    return jsonEncode([for (final x in raw) x.toString()]);
+  }
+  if (raw is String) {
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) return '';
+    if (trimmed.startsWith('[')) return trimmed;
+    final parts = trimmed
+        .split(',')
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+    return parts.isEmpty ? '' : jsonEncode(parts);
+  }
+  return '';
+}
+
+class DesktopSyncCoordinator {
+  DesktopSyncCoordinator({
+    required this.store,
+    required this.service,
+    this.baseDir,
+  });
+
+  final CloudSyncStore store;
+  final CloudSyncService service;
+  final String? baseDir;
+
+  late final _TombstoneTracker _tombstones = _TombstoneTracker(
+    p.join(
+      AppPaths.resolveDataDirectory(override: baseDir),
+      'cloud_sync_tombstones.json',
+    ),
+  );
+
+  Future<DesktopSyncResult> syncNow({
+    bool allowAccountRebind = false,
+    bool emitLocalTombstones = true,
+    Future<String> Function()? exportReading,
+    Future<void> Function(String raw)? importReading,
+    List<Episode> localEpisodes = const [],
+    ListeningProgressData? localListening,
+    Future<void> Function(String dirPath, EpisodeProgress progress)?
+        onUpdateListeningProgress,
+  }) async {
+    final settings = await store.load();
+    final token = await store.readToken();
+    if (!settings.isConfigured || token == null || token.isEmpty) {
+      throw const CloudSyncException('请先登录云端账号后再同步。');
+    }
+    final currentUserId = settings.userId ?? '';
+    if (currentUserId.isNotEmpty &&
+        settings.boundUserId != null &&
+        settings.boundUserId!.isNotEmpty &&
+        settings.boundUserId != currentUserId &&
+        !allowAccountRebind) {
+      throw AccountSwitchConfirmationRequired(
+        previousBoundUserId: settings.boundUserId!,
+        currentUserId: currentUserId,
+        currentUsername: settings.username ?? currentUserId,
+      );
+    }
+
+    final nowUtc = DateTime.now().toUtc();
+    final nowIso = nowUtc.toIso8601String();
+    var articleCount = 0;
+    var savedWordCount = 0;
+
+    // 1. Bidirectional Reading Sync
+    if (exportReading != null && importReading != null) {
+      final rawLocal = await exportReading();
+      final doc = ReadingBackupDocument.fromRaw(rawLocal);
+      final localArticles = doc.rows('articles');
+      final localProgress = doc.rows('progress');
+      final localAnnotations = doc.rows('annotations');
+      final localSavedWords = doc.rows('savedWords');
+      final localDailyStats = doc.rows('dailyStats');
+      final localAiCache = doc.rows('aiCache');
+      final localSettings = doc.rows('settings');
+      final localFeeds = doc.rows('customFeeds');
+
+      final prevIds = emitLocalTombstones
+          ? await _tombstones.load()
+          : (wordIds: <String>{}, annIds: <String>{});
+
+      final currentWordIds = {
+        for (final w in localSavedWords)
+          if (w['id'] is String) w['id'] as String,
+      };
+      final currentAnnIds = {
+        for (final a in localAnnotations)
+          if (a['id'] is String) a['id'] as String,
+      };
+
+      final outgoingWords = <Map<String, dynamic>>[
+        for (final w in localSavedWords)
+          {
+            ...w,
+            'updatedAt': w['updatedAt'] ?? w['createdAt'] ?? nowIso,
+            'deletedAt': null,
+          },
+      ];
+      for (final deletedId in prevIds.wordIds.difference(currentWordIds)) {
+        outgoingWords.add({
+          'id': deletedId,
+          'lemma': '',
+          'createdAt': nowIso,
+          'updatedAt': nowIso,
+          'deletedAt': nowIso,
+        });
+      }
+
+      final outgoingAnns = <Map<String, dynamic>>[
+        for (final a in localAnnotations)
+          {
+            ...a,
+            'updatedAt': a['updatedAt'] ?? a['createdAt'] ?? nowIso,
+            'deletedAt': null,
+          },
+      ];
+      for (final deletedId in prevIds.annIds.difference(currentAnnIds)) {
+        outgoingAnns.add({
+          'id': deletedId,
+          'articleId': '',
+          'createdAt': nowIso,
+          'updatedAt': nowIso,
+          'deletedAt': nowIso,
+        });
+      }
+
+      final remote = await service.syncReading(
+        serverUrl: settings.serverUrl,
+        token: token,
+        payload: {
+          'since': null,
+          'articles': localArticles,
+          'progress': localProgress,
+          'annotations': outgoingAnns,
+          'savedWords': outgoingWords,
+          'aiCache': localAiCache,
+        },
+      );
+
+      // Merge remote canonical state into desktop ReadingBackupDocument
+      final mergedArticles = _mergeArticles(
+        localArticles,
+        _asMapList(remote['articles']),
+        nowIso,
+      );
+      final mergedProgress = _mergeProgress(
+        localProgress,
+        _asMapList(remote['progress']),
+        nowIso,
+      );
+      final mergedAnnotations = _mergeAnnotations(
+        localAnnotations,
+        _asMapList(remote['annotations']),
+        nowIso,
+      );
+      final mergedWords = _mergeSavedWords(
+        localSavedWords,
+        _asMapList(remote['savedWords']),
+        nowIso,
+      );
+      final mergedAiCache = _mergeAiCache(
+        localAiCache,
+        _asMapList(remote['aiCache']),
+        nowIso,
+      );
+
+      final mergedDoc = ReadingBackupDocument.fromRows(
+        articles: mergedArticles,
+        progress: mergedProgress,
+        annotations: mergedAnnotations,
+        savedWords: mergedWords,
+        dailyStats: localDailyStats,
+        aiCache: mergedAiCache,
+        settings: localSettings,
+        customFeeds: localFeeds,
+        exportedAt: nowUtc,
+      );
+      await importReading(mergedDoc.encode());
+
+      await _tombstones.save(
+        wordIds: {
+          for (final w in mergedWords)
+            if (w['id'] is String) w['id'] as String,
+        },
+        annIds: {
+          for (final a in mergedAnnotations)
+            if (a['id'] is String) a['id'] as String,
+        },
+      );
+
+      articleCount = mergedArticles.where((a) => a['deletedAt'] == null).length;
+      savedWordCount = mergedWords.length;
+    }
+
+    // 2. Bidirectional Listening Progress Sync
+    var syncedEpisodes = 0;
+    if (localListening != null && localEpisodes.isNotEmpty) {
+      final cloudIdToEpisode = <String, Episode>{};
+      final outgoingProgress = <Map<String, dynamic>>[];
+
+      for (final ep in localEpisodes) {
+        final cloudId = deriveCloudEpisodeId(ep.series, ep.folder);
+        cloudIdToEpisode[cloudId] = ep;
+        final prog = localListening.forEpisode(ep.dirPath);
+        if (prog != null && prog.hasMeaningfulState) {
+          final ts = (prog.lastStudiedAt ?? nowUtc).toUtc().toIso8601String();
+          outgoingProgress.add({
+            'episodeId': cloudId,
+            'positionMs': prog.positionMs,
+            'durationMs': prog.durationMs,
+            'activeSentenceIndex': prog.activeSentenceIndex,
+            'totalSentences': prog.totalSentences,
+            'maxReachedIndex': prog.maxReachedIndex,
+            'starredIndices': prog.starredIndices.toList()..sort(),
+            'listenedSeconds': prog.listenedSeconds,
+            'completed': prog.completed,
+            'lastStudiedAt': ts,
+            'updatedAt': ts,
+          });
+        }
+      }
+
+      final remoteListening = await service.syncListening(
+        serverUrl: settings.serverUrl,
+        token: token,
+        payload: {'since': null, 'progress': outgoingProgress},
+      );
+
+      for (final item in _asMapList(remoteListening['progress'])) {
+        final epId = item['episodeId'] as String?;
+        if (epId == null) continue;
+        final ep = cloudIdToEpisode[epId];
+        if (ep == null) continue;
+        final parsed = EpisodeProgress.fromJson(item);
+        if (parsed != null && onUpdateListeningProgress != null) {
+          await onUpdateListeningProgress(ep.dirPath, parsed);
+          syncedEpisodes++;
+        }
+      }
+    }
+
+    if (currentUserId.isNotEmpty) {
+      await store.recordSyncSuccess(
+        boundUserId: currentUserId,
+        syncedAt: nowUtc,
+      );
+    }
+
+    return DesktopSyncResult(
+      articleCount: articleCount,
+      savedWordCount: savedWordCount,
+      syncedEpisodes: syncedEpisodes,
+      syncedAt: nowUtc,
+    );
+  }
+
+  /// Restoring an older desktop ZIP backup clears local tombstone tracking first
+  /// so a subsequent pull merges all newer mobile articles/words cleanly.
+  Future<DesktopSyncResult> reconcileAfterBackupRestore({
+    Future<String> Function()? exportReading,
+    Future<void> Function(String raw)? importReading,
+    List<Episode> localEpisodes = const [],
+    ListeningProgressData? localListening,
+    Future<void> Function(String dirPath, EpisodeProgress progress)?
+        onUpdateListeningProgress,
+  }) async {
+    await _tombstones.clear();
+    return syncNow(
+      allowAccountRebind: true,
+      emitLocalTombstones: false,
+      exportReading: exportReading,
+      importReading: importReading,
+      localEpisodes: localEpisodes,
+      localListening: localListening,
+      onUpdateListeningProgress: onUpdateListeningProgress,
+    );
+  }
+
+  List<Map<String, dynamic>> _asMapList(Object? raw) {
+    if (raw is! List) return const [];
+    return [
+      for (final item in raw)
+        if (item is Map) Map<String, dynamic>.from(item),
+    ];
+  }
+
+  List<Map<String, dynamic>> _mergeArticles(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    String nowIso,
+  ) {
+    final byId = <String, Map<String, dynamic>>{
+      for (final a in local)
+        if (a['id'] is String) a['id'] as String: a,
+    };
+    for (final r in remote) {
+      final id = r['id'] as String?;
+      if (id == null || id.isEmpty) continue;
+      final existing = byId[id];
+      final normalized = <String, dynamic>{
+        'id': id,
+        'title': (r['title'] as String?)?.isNotEmpty == true
+            ? r['title']
+            : 'Untitled',
+        'content': (r['content'] as String?) ?? '',
+        'sourceType': (r['sourceType'] as String?)?.isNotEmpty == true
+            ? r['sourceType']
+            : 'manual',
+        'sourceName': _nullIfEmpty(r['sourceName']),
+        'author': _nullIfEmpty(r['author']),
+        'publishedAt': _nullIfEmpty(r['publishedAt']),
+        'summary': _nullIfEmpty(r['summary']),
+        'siteName': _nullIfEmpty(r['siteName']),
+        'wordCount': (r['wordCount'] as num?)?.toInt() ?? 0,
+        'difficulty': _nullIfEmpty(r['difficulty']),
+        'folder': _nullIfEmpty(r['folder']),
+        'tags': _nullIfEmpty(_encodeTagsForDesktop(r['tags'])),
+        'createdAt': _nullIfEmpty(r['createdAt']) ?? nowIso,
+        'updatedAt': _nullIfEmpty(r['updatedAt']) ?? nowIso,
+        'deletedAt': _nullIfEmpty(r['deletedAt']),
+      };
+      if (existing == null ||
+          _isNewerOrEqual(normalized['updatedAt'], existing['updatedAt'])) {
+        byId[id] = normalized;
+      }
+    }
+    return byId.values.toList();
+  }
+
+  List<Map<String, dynamic>> _mergeProgress(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    String nowIso,
+  ) {
+    final byId = <String, Map<String, dynamic>>{
+      for (final pRow in local)
+        if (pRow['articleId'] is String) pRow['articleId'] as String: pRow,
+    };
+    for (final r in remote) {
+      final id = r['articleId'] as String?;
+      if (id == null || id.isEmpty) continue;
+      final existing = byId[id];
+      final mergedCompleted =
+          _nullIfEmpty(existing?['completedAt']) ??
+          _nullIfEmpty(r['completedAt']);
+      if (existing == null ||
+          _isNewerOrEqual(r['updatedAt'], existing['updatedAt'])) {
+        byId[id] = {
+          'articleId': id,
+          'paragraphIndex': (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+          'percent': (r['percent'] as num?)?.toDouble() ?? 0.0,
+          'updatedAt': _nullIfEmpty(r['updatedAt']) ?? nowIso,
+          'completedAt': mergedCompleted,
+        };
+      } else if (mergedCompleted != existing['completedAt']) {
+        byId[id] = {...existing, 'completedAt': mergedCompleted};
+      }
+    }
+    return byId.values.toList();
+  }
+
+  List<Map<String, dynamic>> _mergeAnnotations(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    String nowIso,
+  ) {
+    final byId = <String, Map<String, dynamic>>{
+      for (final a in local)
+        if (a['id'] is String) a['id'] as String: a,
+    };
+    for (final r in remote) {
+      final id = r['id'] as String?;
+      if (id == null || id.isEmpty) continue;
+      final deleted = _nullIfEmpty(r['deletedAt']);
+      if (deleted != null) {
+        byId.remove(id);
+        continue;
+      }
+      final existing = byId[id];
+      if (existing == null ||
+          _isNewerOrEqual(r['updatedAt'], existing['updatedAt'])) {
+        byId[id] = {
+          'id': id,
+          'articleId': (r['articleId'] as String?) ?? '',
+          'paragraphIndex': (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+          'kind': (r['kind'] as String?)?.isNotEmpty == true
+              ? r['kind']
+              : 'highlight',
+          'selectedText': _nullIfEmpty(r['selectedText']),
+          'note': _nullIfEmpty(r['note']),
+          'meaning': _nullIfEmpty(r['meaning']),
+          'color': _nullIfEmpty(r['color']) ?? 'yellow',
+          'startOffset': (r['startOffset'] as num?)?.toInt(),
+          'endOffset': (r['endOffset'] as num?)?.toInt(),
+          'createdAt': _nullIfEmpty(r['createdAt']) ?? nowIso,
+          'updatedAt': _nullIfEmpty(r['updatedAt']) ?? nowIso,
+        };
+      }
+    }
+    return byId.values.toList();
+  }
+
+  List<Map<String, dynamic>> _mergeSavedWords(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    String nowIso,
+  ) {
+    final byId = <String, Map<String, dynamic>>{
+      for (final w in local)
+        if (w['id'] is String) w['id'] as String: w,
+    };
+    for (final r in remote) {
+      final id = r['id'] as String?;
+      if (id == null || id.isEmpty) continue;
+      final deleted = _nullIfEmpty(r['deletedAt']);
+      if (deleted != null) {
+        byId.remove(id);
+        continue;
+      }
+      final existing = byId[id];
+      final existingTs = existing?['updatedAt'] ?? existing?['createdAt'];
+      final remoteTs = r['updatedAt'] ?? r['createdAt'];
+      if (existing == null || _isNewerOrEqual(remoteTs, existingTs)) {
+        final articleId = _nullIfEmpty(r['articleId']);
+        byId[id] = {
+          'id': id,
+          'articleId': articleId,
+          'sourceType': _nullIfEmpty(r['sourceType']) ?? 'reading',
+          'sourceId': _nullIfEmpty(r['sourceId']) ?? articleId,
+          'sourceTitle': _nullIfEmpty(r['sourceTitle']),
+          'wordId': _nullIfEmpty(r['wordId']),
+          'lemma': (r['lemma'] as String?)?.isNotEmpty == true
+              ? r['lemma']
+              : 'word',
+          'definition': (r['definition'] as String?) ?? '',
+          'pronunciation': _nullIfEmpty(r['pronunciation']),
+          'contextMeaning': _nullIfEmpty(r['contextMeaning']),
+          'note': _nullIfEmpty(r['note']),
+          'sentence': (r['sentence'] as String?) ?? '',
+          'sentenceTranslation': _nullIfEmpty(r['sentenceTranslation']),
+          'paragraphIndex': (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+          'createdAt': _nullIfEmpty(r['createdAt']) ?? nowIso,
+        };
+      }
+    }
+    return byId.values.toList();
+  }
+
+  List<Map<String, dynamic>> _mergeAiCache(
+    List<Map<String, dynamic>> local,
+    List<Map<String, dynamic>> remote,
+    String nowIso,
+  ) {
+    final byKey = <String, Map<String, dynamic>>{
+      for (final c in local)
+        if (c['key'] is String) c['key'] as String: c,
+    };
+    for (final r in remote) {
+      final key = r['key'] as String?;
+      if (key == null || key.isEmpty) continue;
+      final existing = byKey[key];
+      if (existing == null ||
+          _isNewerOrEqual(r['createdAt'], existing['createdAt'])) {
+        byKey[key] = {
+          'key': key,
+          'kind': (r['kind'] as String?) ?? '',
+          'content': (r['content'] as String?) ?? '',
+          'createdAt': _nullIfEmpty(r['createdAt']) ?? nowIso,
+        };
+      }
+    }
+    return byKey.values.toList();
+  }
+}

@@ -15,8 +15,43 @@ class CloudSyncException implements Exception {
   final String message;
   final int? statusCode;
 
+  bool get isUnauthorized => statusCode == HttpStatus.unauthorized;
+
   @override
   String toString() => message;
+}
+
+class CloudAuthResult {
+  const CloudAuthResult({
+    required this.accessToken,
+    required this.userId,
+    required this.username,
+    required this.displayName,
+    this.role = 'user',
+    this.expiresAt = '',
+  });
+
+  final String accessToken;
+  final String userId;
+  final String username;
+  final String displayName;
+  final String role;
+  final String expiresAt;
+
+  factory CloudAuthResult.fromJson(Map<String, dynamic> json) {
+    final user = json['user'] is Map
+        ? Map<String, dynamic>.from(json['user'] as Map)
+        : const <String, dynamic>{};
+    final username = (user['username'] as String?) ?? '';
+    return CloudAuthResult(
+      accessToken: (json['accessToken'] as String?) ?? '',
+      userId: (user['id'] as String?) ?? '',
+      username: username,
+      displayName: (user['displayName'] as String?) ?? username,
+      role: (user['role'] as String?) ?? 'user',
+      expiresAt: (json['expiresAt'] as String?) ?? '',
+    );
+  }
 }
 
 class CloudBackupMeta {
@@ -47,11 +82,17 @@ class CloudStatus {
     required this.backup,
     required this.episodeCount,
     required this.storageUsageBytes,
+    this.storageQuotaBytes = 0,
+    this.articleCount = 0,
+    this.savedWordCount = 0,
   });
 
   final CloudBackupMeta? backup;
   final int episodeCount;
   final int storageUsageBytes;
+  final int storageQuotaBytes;
+  final int articleCount;
+  final int savedWordCount;
 
   factory CloudStatus.fromJson(Map<String, dynamic> json) {
     final rawBackup = json['backup'];
@@ -61,6 +102,9 @@ class CloudStatus {
           : null,
       episodeCount: (json['episodeCount'] as num?)?.toInt() ?? 0,
       storageUsageBytes: (json['storageUsageBytes'] as num?)?.toInt() ?? 0,
+      storageQuotaBytes: (json['storageQuotaBytes'] as num?)?.toInt() ?? 0,
+      articleCount: (json['articleCount'] as num?)?.toInt() ?? 0,
+      savedWordCount: (json['savedWordCount'] as num?)?.toInt() ?? 0,
     );
   }
 }
@@ -74,6 +118,7 @@ class CloudEpisodeSummary {
     required this.sentenceCount,
     required this.audioSizeBytes,
     this.pushedAt,
+    this.isDemo = false,
   });
 
   final String id;
@@ -83,6 +128,7 @@ class CloudEpisodeSummary {
   final int sentenceCount;
   final int audioSizeBytes;
   final DateTime? pushedAt;
+  final bool isDemo;
 
   factory CloudEpisodeSummary.fromJson(Map<String, dynamic> json) {
     return CloudEpisodeSummary(
@@ -93,6 +139,7 @@ class CloudEpisodeSummary {
       sentenceCount: (json['sentenceCount'] as num?)?.toInt() ?? 0,
       audioSizeBytes: (json['audioSizeBytes'] as num?)?.toInt() ?? 0,
       pushedAt: DateTime.tryParse((json['pushedAt'] as String?) ?? ''),
+      isDemo: json['isDemo'] == true,
     );
   }
 }
@@ -103,7 +150,7 @@ String deriveCloudEpisodeId(String series, String folder) {
   return 'ep-${digest.substring(0, 12)}';
 }
 
-/// 个人云服务器通信客户端（默认直连，绕过海外下载代理）。
+/// 多用户云服务器通信客户端（默认直连，绕过海外下载代理）。
 class CloudSyncService {
   CloudSyncService({HttpClient Function()? httpClientFactory})
     : _httpClientFactory = httpClientFactory ?? _defaultDirectClient;
@@ -114,7 +161,6 @@ class CloudSyncService {
     final client = HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
       ..idleTimeout = const Duration(seconds: 15);
-    // 默认直连个人阿里云服务器，避免走本地海外代理导致失败或限速。
     client.findProxy = (_) => 'DIRECT';
     return client;
   }
@@ -127,9 +173,113 @@ class CloudSyncService {
   String _requireToken(String token) {
     final trimmed = token.trim();
     if (trimmed.isEmpty) {
-      throw const CloudSyncException('请先填写个人访问密钥（Token）。');
+      throw const CloudSyncException('请先登录云端账号。');
     }
     return trimmed;
+  }
+
+  Future<CloudAuthResult> register({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String displayName = '',
+    String inviteCode = '',
+    String deviceName = 'Windows Desktop',
+  }) async {
+    final json = await _requestJson(
+      method: 'POST',
+      uri: _buildUri(serverUrl, '/api/auth/register'),
+      bodyBytes: Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'username': username.trim(),
+            'password': password,
+            'displayName': displayName.trim(),
+            'inviteCode': inviteCode.trim(),
+            'deviceName': deviceName,
+          }),
+        ),
+      ),
+      contentType: 'application/json; charset=utf-8',
+    );
+    return CloudAuthResult.fromJson(json);
+  }
+
+  Future<CloudAuthResult> login({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String deviceName = 'Windows Desktop',
+  }) async {
+    final json = await _requestJson(
+      method: 'POST',
+      uri: _buildUri(serverUrl, '/api/auth/login'),
+      bodyBytes: Uint8List.fromList(
+        utf8.encode(
+          jsonEncode({
+            'username': username.trim(),
+            'password': password,
+            'deviceName': deviceName,
+          }),
+        ),
+      ),
+      contentType: 'application/json; charset=utf-8',
+    );
+    return CloudAuthResult.fromJson(json);
+  }
+
+  Future<void> logout({
+    required String serverUrl,
+    required String token,
+  }) async {
+    try {
+      await _requestJson(
+        method: 'POST',
+        uri: _buildUri(serverUrl, '/api/auth/logout'),
+        token: _requireToken(token),
+      );
+    } catch (_) {}
+  }
+
+  Future<Map<String, dynamic>> fetchMe({
+    required String serverUrl,
+    required String token,
+  }) {
+    return _requestJson(
+      method: 'GET',
+      uri: _buildUri(serverUrl, '/api/auth/me'),
+      token: _requireToken(token),
+    );
+  }
+
+  Future<Map<String, dynamic>> syncReading({
+    required String serverUrl,
+    required String token,
+    required Map<String, dynamic> payload,
+  }) {
+    return _requestJson(
+      method: 'POST',
+      uri: _buildUri(serverUrl, '/api/sync/reading'),
+      token: _requireToken(token),
+      bodyBytes: Uint8List.fromList(utf8.encode(jsonEncode(payload))),
+      contentType: 'application/json; charset=utf-8',
+      timeout: const Duration(seconds: 60),
+    );
+  }
+
+  Future<Map<String, dynamic>> syncListening({
+    required String serverUrl,
+    required String token,
+    required Map<String, dynamic> payload,
+  }) {
+    return _requestJson(
+      method: 'POST',
+      uri: _buildUri(serverUrl, '/api/sync/listening'),
+      token: _requireToken(token),
+      bodyBytes: Uint8List.fromList(utf8.encode(jsonEncode(payload))),
+      contentType: 'application/json; charset=utf-8',
+      timeout: const Duration(seconds: 30),
+    );
   }
 
   Future<CloudStatus> testConnection({
@@ -164,13 +314,12 @@ class CloudSyncService {
     required String serverUrl,
     required String token,
   }) async {
-    final bytes = await _requestBytes(
+    return _requestBytes(
       method: 'GET',
       uri: _buildUri(serverUrl, '/api/backup/latest'),
       token: _requireToken(token),
       timeout: const Duration(minutes: 3),
     );
-    return bytes;
   }
 
   Future<List<CloudEpisodeSummary>> listEpisodes({
@@ -259,7 +408,10 @@ class CloudSyncService {
   }) async {
     await _requestJson(
       method: 'DELETE',
-      uri: _buildUri(serverUrl, '/api/episodes/${Uri.encodeComponent(episodeId)}'),
+      uri: _buildUri(
+        serverUrl,
+        '/api/episodes/${Uri.encodeComponent(episodeId)}',
+      ),
       token: _requireToken(token),
     );
   }
@@ -298,7 +450,7 @@ class CloudSyncService {
   Future<Map<String, dynamic>> _requestJson({
     required String method,
     required Uri uri,
-    required String token,
+    String? token,
     Uint8List? bodyBytes,
     String? contentType,
     Duration timeout = const Duration(seconds: 25),
@@ -322,7 +474,7 @@ class CloudSyncService {
   Future<Uint8List> _requestBytes({
     required String method,
     required Uri uri,
-    required String token,
+    String? token,
     Uint8List? bodyBytes,
     String? contentType,
     Duration timeout = const Duration(seconds: 25),
@@ -330,7 +482,12 @@ class CloudSyncService {
     final client = _httpClientFactory();
     try {
       final request = await client.openUrl(method, uri).timeout(timeout);
-      request.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
+      if (token != null && token.trim().isNotEmpty) {
+        request.headers.set(
+          HttpHeaders.authorizationHeader,
+          'Bearer ${token.trim()}',
+        );
+      }
       request.headers.set(HttpHeaders.acceptHeader, '*/*');
       if (contentType != null) {
         request.headers.set(HttpHeaders.contentTypeHeader, contentType);
@@ -352,7 +509,7 @@ class CloudSyncService {
 
       String detail = _extractErrorDetail(data);
       if (response.statusCode == HttpStatus.unauthorized) {
-        detail = detail.isEmpty ? '访问密钥无效或未授权，请检查 Token。' : detail;
+        detail = detail.isEmpty ? '登录状态无效或已过期，请重新登录。' : detail;
       } else if (response.statusCode == HttpStatus.notFound) {
         detail = detail.isEmpty ? '云端未找到目标资源。' : detail;
       } else if (detail.isEmpty) {

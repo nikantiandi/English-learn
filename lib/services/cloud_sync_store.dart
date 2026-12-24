@@ -29,6 +29,12 @@ class CloudSyncSettings {
   const CloudSyncSettings({
     this.serverUrl = '',
     this.hasToken = false,
+    this.userId,
+    this.username,
+    this.displayName,
+    this.boundUserId,
+    this.lastReadingSyncAt,
+    this.lastListeningSyncAt,
     this.lastBackupAt,
     this.lastBackupSha256,
     this.lastBackupSizeBytes,
@@ -36,23 +42,47 @@ class CloudSyncSettings {
 
   final String serverUrl;
   final bool hasToken;
+  final String? userId;
+  final String? username;
+  final String? displayName;
+  final String? boundUserId;
+  final DateTime? lastReadingSyncAt;
+  final DateTime? lastListeningSyncAt;
   final DateTime? lastBackupAt;
   final String? lastBackupSha256;
   final int? lastBackupSizeBytes;
 
   bool get isConfigured => serverUrl.isNotEmpty && hasToken;
+  bool get isLoggedIn =>
+      serverUrl.isNotEmpty &&
+      hasToken &&
+      userId != null &&
+      userId!.isNotEmpty;
 
   CloudSyncSettings copyWith({
     String? serverUrl,
     bool? hasToken,
+    String? userId,
+    String? username,
+    String? displayName,
+    String? boundUserId,
+    DateTime? lastReadingSyncAt,
+    DateTime? lastListeningSyncAt,
     DateTime? lastBackupAt,
     String? lastBackupSha256,
     int? lastBackupSizeBytes,
+    bool clearAccount = false,
     bool clearBackupMeta = false,
   }) {
     return CloudSyncSettings(
       serverUrl: serverUrl ?? this.serverUrl,
       hasToken: hasToken ?? this.hasToken,
+      userId: clearAccount ? null : (userId ?? this.userId),
+      username: clearAccount ? null : (username ?? this.username),
+      displayName: clearAccount ? null : (displayName ?? this.displayName),
+      boundUserId: boundUserId ?? this.boundUserId,
+      lastReadingSyncAt: lastReadingSyncAt ?? this.lastReadingSyncAt,
+      lastListeningSyncAt: lastListeningSyncAt ?? this.lastListeningSyncAt,
       lastBackupAt: clearBackupMeta
           ? null
           : (lastBackupAt ?? this.lastBackupAt),
@@ -67,14 +97,14 @@ class CloudSyncSettings {
 }
 
 /// 个人云端同步配置存储：
-/// - 非敏感配置保存在 `%APPDATA%\English-learn\cloud_sync.json`
-/// - 访问密钥仅保存在 Windows 安全存储（[SecretStore]），绝不写入明文 JSON。
+/// - 非敏感配置与账号元数据保存在 `%APPDATA%\English-learn\cloud_sync.json`
+/// - 会话 Token 仅保存在 Windows 安全存储（[SecretStore]），绝不写入明文 JSON。
 class CloudSyncStore {
   CloudSyncStore({this.baseDir, SecretStore? secretStore})
     : _secrets = secretStore ?? FlutterSecureSecretStore();
 
   static const _fileName = 'cloud_sync.json';
-  static const _formatVersion = 1;
+  static const _formatVersion = 2;
 
   final String? baseDir;
   final SecretStore _secrets;
@@ -84,25 +114,35 @@ class CloudSyncStore {
 
   late final JsonStateFile _state = JsonStateFile(_filePath);
 
+  String? _nonEmpty(Object? raw) {
+    if (raw is! String) return null;
+    final trimmed = raw.trim();
+    return trimmed.isEmpty ? null : trimmed;
+  }
+
+  DateTime? _parseDate(Object? raw) {
+    final s = _nonEmpty(raw);
+    return s == null ? null : DateTime.tryParse(s);
+  }
+
   Future<CloudSyncSettings> load() async {
     final raw = await _state.read();
     final hasToken = await _hasStoredToken();
     if (raw is! Map) {
       return CloudSyncSettings(hasToken: hasToken);
     }
-    final serverUrl = (raw['serverUrl'] as String?)?.trim() ?? '';
-    final lastBackupRaw = raw['lastBackupAt'] as String?;
-    final lastBackupAt = lastBackupRaw == null
-        ? null
-        : DateTime.tryParse(lastBackupRaw);
-    final sha = (raw['lastBackupSha256'] as String?)?.trim();
-    final size = (raw['lastBackupSizeBytes'] as num?)?.toInt();
     return CloudSyncSettings(
-      serverUrl: serverUrl,
+      serverUrl: (raw['serverUrl'] as String?)?.trim() ?? '',
       hasToken: hasToken,
-      lastBackupAt: lastBackupAt,
-      lastBackupSha256: (sha == null || sha.isEmpty) ? null : sha,
-      lastBackupSizeBytes: size,
+      userId: _nonEmpty(raw['userId']),
+      username: _nonEmpty(raw['username']),
+      displayName: _nonEmpty(raw['displayName']),
+      boundUserId: _nonEmpty(raw['boundUserId']),
+      lastReadingSyncAt: _parseDate(raw['lastReadingSyncAt']),
+      lastListeningSyncAt: _parseDate(raw['lastListeningSyncAt']),
+      lastBackupAt: _parseDate(raw['lastBackupAt']),
+      lastBackupSha256: _nonEmpty(raw['lastBackupSha256']),
+      lastBackupSizeBytes: (raw['lastBackupSizeBytes'] as num?)?.toInt(),
     );
   }
 
@@ -142,6 +182,53 @@ class CloudSyncStore {
     return next;
   }
 
+  Future<CloudSyncSettings> saveAccountSession({
+    required String serverUrl,
+    required String accessToken,
+    required String userId,
+    required String username,
+    required String displayName,
+  }) async {
+    final normalizedUrl = normalizeCloudServerUrl(serverUrl);
+    await _secrets.write(cloudSyncTokenSecretKey, accessToken.trim());
+    final current = await load();
+    final next = current.copyWith(
+      serverUrl: normalizedUrl,
+      hasToken: true,
+      userId: userId.trim(),
+      username: username.trim(),
+      displayName: displayName.trim().isEmpty ? username.trim() : displayName.trim(),
+    );
+    await _persist(next);
+    return next;
+  }
+
+  Future<CloudSyncSettings> clearAccountSession() async {
+    await _secrets.delete(cloudSyncTokenSecretKey);
+    final current = await load();
+    final next = current.copyWith(
+      hasToken: false,
+      clearAccount: true,
+    );
+    await _persist(next);
+    return next;
+  }
+
+  Future<CloudSyncSettings> recordSyncSuccess({
+    required String boundUserId,
+    required DateTime syncedAt,
+  }) async {
+    final current = await load();
+    final utc = syncedAt.toUtc();
+    final next = current.copyWith(
+      boundUserId: boundUserId.trim(),
+      lastReadingSyncAt: utc,
+      lastListeningSyncAt: utc,
+    );
+    await _persist(next);
+    return next;
+  }
+
   Future<CloudSyncSettings> recordBackupSuccess({
     required DateTime syncedAt,
     required String sha256,
@@ -161,6 +248,15 @@ class CloudSyncStore {
     final payload = <String, Object?>{
       'version': _formatVersion,
       'serverUrl': settings.serverUrl,
+      if (settings.userId != null) 'userId': settings.userId,
+      if (settings.username != null) 'username': settings.username,
+      if (settings.displayName != null) 'displayName': settings.displayName,
+      if (settings.boundUserId != null) 'boundUserId': settings.boundUserId,
+      if (settings.lastReadingSyncAt != null)
+        'lastReadingSyncAt': settings.lastReadingSyncAt!.toUtc().toIso8601String(),
+      if (settings.lastListeningSyncAt != null)
+        'lastListeningSyncAt':
+            settings.lastListeningSyncAt!.toUtc().toIso8601String(),
       if (settings.lastBackupAt != null)
         'lastBackupAt': settings.lastBackupAt!.toUtc().toIso8601String(),
       if (settings.lastBackupSha256 != null)

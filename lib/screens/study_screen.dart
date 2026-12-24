@@ -1743,7 +1743,7 @@ class _StudyScreenState extends State<StudyScreen> {
         if (!mounted) return;
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(
-            content: Text('请先前往「档案 → 个人云端同步」填写服务器地址与访问密钥。'),
+            content: Text('请先前往「档案 → 多端云同步」登录账号后再推送到手机。'),
             behavior: SnackBarBehavior.floating,
           ),
         );

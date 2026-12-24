@@ -3,6 +3,7 @@ import 'dart:typed_data';
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/services/cloud_sync_service.dart';
 import 'package:bilisub_studio/services/cloud_sync_store.dart';
+import 'package:bilisub_studio/services/desktop_sync_coordinator.dart';
 import 'package:bilisub_studio/widgets/cloud_sync_card.dart';
 import 'package:bilisub_studio/widgets/study/study_header.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -19,23 +20,28 @@ class _InMemoryCloudSyncStore extends CloudSyncStore {
   Future<String?> readToken() async => _token;
 
   @override
-  Future<CloudSyncSettings> save({
+  Future<CloudSyncSettings> saveAccountSession({
     required String serverUrl,
-    String? token,
-    bool clearToken = false,
+    required String accessToken,
+    required String userId,
+    required String username,
+    required String displayName,
   }) async {
-    final normalized = serverUrl.trim().isEmpty
-        ? ''
-        : normalizeCloudServerUrl(serverUrl);
-    if (clearToken) {
-      _token = null;
-    } else if (token != null && token.trim().isNotEmpty) {
-      _token = token.trim();
-    }
+    _token = accessToken;
     _current = _current.copyWith(
-      serverUrl: normalized,
-      hasToken: _token != null && _token!.isNotEmpty,
+      serverUrl: normalizeCloudServerUrl(serverUrl),
+      hasToken: true,
+      userId: userId,
+      username: username,
+      displayName: displayName,
     );
+    return _current;
+  }
+
+  @override
+  Future<CloudSyncSettings> clearAccountSession() async {
+    _token = null;
+    _current = _current.copyWith(hasToken: false, clearAccount: true);
     return _current;
   }
 
@@ -52,27 +58,51 @@ class _InMemoryCloudSyncStore extends CloudSyncStore {
     );
     return _current;
   }
+
+  @override
+  Future<CloudSyncSettings> recordSyncSuccess({
+    required String boundUserId,
+    required DateTime syncedAt,
+  }) async {
+    _current = _current.copyWith(
+      boundUserId: boundUserId,
+      lastReadingSyncAt: syncedAt.toUtc(),
+      lastListeningSyncAt: syncedAt.toUtc(),
+    );
+    return _current;
+  }
 }
 
 class _FakeCloudSyncService extends CloudSyncService {
-  int testCalls = 0;
+  int loginCalls = 0;
   int uploadCalls = 0;
   int downloadCalls = 0;
+  int syncCalls = 0;
   Uint8List? uploadedBytes;
+
+  @override
+  Future<CloudAuthResult> login({
+    required String serverUrl,
+    required String username,
+    required String password,
+    String deviceName = 'Windows Desktop',
+  }) async {
+    loginCalls++;
+    return CloudAuthResult(
+      accessToken: 'tok-desktop-1',
+      userId: 'u-1',
+      username: username,
+      displayName: 'Alice',
+    );
+  }
 
   @override
   Future<CloudStatus> testConnection({
     required String serverUrl,
     required String token,
   }) async {
-    testCalls++;
     return CloudStatus(
-      backup: CloudBackupMeta(
-        uploadedAt: DateTime.utc(2026, 12, 23, 14, 0),
-        exportedAt: DateTime.utc(2026, 12, 23, 13, 59),
-        sha256: 'abc123',
-        sizeBytes: 2048,
-      ),
+      backup: null,
       episodeCount: 2,
       storageUsageBytes: 1024 * 1024,
     );
@@ -87,8 +117,8 @@ class _FakeCloudSyncService extends CloudSyncService {
     uploadCalls++;
     uploadedBytes = zipBytes;
     return CloudBackupMeta(
-      uploadedAt: DateTime.utc(2026, 12, 23, 15, 0),
-      exportedAt: DateTime.utc(2026, 12, 23, 15, 0),
+      uploadedAt: DateTime.utc(2026, 12, 24, 5, 0),
+      exportedAt: DateTime.utc(2026, 12, 24, 5, 0),
       sha256: 'sha-new',
       sizeBytes: zipBytes.length,
     );
@@ -106,11 +136,12 @@ class _FakeCloudSyncService extends CloudSyncService {
 
 void main() {
   testWidgets(
-    'CloudSyncCard saves config, tests connection, uploads and restores backup',
+    'CloudSyncCard supports account login, bidirectional sync, backup upload & restore',
     (WidgetTester tester) async {
       final store = _InMemoryCloudSyncStore();
       final service = _FakeCloudSyncService();
       Uint8List? restoredBytes;
+      var syncTriggered = 0;
 
       await tester.pumpWidget(
         MaterialApp(
@@ -122,6 +153,15 @@ void main() {
                 onCreateBackupBytes: () async =>
                     Uint8List.fromList([80, 75, 3, 4]),
                 onRestoreBackupBytes: (bytes) async => restoredBytes = bytes,
+                onBidirectionalSync: ({bool allowAccountRebind = false}) async {
+                  syncTriggered++;
+                  return DesktopSyncResult(
+                    articleCount: 3,
+                    savedWordCount: 12,
+                    syncedEpisodes: 1,
+                    syncedAt: DateTime.utc(2026, 12, 24, 5, 0),
+                  );
+                },
               ),
             ),
           ),
@@ -134,14 +174,22 @@ void main() {
         'http://47.93.63.138:8765/',
       );
       await tester.enterText(
-        find.byKey(const ValueKey('cloud-sync-token-field')),
-        'my-personal-token',
+        find.byKey(const ValueKey('cloud-sync-username-field')),
+        'alice',
       );
-      await tester.tap(find.byKey(const ValueKey('cloud-sync-save-test')));
+      await tester.enterText(
+        find.byKey(const ValueKey('cloud-sync-password-field')),
+        'password123',
+      );
+      await tester.tap(find.byKey(const ValueKey('cloud-sync-auth-submit')));
       await tester.pumpAndSettle();
 
-      expect(service.testCalls, 1);
-      expect(find.textContaining('连接成功'), findsOneWidget);
+      expect(service.loginCalls, 1);
+      expect(find.textContaining('@alice'), findsAtLeastNWidgets(1));
+
+      await tester.tap(find.byKey(const ValueKey('cloud-sync-bidirectional')));
+      await tester.pumpAndSettle();
+      expect(syncTriggered, 1);
 
       await tester.tap(find.byKey(const ValueKey('cloud-sync-upload')));
       await tester.pumpAndSettle();
@@ -170,7 +218,7 @@ void main() {
         sentencesPath: 'C:/tmp/ep1/sentences.json',
         translatedPath: 'C:/tmp/ep1/translated.json',
         audioPath: 'C:/tmp/ep1/audio.m4a',
-        updatedAt: DateTime(2026, 12, 23),
+        updatedAt: DateTime(2026, 12, 24),
       );
 
       Widget buildHeader({required bool pushing}) {

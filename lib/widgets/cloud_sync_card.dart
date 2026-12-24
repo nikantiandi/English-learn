@@ -3,6 +3,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../services/cloud_sync_service.dart';
 import '../services/cloud_sync_store.dart';
+import '../services/desktop_sync_coordinator.dart';
 import '../theme.dart';
 import 'settings_card.dart';
 import 'ui_primitives.dart';
@@ -14,12 +15,15 @@ class CloudSyncCard extends StatefulWidget {
     this.service,
     required this.onCreateBackupBytes,
     required this.onRestoreBackupBytes,
+    this.onBidirectionalSync,
   });
 
   final CloudSyncStore? store;
   final CloudSyncService? service;
   final Future<Uint8List> Function() onCreateBackupBytes;
   final Future<void> Function(Uint8List bytes) onRestoreBackupBytes;
+  final Future<DesktopSyncResult> Function({bool allowAccountRebind})?
+      onBidirectionalSync;
 
   @override
   State<CloudSyncCard> createState() => _CloudSyncCardState();
@@ -30,17 +34,22 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
   late final CloudSyncService _service = widget.service ?? CloudSyncService();
 
   final TextEditingController _urlController = TextEditingController();
-  final TextEditingController _tokenController = TextEditingController();
+  final TextEditingController _usernameController = TextEditingController();
+  final TextEditingController _displayNameController = TextEditingController();
+  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _inviteController = TextEditingController();
 
   CloudSyncSettings _settings = const CloudSyncSettings();
   CloudStatus? _remoteStatus;
   String? _statusMessage;
   bool _statusIsError = false;
-  bool _testing = false;
+  bool _isRegisterMode = false;
+  bool _authenticating = false;
+  bool _syncing = false;
   bool _uploading = false;
   bool _restoring = false;
 
-  bool get _busy => _testing || _uploading || _restoring;
+  bool get _busy => _authenticating || _syncing || _uploading || _restoring;
 
   @override
   void initState() {
@@ -51,7 +60,10 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
   @override
   void dispose() {
     _urlController.dispose();
-    _tokenController.dispose();
+    _usernameController.dispose();
+    _displayNameController.dispose();
+    _passwordController.dispose();
+    _inviteController.dispose();
     super.dispose();
   }
 
@@ -60,72 +72,80 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
       final loaded = await _store.load();
       if (!mounted) return;
       if (_urlController.text.isEmpty) {
-        _urlController.text = loaded.serverUrl;
+        _urlController.text = loaded.serverUrl.isNotEmpty
+            ? loaded.serverUrl
+            : 'http://47.93.63.138:8765';
       }
       setState(() => _settings = loaded);
-    } catch (_) {
-      // Keep default state when settings file is unreadable.
-    }
+    } catch (_) {}
   }
 
-  Future<(String, String)?> _saveAndResolveCredentials() async {
-    final rawUrl = _urlController.text.trim();
-    final typedToken = _tokenController.text.trim();
-    try {
-      final normalizedUrl = normalizeCloudServerUrl(rawUrl);
-      final saved = await _store.save(
-        serverUrl: normalizedUrl,
-        token: typedToken.isEmpty ? null : typedToken,
-      );
-      final token = typedToken.isNotEmpty
-          ? typedToken
-          : await _store.readToken();
-      if (!mounted) return null;
-      _urlController.text = saved.serverUrl;
-      if (typedToken.isNotEmpty) {
-        _tokenController.clear();
-      }
-      setState(() => _settings = saved);
-      if (token == null || token.isEmpty) {
-        setState(() {
-          _statusMessage = '请先粘贴服务器生成的个人访问密钥（Token）。';
-          _statusIsError = true;
-        });
-        return null;
-      }
-      return (saved.serverUrl, token);
-    } on FormatException catch (e) {
-      if (mounted) {
-        setState(() {
-          _statusMessage = e.message;
-          _statusIsError = true;
-        });
-      }
-      return null;
-    }
-  }
-
-  Future<void> _saveAndTest() async {
+  Future<void> _submitAuth() async {
     if (_busy) return;
-    final creds = await _saveAndResolveCredentials();
-    if (creds == null || !mounted) return;
-    final (url, token) = creds;
+    final rawUrl = _urlController.text.trim();
+    final username = _usernameController.text.trim();
+    final password = _passwordController.text;
+    if (username.length < 3) {
+      setState(() {
+        _statusMessage = '用户名至少 3 位（字母、数字、下划线或连字符）。';
+        _statusIsError = true;
+      });
+      return;
+    }
+    if (password.length < 6) {
+      setState(() {
+        _statusMessage = '密码长度至少 6 位。';
+        _statusIsError = true;
+      });
+      return;
+    }
+
+    String normalizedUrl;
+    try {
+      normalizedUrl = normalizeCloudServerUrl(rawUrl);
+    } on FormatException catch (e) {
+      setState(() {
+        _statusMessage = e.message;
+        _statusIsError = true;
+      });
+      return;
+    }
 
     setState(() {
-      _testing = true;
+      _authenticating = true;
       _statusMessage = null;
       _statusIsError = false;
     });
+
     try {
-      final status = await _service.testConnection(
-        serverUrl: url,
-        token: token,
+      final auth = _isRegisterMode
+          ? await _service.register(
+              serverUrl: normalizedUrl,
+              username: username,
+              password: password,
+              displayName: _displayNameController.text.trim(),
+              inviteCode: _inviteController.text.trim(),
+            )
+          : await _service.login(
+              serverUrl: normalizedUrl,
+              username: username,
+              password: password,
+            );
+      final saved = await _store.saveAccountSession(
+        serverUrl: normalizedUrl,
+        accessToken: auth.accessToken,
+        userId: auth.userId,
+        username: auth.username,
+        displayName: auth.displayName,
       );
       if (!mounted) return;
+      _urlController.text = saved.serverUrl;
+      _passwordController.clear();
       setState(() {
-        _remoteStatus = status;
-        _statusMessage =
-            '连接成功 · 已推送 ${status.episodeCount} 集精听 · 云端占用 ${_formatBytes(status.storageUsageBytes)}';
+        _settings = saved;
+        _statusMessage = _isRegisterMode
+            ? '注册并登录成功：@${auth.username}'
+            : '登录成功：@${auth.username}';
         _statusIsError = false;
       });
     } catch (error) {
@@ -135,14 +155,104 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
         _statusIsError = true;
       });
     } finally {
-      if (mounted) setState(() => _testing = false);
+      if (mounted) setState(() => _authenticating = false);
+    }
+  }
+
+  Future<void> _logout() async {
+    if (_busy) return;
+    final token = await _store.readToken();
+    if (_settings.serverUrl.isNotEmpty && token != null && token.isNotEmpty) {
+      await _service.logout(serverUrl: _settings.serverUrl, token: token);
+    }
+    final cleared = await _store.clearAccountSession();
+    if (!mounted) return;
+    setState(() {
+      _settings = cleared;
+      _remoteStatus = null;
+      _statusMessage = '已退出云端账号登录（本机数据不受影响）。';
+      _statusIsError = false;
+    });
+  }
+
+  Future<(String, String)?> _requireActiveCredentials() async {
+    final token = await _store.readToken();
+    if (!_settings.isLoggedIn || token == null || token.isEmpty) {
+      if (mounted) {
+        setState(() {
+          _statusMessage = '请先使用账号和密码登录云端服务。';
+          _statusIsError = true;
+        });
+      }
+      return null;
+    }
+    return (_settings.serverUrl, token);
+  }
+
+  Future<bool> _confirmAccountRebindIfNeeded() async {
+    if (_settings.boundUserId == null ||
+        _settings.boundUserId!.isEmpty ||
+        _settings.userId == null ||
+        _settings.boundUserId == _settings.userId) {
+      return true;
+    }
+    final ok = await showAppConfirmDialog(
+      context,
+      title: '检测到切换了云端账号',
+      message:
+          '当前电脑本地数据此前同步绑定的是另一个账号。继续同步会将本机文章、生词与进度合并到 @${_settings.username ?? ''}，确认继续？',
+      confirmLabel: '确认合并到新账号',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.switch_account_outlined,
+    );
+    return ok == true;
+  }
+
+  Future<void> _runBidirectionalSync() async {
+    if (_busy || widget.onBidirectionalSync == null) return;
+    final creds = await _requireActiveCredentials();
+    if (creds == null || !mounted) return;
+
+    setState(() {
+      _syncing = true;
+      _statusMessage = null;
+      _statusIsError = false;
+    });
+    try {
+      DesktopSyncResult result;
+      try {
+        result = await widget.onBidirectionalSync!(allowAccountRebind: false);
+      } on AccountSwitchConfirmationRequired {
+        if (!mounted) return;
+        final confirmed = await _confirmAccountRebindIfNeeded();
+        if (!confirmed || !mounted) return;
+        result = await widget.onBidirectionalSync!(allowAccountRebind: true);
+      }
+      final reloaded = await _store.load();
+      if (!mounted) return;
+      setState(() {
+        _settings = reloaded;
+        _statusMessage =
+            '双向同步完成 · 文章 ${result.articleCount} 篇 · 生词 ${result.savedWordCount} 词';
+        _statusIsError = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _statusMessage = '双向同步失败：$error';
+        _statusIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _syncing = false);
     }
   }
 
   Future<void> _uploadBackup() async {
     if (_busy) return;
-    final creds = await _saveAndResolveCredentials();
+    final creds = await _requireActiveCredentials();
     if (creds == null || !mounted) return;
+    if (!await _confirmAccountRebindIfNeeded() || !mounted) return;
     final (url, token) = creds;
 
     setState(() {
@@ -165,7 +275,7 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
       if (!mounted) return;
       setState(() {
         _settings = updated;
-        _statusMessage = '已上传最新学习备份至云端（${_formatBytes(meta.sizeBytes)}）。';
+        _statusMessage = '已上传全量备份至云端（${_formatBytes(meta.sizeBytes)}）。';
         _statusIsError = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
@@ -187,14 +297,14 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
 
   Future<void> _restoreBackup() async {
     if (_busy) return;
-    final creds = await _saveAndResolveCredentials();
+    final creds = await _requireActiveCredentials();
     if (creds == null || !mounted) return;
     final (url, token) = creds;
 
     final confirmed = await showAppConfirmDialog(
       context,
       title: '从云端恢复学习数据',
-      message: '恢复会用云端最新快照覆盖当前的阅读与积累本、考研练习与错题本、精听进度、打卡记录及偏好设置。确认继续？',
+      message: '将下载云端最新全量备份（含考研练习、错题本、打卡与偏好），并自动拉取合并手机端最新的阅读与听力进度。确认继续？',
       confirmLabel: '确认恢复',
       cancelLabel: '取消',
       danger: true,
@@ -215,12 +325,12 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
       await widget.onRestoreBackupBytes(bytes);
       if (!mounted) return;
       setState(() {
-        _statusMessage = '已从云端恢复最新学习数据（${_formatBytes(bytes.length)}）。';
+        _statusMessage = '已从云端恢复学习数据并合并最新手机同步记录（${_formatBytes(bytes.length)}）。';
         _statusIsError = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('已从云端恢复学习数据。'),
+          content: Text('已从云端恢复并合并学习数据。'),
           behavior: SnackBarBehavior.floating,
         ),
       );
@@ -235,14 +345,14 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
     }
   }
 
-  Future<void> _copyMobileUrl() async {
+  Future<void> _copyServerUrl() async {
     final raw = _urlController.text.trim();
     if (raw.isEmpty) return;
     await Clipboard.setData(ClipboardData(text: raw));
     if (!mounted) return;
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(
-        content: Text('已复制手机复习站地址：$raw'),
+        content: Text('已复制服务器地址：$raw'),
         behavior: SnackBarBehavior.floating,
       ),
     );
@@ -294,15 +404,16 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
     final lastTime = _settings.lastBackupAt ?? _remoteStatus?.backup?.uploadedAt;
     final lastSize =
         _settings.lastBackupSizeBytes ?? _remoteStatus?.backup?.sizeBytes;
+    final loggedIn = _settings.isLoggedIn;
 
     return SettingsCard(
       icon: Icons.cloud_sync_outlined,
-      title: '个人云端同步与手机复习',
+      title: '多端云同步（安卓 App & 电脑端）',
       description:
-          '连接你的个人阿里云服务器，实现一键云端备份/恢复，并在手机浏览器打开同一地址复习生词本、错题本和推送的精听素材。',
-      trailing: _settings.hasToken
+          '使用同一账号登录电脑端与安卓 App，支持阅读文章、生词笔记与精听进度双向合并，并保留电脑全量备份与精听推送。',
+      trailing: loggedIn
           ? Container(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
+              padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               decoration: BoxDecoration(
                 color: AppColors.greenSoft,
                 borderRadius: BorderRadius.circular(999),
@@ -311,9 +422,9 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
                 ),
               ),
               child: Text(
-                '密钥已安全保存',
+                '@${_settings.username ?? ''}',
                 style: TextStyle(
-                  fontSize: 11,
+                  fontSize: 11.5,
                   fontWeight: FontWeight.w600,
                   color: AppColors.greenDeep,
                 ),
@@ -321,105 +432,184 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
             )
           : null,
       child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          TextField(
+            key: const ValueKey('cloud-sync-url-field'),
+            controller: _urlController,
+            enabled: !_busy && !loggedIn,
+            decoration: _fieldDecoration(
+              label: '云服务器地址',
+              hint: '例如 http://47.93.63.138:8765',
+            ),
+          ),
+          if (!loggedIn) ...[
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
               children: [
-                TextField(
-                  key: const ValueKey('cloud-sync-url-field'),
-                  controller: _urlController,
-                  enabled: !_busy,
-                  decoration: _fieldDecoration(
-                    label: '云服务器地址',
-                    hint: '例如 http://47.93.63.138:8765',
-                  ),
+                ChoiceChip(
+                  label: const Text('账号登录'),
+                  selected: !_isRegisterMode,
+                  onSelected: (_) => setState(() => _isRegisterMode = false),
                 ),
-                const SizedBox(height: 10),
-                TextField(
-                  key: const ValueKey('cloud-sync-token-field'),
-                  controller: _tokenController,
-                  enabled: !_busy,
-                  obscureText: true,
-                  decoration: _fieldDecoration(
-                    label: '个人访问密钥 (Token)',
-                    hint: _settings.hasToken
-                        ? '已保存在 Windows 安全存储中，留空保持不变'
-                        : '粘贴服务器安装脚本输出的访问密钥',
-                  ),
-                ),
-                if (lastTime != null) ...[
-                  const SizedBox(height: 10),
-                  SettingsInfoRow(
-                    '最近云端备份',
-                    lastSize == null
-                        ? _formatTime(lastTime)
-                        : '${_formatTime(lastTime)}（${_formatBytes(lastSize)}）',
-                  ),
-                ],
-                if (_statusMessage != null) ...[
-                  const SizedBox(height: 8),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 11,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: _statusIsError
-                          ? AppColors.dangerSoft
-                          : AppColors.greenSoft,
-                      borderRadius: BorderRadius.circular(AppRadii.md),
-                      border: Border.all(
-                        color: _statusIsError
-                            ? AppColors.dangerBorder
-                            : AppColors.greenBorder,
-                      ),
-                    ),
-                    child: Text(
-                      _statusMessage!,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        color: _statusIsError
-                            ? AppColors.danger
-                            : AppColors.greenDeep,
-                      ),
-                    ),
-                  ),
-                ],
-                const SizedBox(height: 12),
-                Wrap(
-                  spacing: 8,
-                  runSpacing: 8,
-                  children: [
-                    SoftActionButton(
-                      key: const ValueKey('cloud-sync-save-test'),
-                      icon: Icons.wifi_tethering_outlined,
-                      label: _testing ? '正在测试…' : '保存并测试连接',
-                      loading: _testing,
-                      onPressed: _busy ? null : _saveAndTest,
-                    ),
-                    SoftActionButton(
-                      key: const ValueKey('cloud-sync-upload'),
-                      icon: Icons.cloud_upload_outlined,
-                      label: _uploading ? '正在上传…' : '上传到云端',
-                      loading: _uploading,
-                      onPressed: _busy ? null : _uploadBackup,
-                    ),
-                    SoftActionButton(
-                      key: const ValueKey('cloud-sync-restore'),
-                      icon: Icons.cloud_download_outlined,
-                      label: _restoring ? '正在恢复…' : '从云端恢复',
-                      loading: _restoring,
-                      onPressed: _busy ? null : _restoreBackup,
-                    ),
-                    if (_settings.serverUrl.isNotEmpty)
-                      SoftActionButton(
-                        key: const ValueKey('cloud-sync-copy-url'),
-                        icon: Icons.smartphone_outlined,
-                        label: '复制手机访问地址',
-                        onPressed: _busy ? null : _copyMobileUrl,
-                      ),
-                  ],
+                ChoiceChip(
+                  label: const Text('注册新账号'),
+                  selected: _isRegisterMode,
+                  onSelected: (_) => setState(() => _isRegisterMode = true),
                 ),
               ],
             ),
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('cloud-sync-username-field'),
+              controller: _usernameController,
+              enabled: !_busy,
+              decoration: _fieldDecoration(
+                label: '用户名',
+                hint: '3-32 位字母、数字、下划线或连字符',
+              ),
+            ),
+            if (_isRegisterMode) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _displayNameController,
+                enabled: !_busy,
+                decoration: _fieldDecoration(
+                  label: '昵称（可选）',
+                  hint: '显示名称',
+                ),
+              ),
+            ],
+            const SizedBox(height: 10),
+            TextField(
+              key: const ValueKey('cloud-sync-password-field'),
+              controller: _passwordController,
+              enabled: !_busy,
+              obscureText: true,
+              onSubmitted: (_) => _submitAuth(),
+              decoration: _fieldDecoration(
+                label: '密码',
+                hint: '至少 6 位',
+              ),
+            ),
+            if (_isRegisterMode) ...[
+              const SizedBox(height: 10),
+              TextField(
+                controller: _inviteController,
+                enabled: !_busy,
+                decoration: _fieldDecoration(
+                  label: '邀请码（若服务器要求）',
+                  hint: '默认留空即可',
+                ),
+              ),
+            ],
+            const SizedBox(height: 12),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                SoftActionButton(
+                  key: const ValueKey('cloud-sync-auth-submit'),
+                  icon: _isRegisterMode
+                      ? Icons.person_add_outlined
+                      : Icons.login_outlined,
+                  label: _authenticating
+                      ? '正在提交…'
+                      : (_isRegisterMode ? '注册并登录' : '登录账号'),
+                  loading: _authenticating,
+                  onPressed: _busy ? null : _submitAuth,
+                ),
+              ],
+            ),
+          ] else ...[
+            const SizedBox(height: 10),
+            SettingsInfoRow(
+              '当前账号',
+              '${_settings.displayName ?? _settings.username} (@${_settings.username})',
+            ),
+            if (_settings.lastReadingSyncAt != null)
+              SettingsInfoRow(
+                '最近双向同步',
+                _formatTime(_settings.lastReadingSyncAt!),
+              ),
+            if (lastTime != null)
+              SettingsInfoRow(
+                '最近全量备份',
+                lastSize == null
+                    ? _formatTime(lastTime)
+                    : '${_formatTime(lastTime)}（${_formatBytes(lastSize)}）',
+              ),
+            const SizedBox(height: 10),
+            Wrap(
+              spacing: 8,
+              runSpacing: 8,
+              children: [
+                if (widget.onBidirectionalSync != null)
+                  SoftActionButton(
+                    key: const ValueKey('cloud-sync-bidirectional'),
+                    icon: Icons.sync,
+                    label: _syncing ? '正在同步…' : '双向同步（阅读与听力）',
+                    loading: _syncing,
+                    onPressed: _busy ? null : _runBidirectionalSync,
+                  ),
+                SoftActionButton(
+                  key: const ValueKey('cloud-sync-upload'),
+                  icon: Icons.cloud_upload_outlined,
+                  label: _uploading ? '正在上传…' : '上传全量备份',
+                  loading: _uploading,
+                  onPressed: _busy ? null : _uploadBackup,
+                ),
+                SoftActionButton(
+                  key: const ValueKey('cloud-sync-restore'),
+                  icon: Icons.cloud_download_outlined,
+                  label: _restoring ? '正在恢复…' : '从云端恢复备份',
+                  loading: _restoring,
+                  onPressed: _busy ? null : _restoreBackup,
+                ),
+                SoftActionButton(
+                  key: const ValueKey('cloud-sync-copy-url'),
+                  icon: Icons.smartphone_outlined,
+                  label: '复制服务器地址',
+                  onPressed: _busy ? null : _copyServerUrl,
+                ),
+                SoftActionButton(
+                  key: const ValueKey('cloud-sync-logout'),
+                  icon: Icons.logout_outlined,
+                  label: '退出登录',
+                  onPressed: _busy ? null : _logout,
+                ),
+              ],
+            ),
+          ],
+          if (_statusMessage != null) ...[
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
+              decoration: BoxDecoration(
+                color: _statusIsError
+                    ? AppColors.dangerSoft
+                    : AppColors.greenSoft,
+                borderRadius: BorderRadius.circular(AppRadii.md),
+                border: Border.all(
+                  color: _statusIsError
+                      ? AppColors.dangerBorder
+                      : AppColors.greenBorder,
+                ),
+              ),
+              child: Text(
+                _statusMessage!,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  color: _statusIsError
+                      ? AppColors.danger
+                      : AppColors.greenDeep,
+                ),
+              ),
+            ),
+          ],
+        ],
+      ),
     );
   }
 }

@@ -10,6 +10,9 @@ import '../practice/application/practice_controller.dart';
 import '../practice/domain/models.dart';
 import '../reading/application/reading_controller.dart';
 import '../services/app_backup_service.dart';
+import '../services/cloud_sync_service.dart';
+import '../services/cloud_sync_store.dart';
+import '../services/desktop_sync_coordinator.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -30,6 +33,12 @@ class ProfileView extends StatefulWidget {
 class _ProfileViewState extends State<ProfileView> {
   late final AppBackupService _backupService =
       widget.backupService ?? AppBackupService();
+  late final CloudSyncStore _cloudSyncStore = CloudSyncStore();
+  late final CloudSyncService _cloudSyncService = CloudSyncService();
+  late final DesktopSyncCoordinator _syncCoordinator = DesktopSyncCoordinator(
+    store: _cloudSyncStore,
+    service: _cloudSyncService,
+  );
   bool _backingUp = false;
   bool _restoring = false;
 
@@ -146,6 +155,25 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
+  Future<DesktopSyncResult> _runBidirectionalSync({
+    bool allowAccountRebind = false,
+  }) async {
+    final app = context.read<AppState>();
+    final reading = context.read<ReadingController?>();
+    await app.flushPendingUserDataSaves();
+    final result = await _syncCoordinator.syncNow(
+      allowAccountRebind: allowAccountRebind,
+      exportReading: reading?.exportAllData,
+      importReading: reading?.importAllData,
+      localEpisodes: app.episodes,
+      localListening: app.listeningProgress,
+      onUpdateListeningProgress: (dirPath, progress) =>
+          app.saveEpisodeProgress(dirPath, progress),
+    );
+    await app.reloadUserData();
+    return result;
+  }
+
   Future<void> _restoreBackupSnapshotBytes(Uint8List bytes) async {
     final app = context.read<AppState>();
     final reading = context.read<ReadingController?>();
@@ -160,6 +188,21 @@ class _ProfileViewState extends State<ProfileView> {
     await app.reloadUserData();
     if (podcast != null) {
       await podcast.reloadUserData();
+    }
+    // Pull-merge latest cloud SQLite reading/listening state with cleared tombstones
+    // so newer mobile additions are preserved after restoring an older desktop ZIP.
+    try {
+      await _syncCoordinator.reconcileAfterBackupRestore(
+        exportReading: reading?.exportAllData,
+        importReading: reading?.importAllData,
+        localEpisodes: app.episodes,
+        localListening: app.listeningProgress,
+        onUpdateListeningProgress: (dirPath, progress) =>
+            app.saveEpisodeProgress(dirPath, progress),
+      );
+      await app.reloadUserData();
+    } catch (_) {
+      // Do not fail full backup restore if cloud reconcile is temporarily unreachable.
     }
   }
 
@@ -449,8 +492,11 @@ class _ProfileViewState extends State<ProfileView> {
                     ),
                     const SizedBox(height: 14),
                     CloudSyncCard(
+                      store: _cloudSyncStore,
+                      service: _cloudSyncService,
                       onCreateBackupBytes: _createBackupSnapshotBytes,
                       onRestoreBackupBytes: _restoreBackupSnapshotBytes,
+                      onBidirectionalSync: _runBidirectionalSync,
                     ),
                     const SizedBox(height: 14),
                     SettingsCard(

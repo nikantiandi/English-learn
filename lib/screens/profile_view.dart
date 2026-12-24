@@ -193,6 +193,7 @@ class _ProfileViewState extends State<ProfileView> {
     // so newer mobile additions are preserved after restoring an older desktop ZIP.
     try {
       await _syncCoordinator.reconcileAfterBackupRestore(
+        allowAccountRebind: true,
         exportReading: reading?.exportAllData,
         importReading: reading?.importAllData,
         localEpisodes: app.episodes,
@@ -201,8 +202,15 @@ class _ProfileViewState extends State<ProfileView> {
             app.saveEpisodeProgress(dirPath, progress),
       );
       await app.reloadUserData();
-    } catch (_) {
-      // Do not fail full backup restore if cloud reconcile is temporarily unreachable.
+    } catch (error) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text('全量备份已恢复，但云端增量合并失败（$error），请稍后点击「双向同步」。'),
+            behavior: SnackBarBehavior.floating,
+          ),
+        );
+      }
     }
   }
 

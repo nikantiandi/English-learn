@@ -478,7 +478,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   }
 }
 
-class _ReaderWordText extends StatelessWidget {
+class _ReaderWordText extends StatefulWidget {
   const _ReaderWordText({
     required this.text,
     required this.style,
@@ -490,23 +490,61 @@ class _ReaderWordText extends StatelessWidget {
   final void Function(String word) onWordTap;
 
   @override
-  Widget build(BuildContext context) {
-    final tokenRegex = RegExp(r"([A-Za-z]+(?:['-][A-Za-z]+)*)|([^A-Za-z]+)");
+  State<_ReaderWordText> createState() => _ReaderWordTextState();
+}
+
+class _ReaderWordTextState extends State<_ReaderWordText> {
+  static final _tokenRegex = RegExp(r"([A-Za-z]+(?:['-][A-Za-z]+)*)|([^A-Za-z]+)");
+  final List<TapGestureRecognizer> _recognizers = [];
+  List<InlineSpan> _spans = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuildSpans();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ReaderWordText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) {
+      _rebuildSpans();
+    }
+  }
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _rebuildSpans() {
+    _disposeRecognizers();
     final spans = <InlineSpan>[];
-    for (final match in tokenRegex.allMatches(text)) {
+    for (final match in _tokenRegex.allMatches(widget.text)) {
       final word = match.group(1);
       final other = match.group(2);
       if (word != null) {
-        spans.add(
-          TextSpan(
-            text: word,
-            recognizer: TapGestureRecognizer()..onTap = () => onWordTap(word),
-          ),
-        );
+        final recognizer = TapGestureRecognizer()
+          ..onTap = () => widget.onWordTap(word);
+        _recognizers.add(recognizer);
+        spans.add(TextSpan(text: word, recognizer: recognizer));
       } else if (other != null) {
         spans.add(TextSpan(text: other));
       }
     }
-    return Text.rich(TextSpan(style: style, children: spans));
+    _spans = spans;
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(TextSpan(style: widget.style, children: _spans));
   }
 }

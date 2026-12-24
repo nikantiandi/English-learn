@@ -213,4 +213,43 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('exportDirtyReadingPayload still includes local edits when phone clock is behind server', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_mobile_skew_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'user-skew');
+      // Server cursor is ahead of phone clock by 10 minutes
+      const serverCursor = '2026-12-24T05:10:00Z';
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'skew-art-1',
+          title: 'Skewed Clock Article',
+          content: 'Created when phone clock lagged behind server.',
+          sourceType: 'manual',
+          wordCount: 7,
+          createdAt: '2026-12-24T05:00:00Z',
+          updatedAt: '2026-12-24T05:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'skew-word-1',
+          lemma: 'skewed',
+          definition: 'not aligned',
+          createdAt: '2026-12-24T05:00:00Z',
+          updatedAt: '2026-12-24T05:01:00Z',
+          deletedAt: '2026-12-24T05:01:00Z',
+        ),
+      );
+
+      final payload = await store.exportDirtyReadingPayload(serverCursor);
+      final articles = payload['articles'] as List;
+      final words = payload['savedWords'] as List;
+      expect(articles.any((a) => a['id'] == 'skew-art-1'), isTrue);
+      expect(words.any((w) => w['id'] == 'skew-word-1'), isTrue);
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

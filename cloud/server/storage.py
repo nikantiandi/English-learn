@@ -327,6 +327,9 @@ class CloudStorage:
         if not isinstance(manifest, dict) or manifest.get("format") != BACKUP_FORMAT:
             raise StorageValidationError("不是受支持的 English-learn 全量备份格式。")
 
+        # Re-check disk floor accounting for actual uncompressed snapshot bytes
+        self._check_free_disk_floor(len(zip_bytes) + total_uncompressed)
+
         sha256 = hashlib.sha256(zip_bytes).hexdigest()
         uploaded_at = _utc_now_iso()
         exported_at = str(manifest.get("exportedAt") or "")
@@ -433,8 +436,13 @@ class CloudStorage:
             if isinstance(ep_map, dict):
                 progress_list: list[dict[str, Any]] = []
                 for ep_id, item in ep_map.items():
-                    if isinstance(item, dict):
-                        progress_list.append({**item, "episodeId": str(item.get("episodeId") or ep_id)})
+                    if not isinstance(item, dict):
+                        continue
+                    candidate_id = str(item.get("episodeId") or ep_id).strip()
+                    # Skip raw desktop filesystem paths (e.g. D:\...); only merge valid cloud IDs
+                    if not EPISODE_ID_RE.match(candidate_id):
+                        continue
+                    progress_list.append({**item, "episodeId": candidate_id})
                 if progress_list:
                     self.db.sync_listening(user_id, {"since": None, "progress": progress_list})
 

@@ -51,6 +51,7 @@ class CloudSettings:
     max_episode_bytes: int = 200 * 1024 * 1024
     host: str = "0.0.0.0"
     port: int = 8765
+    trust_proxy: bool = False
     legacy_token: str = ""
 
     def resolved_shared_demo_dir(self) -> Path:
@@ -85,6 +86,7 @@ class CloudSettings:
         max_episode_mb = _env_int("ENGLISH_LEARN_CLOUD_MAX_EPISODE_MB", 200, minimum=1)
         host = os.environ.get("ENGLISH_LEARN_CLOUD_HOST", "0.0.0.0").strip() or "0.0.0.0"
         port = _env_int("ENGLISH_LEARN_CLOUD_PORT", 8765, minimum=1)
+        trust_proxy = _env_bool("ENGLISH_LEARN_CLOUD_TRUST_PROXY", False)
         legacy_token = os.environ.get("ENGLISH_LEARN_CLOUD_TOKEN", "").strip()
 
         return cls(
@@ -103,5 +105,6 @@ class CloudSettings:
             max_episode_bytes=max_episode_mb * 1024 * 1024,
             host=host,
             port=port,
+            trust_proxy=trust_proxy,
             legacy_token=legacy_token,
         )

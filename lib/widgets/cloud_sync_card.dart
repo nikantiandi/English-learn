@@ -299,6 +299,7 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
     if (_busy) return;
     final creds = await _requireActiveCredentials();
     if (creds == null || !mounted) return;
+    if (!await _confirmAccountRebindIfNeeded() || !mounted) return;
     final (url, token) = creds;
 
     final confirmed = await showAppConfirmDialog(
@@ -323,14 +324,16 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
         token: token,
       );
       await widget.onRestoreBackupBytes(bytes);
+      final reloaded = await _store.load();
       if (!mounted) return;
       setState(() {
-        _statusMessage = '已从云端恢复学习数据并合并最新手机同步记录（${_formatBytes(bytes.length)}）。';
+        _settings = reloaded;
+        _statusMessage = '已从云端恢复学习数据（${_formatBytes(bytes.length)}）。';
         _statusIsError = false;
       });
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
-          content: Text('已从云端恢复并合并学习数据。'),
+          content: Text('已从云端恢复学习数据。'),
           behavior: SnackBarBehavior.floating,
         ),
       );

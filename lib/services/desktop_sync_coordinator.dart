@@ -126,6 +126,22 @@ String _encodeTagsForDesktop(Object? raw) {
   return '';
 }
 
+String _safeTombstoneUserId(String userId) {
+  final cleaned = userId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
+  return cleaned.isEmpty ? 'default' : cleaned;
+}
+
+String _mapSourceTypeForDesktop(Object? raw) {
+  final s = (raw is String ? raw.trim().toLowerCase() : '');
+  return switch (s) {
+    '' || 'manual' || 'paste' => 'paste',
+    'url' || 'web' => 'web',
+    'sample' => 'paste',
+    'txt' || 'markdown' || 'epub' || 'pdf' || 'transcript' || 'practice' => s,
+    _ => 'paste',
+  };
+}
+
 class DesktopSyncCoordinator {
   DesktopSyncCoordinator({
     required this.store,
@@ -137,12 +153,12 @@ class DesktopSyncCoordinator {
   final CloudSyncService service;
   final String? baseDir;
 
-  late final _TombstoneTracker _tombstones = _TombstoneTracker(
-    p.join(
-      AppPaths.resolveDataDirectory(override: baseDir),
-      'cloud_sync_tombstones.json',
-    ),
-  );
+  _TombstoneTracker _tombstonesFor(String userId) => _TombstoneTracker(
+        p.join(
+          AppPaths.resolveDataDirectory(override: baseDir),
+          'cloud_sync_tombstones_${_safeTombstoneUserId(userId)}.json',
+        ),
+      );
 
   Future<DesktopSyncResult> syncNow({
     bool allowAccountRebind = false,
@@ -174,6 +190,7 @@ class DesktopSyncCoordinator {
 
     final nowUtc = DateTime.now().toUtc();
     final nowIso = nowUtc.toIso8601String();
+    final tombstones = _tombstonesFor(currentUserId);
     var articleCount = 0;
     var savedWordCount = 0;
 
@@ -191,7 +208,7 @@ class DesktopSyncCoordinator {
       final localFeeds = doc.rows('customFeeds');
 
       final prevIds = emitLocalTombstones
-          ? await _tombstones.load()
+          ? await tombstones.load()
           : (wordIds: <String>{}, annIds: <String>{});
 
       final currentWordIds = {
@@ -292,7 +309,7 @@ class DesktopSyncCoordinator {
       );
       await importReading(mergedDoc.encode());
 
-      await _tombstones.save(
+      await tombstones.save(
         wordIds: {
           for (final w in mergedWords)
             if (w['id'] is String) w['id'] as String,
@@ -372,6 +389,7 @@ class DesktopSyncCoordinator {
   /// Restoring an older desktop ZIP backup clears local tombstone tracking first
   /// so a subsequent pull merges all newer mobile articles/words cleanly.
   Future<DesktopSyncResult> reconcileAfterBackupRestore({
+    bool allowAccountRebind = false,
     Future<String> Function()? exportReading,
     Future<void> Function(String raw)? importReading,
     List<Episode> localEpisodes = const [],
@@ -379,9 +397,10 @@ class DesktopSyncCoordinator {
     Future<void> Function(String dirPath, EpisodeProgress progress)?
         onUpdateListeningProgress,
   }) async {
-    await _tombstones.clear();
+    final settings = await store.load();
+    await _tombstonesFor(settings.userId ?? '').clear();
     return syncNow(
-      allowAccountRebind: true,
+      allowAccountRebind: allowAccountRebind,
       emitLocalTombstones: false,
       exportReading: exportReading,
       importReading: importReading,
@@ -412,15 +431,14 @@ class DesktopSyncCoordinator {
       final id = r['id'] as String?;
       if (id == null || id.isEmpty) continue;
       final existing = byId[id];
+      final rawContent = (r['content'] as String?) ?? '';
       final normalized = <String, dynamic>{
         'id': id,
         'title': (r['title'] as String?)?.isNotEmpty == true
             ? r['title']
             : 'Untitled',
-        'content': (r['content'] as String?) ?? '',
-        'sourceType': (r['sourceType'] as String?)?.isNotEmpty == true
-            ? r['sourceType']
-            : 'manual',
+        'content': rawContent.isNotEmpty ? rawContent : ' ',
+        'sourceType': _mapSourceTypeForDesktop(r['sourceType']),
         'sourceName': _nullIfEmpty(r['sourceName']),
         'author': _nullIfEmpty(r['author']),
         'publishedAt': _nullIfEmpty(r['publishedAt']),
@@ -486,14 +504,18 @@ class DesktopSyncCoordinator {
     for (final r in remote) {
       final id = r['id'] as String?;
       if (id == null || id.isEmpty) continue;
+      final existing = byId[id];
+      final remoteTs = r['updatedAt'] ?? r['createdAt'];
       final deleted = _nullIfEmpty(r['deletedAt']);
       if (deleted != null) {
-        byId.remove(id);
+        if (existing == null ||
+            _isNewerOrEqual(remoteTs, existing['updatedAt'] ?? existing['createdAt'])) {
+          byId.remove(id);
+        }
         continue;
       }
-      final existing = byId[id];
       if (existing == null ||
-          _isNewerOrEqual(r['updatedAt'], existing['updatedAt'])) {
+          _isNewerOrEqual(remoteTs, existing['updatedAt'])) {
         byId[id] = {
           'id': id,
           'articleId': (r['articleId'] as String?) ?? '',
@@ -527,14 +549,16 @@ class DesktopSyncCoordinator {
     for (final r in remote) {
       final id = r['id'] as String?;
       if (id == null || id.isEmpty) continue;
-      final deleted = _nullIfEmpty(r['deletedAt']);
-      if (deleted != null) {
-        byId.remove(id);
-        continue;
-      }
       final existing = byId[id];
       final existingTs = existing?['updatedAt'] ?? existing?['createdAt'];
       final remoteTs = r['updatedAt'] ?? r['createdAt'];
+      final deleted = _nullIfEmpty(r['deletedAt']);
+      if (deleted != null) {
+        if (existing == null || _isNewerOrEqual(remoteTs, existingTs)) {
+          byId.remove(id);
+        }
+        continue;
+      }
       if (existing == null || _isNewerOrEqual(remoteTs, existingTs)) {
         final articleId = _nullIfEmpty(r['articleId']);
         byId[id] = {

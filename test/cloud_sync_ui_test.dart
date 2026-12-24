@@ -208,6 +208,50 @@ void main() {
   );
 
   testWidgets(
+    'CloudSyncCard blocks backup restore on switched account until confirmed',
+    (WidgetTester tester) async {
+      final store = _InMemoryCloudSyncStore();
+      await store.saveAccountSession(
+        serverUrl: 'http://47.93.63.138:8765',
+        accessToken: 'tok-b',
+        userId: 'user-b',
+        username: 'bob',
+        displayName: 'Bob',
+      );
+      await store.recordSyncSuccess(
+        boundUserId: 'user-a',
+        syncedAt: DateTime.utc(2026, 12, 24, 1, 0),
+      );
+      final service = _FakeCloudSyncService();
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: SingleChildScrollView(
+              child: CloudSyncCard(
+                store: store,
+                service: service,
+                onCreateBackupBytes: () async => Uint8List.fromList([1]),
+                onRestoreBackupBytes: (_) async {},
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      await tester.tap(find.byKey(const ValueKey('cloud-sync-restore')));
+      await tester.pumpAndSettle();
+
+      // Account-switch guard MUST trigger before restore proceeds
+      expect(find.text('检测到切换了云端账号'), findsOneWidget);
+      await tester.tap(find.text('取消'));
+      await tester.pumpAndSettle();
+      expect(service.downloadCalls, 0);
+    },
+  );
+
+  testWidgets(
     'StudyHeader shows push-to-cloud action and disables while pushing',
     (WidgetTester tester) async {
       var tapped = 0;

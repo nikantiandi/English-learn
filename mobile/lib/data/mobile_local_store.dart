@@ -18,10 +18,6 @@ bool _isNewerOrEqual(String? incoming, String? existing) {
   return !_parseIsoUtc(incoming).isBefore(_parseIsoUtc(existing));
 }
 
-bool _isStrictlyNewer(String? incoming, String? existing) {
-  return _parseIsoUtc(incoming).isAfter(_parseIsoUtc(existing));
-}
-
 String _sanitizeUserId(String userId) {
   final cleaned = userId.replaceAll(RegExp(r'[^A-Za-z0-9_-]'), '_');
   return cleaned.isEmpty ? 'default' : cleaned;
@@ -690,27 +686,15 @@ class MobileLocalStore {
     final annRows = await db.query('annotations');
     final wordRows = await db.query('saved_words');
 
-    bool includeTs(String ts) => since == null || _isStrictlyNewer(ts, since);
-
+    // Always upload local state (including tombstones) regardless of phone clock
+    // skew vs serverTime; server applies LWW idempotently and uses `since` to
+    // filter returned remote changes.
     return {
       'since': since,
-      'articles': [
-        for (final r in articleRows)
-          if (includeTs(r['updated_at'] as String)) _rowToArticle(r).toJson(),
-      ],
-      'progress': [
-        for (final r in progressRows)
-          if (includeTs(r['updated_at'] as String)) _rowToProgress(r).toJson(),
-      ],
-      'annotations': [
-        for (final r in annRows)
-          if (includeTs(r['updated_at'] as String))
-            _rowToAnnotation(r).toJson(),
-      ],
-      'savedWords': [
-        for (final r in wordRows)
-          if (includeTs(r['updated_at'] as String)) _rowToSavedWord(r).toJson(),
-      ],
+      'articles': [for (final r in articleRows) _rowToArticle(r).toJson()],
+      'progress': [for (final r in progressRows) _rowToProgress(r).toJson()],
+      'annotations': [for (final r in annRows) _rowToAnnotation(r).toJson()],
+      'savedWords': [for (final r in wordRows) _rowToSavedWord(r).toJson()],
       'aiCache': const <Map<String, dynamic>>[],
     };
   }

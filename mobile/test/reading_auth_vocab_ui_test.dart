@@ -8,6 +8,7 @@ import 'package:english_learn_mobile/screens/article_reader_screen.dart';
 import 'package:english_learn_mobile/screens/auth_screen.dart';
 import 'package:english_learn_mobile/screens/import_article_sheet.dart';
 import 'package:english_learn_mobile/screens/profile_tab.dart';
+import 'package:english_learn_mobile/screens/reading_tab.dart';
 import 'package:english_learn_mobile/screens/vocab_tab.dart';
 import 'package:english_learn_mobile/services/listening_audio_handler.dart';
 import 'package:english_learn_mobile/services/mobile_audio_cache.dart';
@@ -358,6 +359,72 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.audioCacheBytes, 0);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ReadingTab matches desktop sourceTypes paste and web under mobile filters', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_read_src_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-src');
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'desk-paste',
+          title: 'Desktop Pasted Article',
+          content: 'Pasted on Windows.',
+          sourceType: 'paste',
+          wordCount: 3,
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'desk-web',
+          title: 'Desktop Web Article',
+          content: 'Fetched on Windows.',
+          sourceType: 'web',
+          wordCount: 3,
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ReadingTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Filter by 手动粘贴 should include desktop sourceType='paste'
+    await tester.tap(find.widgetWithText(FilterChip, '手动粘贴'));
+    await tester.pumpAndSettle();
+    expect(find.text('Desktop Pasted Article'), findsOneWidget);
+    expect(find.text('Desktop Web Article'), findsNothing);
+
+    // Filter by 网页导入 should include desktop sourceType='web'
+    await tester.tap(find.widgetWithText(FilterChip, '网页导入'));
+    await tester.pumpAndSettle();
+    expect(find.text('Desktop Web Article'), findsOneWidget);
+    expect(find.text('Desktop Pasted Article'), findsNothing);
 
     await tester.runAsync(() async {
       await store.close();

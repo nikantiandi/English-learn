@@ -296,4 +296,77 @@ void main() {
     // And mobile-new-word is restored back into desktop local DB!
     expect(localJson, contains('mobile-new-word'));
   });
+
+  test('review fixes: per-user tombstones, updatedAt-guarded delete, empty content fallback, sourceType mapping', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-revfix-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-a',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+
+    final service = _FakeSyncService()
+      ..readingResponse = {
+        'articles': [
+          {
+            'id': 'mobile-empty-content',
+            'title': 'Deleted Mobile Draft',
+            'content': '',
+            'sourceType': 'url',
+            'wordCount': 0,
+            'createdAt': '2026-12-24T05:00:00Z',
+            'updatedAt': '2026-12-24T05:00:00Z',
+            'deletedAt': '2026-12-24T05:01:00Z',
+          },
+        ],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [
+          // Stale remote tombstone (00:30) older than local pc-word-1 (01:00) must NOT delete local word!
+          {
+            'id': 'pc-word-1',
+            'lemma': 'lucid',
+            'definition': 'clear',
+            'createdAt': '2026-12-24T00:00:00Z',
+            'updatedAt': '2026-12-24T00:30:00Z',
+            'deletedAt': '2026-12-24T00:30:00Z',
+          },
+        ],
+        'aiCache': [],
+        'serverTime': '2026-12-24T05:05:00Z',
+      };
+
+    var localJson = _sampleDesktopReadingJson();
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+
+    await coordinator.syncNow(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+    );
+
+    // 1. Stale remote tombstone did NOT delete newer local pc-word-1
+    final merged = jsonDecode(localJson) as Map<String, dynamic>;
+    final words = (merged['savedWords'] as List).cast<Map<String, dynamic>>();
+    expect(words.any((w) => w['id'] == 'pc-word-1'), isTrue);
+
+    // 2. Empty content on remote article gets non-empty fallback so ReadingBackupDocument.fromRaw + backupString never throws
+    final art = (merged['articles'] as List)
+        .cast<Map<String, dynamic>>()
+        .firstWhere((a) => a['id'] == 'mobile-empty-content');
+    expect((art['content'] as String).isNotEmpty, isTrue);
+    expect(art['sourceType'], 'web');
+
+    // 3. Tombstone tracker file is scoped per userId
+    expect(File('${temp.path}/cloud_sync_tombstones_user-a.json').existsSync(), isTrue);
+    expect(File('${temp.path}/cloud_sync_tombstones.json').existsSync(), isFalse);
+  });
 }

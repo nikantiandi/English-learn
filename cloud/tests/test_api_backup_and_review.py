@@ -294,3 +294,121 @@ def test_backup_quota_auto_pruning_and_disk_floor_protection(tmp_path: Path, mon
     r_disk = client_low.post("/api/backup", headers=headers_low, files={"file": ("b1.zip", b1, "application/zip")})
     assert r_disk.status_code == 507
     assert client_low.get("/api/backup/latest", headers=headers_low).content == b3
+
+
+def test_review_fixes_streaming_limits_winpath_filtering_xff_and_uncompressed_disk_floor(
+    tmp_path: Path,
+    monkeypatch,
+) -> None:
+    # Issue #1: small limits verify streaming chunk cutoff returns 413 cleanly
+    cfg = CloudSettings(
+        data_dir=tmp_path,
+        max_backup_bytes=64 * 1024,
+        max_episode_bytes=32 * 1024,
+        min_free_disk_mb=0,
+    )
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    reg = client.post("/api/auth/register", json={"username": "secuser", "password": "password123"})
+    assert reg.status_code == 201
+    headers = {"Authorization": f"Bearer {reg.json()['accessToken']}"}
+
+    # Oversized backup (> 64 KB) rejected with 413
+    too_big_backup = _make_backup_zip(extra_bytes=b"Z" * (80 * 1024))
+    assert (
+        client.post(
+            "/api/backup",
+            headers=headers,
+            files={"file": ("big.zip", too_big_backup, "application/zip")},
+        ).status_code
+        == 413
+    )
+
+    # Oversized episode audio (> 32 KB) rejected with 413
+    assert (
+        client.post(
+            "/api/episodes/ep-big-audio",
+            headers=headers,
+            data={
+                "meta": json.dumps({"series": "S", "title": "Big", "duration": 2.0}),
+                "sentences": json.dumps([{"index": 1, "start": 0.0, "end": 2.0, "text": "Hi", "zh": "嗨"}]),
+            },
+            files={"audio": ("big.mp3", b"0" * (40 * 1024), "audio/mpeg")},
+        ).status_code
+        == 413
+    )
+
+    # Issue #2: Raw Windows folder paths in state/listening_progress.json must NOT pollute user_listening_progress
+    win_backup = _make_backup_zip(
+        listening_progress={
+            "episodes": {
+                r"D:\English-learn\output\Culips\Episode 1": {
+                    "positionMs": 9000,
+                    "listenedSeconds": 30,
+                    "updatedAt": "2026-12-24T03:00:00Z",
+                },
+                "ep-abcdef123456": {
+                    "positionMs": 7000,
+                    "listenedSeconds": 20,
+                    "updatedAt": "2026-12-24T03:00:00Z",
+                },
+            }
+        }
+    )
+    assert (
+        client.post(
+            "/api/backup",
+            headers=headers,
+            files={"file": ("win.zip", win_backup, "application/zip")},
+        ).status_code
+        == 200
+    )
+    lsync = client.post("/api/sync/listening", headers=headers, json={"since": None}).json()
+    ep_ids = {p["episodeId"] for p in lsync["progress"]}
+    assert "ep-abcdef123456" in ep_ids
+    assert all("\\" not in eid and ":" not in eid for eid in ep_ids)
+
+    # Issue #3: Spoofed X-Forwarded-For must NOT bypass login rate limit when trust_proxy=False
+    for i in range(10):
+        resp = client.post(
+            "/api/auth/login",
+            headers={"X-Forwarded-For": f"198.51.100.{i + 1}"},
+            json={"username": "secuser", "password": "wrongpassword"},
+        )
+        assert resp.status_code == 401
+    blocked = client.post(
+        "/api/auth/login",
+        headers={"X-Forwarded-For": "203.0.113.99"},
+        json={"username": "secuser", "password": "password123"},
+    )
+    assert blocked.status_code == 429
+
+    # Issue #9: High-compression backup exceeding free disk floor after unzip returns 507
+    buf = io.BytesIO()
+    with zipfile.ZipFile(buf, "w", compression=zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr(
+            "manifest.json",
+            json.dumps({"format": "english-learn-full-backup", "exportedAt": "2026-12-24T04:00:00Z"}),
+        )
+        zf.writestr("zeros.bin", b"\x00" * (10 * 1024 * 1024))  # 10 MB uncompressed, ~10 KB compressed
+    compressed_zip = buf.getvalue()
+    assert len(compressed_zip) < 50 * 1024
+
+    cfg_floor = CloudSettings(data_dir=tmp_path, min_free_disk_mb=3072)
+    app_floor = create_app(cfg_floor)
+    # 3075 MB free: len(zip)*2 passes pre-check, but +10MB uncompressed drops below 3072 MB floor!
+    monkeypatch.setattr(
+        "shutil.disk_usage",
+        lambda _p: (40 * 1024**3, 37 * 1024**3, 3075 * 1024**2),
+    )
+    client_floor = TestClient(app_floor)
+    login_ok = client_floor.post("/api/auth/login", json={"username": "secuser", "password": "password123"})
+    hdr_floor = {"Authorization": f"Bearer {login_ok.json()['accessToken']}"}
+    r_floor = client_floor.post(
+        "/api/backup",
+        headers=hdr_floor,
+        files={"file": ("comp.zip", compressed_zip, "application/zip")},
+    )
+    assert r_floor.status_code == 507
+

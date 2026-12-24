@@ -63,13 +63,35 @@ class SyncListeningRequest(BaseModel):
     progress: list[dict[str, Any]] = Field(default_factory=list)
 
 
-def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for", "").strip()
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+def _client_ip(request: Request, *, trust_proxy: bool = False) -> str:
+    if trust_proxy:
+        forwarded = request.headers.get("x-forwarded-for", "").strip()
+        if forwarded:
+            return forwarded.split(",")[0].strip()
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
+
+
+async def _read_upload_bounded(uploaded: Any, max_bytes: int, error_detail: str) -> bytes:
+    buf = bytearray()
+    while True:
+        chunk = await uploaded.read(64 * 1024)
+        if not chunk:
+            break
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise HTTPException(status_code=413, detail=error_detail)
+    return bytes(buf)
+
+
+async def _read_request_body_bounded(request: Request, max_bytes: int, error_detail: str) -> bytes:
+    buf = bytearray()
+    async for chunk in request.stream():
+        buf.extend(chunk)
+        if len(buf) > max_bytes:
+            raise HTTPException(status_code=413, detail=error_detail)
+    return bytes(buf)
 
 
 def _set_session_cookie(response: Response, request: Request, raw_token: str) -> None:
@@ -158,7 +180,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="服务器当前已关闭新账号注册。",
             )
-        ip = _client_ip(request)
+        ip = _client_ip(request, trust_proxy=cfg.trust_proxy)
         if register_limiter.is_blocked(ip):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -207,7 +229,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         request: Request,
         response: Response,
     ) -> dict[str, Any]:
-        ip = _client_ip(request)
+        ip = _client_ip(request, trust_proxy=cfg.trust_proxy)
         if login_limiter.is_blocked(ip):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
@@ -322,9 +344,17 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             uploaded = form.get("file")
             if uploaded is None or not hasattr(uploaded, "read"):
                 raise HTTPException(status_code=400, detail="缺少 file 上传字段。")
-            raw_bytes = await uploaded.read()
+            raw_bytes = await _read_upload_bounded(
+                uploaded,
+                cfg.max_backup_bytes,
+                "备份文件超过大小限制。",
+            )
         else:
-            raw_bytes = await request.body()
+            raw_bytes = await _read_request_body_bounded(
+                request,
+                cfg.max_backup_bytes,
+                "备份文件超过大小限制。",
+            )
 
         try:
             meta = storage.save_backup(session["user"], raw_bytes)
@@ -423,7 +453,11 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
                 detail="meta 必须是对象且 sentences 必须是数组。",
             )
 
-        audio_bytes = await audio.read()
+        audio_bytes = await _read_upload_bounded(
+            audio,
+            cfg.max_episode_bytes,
+            "音频文件超过单集大小限制。",
+        )
         try:
             saved = storage.save_episode(
                 user=session["user"],

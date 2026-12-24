@@ -18,14 +18,27 @@ class _ReadingTabState extends State<ReadingTab> {
   String _query = '';
   String _sourceFilter = 'all';
 
-  String _sourceLabel(String src) => switch (src) {
+  String _sourceLabel(String src) => switch (src.toLowerCase()) {
         'sample' => '示例',
-        'url' => '网页',
-        'manual' => '手动',
+        'url' || 'web' => '网页',
+        'manual' || 'paste' => '手动',
         'rss' => '订阅',
-        'file' => '文件',
+        'file' || 'txt' || 'markdown' || 'epub' || 'pdf' => '文档',
+        'transcript' => '精听文稿',
+        'practice' => '真题',
         _ => src,
       };
+
+  bool _matchesSourceFilter(String sourceType) {
+    final s = sourceType.toLowerCase();
+    return switch (_sourceFilter) {
+      'all' => true,
+      'sample' => s == 'sample',
+      'manual' => s == 'manual' || s == 'paste',
+      'url' => s == 'url' || s == 'web' || s == 'rss',
+      _ => s == _sourceFilter,
+    };
+  }
 
   Future<void> _openImportSheet() async {
     final created = await showModalBottomSheet<MobileReadingArticle>(
@@ -51,7 +64,7 @@ class _ReadingTabState extends State<ReadingTab> {
     final q = _query.trim().toLowerCase();
 
     final filtered = state.articles.where((a) {
-      if (_sourceFilter != 'all' && a.sourceType != _sourceFilter) {
+      if (!_matchesSourceFilter(a.sourceType)) {
         return false;
       }
       if (q.isEmpty) return true;

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
@@ -322,10 +323,28 @@ class MobileAppState extends ChangeNotifier {
     return (audioFile: audioFile, subtitles: subtitles);
   }
 
+  static const _permissionChannel = MethodChannel(
+    'com.englishlearn.mobile/permissions',
+  );
+  bool _requestedNotificationPerm = false;
+
+  Future<void> _ensureNotificationPermissionIfAndroid() async {
+    if (_requestedNotificationPerm || !Platform.isAndroid) return;
+    _requestedNotificationPerm = true;
+    try {
+      await _permissionChannel.invokeMethod<bool>(
+        'requestNotificationPermission',
+      );
+    } catch (_) {
+      // Never block playback if permission dialog is unavailable
+    }
+  }
+
   Future<void> openEpisodeInPlayer(
     MobileListeningEpisode ep, {
     void Function(int received, int total)? onDownloadProgress,
   }) async {
+    await _ensureNotificationPermissionIfAndroid();
     final prepared = await prepareEpisode(
       ep,
       onDownloadProgress: onDownloadProgress,

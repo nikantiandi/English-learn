@@ -543,25 +543,158 @@ class MobileLocalStore {
   // AI Cache (read-only mirror from PC)
   // ------------------------------------------------------------------
 
+  MobileAiCacheEntry _rowToAiCacheEntry(Map<String, Object?> r) {
+    final key = r['cache_key'] as String? ?? '';
+    final rawKind = (r['kind'] as String? ?? '').trim();
+    final sep = key.indexOf('|');
+    final kind = rawKind.isNotEmpty
+        ? rawKind
+        : (sep > 0 ? key.substring(0, sep) : '');
+    return MobileAiCacheEntry(
+      key: key,
+      kind: kind,
+      content: r['content'] as String? ?? '',
+      createdAt: r['created_at'] as String? ?? '',
+    );
+  }
+
+  static String _normalizeForAiMatch(String raw) {
+    return raw.trim().replaceAll(RegExp(r'\s+'), ' ').toLowerCase();
+  }
+
   Future<List<MobileAiCacheEntry>> listAiCacheForArticle(
-    String articleId,
-  ) async {
-    final rows = await db.query(
+    String articleId, {
+    List<String> paragraphs = const [],
+  }) async {
+    final byKey = <String, MobileAiCacheEntry>{};
+
+    // 1. Direct articleId matches (e.g. guide|<articleId>|<updatedAt>),
+    // excluding internal organize-v2 drafts and keeping only the latest guide.
+    final directRows = await db.query(
       'ai_cache',
       where: 'cache_key LIKE ?',
       whereArgs: ['%$articleId%'],
       orderBy: 'created_at DESC',
     );
-    return rows
-        .map(
-          (r) => MobileAiCacheEntry(
-            key: r['cache_key'] as String,
-            kind: r['kind'] as String? ?? '',
-            content: r['content'] as String? ?? '',
-            createdAt: r['created_at'] as String? ?? '',
-          ),
-        )
-        .toList();
+    var hasLatestGuide = false;
+    for (final r in directRows) {
+      final entry = _rowToAiCacheEntry(r);
+      if (entry.kind.startsWith('organize') ||
+          entry.key.startsWith('organize')) {
+        continue;
+      }
+      if (entry.kind == 'guide') {
+        if (hasLatestGuide) continue;
+        hasLatestGuide = true;
+      }
+      byKey[entry.key] = entry;
+    }
+
+    // 2. Paragraph-keyed desktop caches (translate|<para>, paragraph-study-v1|<para>)
+    // and sentence-keyed caches (analyze|<sentence>, context-v2|<word>|<sentence>).
+    final trimmedParas = <String>[
+      for (final p in paragraphs)
+        if (p.trim().isNotEmpty) p.trim(),
+    ];
+    final paraIndexByText = <String, int>{};
+    final normalizedParas = <String>[];
+    for (var i = 0; i < trimmedParas.length; i++) {
+      paraIndexByText.putIfAbsent(trimmedParas[i], () => i);
+      normalizedParas.add(_normalizeForAiMatch(trimmedParas[i]));
+    }
+
+    if (trimmedParas.isNotEmpty) {
+      final lookupKeys = <String>[
+        for (final p in paraIndexByText.keys) ...[
+          'translate|$p',
+          'paragraph-study-v1|$p',
+        ],
+      ];
+      const chunkSize = 200;
+      for (var start = 0; start < lookupKeys.length; start += chunkSize) {
+        final end = math.min(start + chunkSize, lookupKeys.length);
+        final batch = lookupKeys.sublist(start, end);
+        final placeholders = List.filled(batch.length, '?').join(', ');
+        final rows = await db.rawQuery(
+          'SELECT cache_key, kind, content, created_at FROM ai_cache '
+          'WHERE cache_key IN ($placeholders)',
+          batch,
+        );
+        for (final r in rows) {
+          final entry = _rowToAiCacheEntry(r);
+          byKey[entry.key] = entry;
+        }
+      }
+
+      // Match sentence-level analyze & context-v2 entries belonging to this article.
+      final sentRows = await db.query(
+        'ai_cache',
+        where: "kind IN ('analyze', 'context-v2') "
+            "OR cache_key LIKE 'analyze|%' "
+            "OR cache_key LIKE 'context-v2|%'",
+        orderBy: 'created_at DESC',
+      );
+      for (final r in sentRows) {
+        final entry = _rowToAiCacheEntry(r);
+        if (byKey.containsKey(entry.key)) continue;
+        String sentence = '';
+        if (entry.kind == 'analyze' || entry.key.startsWith('analyze|')) {
+          final sep = entry.key.indexOf('|');
+          if (sep >= 0 && sep + 1 < entry.key.length) {
+            sentence = entry.key.substring(sep + 1);
+          }
+        } else if (entry.kind == 'context-v2' ||
+            entry.key.startsWith('context-v2|')) {
+          final firstSep = entry.key.indexOf('|');
+          if (firstSep >= 0) {
+            final secondSep = entry.key.indexOf('|', firstSep + 1);
+            if (secondSep >= 0 && secondSep + 1 < entry.key.length) {
+              sentence = entry.key.substring(secondSep + 1);
+            }
+          }
+        }
+        final normSent = _normalizeForAiMatch(sentence);
+        if (normSent.length < 4) continue;
+        final belongs = normalizedParas.any((p) => p.contains(normSent));
+        if (belongs) {
+          byKey[entry.key] = entry;
+        }
+      }
+    }
+
+    int kindRank(String kind) => switch (kind) {
+          'guide' => 0,
+          'paragraph-study-v1' => 1,
+          'translate' => 1,
+          'analyze' => 2,
+          'context-v2' => 3,
+          _ => 4,
+        };
+
+    int paraOrder(MobileAiCacheEntry entry) {
+      final sep = entry.key.indexOf('|');
+      if (sep < 0 || sep + 1 >= entry.key.length) return 999999;
+      final rem = entry.key.substring(sep + 1).trim();
+      return paraIndexByText[rem] ?? 999999;
+    }
+
+    final result = byKey.values.toList();
+    result.sort((a, b) {
+      final ra = kindRank(a.kind);
+      final rb = kindRank(b.kind);
+      if (ra != rb) return ra.compareTo(rb);
+      if (ra == 1) {
+        final pa = paraOrder(a);
+        final pb = paraOrder(b);
+        if (pa != pb) return pa.compareTo(pb);
+        // Show paragraph study right beside translation for the same paragraph
+        if (a.kind != b.kind) {
+          return a.kind == 'paragraph-study-v1' ? -1 : 1;
+        }
+      }
+      return b.createdAt.compareTo(a.createdAt);
+    });
+    return result;
   }
 
   // ------------------------------------------------------------------

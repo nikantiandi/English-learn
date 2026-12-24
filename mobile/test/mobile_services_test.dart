@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -467,6 +468,77 @@ void main() {
       await dict.close();
       expect(dict.status, DictionaryInitState.idle);
     } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('MobileCloudClient.downloadEpisodeAudio cancels in-flight download and cleans partial file', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_cancel_dl_');
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    final baseUrl = 'http://127.0.0.1:${server.port}';
+    final holdChunk = Completer<void>();
+
+    final sub = server.listen((req) async {
+      if (req.uri.path == '/api/episodes/ep-slow/audio') {
+        req.response.bufferOutput = false;
+        req.response.headers.contentLength = 1024 * 64;
+        req.response.add(List<int>.filled(4096, 65));
+        await req.response.flush();
+        try {
+          await holdChunk.future.timeout(const Duration(seconds: 5));
+        } catch (_) {}
+        try {
+          await req.response.close();
+        } catch (_) {}
+      } else {
+        req.response.statusCode = 404;
+        await req.response.close();
+      }
+    });
+
+    try {
+      final client = MobileCloudClient();
+      final cache = MobileAudioCache(tempDir);
+      final token = MobileDownloadCancelToken();
+      const ep = MobileListeningEpisode(
+        id: 'ep-slow',
+        series: 'S',
+        title: 'Slow Audio',
+        duration: 120,
+        sentenceCount: 10,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 65536,
+        audioSha256: 'deadbeef',
+      );
+
+      await expectLater(
+        () => cache.ensureCached(
+          ep,
+          (partFile, onProgress) => client.downloadEpisodeAudio(
+            serverUrl: baseUrl,
+            token: 'tok-1',
+            episodeId: ep.id,
+            destinationFile: partFile,
+            cancelToken: token,
+            onProgress: (received, total) {
+              onProgress?.call(received, total);
+              if (received > 0 && !token.isCancelled) {
+                token.cancel();
+              }
+            },
+          ),
+        ),
+        throwsA(isA<MobileDownloadCancelledException>()),
+      );
+
+      // Partial .part file must be cleaned up by MobileAudioCache
+      final leftover = tempDir.listSync(recursive: true).whereType<File>();
+      expect(leftover, isEmpty);
+    } finally {
+      if (!holdChunk.isCompleted) holdChunk.complete();
+      await sub.cancel();
+      await server.close(force: true);
       await tempDir.delete(recursive: true);
     }
   });

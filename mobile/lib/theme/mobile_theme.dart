@@ -232,6 +232,35 @@ class MobileAppPalette extends ThemeExtension<MobileAppPalette> {
     sliderInactive: Color(0xFF393630),
   );
 
+  /// 深色阅读器弹层配套色板（在浅色全局主题下开启深色阅读时避免弹窗闪白）
+  static const readerDark = MobileAppPalette(
+    brightness: Brightness.dark,
+    bg: Color(0xFF171A16),
+    panel: Color(0xFF20251E),
+    panelTint: Color(0xFF262C24),
+    border: Color(0xFF475042),
+    borderStrong: Color(0xFF5C6855),
+    cardBorder: Color(0xFF3A4236),
+    ink: Color(0xFFE8E6D8),
+    inkSoft: Color(0xFFC9CDBF),
+    muted: Color(0xFFAEB4A3),
+    hover: Color(0xFF2B3228),
+    navActive: Color(0xFF2D3529),
+    accent: Color(0xFF9EB77A),
+    onAccent: Color(0xFF171A16),
+    green: Color(0xFF8CA66A),
+    greenDeep: Color(0xFFB7C68F),
+    greenSoft: Color(0xFF313B29),
+    greenBorder: Color(0xFF5A6D48),
+    highlight: Color(0xFF3B3325),
+    highlightBorder: Color(0xFF5E5238),
+    starActive: Color(0xFFE5B55A),
+    danger: Color(0xFFE69A8F),
+    dangerSoft: Color(0xFF331F1E),
+    dangerBorder: Color(0xFF663C39),
+    sliderInactive: Color(0xFF384034),
+  );
+
   static MobileAppPalette of(BuildContext context) {
     return Theme.of(context).extension<MobileAppPalette>() ?? classic;
   }
@@ -413,7 +442,8 @@ class MobileReaderSettings {
         'fontStyle': fontStyle.code,
         'lookupEnabled': lookupEnabled,
         'highlightSavedWords': highlightSavedWords,
-        'focusMode': focusMode,
+        // Focus mode is per-session only; never trap subsequent sessions without chrome.
+        'focusMode': false,
       };
 
   factory MobileReaderSettings.fromJson(Map<String, dynamic> json) {
@@ -425,7 +455,7 @@ class MobileReaderSettings {
       fontStyle: ReaderFontStyle.fromCode(json['fontStyle'] as String?),
       lookupEnabled: json['lookupEnabled'] != false,
       highlightSavedWords: json['highlightSavedWords'] != false,
-      focusMode: json['focusMode'] == true,
+      focusMode: false,
     );
   }
 }
@@ -550,11 +580,27 @@ class MobileReaderColors {
   }
 }
 
+/// 解析阅读器内弹窗与底部面板主题：当阅读器开启深色而全局仍为浅色时，切换为深色配套主题避免闪白。
+ThemeData resolveReaderOverlayTheme(
+  BuildContext context,
+  ReaderThemeMode readerMode,
+) {
+  final current = Theme.of(context);
+  if (readerMode == ReaderThemeMode.dark &&
+      current.brightness != Brightness.dark) {
+    return buildMobileAppThemeFromPalette(MobileAppPalette.readerDark);
+  }
+  return current;
+}
+
 /// 构建与电脑端视觉风格高度统一的 Material 3 主题。
 ThemeData buildMobileAppTheme([
   MobileAppThemeStyle style = MobileAppThemeStyle.classic,
 ]) {
-  final palette = style.palette;
+  return buildMobileAppThemeFromPalette(style.palette);
+}
+
+ThemeData buildMobileAppThemeFromPalette(MobileAppPalette palette) {
   final scheme = ColorScheme.fromSeed(
     seedColor: palette.green,
     brightness: palette.brightness,

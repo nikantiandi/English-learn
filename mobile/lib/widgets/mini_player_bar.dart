@@ -24,6 +24,10 @@ class MiniPlayerBar extends StatelessWidget {
             ? playback.subtitles[playback.activeSentenceIndex].text
             : episode.series;
 
+        final durMs = playback.duration.inMilliseconds;
+        final posMs = playback.position.inMilliseconds;
+        final progress = durMs > 0 ? (posMs / durMs).clamp(0.0, 1.0) : 0.0;
+
         return Material(
           color: palette.panelTint,
           child: InkWell(
@@ -41,76 +45,84 @@ class MiniPlayerBar extends StatelessWidget {
               decoration: BoxDecoration(
                 border: Border(top: BorderSide(color: palette.greenBorder)),
               ),
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 8),
-              child: Row(
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Container(
-                    width: 34,
-                    height: 34,
-                    decoration: BoxDecoration(
-                      color: palette.greenSoft,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: palette.greenBorder),
-                    ),
-                    child: Icon(
-                      Icons.headphones,
-                      size: 18,
-                      color: palette.greenDeep,
-                    ),
+                  LinearProgressIndicator(
+                    value: progress,
+                    minHeight: 2.5,
+                    backgroundColor: palette.sliderInactive,
+                    color: palette.green,
                   ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 6, 4, 6),
+                    child: Row(
                       children: [
-                        Text(
-                          episode.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontWeight: FontWeight.w600,
-                            color: palette.ink,
-                            fontSize: 13.5,
+                        Container(
+                          width: 34,
+                          height: 34,
+                          decoration: BoxDecoration(
+                            color: palette.greenSoft,
+                            borderRadius: BorderRadius.circular(10),
+                            border: Border.all(color: palette.greenBorder),
+                          ),
+                          child: Icon(
+                            Icons.headphones,
+                            size: 18,
+                            color: palette.greenDeep,
                           ),
                         ),
-                        Text(
-                          subtitleText,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: palette.muted,
-                            fontSize: 12,
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                episode.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontWeight: FontWeight.w600,
+                                  color: palette.ink,
+                                  fontSize: 13.5,
+                                ),
+                              ),
+                              Text(
+                                subtitleText,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: palette.muted,
+                                  fontSize: 12,
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: playback.isPlaying ? '暂停' : '播放',
+                          onPressed: playback.togglePlayPause,
+                          icon: Icon(
+                            playback.isPlaying
+                                ? Icons.pause_circle
+                                : Icons.play_circle,
+                            size: 32,
+                            color: palette.accent,
+                          ),
+                        ),
+                        IconButton(
+                          tooltip: '下一句',
+                          onPressed: playback.nextSentence,
+                          icon: Icon(Icons.skip_next, color: palette.inkSoft),
+                        ),
+                        IconButton(
+                          tooltip: '关闭播放器',
+                          onPressed: playback.stopAndClear,
+                          icon: Icon(Icons.close, size: 18, color: palette.muted),
                         ),
                       ],
                     ),
-                  ),
-                  IconButton(
-                    tooltip: '上一句',
-                    onPressed: playback.previousSentence,
-                    icon: Icon(Icons.skip_previous, color: palette.inkSoft),
-                  ),
-                  IconButton(
-                    tooltip: playback.isPlaying ? '暂停' : '播放',
-                    onPressed: playback.togglePlayPause,
-                    icon: Icon(
-                      playback.isPlaying
-                          ? Icons.pause_circle
-                          : Icons.play_circle,
-                      size: 32,
-                      color: palette.accent,
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: '下一句',
-                    onPressed: playback.nextSentence,
-                    icon: Icon(Icons.skip_next, color: palette.inkSoft),
-                  ),
-                  IconButton(
-                    tooltip: '关闭播放器',
-                    onPressed: playback.stopAndClear,
-                    icon: Icon(Icons.close, size: 18, color: palette.muted),
                   ),
                 ],
               ),

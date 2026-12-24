@@ -19,6 +19,8 @@ import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
 import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
 import 'package:english_learn_mobile/services/mobile_url_article_fetcher.dart';
 import 'package:english_learn_mobile/state/mobile_app_state.dart';
+import 'package:english_learn_mobile/theme/mobile_theme.dart';
+import 'package:english_learn_mobile/widgets/reader_markdown_text.dart';
 import 'package:english_learn_mobile/widgets/word_lookup_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
@@ -37,6 +39,8 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   Duration position = Duration.zero;
   @override
   bool singleSentenceLoop = false;
+  @override
+  bool onlyStarredPlayback = false;
   @override
   double speed = 1.0;
   @override
@@ -81,6 +85,8 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   @override
   void toggleSingleLoop() {}
   @override
+  void setOnlyStarredPlayback(bool enabled) {}
+  @override
   Future<void> toggleStar(int sentenceIndex) async {}
 }
 
@@ -113,6 +119,24 @@ class _FakeHealthCloudClient extends MobileCloudClient {
       allowRegister: true,
       inviteCodeRequired: false,
     );
+  }
+}
+
+class _SlowPasswordCloudClient extends MobileCloudClient {
+  _SlowPasswordCloudClient(this._completer);
+
+  final Completer<void> _completer;
+  int calls = 0;
+
+  @override
+  Future<void> changePassword({
+    required String serverUrl,
+    required String token,
+    required String oldPassword,
+    required String newPassword,
+  }) async {
+    calls++;
+    await _completer.future;
   }
 }
 
@@ -1124,6 +1148,620 @@ void main() {
     final exAudioSize = tester.getSize(find.byTooltip('朗读例句'));
     expect(exAudioSize.width, greaterThanOrEqualTo(48.0));
     expect(exAudioSize.height, greaterThanOrEqualTo(48.0));
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ArticleReaderScreen AI cache tab renders structured desktop guide and paragraph study without raw JSON', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    const para0 = 'Sleep consolidates memories into lasting neural networks.';
+    const para1 = 'Deliberate practice builds resilient habits over time.';
+    const article = MobileReadingArticle(
+      id: 'art-ai-ui',
+      title: 'Memory Science',
+      content: '$para0\n\n$para1',
+      sourceType: 'manual',
+      wordCount: 15,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_ai_ui_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-ai-ui');
+      await store.upsertArticle(article);
+      await store.applyRemoteReadingSync({
+        'articles': [],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [
+          {
+            'key': 'guide|art-ai-ui|2026-12-24T00:00:00Z',
+            'kind': 'guide',
+            'content': '''{
+              "paragraph_summaries": [
+                {"paragraph_index": 0, "main_idea": "说明睡眠巩固记忆的核心机制", "structure_role": "提出论点"}
+              ],
+              "collocations": [
+                {"phrase": "consolidate memories", "meaning": "巩固记忆", "example": "Sleep consolidates memories."}
+              ],
+              "questions": [
+                {
+                  "question": "What does sleep strengthen?",
+                  "options": ["Neural networks", "Muscle mass"],
+                  "correct_option_index": 0,
+                  "answer": "A",
+                  "explanation": "Paragraph 1 states sleep forms lasting neural networks."
+                }
+              ]
+            }''',
+            'createdAt': '2026-12-24T01:00:00Z',
+          },
+          {
+            'key': 'paragraph-study-v1|$para1',
+            'kind': 'paragraph-study-v1',
+            'content': '''{
+              "discourse_role": "总结延伸",
+              "logic_summary": "点明刻意练习与韧性习惯的长期关系",
+              "difficult_sentences": [
+                {
+                  "sentence": "$para1",
+                  "clause_tags": ["主谓宾"],
+                  "backbone": "Practice builds habits",
+                  "modifiers": ["over time 时间状语"],
+                  "translation": "刻意练习随时间推移建立有韧性的习惯。",
+                  "exam_point": "resilient 常考熟词僻义"
+                }
+              ],
+              "key_expressions": [
+                {"phrase": "deliberate practice", "meaning": "刻意练习", "tag": "高频词块"}
+              ]
+            }''',
+            'createdAt': '2026-12-24T01:01:00Z',
+          },
+          {
+            'key': 'translate|$para0',
+            'kind': 'translate',
+            'content': '睡眠会将记忆巩固为持久的神经网络。',
+            'createdAt': '2026-12-24T01:02:00Z',
+          },
+          {
+            'key': 'context-v2|resilient|$para1',
+            'kind': 'context-v2',
+            'content': '语境义：有韧性的、能持续恢复的。',
+            'createdAt': '2026-12-24T01:03:00Z',
+          },
+        ],
+        'serverTime': '2026-12-24T01:05:00Z',
+      });
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ArticleReaderScreen(article: article)),
+      ),
+    );
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('本篇笔记与生词'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('AI 精读 (4)'), findsOneWidget);
+    await tester.tap(find.text('AI 精读 (4)'));
+    await tester.pumpAndSettle();
+
+    // Must render structured content, NOT raw JSON keys
+    expect(find.textContaining('"paragraph_summaries"'), findsNothing);
+    expect(find.textContaining('"logic_summary"'), findsNothing);
+    expect(find.text('全文导读'), findsOneWidget);
+    expect(find.text('说明睡眠巩固记忆的核心机制'), findsOneWidget);
+    expect(find.text('consolidate memories'), findsOneWidget);
+
+    // Comprehension question hides explanation until revealed
+    final aiListScrollable = find
+        .descendant(
+          of: find.byType(ListView).last,
+          matching: find.byType(Scrollable),
+        )
+        .first;
+    await tester.scrollUntilVisible(
+      find.textContaining('What does sleep strengthen?'),
+      160,
+      scrollable: aiListScrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paragraph 1 states'), findsNothing);
+    await tester.tap(find.text('查看答案与解析'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('Paragraph 1 states'), findsOneWidget);
+
+    // Paragraph study & translation & context word render cleanly
+    await tester.scrollUntilVisible(
+      find.text('睡眠会将记忆巩固为持久的神经网络。'),
+      200,
+      scrollable: aiListScrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('睡眠会将记忆巩固为持久的神经网络。'), findsOneWidget);
+
+    await tester.scrollUntilVisible(
+      find.text('点明刻意练习与韧性习惯的长期关系'),
+      200,
+      scrollable: aiListScrollable,
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('点明刻意练习与韧性习惯的长期关系'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('VocabTab fits 360dp narrow screen at 1.4x text scale without cramming SegmentedButton into AppBar', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_vocab_narrow_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-vn');
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-n1',
+          sourceType: 'reading',
+          lemma: 'consolidate',
+          definition: 'vt. 巩固',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-n2',
+          sourceType: 'listening',
+          lemma: 'resilient',
+          definition: 'adj. 有韧性的',
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(360, 740),
+              textScaler: TextScaler.linear(1.4),
+            ),
+            child: VocabTab(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    expect(
+      find.descendant(
+        of: find.byType(AppBar),
+        matching: find.byType(SegmentedButton<bool>),
+      ),
+      findsNothing,
+    );
+    expect(find.byType(SegmentedButton<bool>), findsOneWidget);
+    final titleWidth = tester.getSize(find.text('生词本 (2)')).width;
+    expect(titleWidth, greaterThanOrEqualTo(110.0));
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ArticleReaderScreen dark mode themes modal sheets dark under light global app theme', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    const article = MobileReadingArticle(
+      id: 'art-dark-sheet',
+      title: 'Dark Mode Sheet Test',
+      content: 'Sleep strengthens neural memories every night.',
+      sourceType: 'manual',
+      wordCount: 6,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_dark_sheet_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-dark');
+      await store.upsertArticle(article);
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.updateReaderSettings(
+        state.readerSettings.copyWith(themeMode: ReaderThemeMode.dark),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: MaterialApp(
+          theme: buildMobileAppTheme(MobileAppThemeStyle.classic),
+          home: const ArticleReaderScreen(article: article),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Open tools sheet under light global theme + dark reader theme
+    await tester.tap(find.byTooltip('本篇笔记与生词'));
+    await tester.pumpAndSettle();
+    final toolsCtx = tester.element(find.text('笔记与书签 (0)'));
+    expect(Theme.of(toolsCtx).brightness, Brightness.dark);
+    Navigator.of(toolsCtx).pop();
+    await tester.pumpAndSettle();
+
+    // Open display settings sheet -> must also be dark
+    await tester.tap(find.byTooltip('排版与护眼主题'));
+    await tester.pumpAndSettle();
+    final settingsCtx = tester.element(find.text('页面阅读设置'));
+    expect(Theme.of(settingsCtx).brightness, Brightness.dark);
+    Navigator.of(settingsCtx).pop();
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ArticleReaderScreen focus mode avoids body doubleTap, exits on Back first, and does not persist across sessions', (tester) async {
+    // Persisted JSON must never trap next session in focus mode
+    expect(
+      MobileReaderSettings.fromJson(const {'focusMode': true}).focusMode,
+      isFalse,
+    );
+
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    const article = MobileReadingArticle(
+      id: 'art-focus-1',
+      title: 'Focus Mode Article',
+      content: 'Paragraph one for focus mode testing.\n\nParagraph two here.',
+      sourceType: 'manual',
+      wordCount: 9,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_focus_mode_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-focus');
+      await store.upsertArticle(article);
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(ctx).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ArticleReaderScreen(article: article),
+                    ),
+                  );
+                },
+                child: const Text('Open Reader'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open Reader'));
+    await tester.pumpAndSettle();
+    expect(find.byType(AppBar), findsOneWidget);
+
+    // Enter focus mode via AppBar overflow menu
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('进入专注模式'));
+    await tester.pumpAndSettle();
+
+    expect(find.byType(AppBar), findsNothing);
+    expect(find.text('退出专注'), findsOneWidget);
+
+    // Body must NOT have an onDoubleTap GestureDetector that conflicts with word taps
+    final doubleTapDetectors = tester
+        .widgetList<GestureDetector>(find.byType(GestureDetector))
+        .where((g) => g.onDoubleTap != null);
+    expect(doubleTapDetectors, isEmpty);
+
+    // System Back exits focus mode first instead of popping ArticleReaderScreen
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleReaderScreen), findsOneWidget);
+    expect(find.byType(AppBar), findsOneWidget);
+    expect(find.text('退出专注'), findsNothing);
+
+    // Second Back pops the reader screen normally
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.byType(ArticleReaderScreen), findsNothing);
+    expect(find.text('Open Reader'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('MobileReaderMarkdownText highlights annotation spans across inline bold/italic/code boundaries', (tester) async {
+    final colors = MobileReaderColors.resolve(
+      ReaderThemeMode.paper,
+      MobileAppPalette.classic,
+    );
+    final expectedBg = resolveAnnotationHighlightColor('yellow', false);
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MobileReaderMarkdownText(
+            text: 'This is **very important** `neural` knowledge.',
+            style: const TextStyle(fontSize: 16),
+            colors: colors,
+            lookupEnabled: true,
+            annotations: const [
+              MobileReadingAnnotation(
+                id: 'ann-cross',
+                articleId: 'a1',
+                paragraphIndex: 0,
+                kind: 'highlight',
+                selectedText: 'is **very important** `neural`',
+                color: 'yellow',
+                createdAt: '2026-12-24T00:00:00Z',
+                updatedAt: '2026-12-24T00:00:00Z',
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final richText = tester.widget<RichText>(find.byType(RichText).first);
+    final rootSpan = richText.text as TextSpan;
+    final leafSpans = <TextSpan>[];
+    void collect(InlineSpan span) {
+      if (span is TextSpan) {
+        if (span.text != null && span.text!.isNotEmpty) leafSpans.add(span);
+        if (span.children != null) {
+          for (final c in span.children!) {
+            collect(c);
+          }
+        }
+      }
+    }
+    collect(rootSpan);
+
+    final isSpan = leafSpans.firstWhere((s) => s.text == 'is');
+    final verySpan = leafSpans.firstWhere((s) => s.text == 'very');
+    final importantSpan = leafSpans.firstWhere((s) => s.text == 'important');
+    final neuralSpan = leafSpans.firstWhere((s) => s.text == 'neural');
+    final thisSpan = leafSpans.firstWhere((s) => s.text == 'This');
+
+    expect(isSpan.style?.backgroundColor, expectedBg);
+    expect(verySpan.style?.backgroundColor, expectedBg);
+    expect(verySpan.style?.fontWeight, FontWeight.w700);
+    expect(importantSpan.style?.backgroundColor, expectedBg);
+    expect(importantSpan.style?.fontWeight, FontWeight.w700);
+    expect(neuralSpan.style?.backgroundColor, expectedBg);
+    expect(thisSpan.style?.backgroundColor, isNull);
+  });
+
+  testWidgets('ArticleReaderScreen position restore does not overwrite saved reading progress', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    final longParagraphs = [
+      for (var i = 0; i < 20; i++)
+        'Paragraph ${i + 1}: ${List.filled(i < 5 ? 25 : 6, 'deliberate practice strengthens memory').join(' ')}',
+    ];
+    final article = MobileReadingArticle(
+      id: 'art-scroll-guard',
+      title: 'Uneven Paragraph Heights',
+      content: longParagraphs.join('\n\n'),
+      sourceType: 'manual',
+      wordCount: 800,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    const savedTimestamp = '2026-12-24T01:00:00Z';
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_scroll_guard_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-scroll');
+      await store.upsertArticle(article);
+      await store.upsertProgress(
+        const MobileReadingProgress(
+          articleId: 'art-scroll-guard',
+          paragraphIndex: 8,
+          percent: 0.72,
+          updatedAt: savedTimestamp,
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: MaterialApp(
+          home: ArticleReaderScreen(
+            article: article,
+            initialParagraphIndex: 10,
+          ),
+        ),
+      ),
+    );
+    // Let _loadExtras SQLite queries finish, then pump frame so postFrameCallback jumps
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pumpAndSettle();
+    // Allow any accidental async updateReadingProgress triggered by _onScroll to flush
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+
+    final progAfterOpen = await tester.runAsync(
+      () => store.getProgress('art-scroll-guard'),
+    );
+    expect(progAfterOpen, isNotNull);
+    expect(progAfterOpen!.percent, closeTo(0.72, 0.001));
+    expect(progAfterOpen.updatedAt, savedTimestamp);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ProfileTab change password dialog toggles visibility and prevents duplicate submit', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final completer = Completer<void>();
+    final slowCloud = _SlowPasswordCloudClient(completer);
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_pwd_dlg_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-pwd');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: slowCloud,
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ProfileTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('修改密码'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('修改密码'));
+    await tester.pumpAndSettle();
+
+    // Password fields should offer visibility toggles
+    final visButtons = find.byIcon(Icons.visibility_outlined);
+    expect(visButtons, findsNWidgets(3));
+
+    final oldFieldFinder = find.widgetWithText(TextField, '当前密码');
+    expect(tester.widget<TextField>(oldFieldFinder).obscureText, isTrue);
+    await tester.tap(visButtons.first);
+    await tester.pumpAndSettle();
+    expect(tester.widget<TextField>(oldFieldFinder).obscureText, isFalse);
+
+    // Empty current password rejected locally before calling server
+    await tester.enterText(find.widgetWithText(TextField, '新密码（至少 6 位）'), 'newpass123');
+    await tester.enterText(find.widgetWithText(TextField, '确认新密码'), 'newpass123');
+    await tester.tap(find.text('保存'));
+    await tester.pumpAndSettle();
+    expect(find.text('请输入当前密码。'), findsOneWidget);
+    expect(slowCloud.calls, 0);
+
+    // Valid submit disables button and blocks duplicate clicks while in flight
+    await tester.enterText(oldFieldFinder, 'oldpass123');
+    await tester.tap(find.text('保存'));
+    await tester.pump();
+    expect(slowCloud.calls, 1);
+
+    final saveBtn = tester.widget<FilledButton>(find.byType(FilledButton).last);
+    expect(saveBtn.onPressed, isNull);
+    final cancelBtn = tester.widget<TextButton>(find.widgetWithText(TextButton, '取消'));
+    expect(cancelBtn.onPressed, isNull);
+
+    completer.complete();
+    await tester.pumpAndSettle();
+    expect(find.text('密码修改成功，其他设备已自动退出登录'), findsOneWidget);
 
     await tester.runAsync(() async {
       await store.close();

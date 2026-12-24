@@ -30,6 +30,46 @@ class MobileCloudException implements Exception {
   String toString() => message;
 }
 
+class MobileDownloadCancelledException implements Exception {
+  const MobileDownloadCancelledException([this.message = '已取消音频下载']);
+
+  final String message;
+
+  @override
+  String toString() => message;
+}
+
+class MobileDownloadCancelToken {
+  bool _cancelled = false;
+  final List<void Function()> _listeners = [];
+
+  bool get isCancelled => _cancelled;
+
+  void cancel() {
+    if (_cancelled) return;
+    _cancelled = true;
+    final copy = List<void Function()>.from(_listeners);
+    _listeners.clear();
+    for (final fn in copy) {
+      try {
+        fn();
+      } catch (_) {}
+    }
+  }
+
+  void onCancel(void Function() listener) {
+    if (_cancelled) {
+      listener();
+    } else {
+      _listeners.add(listener);
+    }
+  }
+
+  void removeListener(void Function() listener) {
+    _listeners.remove(listener);
+  }
+}
+
 class MobileCloudClient {
   MobileCloudClient({HttpClient Function()? httpClientFactory})
       : _httpClientFactory = httpClientFactory ?? _defaultClient;
@@ -251,8 +291,14 @@ class MobileCloudClient {
     required String episodeId,
     required File destinationFile,
     void Function(int received, int total)? onProgress,
+    MobileDownloadCancelToken? cancelToken,
   }) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const MobileDownloadCancelledException();
+    }
     final client = _httpClientFactory();
+    void handleCancel() => client.close(force: true);
+    cancelToken?.onCancel(handleCancel);
     IOSink? sink;
     try {
       final uri = _uri(
@@ -260,8 +306,14 @@ class MobileCloudClient {
         '/api/episodes/${Uri.encodeComponent(episodeId)}/audio',
       );
       final req = await client.getUrl(uri).timeout(const Duration(seconds: 25));
+      if (cancelToken?.isCancelled == true) {
+        throw const MobileDownloadCancelledException();
+      }
       req.headers.set(HttpHeaders.authorizationHeader, 'Bearer $token');
       final resp = await req.close().timeout(const Duration(minutes: 5));
+      if (cancelToken?.isCancelled == true) {
+        throw const MobileDownloadCancelledException();
+      }
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         final bytes = await _collectBytes(resp);
         throw MobileCloudException(
@@ -274,18 +326,33 @@ class MobileCloudClient {
       sink = destinationFile.openWrite();
       var received = 0;
       await for (final chunk in resp.timeout(const Duration(minutes: 5))) {
+        if (cancelToken?.isCancelled == true) {
+          throw const MobileDownloadCancelledException();
+        }
         sink.add(chunk);
         received += chunk.length;
         onProgress?.call(received, total);
+        if (cancelToken?.isCancelled == true) {
+          throw const MobileDownloadCancelledException();
+        }
       }
       await sink.flush();
       await sink.close();
       sink = null;
+    } on MobileDownloadCancelledException {
+      rethrow;
     } on MobileCloudException {
+      if (cancelToken?.isCancelled == true) {
+        throw const MobileDownloadCancelledException();
+      }
       rethrow;
     } catch (e) {
+      if (cancelToken?.isCancelled == true) {
+        throw const MobileDownloadCancelledException();
+      }
       throw MobileCloudException('下载音频失败：$e');
     } finally {
+      cancelToken?.removeListener(handleCancel);
       if (sink != null) {
         try {
           await sink.close();

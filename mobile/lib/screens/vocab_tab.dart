@@ -269,22 +269,6 @@ class _VocabTabState extends State<VocabTab> {
                   )
                 : Icon(Icons.sync, color: palette.inkSoft),
           ),
-          SegmentedButton<bool>(
-            showSelectedIcon: false,
-            segments: const [
-              ButtonSegment(value: false, label: Text('列表')),
-              ButtonSegment(value: true, label: Text('闪卡')),
-            ],
-            selected: {_flashcardMode},
-            onSelectionChanged: (sel) {
-              setState(() {
-                _flashcardMode = sel.first;
-                _cardIndex = 0;
-                _revealed = false;
-              });
-            },
-          ),
-          const SizedBox(width: 8),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
@@ -294,9 +278,38 @@ class _VocabTabState extends State<VocabTab> {
       body: Column(
         children: [
           const SyncErrorBanner(),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
+            child: SizedBox(
+              width: double.infinity,
+              child: SegmentedButton<bool>(
+                showSelectedIcon: false,
+                segments: const [
+                  ButtonSegment(
+                    value: false,
+                    icon: Icon(Icons.view_list_outlined, size: 17),
+                    label: Text('列表'),
+                  ),
+                  ButtonSegment(
+                    value: true,
+                    icon: Icon(Icons.style_outlined, size: 17),
+                    label: Text('闪卡'),
+                  ),
+                ],
+                selected: {_flashcardMode},
+                onSelectionChanged: (sel) {
+                  setState(() {
+                    _flashcardMode = sel.first;
+                    _cardIndex = 0;
+                    _revealed = false;
+                  });
+                },
+              ),
+            ),
+          ),
           if (!_flashcardMode) ...[
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: TextField(
                 key: const ValueKey('vocab_search_field'),
                 onChanged: (v) => setState(() {

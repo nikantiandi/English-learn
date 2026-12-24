@@ -342,44 +342,72 @@ class _MobileInteractiveLineState extends State<_MobileInteractiveLine> {
     return segments;
   }
 
-  List<_InlineSeg> _applySearchHighlight(List<_InlineSeg> input) {
-    final needle = widget.highlightQuery?.trim().toLowerCase() ?? '';
-    if (needle.isEmpty) return input;
+  String _stripInlineMarkdown(String raw) {
+    return raw.replaceAllMapped(_inlineMdRegex, (m) {
+      return m.group(1) ?? m.group(2) ?? m.group(3) ?? m.group(0)!;
+    });
+  }
+
+  List<_InlineSeg> _applyRangeStyle(
+    List<_InlineSeg> input,
+    int start,
+    int end,
+    TextStyle overlay,
+  ) {
+    if (start >= end) return input;
     final out = <_InlineSeg>[];
-    var matchCount = 0;
+    var cursor = 0;
     for (final seg in input) {
-      final lower = seg.text.toLowerCase();
-      var cursor = 0;
-      while (cursor < seg.text.length) {
-        final idx = lower.indexOf(needle, cursor);
-        if (idx < 0) {
-          out.add(_InlineSeg(seg.text.substring(cursor), seg.style));
-          break;
-        }
-        if (idx > cursor) {
-          out.add(_InlineSeg(seg.text.substring(cursor, idx), seg.style));
-        }
-        final isActive = widget.activeMatchIndex == matchCount;
-        matchCount++;
-        final hlStyle = TextStyle(
-          backgroundColor: isActive
-              ? widget.colors.accent
-              : widget.colors.searchHighlight,
-          color: isActive
-              ? widget.colors.onAction
-              : widget.colors.onSearchHighlight,
-          fontWeight: isActive ? FontWeight.w700 : null,
-        );
-        out.add(
-          _InlineSeg(
-            seg.text.substring(idx, idx + needle.length),
-            seg.style?.merge(hlStyle) ?? hlStyle,
-          ),
-        );
-        cursor = idx + needle.length;
+      final segStart = cursor;
+      final segEnd = cursor + seg.text.length;
+      cursor = segEnd;
+      if (segEnd <= start || segStart >= end) {
+        out.add(seg);
+        continue;
+      }
+      final overlapStart = start > segStart ? start - segStart : 0;
+      final overlapEnd = end < segEnd ? end - segStart : seg.text.length;
+      if (overlapStart > 0) {
+        out.add(_InlineSeg(seg.text.substring(0, overlapStart), seg.style));
+      }
+      out.add(
+        _InlineSeg(
+          seg.text.substring(overlapStart, overlapEnd),
+          seg.style?.merge(overlay) ?? overlay,
+        ),
+      );
+      if (overlapEnd < seg.text.length) {
+        out.add(_InlineSeg(seg.text.substring(overlapEnd), seg.style));
       }
     }
     return out;
+  }
+
+  List<_InlineSeg> _applySearchHighlight(List<_InlineSeg> input) {
+    final needle = widget.highlightQuery?.trim().toLowerCase() ?? '';
+    if (needle.isEmpty) return input;
+    final plainLower = input.map((s) => s.text).join().toLowerCase();
+    var current = input;
+    var cursor = 0;
+    var matchCount = 0;
+    while (cursor < plainLower.length) {
+      final idx = plainLower.indexOf(needle, cursor);
+      if (idx < 0) break;
+      final isActive = widget.activeMatchIndex == matchCount;
+      matchCount++;
+      final hlStyle = TextStyle(
+        backgroundColor: isActive
+            ? widget.colors.accent
+            : widget.colors.searchHighlight,
+        color: isActive
+            ? widget.colors.onAction
+            : widget.colors.onSearchHighlight,
+        fontWeight: isActive ? FontWeight.w700 : null,
+      );
+      current = _applyRangeStyle(current, idx, idx + needle.length, hlStyle);
+      cursor = idx + needle.length;
+    }
+    return current;
   }
 
   bool _isSavedWord(String word) {
@@ -397,42 +425,32 @@ class _MobileInteractiveLineState extends State<_MobileInteractiveLine> {
         .toList();
     if (activeAnns.isEmpty) return input;
 
+    final plainLower = input.map((s) => s.text).join().toLowerCase();
     var current = input;
     for (final ann in activeAnns) {
-      final needle = ann.selectedText.trim();
-      if (needle.isEmpty) continue;
-      final bg = resolveAnnotationHighlightColor(ann.color, widget.colors.isDark);
-      final hlStyle = TextStyle(backgroundColor: bg);
-      final lowerNeedle = needle.toLowerCase();
-      final next = <_InlineSeg>[];
-      var matched = false;
-      for (final seg in current) {
-        if (matched) {
-          next.add(seg);
-          continue;
-        }
-        final idx = seg.text.toLowerCase().indexOf(lowerNeedle);
-        if (idx < 0) {
-          next.add(seg);
-          continue;
-        }
-        matched = true;
-        if (idx > 0) {
-          next.add(_InlineSeg(seg.text.substring(0, idx), seg.style));
-        }
-        next.add(
-          _InlineSeg(
-            seg.text.substring(idx, idx + needle.length),
-            seg.style?.merge(hlStyle) ?? hlStyle,
-          ),
-        );
-        if (idx + needle.length < seg.text.length) {
-          next.add(
-            _InlineSeg(seg.text.substring(idx + needle.length), seg.style),
-          );
-        }
+      final rawNeedle = ann.selectedText.trim();
+      final cleanNeedle = _stripInlineMarkdown(rawNeedle).trim();
+      if (rawNeedle.isEmpty && cleanNeedle.isEmpty) continue;
+
+      var matchLen = 0;
+      var idx = -1;
+      if (cleanNeedle.isNotEmpty) {
+        idx = plainLower.indexOf(cleanNeedle.toLowerCase());
+        matchLen = cleanNeedle.length;
       }
-      current = next;
+      if (idx < 0 && rawNeedle != cleanNeedle && rawNeedle.isNotEmpty) {
+        idx = plainLower.indexOf(rawNeedle.toLowerCase());
+        matchLen = rawNeedle.length;
+      }
+      if (idx < 0 || matchLen <= 0) continue;
+
+      final bg = resolveAnnotationHighlightColor(ann.color, widget.colors.isDark);
+      current = _applyRangeStyle(
+        current,
+        idx,
+        idx + matchLen,
+        TextStyle(backgroundColor: bg),
+      );
     }
     return current;
   }

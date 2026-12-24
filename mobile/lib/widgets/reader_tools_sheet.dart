@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import 'reader_ai_cache_view.dart';
 
 /// Opens the 3-tab tools bottom sheet (Notes & Bookmarks / Article Words / AI Cache).
 Future<void> showReaderToolsSheet({
@@ -80,9 +81,14 @@ Future<void> showReaderToolsSheet({
                           onJumpToParagraph(pIdx);
                         },
                       ),
-                      _AiCacheTabView(
+                      ReaderAiCacheView(
                         aiCache: aiCache,
+                        paragraphs: paragraphs,
                         palette: palette,
+                        onJumpToParagraph: (pIdx) {
+                          Navigator.pop(ctx);
+                          onJumpToParagraph(pIdx);
+                        },
                       ),
                     ],
                   ),
@@ -273,69 +279,6 @@ class _ArticleWordsTabView extends StatelessWidget {
               style: TextStyle(fontSize: 12, color: palette.muted),
             ),
             onTap: () => onJump(w.paragraphIndex),
-          ),
-        );
-      },
-    );
-  }
-}
-
-class _AiCacheTabView extends StatelessWidget {
-  const _AiCacheTabView({
-    required this.aiCache,
-    required this.palette,
-  });
-
-  final List<MobileAiCacheEntry> aiCache;
-  final MobileAppPalette palette;
-
-  @override
-  Widget build(BuildContext context) {
-    if (aiCache.isEmpty) {
-      return Center(
-        child: Text(
-          '暂无电脑端同步的 AI 精读笔记',
-          style: TextStyle(color: palette.muted),
-        ),
-      );
-    }
-    return ListView.separated(
-      padding: const EdgeInsets.all(16),
-      itemCount: aiCache.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 10),
-      itemBuilder: (_, i) {
-        final item = aiCache[i];
-        return Card(
-          child: Padding(
-            padding: const EdgeInsets.all(14),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 8,
-                    vertical: 3,
-                  ),
-                  decoration: BoxDecoration(
-                    color: palette.greenSoft,
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Text(
-                    item.kind.isEmpty ? 'AI 解析' : item.kind,
-                    style: TextStyle(
-                      fontSize: 11.5,
-                      fontWeight: FontWeight.w600,
-                      color: palette.greenDeep,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 8),
-                SelectableText(
-                  item.content,
-                  style: const TextStyle(height: 1.5),
-                ),
-              ],
-            ),
           ),
         );
       },

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../services/listening_audio_handler.dart';
+import '../services/mobile_cloud_client.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
@@ -64,6 +65,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   bool _preparing = false;
   double? _downloadFraction;
   String? _loadError;
+  MobileDownloadCancelToken? _prepareCancelToken;
 
   final Set<int> _peekedIndices = <int>{};
   int _lastScrolledActiveIndex = -1;
@@ -78,6 +80,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     _playback = _appState.playback;
     _mode = ListeningDisplayMode.fromCode(_appState.listeningDisplayMode);
     _lookupEnabled = _appState.listeningLookupEnabled;
+    _onlyStarred = _playback.currentEpisode?.id == widget.episode.id
+        ? _playback.onlyStarredPlayback
+        : false;
     _playback.addListener(_onPlaybackTick);
     if (widget.autoPrepare) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prepareIfNeeded());
@@ -86,6 +91,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   @override
   void dispose() {
+    _prepareCancelToken?.cancel();
+    _prepareCancelToken = null;
     _playback.removeListener(_onPlaybackTick);
     _scrollCtrl.dispose();
     _appState.scheduleAutoSync();
@@ -134,11 +141,24 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       return;
     }
     if (!_scrollCtrl.hasClients) return;
-    final total = _playback.subtitles.length;
-    if (total <= 1) return;
-    final targetOffset =
-        (index.clamp(0, total - 1) / (total - 1)) *
-            _scrollCtrl.position.maxScrollExtent;
+    final subs = _playback.subtitles;
+    if (subs.isEmpty) return;
+    double fraction;
+    if (_onlyStarred) {
+      final stars = _playback.starredIndices;
+      final visible = <int>[
+        for (var i = 0; i < subs.length; i++)
+          if (stars.contains(i)) i,
+      ];
+      if (visible.length <= 1) return;
+      final pos = visible.indexOf(index);
+      if (pos < 0) return;
+      fraction = pos / (visible.length - 1);
+    } else {
+      if (subs.length <= 1) return;
+      fraction = index.clamp(0, subs.length - 1) / (subs.length - 1);
+    }
+    final targetOffset = fraction * _scrollCtrl.position.maxScrollExtent;
     if (animate) {
       await _scrollCtrl.animateTo(
         targetOffset,
@@ -153,6 +173,10 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     }
   }
 
+  void _cancelPreparing() {
+    _prepareCancelToken?.cancel();
+  }
+
   Future<void> _prepareIfNeeded() async {
     if (_playback.currentEpisode?.id == widget.episode.id &&
         _playback.subtitles.isNotEmpty) {
@@ -163,6 +187,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       });
       return;
     }
+    _prepareCancelToken?.cancel();
+    final cancelToken = MobileDownloadCancelToken();
+    _prepareCancelToken = cancelToken;
     setState(() {
       _preparing = true;
       _loadError = null;
@@ -171,15 +198,16 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     try {
       await _appState.openEpisodeInPlayer(
         widget.episode,
+        cancelToken: cancelToken,
         onDownloadProgress: (received, total) {
-          if (!mounted) return;
+          if (!mounted || cancelToken.isCancelled) return;
           setState(() {
             _downloadFraction =
                 total > 0 ? (received / total).clamp(0.0, 1.0) : null;
           });
         },
       );
-      if (mounted) {
+      if (mounted && !cancelToken.isCancelled) {
         setState(() => _preparing = false);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
@@ -187,12 +215,23 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
           }
         });
       }
+    } on MobileDownloadCancelledException catch (e) {
+      if (mounted && _prepareCancelToken == cancelToken) {
+        setState(() {
+          _preparing = false;
+          _loadError = e.message;
+        });
+      }
     } catch (e) {
-      if (mounted) {
+      if (mounted && _prepareCancelToken == cancelToken) {
         setState(() {
           _preparing = false;
           _loadError = '$e';
         });
+      }
+    } finally {
+      if (_prepareCancelToken == cancelToken) {
+        _prepareCancelToken = null;
       }
     }
   }
@@ -330,6 +369,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: palette.panel,
+        titleSpacing: 4,
         title: Text(
           widget.episode.title,
           maxLines: 1,
@@ -342,12 +382,12 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         ),
         actions: [
           Padding(
-            padding: const EdgeInsets.symmetric(vertical: 10),
+            padding: const EdgeInsets.symmetric(vertical: 9),
             child: OutlinedButton(
               onPressed: _cycleMode,
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 11),
-                minimumSize: const Size(0, 32),
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                minimumSize: const Size(48, 36),
                 backgroundColor: palette.greenSoft,
                 foregroundColor: palette.greenDeep,
                 side: BorderSide(color: palette.greenBorder),
@@ -356,27 +396,69 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
             ),
           ),
           IconButton(
-            tooltip: _lookupEnabled ? '点词查词已开启' : '点词查词已关闭',
-            onPressed: _toggleLookupEnabled,
-            icon: Icon(
-              _lookupEnabled ? Icons.translate : Icons.touch_app_outlined,
-              color: _lookupEnabled ? palette.greenDeep : palette.muted,
-            ),
-          ),
-          IconButton(
             tooltip: _onlyStarred ? '显示全部句子' : '仅看难句',
-            onPressed: () => setState(() => _onlyStarred = !_onlyStarred),
+            onPressed: () {
+              final next = !_onlyStarred;
+              setState(() => _onlyStarred = next);
+              _playback.setOnlyStarredPlayback(next);
+            },
             icon: Icon(
               _onlyStarred ? Icons.star : Icons.star_outline,
               color: _onlyStarred ? palette.starActive : palette.inkSoft,
             ),
           ),
-          if (!widget.episode.isDemo)
-            IconButton(
-              tooltip: '删除云端剧集',
-              onPressed: _confirmDelete,
-              icon: Icon(Icons.delete_outline, color: palette.inkSoft),
-            ),
+          PopupMenuButton<String>(
+            tooltip: '更多操作',
+            icon: Icon(Icons.more_vert, color: palette.inkSoft),
+            onSelected: (action) {
+              if (action == 'lookup') {
+                _toggleLookupEnabled();
+              } else if (action == 'delete') {
+                _confirmDelete();
+              }
+            },
+            itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'lookup',
+                child: Row(
+                  children: [
+                    Icon(
+                      _lookupEnabled
+                          ? Icons.translate
+                          : Icons.touch_app_outlined,
+                      size: 18,
+                      color:
+                          _lookupEnabled ? palette.greenDeep : palette.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(
+                      _lookupEnabled ? '关闭点词查词' : '开启点词查词',
+                    ),
+                  ],
+                ),
+              ),
+              if (!widget.episode.isDemo) ...[
+                const PopupMenuDivider(),
+                PopupMenuItem(
+                  value: 'delete',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.delete_outline,
+                        size: 18,
+                        color: palette.danger,
+                      ),
+                      const SizedBox(width: 8),
+                      Text(
+                        '删除云端剧集',
+                        style: TextStyle(color: palette.danger),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ),
         ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
@@ -406,6 +488,12 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                             const SizedBox(height: 12),
                             LinearProgressIndicator(value: _downloadFraction),
                           ],
+                          const SizedBox(height: 16),
+                          OutlinedButton.icon(
+                            onPressed: _cancelPreparing,
+                            icon: const Icon(Icons.close, size: 17),
+                            label: const Text('取消下载'),
+                          ),
                         ],
                       ),
                     ),
@@ -758,18 +846,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
               ],
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
               children: [
-                IconButton(
-                  tooltip: '单句循环',
-                  onPressed: _playback.toggleSingleLoop,
-                  icon: Icon(
-                    Icons.repeat_one,
-                    color: _playback.singleSentenceLoop
-                        ? palette.greenDeep
-                        : palette.muted,
-                  ),
-                ),
                 IconButton(
                   tooltip: '后退 5 秒',
                   onPressed: isLoaded
@@ -778,7 +856,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                       : null,
                   icon: Icon(
                     Icons.replay_5,
-                    size: 23,
+                    size: 24,
                     color: palette.inkSoft,
                   ),
                 ),
@@ -816,86 +894,196 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                   onPressed: isLoaded ? _playback.replayCurrentSentence : null,
                   icon: Icon(
                     Icons.replay,
-                    size: 22,
+                    size: 23,
                     color: palette.inkSoft,
                   ),
                 ),
-                PopupMenuButton<String>(
-                  tooltip: '倍速与定时',
-                  child: Padding(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          '${_playback.speed}x',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w700,
-                            color: palette.greenDeep,
-                          ),
+              ],
+            ),
+            const SizedBox(height: 4),
+            Row(
+              children: [
+                Expanded(
+                  child: Tooltip(
+                    message: '单句循环',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _playback.toggleSingleLoop,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
                         ),
-                        if (hasSleep)
-                          Text(
-                            sleepRem != null
-                                ? _clockText(sleepRem)
-                                : '本集完',
-                            style: TextStyle(
-                              fontSize: 10,
-                              color: palette.starActive,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                      ],
-                    ),
-                  ),
-                  onSelected: (val) {
-                    if (val == 'sleep') {
-                      _openSleepTimerSheet();
-                    } else {
-                      final spd = double.tryParse(val);
-                      if (spd != null) {
-                        _appState.setListeningSpeed(spd);
-                      }
-                    }
-                  },
-                  itemBuilder: (_) => [
-                    for (final spd in _speeds)
-                      PopupMenuItem(
-                        value: '$spd',
+                        decoration: BoxDecoration(
+                          color: _playback.singleSentenceLoop
+                              ? palette.greenSoft
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: _playback.singleSentenceLoop
+                              ? Border.all(color: palette.greenBorder)
+                              : null,
+                        ),
                         child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
                           children: [
-                            if (_playback.speed == spd)
-                              Icon(Icons.check,
-                                  size: 16, color: palette.greenDeep)
-                            else
-                              const SizedBox(width: 16),
-                            const SizedBox(width: 8),
-                            Text('${spd}x 语速'),
+                            Icon(
+                              Icons.repeat_one,
+                              size: 18,
+                              color: _playback.singleSentenceLoop
+                                  ? palette.greenDeep
+                                  : palette.muted,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                '单句循环',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: _playback.singleSentenceLoop
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _playback.singleSentenceLoop
+                                      ? palette.greenDeep
+                                      : palette.muted,
+                                ),
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    const PopupMenuDivider(),
-                    PopupMenuItem(
-                      value: 'sleep',
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: PopupMenuButton<double>(
+                    tooltip: '调整语速',
+                    onSelected: (spd) => _appState.setListeningSpeed(spd),
+                    itemBuilder: (_) => [
+                      for (final spd in _speeds)
+                        PopupMenuItem(
+                          value: spd,
+                          child: Row(
+                            children: [
+                              if (_playback.speed == spd)
+                                Icon(
+                                  Icons.check,
+                                  size: 16,
+                                  color: palette.greenDeep,
+                                )
+                              else
+                                const SizedBox(width: 16),
+                              const SizedBox(width: 8),
+                              Text('${spd}x 语速'),
+                            ],
+                          ),
+                        ),
+                    ],
+                    child: Container(
+                      constraints: const BoxConstraints(minHeight: 40),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _playback.speed != 1.0
+                            ? palette.greenSoft
+                            : Colors.transparent,
+                        borderRadius: BorderRadius.circular(10),
+                        border: _playback.speed != 1.0
+                            ? Border.all(color: palette.greenBorder)
+                            : null,
+                      ),
                       child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        mainAxisSize: MainAxisSize.min,
                         children: [
                           Icon(
-                            Icons.bedtime_outlined,
-                            size: 16,
-                            color: hasSleep
-                                ? palette.starActive
-                                : palette.inkSoft,
+                            Icons.speed,
+                            size: 17,
+                            color: palette.greenDeep,
                           ),
-                          const SizedBox(width: 8),
-                          Text(
-                            hasSleep ? '睡眠定时（已开启）' : '睡眠定时暂停…',
+                          const SizedBox(width: 4),
+                          Flexible(
+                            child: Text(
+                              '${_playback.speed}x',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w700,
+                                color: palette.greenDeep,
+                              ),
+                            ),
                           ),
                         ],
                       ),
                     ),
-                  ],
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Expanded(
+                  child: Tooltip(
+                    message: '睡眠定时暂停',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _openSleepTimerSheet,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: hasSleep
+                              ? palette.highlight
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: hasSleep
+                              ? Border.all(color: palette.highlightBorder)
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.bedtime_outlined,
+                              size: 17,
+                              color: hasSleep
+                                  ? palette.starActive
+                                  : palette.muted,
+                            ),
+                            const SizedBox(width: 4),
+                            Flexible(
+                              child: Text(
+                                hasSleep
+                                    ? (sleepRem != null
+                                        ? _clockText(sleepRem)
+                                        : '本集完')
+                                    : '定时',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: hasSleep
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: hasSleep
+                                      ? palette.starActive
+                                      : palette.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
               ],
             ),

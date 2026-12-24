@@ -3,6 +3,7 @@ import 'package:english_learn_mobile/services/listening_audio_handler.dart';
 import 'package:english_learn_mobile/services/mobile_tts_service.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:just_audio/just_audio.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
@@ -167,6 +168,156 @@ void main() {
         shouldRewindForSingleLoop(subs, activeIndex: 1, currentSeconds: 9.2),
         isTrue,
       );
+    });
+
+    test('isEffectivelyPlaying and shouldRestartOnPlay handle ProcessingState.completed', () {
+      expect(
+        isEffectivelyPlaying(PlayerState(true, ProcessingState.ready)),
+        isTrue,
+      );
+      expect(
+        isEffectivelyPlaying(PlayerState(true, ProcessingState.completed)),
+        isFalse,
+      );
+      expect(
+        isEffectivelyPlaying(PlayerState(false, ProcessingState.ready)),
+        isFalse,
+      );
+
+      expect(
+        shouldRestartOnPlay(
+          processingState: ProcessingState.completed,
+          position: const Duration(seconds: 14),
+          duration: const Duration(seconds: 14),
+        ),
+        isTrue,
+      );
+      expect(
+        shouldRestartOnPlay(
+          processingState: ProcessingState.ready,
+          position: const Duration(seconds: 14),
+          duration: const Duration(seconds: 14),
+        ),
+        isTrue,
+      );
+      expect(
+        shouldRestartOnPlay(
+          processingState: ProcessingState.ready,
+          position: const Duration(seconds: 5),
+          duration: const Duration(seconds: 14),
+        ),
+        isFalse,
+      );
+    });
+
+    test('shouldStopForSleepAtEndOnSingleLoop stops loop at final sentence when sleep-at-end is set', () {
+      expect(
+        shouldStopForSleepAtEndOnSingleLoop(
+          subs,
+          activeIndex: 2,
+          currentSeconds: 14.05,
+          singleSentenceLoop: true,
+          sleepAtEpisodeEnd: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldStopForSleepAtEndOnSingleLoop(
+          subs,
+          activeIndex: 2,
+          currentSeconds: 13.5,
+          singleSentenceLoop: true,
+          sleepAtEpisodeEnd: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldStopForSleepAtEndOnSingleLoop(
+          subs,
+          activeIndex: 2,
+          currentSeconds: 14.05,
+          singleSentenceLoop: true,
+          sleepAtEpisodeEnd: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldStopForSleepAtEndOnSingleLoop(
+          subs,
+          activeIndex: 0,
+          currentSeconds: 4.6,
+          singleSentenceLoop: true,
+          sleepAtEpisodeEnd: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('starred-only playback skips unstarred sentences and pauses after last starred sentence', () {
+      const fiveSubs = [
+        MobileSubtitleItem(index: 1, start: 0.0, end: 4.0, text: 'S0'),
+        MobileSubtitleItem(index: 2, start: 4.5, end: 8.0, text: 'S1'),
+        MobileSubtitleItem(index: 3, start: 8.5, end: 12.0, text: 'S2'),
+        MobileSubtitleItem(index: 4, start: 12.5, end: 16.0, text: 'S3'),
+        MobileSubtitleItem(index: 5, start: 16.5, end: 20.0, text: 'S4'),
+      ];
+      const stars = {0, 3};
+
+      expect(findNextStarredIndex(stars, 0), 3);
+      expect(findNextStarredIndex(stars, 3), isNull);
+      expect(findPreviousStarredIndex(stars, 3), 0);
+      expect(findPreviousStarredIndex(stars, 0), isNull);
+
+      // Inside starred sentence 0 -> keep playing
+      final mid0 = resolveStarredPlaybackStep(
+        fiveSubs,
+        activeIndex: 0,
+        currentSeconds: 2.0,
+        starredIndices: stars,
+        onlyStarredPlayback: true,
+      );
+      expect(mid0.action, StarredBoundaryAction.none);
+
+      // End of starred sentence 0 -> jump over 1 & 2 straight to 3
+      final end0 = resolveStarredPlaybackStep(
+        fiveSubs,
+        activeIndex: 0,
+        currentSeconds: 4.05,
+        starredIndices: stars,
+        onlyStarredPlayback: true,
+      );
+      expect(end0.action, StarredBoundaryAction.jumpToNextStarred);
+      expect(end0.targetIndex, 3);
+
+      // End of last starred sentence 3 -> pause instead of playing unstarred 4
+      final end3 = resolveStarredPlaybackStep(
+        fiveSubs,
+        activeIndex: 3,
+        currentSeconds: 16.05,
+        starredIndices: stars,
+        onlyStarredPlayback: true,
+      );
+      expect(end3.action, StarredBoundaryAction.pauseAtEnd);
+
+      // Adjacent starred sentences {0, 1} flow smoothly without forced seek
+      final adj = resolveStarredPlaybackStep(
+        fiveSubs,
+        activeIndex: 0,
+        currentSeconds: 4.05,
+        starredIndices: const {0, 1},
+        onlyStarredPlayback: true,
+      );
+      expect(adj.action, StarredBoundaryAction.none);
+
+      // Disabled -> always none
+      final off = resolveStarredPlaybackStep(
+        fiveSubs,
+        activeIndex: 0,
+        currentSeconds: 4.05,
+        starredIndices: stars,
+        onlyStarredPlayback: false,
+      );
+      expect(off.action, StarredBoundaryAction.none);
     });
   });
 }

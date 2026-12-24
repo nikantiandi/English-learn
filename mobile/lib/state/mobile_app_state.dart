@@ -458,7 +458,13 @@ class MobileAppState extends ChangeNotifier {
       return;
     }
     _lastAutoSyncAt = now;
-    syncNow().catchError((_) => null);
+    // Defer via microtask so calling scheduleAutoSync() from State.dispose()
+    // never triggers notifyListeners() while the widget tree is locked.
+    Future<void>.microtask(() {
+      if (isAuthenticated) {
+        syncNow().catchError((_) => null);
+      }
+    });
   }
 
   Future<SyncSummary?> syncNow({bool forceFullReading = false}) async {
@@ -530,12 +536,16 @@ class MobileAppState extends ChangeNotifier {
   Future<({File audioFile, List<MobileSubtitleItem> subtitles})> prepareEpisode(
     MobileListeningEpisode ep, {
     void Function(int received, int total)? onDownloadProgress,
+    MobileDownloadCancelToken? cancelToken,
   }) async {
     final s = _session;
     final st = _store;
     final cache = _audioCache;
     if (s == null || st == null || cache == null) {
       throw const MobileCloudException('未登录，无法加载精听集。');
+    }
+    if (cancelToken?.isCancelled == true) {
+      throw const MobileDownloadCancelledException();
     }
 
     var subtitles = await st.getEpisodeSubtitles(ep.id);
@@ -548,6 +558,9 @@ class MobileAppState extends ChangeNotifier {
       subtitles = detail.sentences;
       await st.saveEpisodeSubtitles(ep.id, subtitles);
     }
+    if (cancelToken?.isCancelled == true) {
+      throw const MobileDownloadCancelledException();
+    }
 
     final audioFile = await cache.ensureCached(
       ep,
@@ -557,6 +570,7 @@ class MobileAppState extends ChangeNotifier {
         episodeId: ep.id,
         destinationFile: partFile,
         onProgress: onProgress,
+        cancelToken: cancelToken,
       ),
       onProgress: onDownloadProgress,
     );
@@ -569,8 +583,13 @@ class MobileAppState extends ChangeNotifier {
   Future<void> preCacheEpisode(
     MobileListeningEpisode ep, {
     void Function(int received, int total)? onDownloadProgress,
+    MobileDownloadCancelToken? cancelToken,
   }) async {
-    await prepareEpisode(ep, onDownloadProgress: onDownloadProgress);
+    await prepareEpisode(
+      ep,
+      onDownloadProgress: onDownloadProgress,
+      cancelToken: cancelToken,
+    );
   }
 
   Future<void> deleteEpisodeCache(MobileListeningEpisode ep) async {
@@ -605,14 +624,22 @@ class MobileAppState extends ChangeNotifier {
   Future<void> openEpisodeInPlayer(
     MobileListeningEpisode ep, {
     void Function(int received, int total)? onDownloadProgress,
+    MobileDownloadCancelToken? cancelToken,
   }) async {
     await _ensureNotificationPermissionIfAndroid();
     final prepared = await prepareEpisode(
       ep,
       onDownloadProgress: onDownloadProgress,
+      cancelToken: cancelToken,
     );
+    if (cancelToken?.isCancelled == true) {
+      throw const MobileDownloadCancelledException();
+    }
     final st = _store;
     final initial = await st?.getEpisodeProgress(ep.id);
+    if (cancelToken?.isCancelled == true) {
+      throw const MobileDownloadCancelledException();
+    }
     await playback.loadEpisode(
       episode: ep,
       localAudioFile: prepared.audioFile,

@@ -29,84 +29,18 @@ class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
   Future<void> _showChangePasswordDialog(BuildContext context) async {
-    final oldCtrl = TextEditingController();
-    final newCtrl = TextEditingController();
-    final confirmCtrl = TextEditingController();
-    String? error;
-
-    await showDialog<void>(
+    final changed = await showDialog<bool>(
       context: context,
-      builder: (ctx) => StatefulBuilder(
-        builder: (ctx, setDialogState) => AlertDialog(
-          title: const Text('修改密码'),
-          content: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              TextField(
-                controller: oldCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '当前密码'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: newCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '新密码（至少 6 位）'),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                controller: confirmCtrl,
-                obscureText: true,
-                decoration: const InputDecoration(labelText: '确认新密码'),
-              ),
-              if (error != null) ...[
-                const SizedBox(height: 8),
-                Text(
-                  error!,
-                  style: TextStyle(color: MobileAppPalette.of(ctx).danger),
-                ),
-              ],
-            ],
-          ),
-          actions: [
-            TextButton(
-              onPressed: () => Navigator.pop(ctx),
-              child: const Text('取消'),
-            ),
-            FilledButton(
-              onPressed: () async {
-                if (newCtrl.text.length < 6) {
-                  setDialogState(() => error = '新密码至少 6 位。');
-                  return;
-                }
-                if (newCtrl.text != confirmCtrl.text) {
-                  setDialogState(() => error = '两次输入的新密码不一致。');
-                  return;
-                }
-                try {
-                  await context.read<MobileAppState>().changePassword(
-                        oldPassword: oldCtrl.text,
-                        newPassword: newCtrl.text,
-                      );
-                  if (ctx.mounted) Navigator.pop(ctx);
-                  if (context.mounted) {
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(content: Text('密码修改成功，其他设备已自动退出登录')),
-                    );
-                  }
-                } catch (e) {
-                  setDialogState(() => error = '$e');
-                }
-              },
-              child: const Text('保存'),
-            ),
-          ],
-        ),
-      ),
+      barrierDismissible: false,
+      builder: (_) => const _ChangePasswordDialog(),
     );
-    oldCtrl.dispose();
-    newCtrl.dispose();
-    confirmCtrl.dispose();
+    if (changed == true && context.mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('密码修改成功，其他设备已自动退出登录'),
+        ),
+      );
+    }
   }
 
   Future<void> _confirmClearCache(BuildContext context) async {
@@ -584,6 +518,166 @@ class _StatBox extends StatelessWidget {
             ),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _ChangePasswordDialog extends StatefulWidget {
+  const _ChangePasswordDialog();
+
+  @override
+  State<_ChangePasswordDialog> createState() => _ChangePasswordDialogState();
+}
+
+class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
+  final _oldCtrl = TextEditingController();
+  final _newCtrl = TextEditingController();
+  final _confirmCtrl = TextEditingController();
+  bool _obscureOld = true;
+  bool _obscureNew = true;
+  bool _obscureConfirm = true;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _oldCtrl.dispose();
+    _newCtrl.dispose();
+    _confirmCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    if (_oldCtrl.text.isEmpty) {
+      setState(() => _error = '请输入当前密码。');
+      return;
+    }
+    if (_newCtrl.text.length < 6) {
+      setState(() => _error = '新密码至少 6 位。');
+      return;
+    }
+    if (_newCtrl.text != _confirmCtrl.text) {
+      setState(() => _error = '两次输入的新密码不一致。');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await context.read<MobileAppState>().changePassword(
+            oldPassword: _oldCtrl.text,
+            newPassword: _newCtrl.text,
+          );
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        title: const Text('修改密码'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                controller: _oldCtrl,
+                enabled: !_submitting,
+                obscureText: _obscureOld,
+                decoration: InputDecoration(
+                  labelText: '当前密码',
+                  suffixIcon: IconButton(
+                    tooltip: _obscureOld ? '显示当前密码' : '隐藏当前密码',
+                    onPressed: _submitting
+                        ? null
+                        : () => setState(() => _obscureOld = !_obscureOld),
+                    icon: Icon(
+                      _obscureOld
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _newCtrl,
+                enabled: !_submitting,
+                obscureText: _obscureNew,
+                decoration: InputDecoration(
+                  labelText: '新密码（至少 6 位）',
+                  suffixIcon: IconButton(
+                    tooltip: _obscureNew ? '显示新密码' : '隐藏新密码',
+                    onPressed: _submitting
+                        ? null
+                        : () => setState(() => _obscureNew = !_obscureNew),
+                    icon: Icon(
+                      _obscureNew
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                controller: _confirmCtrl,
+                enabled: !_submitting,
+                obscureText: _obscureConfirm,
+                decoration: InputDecoration(
+                  labelText: '确认新密码',
+                  suffixIcon: IconButton(
+                    tooltip: _obscureConfirm ? '显示确认密码' : '隐藏确认密码',
+                    onPressed: _submitting
+                        ? null
+                        : () =>
+                            setState(() => _obscureConfirm = !_obscureConfirm),
+                    icon: Icon(
+                      _obscureConfirm
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: MobileAppPalette.of(context).danger),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            child: _submitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('保存'),
+          ),
+        ],
       ),
     );
   }

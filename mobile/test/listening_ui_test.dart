@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:material_ui/material_ui.dart';
@@ -10,6 +11,7 @@ import 'package:english_learn_mobile/services/mobile_audio_cache.dart';
 import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
 import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
 import 'package:english_learn_mobile/state/mobile_app_state.dart';
+import 'package:english_learn_mobile/widgets/mini_player_bar.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -32,6 +34,8 @@ class FakePlaybackController extends ChangeNotifier
   double speed = 1.0;
   @override
   bool singleSentenceLoop = false;
+  @override
+  bool onlyStarredPlayback = false;
   @override
   Set<int> starredIndices = <int>{};
   @override
@@ -106,10 +110,25 @@ class FakePlaybackController extends ChangeNotifier
   }
 
   @override
-  Future<void> nextSentence() => jumpToSentence(activeSentenceIndex + 1);
+  Future<void> nextSentence() {
+    if (onlyStarredPlayback && starredIndices.isNotEmpty) {
+      final next = findNextStarredIndex(starredIndices, activeSentenceIndex);
+      if (next == null) return Future<void>.value();
+      return jumpToSentence(next);
+    }
+    return jumpToSentence(activeSentenceIndex + 1);
+  }
 
   @override
-  Future<void> previousSentence() => jumpToSentence(activeSentenceIndex - 1);
+  Future<void> previousSentence() {
+    if (onlyStarredPlayback && starredIndices.isNotEmpty) {
+      final prev =
+          findPreviousStarredIndex(starredIndices, activeSentenceIndex);
+      if (prev == null) return Future<void>.value();
+      return jumpToSentence(prev);
+    }
+    return jumpToSentence(activeSentenceIndex - 1);
+  }
 
   @override
   Future<void> setSpeed(double speed) async {
@@ -120,6 +139,12 @@ class FakePlaybackController extends ChangeNotifier
   @override
   void toggleSingleLoop() {
     singleSentenceLoop = !singleSentenceLoop;
+    notifyListeners();
+  }
+
+  @override
+  void setOnlyStarredPlayback(bool enabled) {
+    onlyStarredPlayback = enabled;
     notifyListeners();
   }
 
@@ -148,6 +173,57 @@ class FakePlaybackController extends ChangeNotifier
     sleepTimerRemaining = null;
     sleepAtEpisodeEnd = false;
     notifyListeners();
+  }
+}
+
+class _CancellableAudioCloudClient extends MobileCloudClient {
+  MobileDownloadCancelToken? capturedToken;
+  final Completer<void> downloadStarted = Completer<void>();
+
+  @override
+  Future<({MobileListeningEpisode episode, List<MobileSubtitleItem> sentences})>
+      fetchEpisodeDetail({
+    required String serverUrl,
+    required String token,
+    required String episodeId,
+  }) async {
+    return (
+      episode: MobileListeningEpisode(
+        id: episodeId,
+        series: 'S',
+        title: 'Slow Ep',
+        duration: 10,
+        sentenceCount: 1,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 1024,
+        audioSha256: '',
+      ),
+      sentences: const [
+        MobileSubtitleItem(index: 1, start: 0, end: 5, text: 'Hello'),
+      ],
+    );
+  }
+
+  @override
+  Future<void> downloadEpisodeAudio({
+    required String serverUrl,
+    required String token,
+    required String episodeId,
+    required File destinationFile,
+    void Function(int received, int total)? onProgress,
+    MobileDownloadCancelToken? cancelToken,
+  }) async {
+    capturedToken = cancelToken;
+    final done = Completer<void>();
+    cancelToken?.onCancel(() {
+      if (!done.isCompleted) {
+        done.completeError(const MobileDownloadCancelledException());
+      }
+    });
+    onProgress?.call(256, 1024);
+    if (!downloadStarted.isCompleted) downloadStarted.complete();
+    await done.future;
   }
 }
 
@@ -380,5 +456,328 @@ void main() {
     } finally {
       await tempDir.delete(recursive: true);
     }
+  });
+
+  testWidgets('ListeningPlayerScreen fits 360dp narrow screen at 1.3x text scale without overflow and preserves title space', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late FakePlaybackController playback;
+    late MobileAppState state;
+
+    const ep = MobileListeningEpisode(
+      id: 'ep-narrow-1',
+      series: 'BBC 6 Minute English',
+      title: 'How Deep Sleep Consolidates Long-Term Memory',
+      duration: 60.0,
+      sentenceCount: 2,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 2048,
+      audioSha256: 'deadbeef',
+      isDemo: false,
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_listen_narrow_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-narrow');
+      playback = FakePlaybackController();
+      final dummyFile = File('${tempDir.path}/dummy.mp3')..writeAsBytesSync([1, 2]);
+      await playback.loadEpisode(
+        episode: ep,
+        localAudioFile: dummyFile,
+        subtitles: const [
+          MobileSubtitleItem(index: 1, start: 0, end: 5, text: 'First sentence', zh: '第一句'),
+          MobileSubtitleItem(index: 2, start: 5.5, end: 10, text: 'Second sentence', zh: '第二句'),
+        ],
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(360, 740),
+              textScaler: TextScaler.linear(1.3),
+            ),
+            child: ListeningPlayerScreen(episode: ep, autoPrepare: false),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final titleWidth = tester.getSize(find.text(ep.title)).width;
+    expect(titleWidth, greaterThanOrEqualTo(125.0));
+
+    // All primary and secondary controls remain reachable
+    expect(find.byTooltip('单句循环'), findsOneWidget);
+    expect(find.byTooltip('后退 5 秒'), findsOneWidget);
+    expect(find.byTooltip('重播本句'), findsOneWidget);
+    expect(find.byTooltip('更多操作'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('MiniPlayerBar shows slim progress bar and preserves >=135dp title width on 360dp screen', (tester) async {
+    tester.view.physicalSize = const Size(360, 740);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.resetPhysicalSize);
+    addTearDown(tester.view.resetDevicePixelRatio);
+
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late FakePlaybackController playback;
+    late MobileAppState state;
+
+    const ep = MobileListeningEpisode(
+      id: 'ep-mini-1',
+      series: 'Series',
+      title: 'Long Episode Title For Narrow Phone Display',
+      duration: 60.0,
+      sentenceCount: 2,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 1024,
+      audioSha256: 'abc12345',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_mini_narrow_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-mini');
+      playback = FakePlaybackController();
+      final dummyFile = File('${tempDir.path}/dummy.mp3')..writeAsBytesSync([1, 2]);
+      await playback.loadEpisode(
+        episode: ep,
+        localAudioFile: dummyFile,
+        subtitles: const [
+          MobileSubtitleItem(index: 1, start: 0, end: 5, text: 'Active subtitle line here'),
+        ],
+      );
+      playback.emitPositionTick(const Duration(seconds: 30));
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: Scaffold(
+            bottomNavigationBar: MiniPlayerBar(),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(tester.takeException(), isNull);
+    final progressFinder = find.descendant(
+      of: find.byType(MiniPlayerBar),
+      matching: find.byType(LinearProgressIndicator),
+    );
+    expect(progressFinder, findsOneWidget);
+    final indicator = tester.widget<LinearProgressIndicator>(progressFinder);
+    expect(indicator.value, closeTo(0.5, 0.02));
+
+    final titleWidth = tester.getSize(find.text(ep.title)).width;
+    expect(titleWidth, greaterThanOrEqualTo(135.0));
+    expect(find.byTooltip('上一句'), findsNothing);
+    expect(find.byTooltip('下一句'), findsOneWidget);
+    expect(find.byTooltip('关闭播放器'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ListeningPlayerScreen syncs only-starred filter to playback controller', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late FakePlaybackController playback;
+    late MobileAppState state;
+
+    const ep = MobileListeningEpisode(
+      id: 'ep-star-sync',
+      series: 'Series',
+      title: 'Star Sync Episode',
+      duration: 20.0,
+      sentenceCount: 3,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 1024,
+      audioSha256: 'abc12345',
+    );
+    const subs = [
+      MobileSubtitleItem(index: 1, start: 0.0, end: 4.0, text: 'Starred one', zh: '难句一'),
+      MobileSubtitleItem(index: 2, start: 4.5, end: 8.0, text: 'Normal middle', zh: '普通二'),
+      MobileSubtitleItem(index: 3, start: 8.5, end: 12.0, text: 'Starred three', zh: '难句三'),
+    ];
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_star_sync_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-star');
+      playback = FakePlaybackController();
+      final dummyFile = File('${tempDir.path}/dummy.mp3')..writeAsBytesSync([1, 2]);
+      await playback.loadEpisode(
+        episode: ep,
+        localAudioFile: dummyFile,
+        subtitles: subs,
+        initialProgress: const MobileEpisodeProgress(
+          episodeId: 'ep-star-sync',
+          starredIndices: [0, 2],
+          updatedAt: '2026-12-24T00:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: ListeningPlayerScreen(episode: ep, autoPrepare: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(playback.onlyStarredPlayback, isFalse);
+    expect(find.text('普通二'), findsOneWidget);
+
+    // Enable only-starred filter
+    await tester.tap(find.byTooltip('仅看难句'));
+    await tester.pumpAndSettle();
+
+    expect(playback.onlyStarredPlayback, isTrue);
+    expect(find.text('普通二'), findsNothing);
+    expect(find.text('难句一'), findsOneWidget);
+    expect(find.text('难句三'), findsOneWidget);
+
+    // Next sentence skips unstarred sentence 1 and lands on sentence 2
+    await tester.tap(find.byTooltip('下一句'));
+    await tester.pumpAndSettle();
+    expect(playback.activeSentenceIndex, 2);
+
+    // Disable only-starred filter
+    await tester.tap(find.byTooltip('显示全部句子'));
+    await tester.pumpAndSettle();
+    expect(playback.onlyStarredPlayback, isFalse);
+    expect(find.text('普通二'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ListeningPlayerScreen offers cancel download button and cancels active download on back', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final cloud = _CancellableAudioCloudClient();
+
+    const ep = MobileListeningEpisode(
+      id: 'ep-cancel-ui',
+      series: 'Series',
+      title: 'Cancellable Episode',
+      duration: 60.0,
+      sentenceCount: 1,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 1024,
+      audioSha256: '',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_cancel_ui_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-cui');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: cloud,
+        dictionary: MobileOfflineDictionary(),
+        playback: FakePlaybackController(),
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  Navigator.of(ctx).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const ListeningPlayerScreen(
+                        episode: ep,
+                        autoPrepare: true,
+                      ),
+                    ),
+                  );
+                },
+                child: const Text('Open Slow Episode'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open Slow Episode'));
+    await tester.pump();
+    for (var i = 0; i < 15 && !cloud.downloadStarted.isCompleted; i++) {
+      await tester.runAsync(
+        () => Future<void>.delayed(const Duration(milliseconds: 20)),
+      );
+      await tester.pump();
+    }
+
+    expect(cloud.downloadStarted.isCompleted, isTrue);
+    expect(find.text('取消下载'), findsOneWidget);
+    expect(cloud.capturedToken, isNotNull);
+    expect(cloud.capturedToken!.isCancelled, isFalse);
+
+    // Popping screen (back navigation) cancels the active audio download
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(cloud.capturedToken!.isCancelled, isTrue);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
   });
 }

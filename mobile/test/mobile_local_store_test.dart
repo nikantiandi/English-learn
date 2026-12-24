@@ -286,4 +286,92 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('listAiCacheForArticle matches desktop guide, translate, paragraph-study, analyze, and context-v2 keys', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_mobile_ai_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'user-ai');
+      const para0 =
+          'Sleep consolidates fragile memories into lasting neural networks.';
+      const para1 =
+          'Learners remain remarkably resilient when they practice deliberately.';
+      const sent0 =
+          'Sleep consolidates fragile memories into lasting neural networks.';
+      const sent1 =
+          'Learners remain remarkably resilient when they practice deliberately.';
+
+      await store.applyRemoteReadingSync({
+        'articles': [],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [
+          {
+            'key': 'guide|art-ai-1|2026-12-24T01:00:00Z',
+            'kind': 'guide',
+            'content': '{"paragraph_summaries":[{"paragraph_index":0,"main_idea":"Old guide"}]}',
+            'createdAt': '2026-12-24T01:00:00Z',
+          },
+          {
+            'key': 'guide|art-ai-1|2026-12-24T02:00:00Z',
+            'kind': 'guide',
+            'content': '{"paragraph_summaries":[{"paragraph_index":0,"main_idea":"Latest guide"}]}',
+            'createdAt': '2026-12-24T02:00:00Z',
+          },
+          {
+            'key': 'translate|$para0',
+            'kind': 'translate',
+            'content': '睡眠会将脆弱的记忆巩固为持久的神经网络。',
+            'createdAt': '2026-12-24T02:01:00Z',
+          },
+          {
+            'key': 'paragraph-study-v1|$para1',
+            'kind': 'paragraph-study-v1',
+            'content': '{"logic_summary":"强调刻意练习塑造韧性","discourse_role":"例证段"}',
+            'createdAt': '2026-12-24T02:02:00Z',
+          },
+          {
+            'key': 'analyze|$sent0',
+            'kind': 'analyze',
+            'content': '主干：Sleep consolidates memories。',
+            'createdAt': '2026-12-24T02:03:00Z',
+          },
+          {
+            'key': 'context-v2|resilient|$sent1',
+            'kind': 'context-v2',
+            'content': '此处 resilient 意为“有韧性的、能迅速恢复的”。',
+            'createdAt': '2026-12-24T02:04:00Z',
+          },
+          {
+            'key': 'translate|Some totally unrelated paragraph from another article.',
+            'kind': 'translate',
+            'content': '无关译文',
+            'createdAt': '2026-12-24T02:05:00Z',
+          },
+          {
+            'key': 'organize-v2|standard|auto|art-ai-1-hash',
+            'kind': 'organize-v2',
+            'content': 'UNCHANGED',
+            'createdAt': '2026-12-24T02:06:00Z',
+          },
+        ],
+        'serverTime': '2026-12-24T02:10:00Z',
+      });
+
+      final entries = await store.listAiCacheForArticle(
+        'art-ai-1',
+        paragraphs: const [para0, para1],
+      );
+      final kinds = entries.map((e) => e.kind).toList();
+      expect(kinds, containsAll(['guide', 'translate', 'paragraph-study-v1', 'analyze', 'context-v2']));
+      expect(entries.where((e) => e.kind == 'guide').length, 1);
+      expect(entries.firstWhere((e) => e.kind == 'guide').content, contains('Latest guide'));
+      expect(entries.any((e) => e.content.contains('无关译文')), isFalse);
+      expect(entries.any((e) => e.kind == 'organize-v2'), isFalse);
+
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

@@ -44,7 +44,9 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   List<MobileAiCacheEntry> _aiCache = const [];
   double _scrollPercent = 0.0;
   bool _restoredPosition = false;
+  bool _suppressScrollProgress = false;
   bool _progressDirty = false;
+  bool _focusMode = false;
 
   // In-article search state
   bool _showSearch = false;
@@ -95,7 +97,10 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     try {
       final anns = await store.listAnnotations(widget.article.id);
       if (!mounted || !store.db.isOpen) return;
-      final ai = await store.listAiCacheForArticle(widget.article.id);
+      final ai = await store.listAiCacheForArticle(
+        widget.article.id,
+        paragraphs: _paragraphs,
+      );
       if (!mounted || !store.db.isOpen) return;
       final prog = await store.getProgress(widget.article.id);
       if (!mounted) return;
@@ -114,7 +119,13 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
             targetPara > 0 &&
             targetPara < _paragraphs.length) {
           WidgetsBinding.instance.addPostFrameCallback((_) {
-            if (mounted) _jumpToParagraph(targetPara, animate: false);
+            if (mounted) {
+              _jumpToParagraph(
+                targetPara,
+                animate: false,
+                suppressProgress: true,
+              );
+            }
           });
         }
       }
@@ -122,7 +133,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   }
 
   void _onScroll() {
-    if (!_scrollCtrl.hasClients) return;
+    if (_suppressScrollProgress || !_scrollCtrl.hasClients) return;
     final max = _scrollCtrl.position.maxScrollExtent;
     if (max <= 0) return;
     final pct = (_scrollCtrl.offset / max).clamp(0.0, 1.0);
@@ -164,33 +175,48 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
         .clamp(0, _paragraphs.length - 1);
   }
 
-  Future<void> _jumpToParagraph(int index, {bool animate = true}) async {
+  Future<void> _jumpToParagraph(
+    int index, {
+    bool animate = true,
+    bool suppressProgress = false,
+  }) async {
     if (_paragraphs.isEmpty) return;
     final clamped = index.clamp(0, _paragraphs.length - 1);
-    final ctx = _paraKeys[clamped].currentContext;
-    if (ctx != null) {
-      await Scrollable.ensureVisible(
-        ctx,
-        duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
-        curve: Curves.easeOutCubic,
-        alignment: 0.12,
-      );
-      return;
+    if (suppressProgress) {
+      _suppressScrollProgress = true;
     }
-    if (!_scrollCtrl.hasClients) return;
-    final max = _scrollCtrl.position.maxScrollExtent;
-    if (max <= 0) return;
-    final targetOffset =
-        (_paragraphs.length <= 1 ? 0.0 : clamped / (_paragraphs.length - 1)) *
-            max;
-    if (animate) {
-      await _scrollCtrl.animateTo(
-        targetOffset,
-        duration: const Duration(milliseconds: 280),
-        curve: Curves.easeOutCubic,
-      );
-    } else {
-      _scrollCtrl.jumpTo(targetOffset);
+    try {
+      final ctx = _paraKeys[clamped].currentContext;
+      if (ctx != null) {
+        await Scrollable.ensureVisible(
+          ctx,
+          duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
+          curve: Curves.easeOutCubic,
+          alignment: 0.12,
+        );
+        return;
+      }
+      if (!_scrollCtrl.hasClients) return;
+      final max = _scrollCtrl.position.maxScrollExtent;
+      if (max <= 0) return;
+      final targetOffset =
+          (_paragraphs.length <= 1 ? 0.0 : clamped / (_paragraphs.length - 1)) *
+              max;
+      if (animate) {
+        await _scrollCtrl.animateTo(
+          targetOffset,
+          duration: const Duration(milliseconds: 280),
+          curve: Curves.easeOutCubic,
+        );
+      } else {
+        _scrollCtrl.jumpTo(targetOffset);
+      }
+    } finally {
+      if (suppressProgress) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          _suppressScrollProgress = false;
+        });
+      }
     }
   }
 
@@ -365,14 +391,18 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     await _loadExtras();
   }
 
-  Future<void> _openParagraphActions(int pIdx, String para) {
+  Future<void> _openParagraphActions(
+    BuildContext sheetContext,
+    int pIdx,
+    String para,
+  ) {
     return showParagraphActionsSheet(
-      context: context,
+      context: sheetContext,
       paragraphIndex: pIdx,
       hasBookmark: _bookmarkForParagraph(pIdx) != null,
       onSpeakFromHere: () => _startTtsFrom(pIdx),
       onToggleBookmark: () => _toggleBookmark(pIdx, para),
-      onAddNote: () => _openParagraphNoteDialog(pIdx, para),
+      onAddNote: () => _openParagraphNoteDialog(sheetContext, pIdx, para),
       onCopyText: () {
         Clipboard.setData(ClipboardData(text: para));
         ScaffoldMessenger.of(context).showSnackBar(
@@ -383,12 +413,13 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   }
 
   Future<void> _openParagraphNoteDialog(
+    BuildContext dialogContext,
     int pIndex,
     String paragraph, {
     MobileReadingAnnotation? editing,
   }) async {
     final result = await showParagraphNoteDialog(
-      context: context,
+      context: dialogContext,
       paragraphIndex: pIndex,
       paragraph: paragraph,
       editing: editing,
@@ -419,9 +450,9 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     }
   }
 
-  Future<void> _openToolsSheet({int initialTab = 0}) {
+  Future<void> _openToolsSheet(BuildContext sheetContext, {int initialTab = 0}) {
     return showReaderToolsSheet(
-      context: context,
+      context: sheetContext,
       articleId: widget.article.id,
       paragraphs: _paragraphs,
       getAnnotations: () => _annotations,
@@ -429,7 +460,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
       initialTab: initialTab,
       onJumpToParagraph: _jumpToParagraph,
       onEditAnnotation: (pIdx, paraText, ann) {
-        _openParagraphNoteDialog(pIdx, paraText, editing: ann);
+        _openParagraphNoteDialog(sheetContext, pIdx, paraText, editing: ann);
       },
       onDeleteAnnotation: (annId) async {
         await _appState.deleteAnnotation(annId);
@@ -438,8 +469,8 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     );
   }
 
-  Future<void> _confirmDelete() async {
-    final ok = await showDeleteArticleConfirmDialog(context);
+  Future<void> _confirmDelete(BuildContext dialogContext) async {
+    final ok = await showDeleteArticleConfirmDialog(dialogContext);
     if (ok && mounted) {
       await _appState.deleteArticle(widget.article.id);
       if (mounted) Navigator.of(context).pop();
@@ -477,287 +508,306 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
         ? _searchMatches[_searchMatchIndex]
         : null;
 
+    final overlayTheme = resolveReaderOverlayTheme(context, settings.themeMode);
     final overlayStyle = colors.isDark
         ? SystemUiOverlayStyle.light
         : SystemUiOverlayStyle.dark;
 
-    return AnnotatedRegion<SystemUiOverlayStyle>(
-      value: overlayStyle,
-      child: Scaffold(
-        backgroundColor: colors.background,
-        appBar: settings.focusMode
-            ? null
-            : AppBar(
-                backgroundColor: colors.panel,
-                foregroundColor: colors.text,
-                systemOverlayStyle: overlayStyle,
-                elevation: 0,
-                titleSpacing: 4,
-                title: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        widget.article.title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.text,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 6),
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 7,
-                        vertical: 2,
-                      ),
-                      decoration: BoxDecoration(
-                        color: colors.panelTint,
-                        borderRadius: BorderRadius.circular(10),
-                        border: Border.all(color: colors.cardBorder),
-                      ),
-                      child: Text(
-                        '${(effectivePct * 100).round()}%',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: colors.muted,
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                actions: [
-                  IconButton(
-                    tooltip: '搜索本篇',
-                    onPressed: _toggleSearch,
-                    icon: Icon(
-                      _showSearch ? Icons.search_off : Icons.search,
-                      color: _showSearch ? colors.accent : colors.secondary,
-                    ),
-                  ),
-                  PopupMenuButton<String>(
-                    tooltip: '更多操作',
-                    icon: Icon(Icons.more_vert, color: colors.secondary),
-                    onSelected: (action) {
-                      if (action == 'focus') {
-                        state.updateReaderSettings(
-                          settings.copyWith(focusMode: true),
-                        );
-                      } else if (action == 'delete') {
-                        _confirmDelete();
-                      }
-                    },
-                    itemBuilder: (_) => [
-                      const PopupMenuItem(
-                        value: 'focus',
-                        child: Row(
-                          children: [
-                            Icon(Icons.fullscreen, size: 18),
-                            SizedBox(width: 8),
-                            Text('进入专注模式'),
-                          ],
-                        ),
-                      ),
-                      const PopupMenuDivider(),
-                      PopupMenuItem(
-                        value: 'delete',
-                        child: Row(
-                          children: [
-                            Icon(
-                              Icons.delete_outline,
-                              size: 18,
-                              color: colors.danger,
-                            ),
-                            const SizedBox(width: 8),
-                            Text(
-                              '删除文章',
-                              style: TextStyle(color: colors.danger),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ],
-                bottom: PreferredSize(
-                  preferredSize: const Size.fromHeight(2),
-                  child: Align(
-                    alignment: Alignment.centerLeft,
-                    child: FractionallySizedBox(
-                      widthFactor: effectivePct.clamp(0.0, 1.0),
-                      child: Container(
-                        height: 2,
-                        color: colors.accent.withValues(alpha: 0.78),
-                      ),
-                    ),
-                  ),
-                ),
-              ),
-        body: GestureDetector(
-          behavior: HitTestBehavior.translucent,
-          onDoubleTap: settings.focusMode
-              ? () => state.updateReaderSettings(
-                    settings.copyWith(focusMode: false),
-                  )
-              : null,
-          child: Stack(
-            children: [
-              Column(
-                children: [
-                  if (_showSearch && !settings.focusMode)
-                    ReaderSearchBar(
-                      colors: colors,
-                      controller: _searchCtrl,
-                      query: _searchQuery,
-                      matchIndex: _searchMatchIndex,
-                      matchCount: _searchMatches.length,
-                      onChanged: _onSearchChanged,
-                      onPrevious: _searchMatches.isEmpty
-                          ? null
-                          : () => _stepSearch(-1),
-                      onNext: _searchMatches.isEmpty
-                          ? null
-                          : () => _stepSearch(1),
-                      onClose: _toggleSearch,
-                    ),
-                  Expanded(
-                    child: ListView.builder(
-                      controller: _scrollCtrl,
-                      padding: EdgeInsets.fromLTRB(
-                        20,
-                        settings.focusMode
-                            ? MediaQuery.paddingOf(context).top + 20
-                            : 18,
-                        20,
-                        40,
-                      ),
-                      itemCount: _paragraphs.length + 1,
-                      itemBuilder: (context, index) {
-                        if (index == 0) {
-                          return _buildArticleHeader(colors, settings);
-                        }
-                        final pIdx = index - 1;
-                        return _buildParagraphItem(
-                          pIdx: pIdx,
-                          para: _paragraphs[pIdx],
-                          paraAnns: annsByPara[pIdx] ?? const [],
-                          state: state,
-                          appPalette: appPalette,
-                          settings: settings,
-                          colors: colors,
-                          currentSearchMatch: currentSearchMatch,
-                        );
-                      },
-                    ),
-                  ),
-                  if (_ttsActive)
-                    ReaderTtsBar(
-                      colors: colors,
-                      paragraphIndex: _ttsParagraphIndex,
-                      totalParagraphs: _paragraphs.length,
-                      isPlaying: _ttsPlaying,
-                      rate: _ttsRate,
-                      onPrevious: _ttsParagraphIndex > 0
-                          ? () => _startTtsFrom(_ttsParagraphIndex - 1)
-                          : null,
-                      onTogglePlayPause: _toggleTtsPlayPause,
-                      onNext: _ttsParagraphIndex + 1 < _paragraphs.length
-                          ? () => _startTtsFrom(_ttsParagraphIndex + 1)
-                          : null,
-                      onCycleRate: _cycleTtsRate,
-                      onStop: _stopTts,
-                    ),
-                  if (!settings.focusMode)
-                    ReaderBottomBar(
-                      colors: colors,
-                      hasToc: _tocEntries.isNotEmpty,
-                      ttsActive: _ttsActive,
-                      ttsPlaying: _ttsPlaying,
-                      hasTools: _annotations.isNotEmpty || _aiCache.isNotEmpty,
-                      completed: prog?.isCompleted == true,
-                      onOpenToc: () => showReaderTocSheet(
-                        context: context,
-                        entries: _tocEntries,
-                        onJumpToParagraph: _jumpToParagraph,
-                      ),
-                      onToggleTts: () {
-                        if (_ttsActive) {
-                          _toggleTtsPlayPause();
-                        } else {
-                          _startTtsFrom(_currentVisibleParagraphIndex());
-                        }
-                      },
-                      onOpenTools: () => _openToolsSheet(),
-                      onOpenDisplaySettings: () =>
-                          showReaderDisplaySettingsSheet(context),
-                      onMarkCompleted: () async {
-                        _progressDirty = true;
-                        await _appState.updateReadingProgress(
-                          articleId: widget.article.id,
-                          paragraphIndex: _paragraphs.isEmpty
-                              ? 0
-                              : _paragraphs.length - 1,
-                          percent: 1.0,
-                          markCompleted: true,
-                        );
-                        if (context.mounted) {
-                          ScaffoldMessenger.of(context).showSnackBar(
-                            const SnackBar(content: Text('已标记为读完')),
-                          );
-                        }
-                      },
-                    ),
-                ],
-              ),
-              if (settings.focusMode)
-                Positioned(
-                  top: MediaQuery.paddingOf(context).top + 10,
-                  right: 14,
-                  child: Material(
-                    color: colors.panel.withValues(alpha: 0.94),
-                    elevation: 2,
-                    shape: const StadiumBorder(),
-                    child: InkWell(
-                      customBorder: const StadiumBorder(),
-                      onTap: () => state.updateReaderSettings(
-                        settings.copyWith(focusMode: false),
-                      ),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 12,
-                          vertical: 7,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(color: colors.border),
-                        ),
-                        child: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.fullscreen_exit,
-                              size: 16,
-                              color: colors.accent,
-                            ),
-                            const SizedBox(width: 4),
-                            Text(
-                              '退出专注',
+    return PopScope(
+      canPop: !_focusMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _focusMode) {
+          setState(() => _focusMode = false);
+        }
+      },
+      child: Theme(
+        data: overlayTheme,
+        child: Builder(
+          builder: (themedCtx) => AnnotatedRegion<SystemUiOverlayStyle>(
+            value: overlayStyle,
+            child: Scaffold(
+              backgroundColor: colors.background,
+              appBar: _focusMode
+                  ? null
+                  : AppBar(
+                      backgroundColor: colors.panel,
+                      foregroundColor: colors.text,
+                      systemOverlayStyle: overlayStyle,
+                      elevation: 0,
+                      titleSpacing: 4,
+                      title: Row(
+                        children: [
+                          Expanded(
+                            child: Text(
+                              widget.article.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12.5,
+                                fontSize: 15.5,
                                 fontWeight: FontWeight.w600,
                                 color: colors.text,
                               ),
                             ),
+                          ),
+                          const SizedBox(width: 6),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.panelTint,
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: colors.cardBorder),
+                            ),
+                            child: Text(
+                              '${(effectivePct * 100).round()}%',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: colors.muted,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                      actions: [
+                        IconButton(
+                          tooltip: '搜索本篇',
+                          onPressed: _toggleSearch,
+                          icon: Icon(
+                            _showSearch ? Icons.search_off : Icons.search,
+                            color: _showSearch ? colors.accent : colors.secondary,
+                          ),
+                        ),
+                        PopupMenuButton<String>(
+                          tooltip: '更多操作',
+                          icon: Icon(Icons.more_vert, color: colors.secondary),
+                          onSelected: (action) {
+                            if (action == 'focus') {
+                              setState(() => _focusMode = true);
+                            } else if (action == 'delete') {
+                              _confirmDelete(themedCtx);
+                            }
+                          },
+                          itemBuilder: (_) => [
+                            const PopupMenuItem(
+                              value: 'focus',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.fullscreen, size: 18),
+                                  SizedBox(width: 8),
+                                  Text('进入专注模式'),
+                                ],
+                              ),
+                            ),
+                            const PopupMenuDivider(),
+                            PopupMenuItem(
+                              value: 'delete',
+                              child: Row(
+                                children: [
+                                  Icon(
+                                    Icons.delete_outline,
+                                    size: 18,
+                                    color: colors.danger,
+                                  ),
+                                  const SizedBox(width: 8),
+                                  Text(
+                                    '删除文章',
+                                    style: TextStyle(color: colors.danger),
+                                  ),
+                                ],
+                              ),
+                            ),
                           ],
+                        ),
+                      ],
+                      bottom: PreferredSize(
+                        preferredSize: const Size.fromHeight(2),
+                        child: Align(
+                          alignment: Alignment.centerLeft,
+                          child: FractionallySizedBox(
+                            widthFactor: effectivePct.clamp(0.0, 1.0),
+                            child: Container(
+                              height: 2,
+                              color: colors.accent.withValues(alpha: 0.78),
+                            ),
+                          ),
                         ),
                       ),
                     ),
+              body: Stack(
+                children: [
+                  Column(
+                    children: [
+                      if (_showSearch && !_focusMode)
+                        ReaderSearchBar(
+                          colors: colors,
+                          controller: _searchCtrl,
+                          query: _searchQuery,
+                          matchIndex: _searchMatchIndex,
+                          matchCount: _searchMatches.length,
+                          onChanged: _onSearchChanged,
+                          onPrevious: _searchMatches.isEmpty
+                              ? null
+                              : () => _stepSearch(-1),
+                          onNext: _searchMatches.isEmpty
+                              ? null
+                              : () => _stepSearch(1),
+                          onClose: _toggleSearch,
+                        ),
+                      Expanded(
+                        child: ListView.builder(
+                          controller: _scrollCtrl,
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            _focusMode
+                                ? MediaQuery.paddingOf(themedCtx).top + 20
+                                : 18,
+                            20,
+                            40,
+                          ),
+                          itemCount: _paragraphs.length + 1,
+                          itemBuilder: (itemCtx, index) {
+                            if (index == 0) {
+                              return _buildArticleHeader(colors, settings);
+                            }
+                            final pIdx = index - 1;
+                            return _buildParagraphItem(
+                              sheetContext: themedCtx,
+                              pIdx: pIdx,
+                              para: _paragraphs[pIdx],
+                              paraAnns: annsByPara[pIdx] ?? const [],
+                              state: state,
+                              appPalette: MobileAppPalette.of(themedCtx),
+                              settings: settings,
+                              colors: colors,
+                              currentSearchMatch: currentSearchMatch,
+                            );
+                          },
+                        ),
+                      ),
+                      if (_ttsActive)
+                        ReaderTtsBar(
+                          colors: colors,
+                          paragraphIndex: _ttsParagraphIndex,
+                          totalParagraphs: _paragraphs.length,
+                          isPlaying: _ttsPlaying,
+                          rate: _ttsRate,
+                          onPrevious: _ttsParagraphIndex > 0
+                              ? () => _startTtsFrom(_ttsParagraphIndex - 1)
+                              : null,
+                          onTogglePlayPause: _toggleTtsPlayPause,
+                          onNext: _ttsParagraphIndex + 1 < _paragraphs.length
+                              ? () => _startTtsFrom(_ttsParagraphIndex + 1)
+                              : null,
+                          onCycleRate: _cycleTtsRate,
+                          onStop: _stopTts,
+                        ),
+                      if (!_focusMode)
+                        ReaderBottomBar(
+                          colors: colors,
+                          hasToc: _tocEntries.isNotEmpty,
+                          ttsActive: _ttsActive,
+                          ttsPlaying: _ttsPlaying,
+                          hasTools:
+                              _annotations.isNotEmpty || _aiCache.isNotEmpty,
+                          completed: prog?.isCompleted == true,
+                          onOpenToc: () => showReaderTocSheet(
+                            context: themedCtx,
+                            entries: _tocEntries,
+                            onJumpToParagraph: _jumpToParagraph,
+                          ),
+                          onToggleTts: () {
+                            if (_ttsActive) {
+                              _toggleTtsPlayPause();
+                            } else {
+                              _startTtsFrom(_currentVisibleParagraphIndex());
+                            }
+                          },
+                          onOpenTools: () => _openToolsSheet(themedCtx),
+                          onOpenDisplaySettings: () =>
+                              showReaderDisplaySettingsSheet(
+                            themedCtx,
+                            focusMode: _focusMode,
+                            onFocusModeChanged: (v) {
+                              if (mounted) setState(() => _focusMode = v);
+                            },
+                          ),
+                          onMarkCompleted: () async {
+                            _progressDirty = true;
+                            await _appState.updateReadingProgress(
+                              articleId: widget.article.id,
+                              paragraphIndex: _paragraphs.isEmpty
+                                  ? 0
+                                  : _paragraphs.length - 1,
+                              percent: 1.0,
+                              markCompleted: true,
+                            );
+                            if (themedCtx.mounted) {
+                              ScaffoldMessenger.of(themedCtx).showSnackBar(
+                                const SnackBar(content: Text('已标记为读完')),
+                              );
+                            }
+                          },
+                        ),
+                    ],
                   ),
-                ),
-            ],
+                  if (_focusMode)
+                    Positioned(
+                      top: MediaQuery.paddingOf(themedCtx).top + 6,
+                      right: 12,
+                      child: Material(
+                        color: Colors.transparent,
+                        child: InkWell(
+                          customBorder: const StadiumBorder(),
+                          onTap: () => setState(() => _focusMode = false),
+                          child: ConstrainedBox(
+                            constraints: const BoxConstraints(
+                              minWidth: 48,
+                              minHeight: 48,
+                            ),
+                            child: Center(
+                              widthFactor: 1.0,
+                              heightFactor: 1.0,
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: colors.panel.withValues(alpha: 0.94),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(color: colors.border),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.fullscreen_exit,
+                                      size: 16,
+                                      color: colors.accent,
+                                    ),
+                                    const SizedBox(width: 4),
+                                    Text(
+                                      '退出专注',
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w600,
+                                        color: colors.text,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
         ),
       ),
@@ -807,6 +857,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   }
 
   Widget _buildParagraphItem({
+    required BuildContext sheetContext,
     required int pIdx,
     required String para,
     required List<MobileReadingAnnotation> paraAnns,
@@ -822,7 +873,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
 
     return GestureDetector(
       key: _paraKeys[pIdx],
-      onLongPress: () => _openParagraphActions(pIdx, para),
+      onLongPress: () => _openParagraphActions(sheetContext, pIdx, para),
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
         margin: const EdgeInsets.only(bottom: 16),
@@ -903,7 +954,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
               ),
               onWordTap: (word) {
                 showWordLookupSheet(
-                  context: context,
+                  context: sheetContext,
                   word: word,
                   sourceType: 'reading',
                   sentence: para,
@@ -920,6 +971,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                   child: InkWell(
                     borderRadius: BorderRadius.circular(8),
                     onTap: () => _openParagraphNoteDialog(
+                      sheetContext,
                       pIdx,
                       para,
                       editing: ann,

@@ -72,3 +72,4 @@ app.*.map.json
 /mobile/android/**/*.keystore
 /mobile/android/local.properties
 /mobile/android/.gradle/
+/mobile/android/.kotlin/

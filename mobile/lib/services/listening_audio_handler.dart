@@ -41,6 +41,38 @@ bool shouldRewindForSingleLoop(
   return currentSeconds >= cur.end;
 }
 
+bool shouldPauseAfterSentence(
+  List<MobileSubtitleItem> subtitles, {
+  required int activeIndex,
+  required double currentSeconds,
+  required bool pauseAfterEachSentence,
+}) {
+  if (!pauseAfterEachSentence ||
+      subtitles.isEmpty ||
+      activeIndex < 0 ||
+      activeIndex >= subtitles.length) {
+    return false;
+  }
+  return currentSeconds >= subtitles[activeIndex].end;
+}
+
+bool shouldRewindForAbLoop(
+  List<MobileSubtitleItem> subtitles, {
+  required int? startIndex,
+  required int? endIndex,
+  required double currentSeconds,
+}) {
+  if (subtitles.isEmpty || startIndex == null || endIndex == null) {
+    return false;
+  }
+  if (startIndex < 0 ||
+      endIndex < startIndex ||
+      endIndex >= subtitles.length) {
+    return false;
+  }
+  return currentSeconds >= subtitles[endIndex].end;
+}
+
 bool isEffectivelyPlaying(PlayerState state) {
   return state.playing && state.processingState != ProcessingState.completed;
 }
@@ -143,6 +175,9 @@ abstract class ListeningPlaybackController extends ChangeNotifier {
   int get activeSentenceIndex;
   double get speed;
   bool get singleSentenceLoop;
+  bool get pauseAfterEachSentence;
+  int? get abLoopStartIndex;
+  int? get abLoopEndIndex;
   bool get onlyStarredPlayback;
   Set<int> get starredIndices;
   Duration? get sleepTimerRemaining;
@@ -154,6 +189,7 @@ abstract class ListeningPlaybackController extends ChangeNotifier {
     required List<MobileSubtitleItem> subtitles,
     MobileEpisodeProgress? initialProgress,
     ProgressPersistCallback? onPersistProgress,
+    Uri? artUri,
   });
 
   Future<void> togglePlayPause();
@@ -166,6 +202,9 @@ abstract class ListeningPlaybackController extends ChangeNotifier {
   Future<void> previousSentence();
   Future<void> setSpeed(double speed);
   void toggleSingleLoop();
+  void togglePauseAfterEachSentence();
+  void cycleAbLoop();
+  void clearAbLoop();
   void setOnlyStarredPlayback(bool enabled);
   void setSleepTimer(Duration? duration, {bool stopAtEpisodeEnd = false});
   Future<void> toggleStar(int sentenceIndex);
@@ -196,6 +235,10 @@ class ListeningAudioHandler extends BaseAudioHandler
   int _maxReachedIndex = 0;
   double _speed = 1.0;
   bool _singleSentenceLoop = false;
+  bool _pauseAfterEachSentence = false;
+  int? _shadowPausedSentenceIndex;
+  int? _abLoopStartIndex;
+  int? _abLoopEndIndex;
   bool _onlyStarredPlayback = false;
   bool _rewindingSingleLoop = false;
   bool _wasPlayingBeforeInterruption = false;
@@ -223,6 +266,12 @@ class ListeningAudioHandler extends BaseAudioHandler
   double get speed => _speed;
   @override
   bool get singleSentenceLoop => _singleSentenceLoop;
+  @override
+  bool get pauseAfterEachSentence => _pauseAfterEachSentence;
+  @override
+  int? get abLoopStartIndex => _abLoopStartIndex;
+  @override
+  int? get abLoopEndIndex => _abLoopEndIndex;
   @override
   bool get onlyStarredPlayback => _onlyStarredPlayback;
   @override
@@ -409,6 +458,36 @@ class ListeningAudioHandler extends BaseAudioHandler
     }
 
     if (!_singleSentenceLoop &&
+        !_rewindingSingleLoop &&
+        shouldRewindForAbLoop(
+          _subtitles,
+          startIndex: _abLoopStartIndex,
+          endIndex: _abLoopEndIndex,
+          currentSeconds: sec,
+        )) {
+      final target = _subtitles[_abLoopStartIndex!];
+      _activeSentenceIndex = _abLoopStartIndex!;
+      _rewindSingleLoopTo(
+        Duration(milliseconds: (target.start * 1000).round()),
+      );
+      return;
+    }
+
+    if (!_singleSentenceLoop &&
+        _isPlaying &&
+        !_rewindingSingleLoop &&
+        shouldPauseAfterSentence(
+          _subtitles,
+          activeIndex: _activeSentenceIndex,
+          currentSeconds: sec,
+          pauseAfterEachSentence: _pauseAfterEachSentence,
+        )) {
+      _shadowPausedSentenceIndex = _activeSentenceIndex;
+      _pauseForBoundary();
+      return;
+    }
+
+    if (!_singleSentenceLoop &&
         _onlyStarredPlayback &&
         _isPlaying &&
         !_rewindingSingleLoop &&
@@ -487,6 +566,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     required List<MobileSubtitleItem> subtitles,
     MobileEpisodeProgress? initialProgress,
     ProgressPersistCallback? onPersistProgress,
+    Uri? artUri,
   }) async {
     _onPersistProgress = onPersistProgress;
     _currentEpisode = episode;
@@ -499,6 +579,9 @@ class ListeningAudioHandler extends BaseAudioHandler
     _completed = initialProgress?.completed ?? false;
     _duration = Duration(milliseconds: (episode.duration * 1000).round());
     _onlyStarredPlayback = false;
+    _shadowPausedSentenceIndex = null;
+    _abLoopStartIndex = null;
+    _abLoopEndIndex = null;
     _rewindingSingleLoop = false;
 
     mediaItem.add(
@@ -508,6 +591,7 @@ class ListeningAudioHandler extends BaseAudioHandler
         title: episode.title,
         artist: episode.isDemo ? 'English Learn · 公共示例' : episode.series,
         duration: _duration,
+        artUri: artUri,
       ),
     );
 
@@ -536,6 +620,18 @@ class ListeningAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> play() async {
+    if (_shadowPausedSentenceIndex != null && _subtitles.isNotEmpty) {
+      final finished = _shadowPausedSentenceIndex!;
+      _shadowPausedSentenceIndex = null;
+      final nextIdx = _onlyStarredPlayback && _starredIndices.isNotEmpty
+          ? findNextStarredIndex(_starredIndices, finished)
+          : (finished + 1 < _subtitles.length ? finished + 1 : null);
+      if (nextIdx != null) {
+        await jumpToSentence(nextIdx, autoPlay: false);
+      } else {
+        await seek(Duration.zero);
+      }
+    }
     if (_onlyStarredPlayback &&
         _starredIndices.isNotEmpty &&
         _subtitles.isNotEmpty) {
@@ -633,6 +729,7 @@ class ListeningAudioHandler extends BaseAudioHandler
   @override
   Future<void> jumpToSentence(int index, {bool autoPlay = true}) async {
     if (_subtitles.isEmpty) return;
+    _shadowPausedSentenceIndex = null;
     final clamped = index.clamp(0, _subtitles.length - 1);
     _activeSentenceIndex = clamped;
     if (clamped > _maxReachedIndex) {
@@ -681,6 +778,53 @@ class ListeningAudioHandler extends BaseAudioHandler
   @override
   void toggleSingleLoop() {
     _singleSentenceLoop = !_singleSentenceLoop;
+    if (_singleSentenceLoop) {
+      _pauseAfterEachSentence = false;
+      _shadowPausedSentenceIndex = null;
+      _abLoopStartIndex = null;
+      _abLoopEndIndex = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void togglePauseAfterEachSentence() {
+    _pauseAfterEachSentence = !_pauseAfterEachSentence;
+    _shadowPausedSentenceIndex = null;
+    if (_pauseAfterEachSentence) {
+      _singleSentenceLoop = false;
+      _abLoopStartIndex = null;
+      _abLoopEndIndex = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void cycleAbLoop() {
+    if (_subtitles.isEmpty) return;
+    if (_abLoopStartIndex == null) {
+      _abLoopStartIndex = _activeSentenceIndex.clamp(0, _subtitles.length - 1);
+      _abLoopEndIndex = null;
+    } else if (_abLoopEndIndex == null) {
+      final cur = _activeSentenceIndex.clamp(0, _subtitles.length - 1);
+      final a = _abLoopStartIndex!;
+      _abLoopStartIndex = a <= cur ? a : cur;
+      _abLoopEndIndex = a <= cur ? cur : a;
+      _singleSentenceLoop = false;
+      _pauseAfterEachSentence = false;
+      _shadowPausedSentenceIndex = null;
+    } else {
+      _abLoopStartIndex = null;
+      _abLoopEndIndex = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void clearAbLoop() {
+    if (_abLoopStartIndex == null && _abLoopEndIndex == null) return;
+    _abLoopStartIndex = null;
+    _abLoopEndIndex = null;
     notifyListeners();
   }
 
@@ -766,6 +910,10 @@ class ListeningAudioHandler extends BaseAudioHandler
     _duration = Duration.zero;
     _activeSentenceIndex = 0;
     _onlyStarredPlayback = false;
+    _pauseAfterEachSentence = false;
+    _shadowPausedSentenceIndex = null;
+    _abLoopStartIndex = null;
+    _abLoopEndIndex = null;
     _starredIndices.clear();
     notifyListeners();
   }

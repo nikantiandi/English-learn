@@ -1,6 +1,9 @@
+import 'package:flutter/gestures.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/models.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
@@ -15,6 +18,7 @@ Future<void> showWordLookupSheet({
   String sourceId = '',
   String sourceTitle = '',
   int paragraphIndex = 0,
+  MobileSavedWord? existingSavedWord,
 }) {
   return showModalBottomSheet<void>(
     context: context,
@@ -30,6 +34,7 @@ Future<void> showWordLookupSheet({
       sourceId: sourceId,
       sourceTitle: sourceTitle,
       paragraphIndex: paragraphIndex,
+      existingSavedWord: existingSavedWord,
     ),
   );
 }
@@ -45,6 +50,7 @@ class WordLookupSheet extends StatefulWidget {
     this.sourceId = '',
     this.sourceTitle = '',
     this.paragraphIndex = 0,
+    this.existingSavedWord,
   });
 
   final String rawWord;
@@ -55,56 +61,55 @@ class WordLookupSheet extends StatefulWidget {
   final String sourceId;
   final String sourceTitle;
   final int paragraphIndex;
+  final MobileSavedWord? existingSavedWord;
 
   @override
   State<WordLookupSheet> createState() => _WordLookupSheetState();
 }
 
+class _LookupFrame {
+  const _LookupFrame({
+    required this.rawWord,
+    required this.sentence,
+    required this.sentenceTranslation,
+    required this.sourceType,
+    required this.articleId,
+    required this.sourceId,
+    required this.sourceTitle,
+    required this.paragraphIndex,
+    this.existingSavedWord,
+  });
+
+  final String rawWord;
+  final String sentence;
+  final String sentenceTranslation;
+  final String sourceType;
+  final String articleId;
+  final String sourceId;
+  final String sourceTitle;
+  final int paragraphIndex;
+  final MobileSavedWord? existingSavedWord;
+}
+
 class _WordLookupSheetState extends State<WordLookupSheet> {
+  final List<_LookupFrame> _history = [];
+  late _LookupFrame _current;
+
+  final _contextMeaningCtrl = TextEditingController();
+  final _noteCtrl = TextEditingController();
+
   MobileDictionaryEntry? _entry;
+  MobileSavedWord? _matchedSaved;
   bool _loading = true;
-  bool _saved = false;
+  bool _saving = false;
   bool _showEnglishDef = false;
   String? _error;
 
   @override
   void initState() {
     super.initState();
-    _lookup();
-  }
-
-  Future<void> _lookup() async {
-    setState(() {
-      _loading = true;
-      _error = null;
-    });
-    final dict = context.read<MobileAppState>().dictionary;
-    try {
-      final result = await dict.lookup(widget.rawWord);
-      if (!mounted) return;
-      setState(() {
-        _entry = result;
-        _loading = false;
-      });
-    } catch (e) {
-      if (!mounted) return;
-      setState(() {
-        _error = '$e';
-        _loading = false;
-      });
-    }
-  }
-
-  Future<void> _saveToVocab() async {
-    final state = context.read<MobileAppState>();
-    final cleaned = widget.rawWord.replaceAll(RegExp(r"[^A-Za-z'-]"), '');
-    final lemma =
-        _entry?.lemma ?? (cleaned.isNotEmpty ? cleaned : widget.rawWord);
-    final def = _entry?.definition ?? '（离线词典未收录，请补充笔记）';
-    await state.saveWord(
-      lemma: lemma,
-      definition: def,
-      pronunciation: _entry?.displayPhonetic ?? '',
+    _current = _LookupFrame(
+      rawWord: widget.rawWord,
       sentence: widget.sentence,
       sentenceTranslation: widget.sentenceTranslation,
       sourceType: widget.sourceType,
@@ -112,11 +117,179 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
       sourceId: widget.sourceId,
       sourceTitle: widget.sourceTitle,
       paragraphIndex: widget.paragraphIndex,
+      existingSavedWord: widget.existingSavedWord,
     );
+    _lookup();
+  }
+
+  @override
+  void dispose() {
+    _contextMeaningCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  String _resolvedLemma(MobileDictionaryEntry? entry) {
+    final cleaned = _current.rawWord.replaceAll(RegExp(r"[^A-Za-z'-]"), '');
+    return entry?.lemma ??
+        (cleaned.isNotEmpty ? cleaned : _current.rawWord.trim());
+  }
+
+  void _syncMatchedSaved(MobileAppState state, MobileDictionaryEntry? entry) {
+    final lemma = _resolvedLemma(entry);
+    final found = _current.existingSavedWord != null &&
+            state.savedWords.any((w) => w.id == _current.existingSavedWord!.id)
+        ? state.savedWords
+            .firstWhere((w) => w.id == _current.existingSavedWord!.id)
+        : state.findExistingSavedWord(
+            lemma: lemma,
+            sentence: _current.sentence,
+          );
+    _matchedSaved = found;
+    _contextMeaningCtrl.text = found?.contextMeaning ?? '';
+    _noteCtrl.text = found?.note ?? '';
+  }
+
+  Future<void> _lookup() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+      _showEnglishDef = false;
+    });
+    final state = context.read<MobileAppState>();
+    final dict = state.dictionary;
+    try {
+      final result = await dict.lookup(_current.rawWord);
+      if (!mounted) return;
+      _syncMatchedSaved(state, result);
+      final displayWord = _resolvedLemma(result);
+      state.recordLookupHistory(displayWord);
+      setState(() {
+        _entry = result;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      _syncMatchedSaved(state, null);
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  void _pushChainedLookup(String word, String exampleSentence, String? exampleZh) {
+    final cleaned = word.trim();
+    if (cleaned.isEmpty) return;
+    _history.add(_current);
+    _current = _LookupFrame(
+      rawWord: cleaned,
+      sentence: exampleSentence,
+      sentenceTranslation: exampleZh ?? '',
+      sourceType: 'manual',
+      articleId: '',
+      sourceId: '',
+      sourceTitle: '例句链式查词',
+      paragraphIndex: 0,
+    );
+    _lookup();
+  }
+
+  void _popHistory() {
+    if (_history.isEmpty) return;
+    _current = _history.removeLast();
+    _lookup();
+  }
+
+  Future<void> _saveToVocab() async {
+    if (_saving) return;
+    setState(() => _saving = true);
+    try {
+      final state = context.read<MobileAppState>();
+      final lemma = _resolvedLemma(_entry);
+      final def = _entry?.definition ??
+          (_matchedSaved?.definition.isNotEmpty == true
+              ? _matchedSaved!.definition
+              : '（离线词典未收录，请补充笔记）');
+      final wasExisting = _matchedSaved != null;
+      final saved = await state.saveWord(
+        lemma: lemma,
+        definition: def,
+        pronunciation:
+            _entry?.displayPhonetic ?? _matchedSaved?.pronunciation ?? '',
+        contextMeaning: _contextMeaningCtrl.text,
+        note: _noteCtrl.text,
+        sentence: _current.sentence,
+        sentenceTranslation: _current.sentenceTranslation,
+        sourceType: _current.sourceType,
+        articleId: _current.articleId,
+        sourceId: _current.sourceId,
+        sourceTitle: _current.sourceTitle,
+        paragraphIndex: _current.paragraphIndex,
+        existingId: _matchedSaved?.id,
+      );
+      if (!mounted) return;
+      setState(() {
+        _matchedSaved = saved;
+        _saving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            wasExisting ? '已更新生词 "$lemma"' : '已将 "$lemma" 加入生词本',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('保存失败：$e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _unsaveWord() async {
+    final existing = _matchedSaved;
+    if (existing == null || _saving) return;
+    setState(() => _saving = true);
+    try {
+      await context.read<MobileAppState>().deleteSavedWord(existing.id);
+      if (!mounted) return;
+      setState(() {
+        _matchedSaved = null;
+        _saving = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已将 "${existing.lemma}" 移出生词本')),
+      );
+    } catch (e) {
+      if (mounted) {
+        setState(() => _saving = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('操作失败：$e')),
+        );
+      }
+    }
+  }
+
+  Future<void> _copyDefinition() async {
+    final word = _resolvedLemma(_entry);
+    final phonetic = _entry?.displayPhonetic ?? '';
+    final def = _entry?.definition ?? _matchedSaved?.definition ?? '';
+    final buf = StringBuffer(word);
+    if (phonetic.isNotEmpty) buf.write('  $phonetic');
+    if (def.isNotEmpty) {
+      buf.write('\n${def.replaceAll(r'\n', '\n')}');
+    }
+    await Clipboard.setData(ClipboardData(text: buf.toString()));
     if (!mounted) return;
-    setState(() => _saved = true);
     ScaffoldMessenger.of(context).showSnackBar(
-      SnackBar(content: Text('已将 "$lemma" 加入生词本')),
+      const SnackBar(
+        duration: Duration(milliseconds: 1400),
+        content: Text('已复制词条释义'),
+      ),
     );
   }
 
@@ -134,8 +307,10 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
     final theme = Theme.of(context);
     final palette = MobileAppPalette.of(context);
     final state = context.watch<MobileAppState>();
-    final displayWord = _entry?.lemma ?? widget.rawWord;
-    final alreadyInVocab = _saved ||
+    final displayWord = _resolvedLemma(_entry);
+    final hasThisContextSaved = _matchedSaved != null;
+    final hasAnyLemmaSaved =
+        hasThisContextSaved ||
         state.savedWordLemmas.contains(displayWord.trim().toLowerCase());
 
     return Padding(
@@ -178,6 +353,20 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
+                  if (_history.isNotEmpty) ...[
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 8),
+                      child: ActionChip(
+                        avatar: Icon(
+                          Icons.arrow_back,
+                          size: 16,
+                          color: palette.greenDeep,
+                        ),
+                        label: Text('返回 ${_history.last.rawWord}'),
+                        onPressed: _popHistory,
+                      ),
+                    ),
+                  ],
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -224,17 +413,48 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                           ],
                         ),
                       ),
-                      const SizedBox(width: 8),
-                      FilledButton.icon(
-                        onPressed: _saved ? null : _saveToVocab,
+                      const SizedBox(width: 4),
+                      IconButton(
+                        constraints: const BoxConstraints(
+                          minWidth: 48,
+                          minHeight: 48,
+                        ),
+                        tooltip: '复制释义',
+                        onPressed: _copyDefinition,
                         icon: Icon(
-                          alreadyInVocab ? Icons.check : Icons.bookmark_add,
+                          Icons.copy_outlined,
+                          size: 20,
+                          color: palette.inkSoft,
+                        ),
+                      ),
+                      if (hasThisContextSaved)
+                        IconButton(
+                          constraints: const BoxConstraints(
+                            minWidth: 48,
+                            minHeight: 48,
+                          ),
+                          tooltip: '移出生词本',
+                          onPressed: _saving ? null : _unsaveWord,
+                          icon: Icon(
+                            Icons.bookmark_remove_outlined,
+                            size: 22,
+                            color: palette.danger,
+                          ),
+                        ),
+                      FilledButton.icon(
+                        onPressed: _saving ? null : _saveToVocab,
+                        icon: Icon(
+                          hasThisContextSaved
+                              ? Icons.save_outlined
+                              : hasAnyLemmaSaved
+                                  ? Icons.bookmark_added_outlined
+                                  : Icons.bookmark_add,
                           size: 18,
                         ),
                         label: Text(
-                          _saved
-                              ? '已收藏'
-                              : alreadyInVocab
+                          hasThisContextSaved
+                              ? '更新生词'
+                              : hasAnyLemmaSaved
                                   ? '再存语境'
                                   : '加入生词本',
                         ),
@@ -313,7 +533,7 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                     ),
                   ] else if (_entry == null)
                     Text(
-                      '离线词典未找到 "${widget.rawWord}"，仍可直接点击右上角加入生词本。',
+                      '离线词典未找到 "${_current.rawWord}"，仍可直接点击右上角加入生词本。',
                       style: theme.textTheme.bodyMedium?.copyWith(
                         color: palette.muted,
                       ),
@@ -426,86 +646,113 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                     ],
                     if (_entry!.examples.isNotEmpty) ...[
                       const SizedBox(height: 14),
-                      Text(
-                        '双语例句',
-                        style: theme.textTheme.labelLarge?.copyWith(
-                          color: palette.greenDeep,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                      const SizedBox(height: 6),
-                      for (final ex in _entry!.examples.take(3))
-                        Padding(
-                          padding: const EdgeInsets.only(bottom: 8),
-                          child: Container(
-                            width: double.infinity,
-                            padding: const EdgeInsets.all(11),
-                            decoration: BoxDecoration(
-                              color: palette.panelTint,
-                              borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: palette.cardBorder),
-                            ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                if (ex.senseLabel.isNotEmpty) ...[
-                                  Text(
-                                    ex.senseLabel,
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: palette.greenDeep,
-                                    ),
-                                  ),
-                                  const SizedBox(height: 3),
-                                ],
-                                Row(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Expanded(
-                                      child: Text(
-                                        ex.en,
-                                        style:
-                                            theme.textTheme.bodyMedium?.copyWith(
-                                          color: palette.ink,
-                                          height: 1.45,
-                                        ),
-                                      ),
-                                    ),
-                                    IconButton(
-                                      constraints: const BoxConstraints(
-                                        minWidth: 48,
-                                        minHeight: 48,
-                                      ),
-                                      tooltip: '朗读例句',
-                                      onPressed: () =>
-                                          state.tts.speak(ex.en, rate: 0.95),
-                                      icon: Icon(
-                                        Icons.volume_up_outlined,
-                                        size: 20,
-                                        color: palette.greenDeep,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                                if (ex.zh != null && ex.zh!.isNotEmpty)
-                                  Padding(
-                                    padding: const EdgeInsets.only(top: 3),
-                                    child: Text(
-                                      ex.zh!,
-                                      style: theme.textTheme.bodySmall?.copyWith(
-                                        color: palette.muted,
-                                        height: 1.4,
-                                      ),
-                                    ),
-                                  ),
-                              ],
+                      Row(
+                        children: [
+                          Text(
+                            '双语例句',
+                            style: theme.textTheme.labelLarge?.copyWith(
+                              color: palette.greenDeep,
+                              fontWeight: FontWeight.w700,
                             ),
                           ),
+                          const SizedBox(width: 6),
+                          Text(
+                            '· 点击例句单词可继续查词',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: palette.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      for (var i = 0; i < _entry!.examples.take(3).length; i++)
+                        Builder(
+                          builder: (_) {
+                            final ex = _entry!.examples[i];
+                            return Padding(
+                              padding: const EdgeInsets.only(bottom: 8),
+                              child: Container(
+                                width: double.infinity,
+                                padding: const EdgeInsets.all(11),
+                                decoration: BoxDecoration(
+                                  color: palette.panelTint,
+                                  borderRadius: BorderRadius.circular(12),
+                                  border:
+                                      Border.all(color: palette.cardBorder),
+                                ),
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    if (ex.senseLabel.isNotEmpty) ...[
+                                      Text(
+                                        ex.senseLabel,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: palette.greenDeep,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 3),
+                                    ],
+                                    Row(
+                                      crossAxisAlignment:
+                                          CrossAxisAlignment.start,
+                                      children: [
+                                        Expanded(
+                                          child: _ChainedExampleText(
+                                            key: ValueKey('lookup_example_$i'),
+                                            text: ex.en,
+                                            style: theme.textTheme.bodyMedium
+                                                ?.copyWith(
+                                              color: palette.ink,
+                                              height: 1.45,
+                                            ),
+                                            onWordTap: (w) =>
+                                                _pushChainedLookup(
+                                              w,
+                                              ex.en,
+                                              ex.zh,
+                                            ),
+                                          ),
+                                        ),
+                                        IconButton(
+                                          constraints: const BoxConstraints(
+                                            minWidth: 48,
+                                            minHeight: 48,
+                                          ),
+                                          tooltip: '朗读例句',
+                                          onPressed: () =>
+                                              state.tts.speak(ex.en, rate: 0.95),
+                                          icon: Icon(
+                                            Icons.volume_up_outlined,
+                                            size: 20,
+                                            color: palette.greenDeep,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                    if (ex.zh != null && ex.zh!.isNotEmpty)
+                                      Padding(
+                                        padding: const EdgeInsets.only(top: 3),
+                                        child: Text(
+                                          ex.zh!,
+                                          style: theme.textTheme.bodySmall
+                                              ?.copyWith(
+                                            color: palette.muted,
+                                            height: 1.4,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
                         ),
                     ],
                   ],
-                  if (widget.sentence.isNotEmpty) ...[
+                  if (_current.sentence.isNotEmpty) ...[
                     const SizedBox(height: 10),
                     Container(
                       width: double.infinity,
@@ -528,7 +775,7 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                           ),
                           const SizedBox(height: 4),
                           Text(
-                            widget.sentence,
+                            _current.sentence,
                             style: theme.textTheme.bodySmall?.copyWith(
                               color: palette.inkSoft,
                               fontStyle: FontStyle.italic,
@@ -539,10 +786,109 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                       ),
                     ),
                   ],
+                  const SizedBox(height: 14),
+                  Text(
+                    '语境释义与个人笔记',
+                    style: theme.textTheme.labelLarge?.copyWith(
+                      color: palette.greenDeep,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const ValueKey('lookup_context_meaning_field'),
+                    controller: _contextMeaningCtrl,
+                    decoration: const InputDecoration(
+                      labelText: '语境释义（可选）',
+                      hintText: '结合当前句意补充更贴切的中文含义',
+                      isDense: true,
+                    ),
+                  ),
+                  const SizedBox(height: 8),
+                  TextField(
+                    key: const ValueKey('lookup_note_field'),
+                    controller: _noteCtrl,
+                    maxLines: 2,
+                    decoration: const InputDecoration(
+                      labelText: '个人记忆笔记（可选）',
+                      hintText: '词根词缀、近义词或易错点…',
+                      isDense: true,
+                    ),
+                  ),
                 ],
               ),
             ),
     );
+  }
+}
+
+class _ChainedExampleText extends StatefulWidget {
+  const _ChainedExampleText({
+    super.key,
+    required this.text,
+    required this.onWordTap,
+    this.style,
+  });
+
+  final String text;
+  final TextStyle? style;
+  final ValueChanged<String> onWordTap;
+
+  @override
+  State<_ChainedExampleText> createState() => _ChainedExampleTextState();
+}
+
+class _ChainedExampleTextState extends State<_ChainedExampleText> {
+  static final _tokenRegex =
+      RegExp(r"([A-Za-z]+(?:['’-][A-Za-z]+)*)|([^A-Za-z]+)");
+  final List<TapGestureRecognizer> _recognizers = [];
+  List<InlineSpan> _spans = const [];
+
+  @override
+  void initState() {
+    super.initState();
+    _rebuild();
+  }
+
+  @override
+  void didUpdateWidget(covariant _ChainedExampleText oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.text != widget.text) _rebuild();
+  }
+
+  void _disposeRecognizers() {
+    for (final r in _recognizers) {
+      r.dispose();
+    }
+    _recognizers.clear();
+  }
+
+  void _rebuild() {
+    _disposeRecognizers();
+    final spans = <InlineSpan>[];
+    for (final match in _tokenRegex.allMatches(widget.text)) {
+      final word = match.group(1);
+      final other = match.group(2);
+      if (word != null) {
+        final rec = TapGestureRecognizer()..onTap = () => widget.onWordTap(word);
+        _recognizers.add(rec);
+        spans.add(TextSpan(text: word, recognizer: rec));
+      } else if (other != null) {
+        spans.add(TextSpan(text: other));
+      }
+    }
+    _spans = spans;
+  }
+
+  @override
+  void dispose() {
+    _disposeRecognizers();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return Text.rich(TextSpan(style: widget.style, children: _spans));
   }
 }
 

@@ -37,7 +37,7 @@ class MobileLocalStore {
     final dbPath = p.join(baseDir, 'mobile_local_$safeId.db');
     final db = await openDatabase(
       dbPath,
-      version: 2,
+      version: 3,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE articles (
@@ -161,6 +161,7 @@ class MobileLocalStore {
             value TEXT NOT NULL
           )
         ''');
+        await _createVocabReviewTable(db);
         await _createIndexes(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
@@ -180,9 +181,27 @@ class MobileLocalStore {
           }
           await _createIndexes(db);
         }
+        if (oldVersion < 3) {
+          await _createVocabReviewTable(db);
+        }
       },
     );
     return MobileLocalStore(db, userId: userId);
+  }
+
+  static Future<void> _createVocabReviewTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS vocab_review_state (
+        word_id TEXT PRIMARY KEY,
+        repetitions INTEGER NOT NULL DEFAULT 0,
+        interval_days INTEGER NOT NULL DEFAULT 0,
+        ease_factor REAL NOT NULL DEFAULT 2.5,
+        next_review_at TEXT NOT NULL,
+        last_reviewed_at TEXT NOT NULL,
+        review_count INTEGER NOT NULL DEFAULT 0,
+        lapse_count INTEGER NOT NULL DEFAULT 0
+      )
+    ''');
   }
 
   static Future<void> _createIndexes(Database db) async {
@@ -540,6 +559,47 @@ class MobileLocalStore {
   }
 
   // ------------------------------------------------------------------
+  // Local Vocab SRS Review State (local-only, never synced to cloud)
+  // ------------------------------------------------------------------
+
+  MobileVocabReviewState _rowToVocabReviewState(Map<String, Object?> r) {
+    return MobileVocabReviewState(
+      wordId: r['word_id'] as String,
+      repetitions: (r['repetitions'] as num?)?.toInt() ?? 0,
+      intervalDays: (r['interval_days'] as num?)?.toInt() ?? 0,
+      easeFactor: (r['ease_factor'] as num?)?.toDouble() ?? 2.5,
+      nextReviewAt: r['next_review_at'] as String? ?? '',
+      lastReviewedAt: r['last_reviewed_at'] as String? ?? '',
+      reviewCount: (r['review_count'] as num?)?.toInt() ?? 0,
+      lapseCount: (r['lapse_count'] as num?)?.toInt() ?? 0,
+    );
+  }
+
+  Future<Map<String, MobileVocabReviewState>> getAllVocabReviewStates() async {
+    final rows = await db.query('vocab_review_state');
+    return {
+      for (final r in rows) r['word_id'] as String: _rowToVocabReviewState(r),
+    };
+  }
+
+  Future<void> upsertVocabReviewState(MobileVocabReviewState state) async {
+    await db.insert(
+      'vocab_review_state',
+      {
+        'word_id': state.wordId,
+        'repetitions': state.repetitions,
+        'interval_days': state.intervalDays,
+        'ease_factor': state.easeFactor,
+        'next_review_at': state.nextReviewAt,
+        'last_reviewed_at': state.lastReviewedAt,
+        'review_count': state.reviewCount,
+        'lapse_count': state.lapseCount,
+      },
+      conflictAlgorithm: ConflictAlgorithm.replace,
+    );
+  }
+
+  // ------------------------------------------------------------------
   // AI Cache (read-only mirror from PC)
   // ------------------------------------------------------------------
 
@@ -881,6 +941,26 @@ class MobileLocalStore {
   // ------------------------------------------------------------------
   // Sync Payload Export & LWW Remote Merge
   // ------------------------------------------------------------------
+
+  Future<int> countPendingDirtyItems() async {
+    const tables = [
+      'articles',
+      'reading_progress',
+      'annotations',
+      'saved_words',
+      'episode_progress',
+    ];
+    var total = 0;
+    for (final table in tables) {
+      final rows = await db.rawQuery(
+        'SELECT COUNT(*) AS cnt FROM $table WHERE sync_dirty = 1',
+      );
+      if (rows.isNotEmpty) {
+        total += (rows.first['cnt'] as num?)?.toInt() ?? 0;
+      }
+    }
+    return total;
+  }
 
   Future<Map<String, dynamic>> exportDirtyReadingPayload(
     String? since, {

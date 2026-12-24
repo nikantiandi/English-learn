@@ -30,6 +30,16 @@ class MobileDictionaryExample {
   }
 }
 
+class MobileDictionarySuggestion {
+  const MobileDictionarySuggestion({
+    required this.word,
+    required this.translation,
+  });
+
+  final String word;
+  final String translation;
+}
+
 class MobileDictionaryEntry {
   const MobileDictionaryEntry({
     required this.lemma,
@@ -466,6 +476,40 @@ class MobileOfflineDictionary {
     await _db?.close();
     _db = null;
     _status.value = DictionaryInitState.idle;
+  }
+
+  Future<List<MobileDictionarySuggestion>> suggestPrefix(
+    String prefix, {
+    int limit = 12,
+  }) async {
+    final cleaned = prefix
+        .trim()
+        .toLowerCase()
+        .replaceAll(RegExp(r"^[^a-z]+|[^a-z'-]+$"), '');
+    if (cleaned.isEmpty) return const [];
+    await ensureReady();
+    final db = _db;
+    if (db == null) return const [];
+
+    final upperBound = cleaned.substring(0, cleaned.length - 1) +
+        String.fromCharCode(cleaned.codeUnitAt(cleaned.length - 1) + 1);
+    final rows = await db.rawQuery(
+      'SELECT word, key, translation, en_definition FROM entries '
+      'WHERE key >= ? AND key < ? ORDER BY key ASC LIMIT ?',
+      [cleaned, upperBound, limit.clamp(1, 30)],
+    );
+    return [
+      for (final r in rows)
+        MobileDictionarySuggestion(
+          word: ((r['word'] as String?) ?? (r['key'] as String?) ?? '').trim(),
+          translation: (((r['translation'] as String?) ?? '').trim().isNotEmpty
+                  ? (r['translation'] as String)
+                  : ((r['en_definition'] as String?) ?? ''))
+              .replaceAll(r'\n', ' ')
+              .replaceAll('\n', ' ')
+              .trim(),
+        ),
+    ];
   }
 
   Future<MobileDictionaryEntry?> lookup(String rawWord) async {

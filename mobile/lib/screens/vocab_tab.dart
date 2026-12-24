@@ -4,6 +4,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 import '../widgets/sync_error_banner.dart';
@@ -21,9 +22,11 @@ class VocabTab extends StatefulWidget {
 class _VocabTabState extends State<VocabTab> {
   String _query = '';
   String _sourceFilter = 'all';
+  bool _onlyDueFlashcards = false;
   bool _flashcardMode = false;
   int _cardIndex = 0;
   bool _revealed = false;
+  bool _roundCompleted = false;
 
   // In-session flashcard deck ordering & mastery tracking
   List<String> _deckIds = const [];
@@ -69,6 +72,7 @@ class _VocabTabState extends State<VocabTab> {
       _deckIds = ids;
       _cardIndex = 0;
       _revealed = false;
+      _roundCompleted = false;
     });
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -78,37 +82,28 @@ class _VocabTabState extends State<VocabTab> {
     );
   }
 
+  void _restartFlashcardRound(
+    List<MobileSavedWord> words, {
+    bool? onlyDue,
+  }) {
+    setState(() {
+      if (onlyDue != null) {
+        _onlyDueFlashcards = onlyDue;
+      }
+      _deckIds = [for (final w in words) w.id];
+      _cardIndex = 0;
+      _revealed = false;
+      _roundCompleted = false;
+      _masteredIds.clear();
+      _reviewAgainCount = 0;
+    });
+  }
+
   Future<void> _openStandaloneDictionaryDialog([String initial = '']) async {
-    final ctrl = TextEditingController(text: initial);
     final word = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('离线英汉词典'),
-        content: TextField(
-          key: const ValueKey('standalone_dict_field'),
-          controller: ctrl,
-          autofocus: true,
-          textInputAction: TextInputAction.search,
-          onSubmitted: (v) => Navigator.pop(ctx, v.trim()),
-          decoration: const InputDecoration(
-            labelText: '输入英文单词',
-            hintText: '如 consolidate、ephemeral…',
-            prefixIcon: Icon(Icons.search),
-          ),
-        ),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, ctrl.text.trim()),
-            child: const Text('查词'),
-          ),
-        ],
-      ),
+      builder: (_) => _StandaloneDictionaryDialog(initialQuery: initial),
     );
-    ctrl.dispose();
     if (word == null || word.isEmpty || !mounted) return;
     await showWordLookupSheet(
       context: context,
@@ -193,7 +188,10 @@ class _VocabTabState extends State<VocabTab> {
         if (ep.id == word.sourceId) {
           Navigator.of(context).push(
             MaterialPageRoute<void>(
-              builder: (_) => ListeningPlayerScreen(episode: ep),
+              builder: (_) => ListeningPlayerScreen(
+                episode: ep,
+                initialSentenceIndex: word.paragraphIndex,
+              ),
             ),
           );
           return;
@@ -203,6 +201,21 @@ class _VocabTabState extends State<VocabTab> {
         const SnackBar(content: Text('来源精听剧集已删除或尚未同步')),
       );
     }
+  }
+
+  Future<void> _openSavedWordDetail(MobileSavedWord word) {
+    return showWordLookupSheet(
+      context: context,
+      word: word.lemma,
+      sourceType: word.sourceType,
+      sentence: word.sentence,
+      sentenceTranslation: word.sentenceTranslation,
+      articleId: word.articleId,
+      sourceId: word.sourceId,
+      sourceTitle: word.sourceTitle,
+      paragraphIndex: word.paragraphIndex,
+      existingSavedWord: word,
+    );
   }
 
   @override
@@ -216,21 +229,33 @@ class _VocabTabState extends State<VocabTab> {
           w.sourceType.toLowerCase() != _sourceFilter) {
         return false;
       }
-      if (q.isEmpty) return true;
-      return w.lemma.toLowerCase().contains(q) ||
-          w.definition.toLowerCase().contains(q) ||
-          w.sentence.toLowerCase().contains(q) ||
-          w.sentenceTranslation.toLowerCase().contains(q) ||
-          w.sourceTitle.toLowerCase().contains(q) ||
-          w.note.toLowerCase().contains(q);
+      if (!_flashcardMode && q.isNotEmpty) {
+        return w.lemma.toLowerCase().contains(q) ||
+            w.definition.toLowerCase().contains(q) ||
+            w.sentence.toLowerCase().contains(q) ||
+            w.sentenceTranslation.toLowerCase().contains(q) ||
+            w.sourceTitle.toLowerCase().contains(q) ||
+            w.note.toLowerCase().contains(q);
+      }
+      return true;
     }).toList();
 
-    _syncDeckWithFiltered(filtered);
-    final byId = {for (final w in filtered) w.id: w};
+    final flashcardPool = _flashcardMode && _onlyDueFlashcards
+        ? filtered
+            .where(
+              (w) =>
+                  state.isWordDueForReview(w.id) || _masteredIds.contains(w.id),
+            )
+            .toList()
+        : filtered;
+
+    _syncDeckWithFiltered(flashcardPool);
+    final byId = {for (final w in flashcardPool) w.id: w};
     final orderedCards = [
       for (final id in _deckIds)
         if (byId.containsKey(id)) byId[id]!,
     ];
+    final activeList = _flashcardMode ? orderedCards : filtered;
 
     return Scaffold(
       appBar: AppBar(
@@ -302,12 +327,13 @@ class _VocabTabState extends State<VocabTab> {
                     _flashcardMode = sel.first;
                     _cardIndex = 0;
                     _revealed = false;
+                    _roundCompleted = false;
                   });
                 },
               ),
             ),
           ),
-          if (!_flashcardMode) ...[
+          if (!_flashcardMode)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 8, 16, 4),
               child: TextField(
@@ -316,6 +342,7 @@ class _VocabTabState extends State<VocabTab> {
                   _query = v;
                   _cardIndex = 0;
                   _revealed = false;
+                  _roundCompleted = false;
                 }),
                 decoration: const InputDecoration(
                   hintText: '搜索生词、释义、例句或来源…',
@@ -323,33 +350,53 @@ class _VocabTabState extends State<VocabTab> {
                 ),
               ),
             ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
-              child: Row(
-                children: [
-                  for (final (key, label) in const [
-                    ('all', '全部'),
-                    ('reading', '阅读'),
-                    ('listening', '精听'),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: FilterChip(
-                        selected: _sourceFilter == key,
-                        label: Text(label),
-                        onSelected: (_) => setState(() {
-                          _sourceFilter = key;
-                          _cardIndex = 0;
-                          _revealed = false;
-                        }),
-                      ),
+          SingleChildScrollView(
+            scrollDirection: Axis.horizontal,
+            padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 6),
+            child: Row(
+              children: [
+                for (final (key, label) in const [
+                  ('all', '全部'),
+                  ('reading', '阅读'),
+                  ('listening', '精听'),
+                  ('manual', '词典'),
+                ])
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: FilterChip(
+                      selected: _sourceFilter == key,
+                      label: Text(label),
+                      onSelected: (_) => setState(() {
+                        _sourceFilter = key;
+                        _cardIndex = 0;
+                        _revealed = false;
+                        _roundCompleted = false;
+                      }),
                     ),
+                  ),
+                if (_flashcardMode) ...[
+                  Container(
+                    width: 1,
+                    height: 18,
+                    margin: const EdgeInsets.only(right: 8),
+                    color: palette.border,
+                  ),
+                  FilterChip(
+                    selected: _onlyDueFlashcards,
+                    label: Text('待复习 (${state.dueVocabCount})'),
+                    onSelected: (v) => setState(() {
+                      _onlyDueFlashcards = v;
+                      _cardIndex = 0;
+                      _revealed = false;
+                      _roundCompleted = false;
+                    }),
+                  ),
                 ],
-              ),
+              ],
             ),
-          ],
+          ),
           Expanded(
-            child: filtered.isEmpty
+            child: activeList.isEmpty
                 ? Center(
                     child: Padding(
                       padding: const EdgeInsets.all(24),
@@ -357,13 +404,27 @@ class _VocabTabState extends State<VocabTab> {
                         mainAxisSize: MainAxisSize.min,
                         children: [
                           Text(
-                            _query.trim().isNotEmpty
-                                ? '生词本中未找到「${_query.trim()}」'
-                                : '暂无生词，在听力或阅读中点击英文单词即可查词并收藏。',
+                            _flashcardMode && _onlyDueFlashcards
+                                ? '当前筛选下待复习生词已全部完成！'
+                                : _query.trim().isNotEmpty
+                                    ? '生词本中未找到「${_query.trim()}」'
+                                    : '暂无生词，在听力或阅读中点击英文单词即可查词并收藏。',
                             textAlign: TextAlign.center,
                             style: TextStyle(color: palette.muted),
                           ),
-                          if (_query.trim().isNotEmpty) ...[
+                          if (_flashcardMode && _onlyDueFlashcards) ...[
+                            const SizedBox(height: 14),
+                            FilledButton.tonalIcon(
+                              onPressed: () => setState(() {
+                                _onlyDueFlashcards = false;
+                                _cardIndex = 0;
+                                _revealed = false;
+                                _roundCompleted = false;
+                              }),
+                              icon: const Icon(Icons.replay, size: 18),
+                              label: const Text('复习全部生词'),
+                            ),
+                          ] else if (_query.trim().isNotEmpty) ...[
                             const SizedBox(height: 14),
                             FilledButton.tonalIcon(
                               onPressed: () => showWordLookupSheet(
@@ -389,7 +450,7 @@ class _VocabTabState extends State<VocabTab> {
                     ),
                   )
                 : _flashcardMode
-                    ? _buildFlashcardView(context, orderedCards)
+                    ? _buildFlashcardView(context, state, orderedCards)
                     : _buildListView(context, state, filtered),
           ),
         ],
@@ -428,9 +489,12 @@ class _VocabTabState extends State<VocabTab> {
                   (w.sourceType == 'listening' && w.sourceId.isNotEmpty);
 
           return Card(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 14, 10, 6),
-              child: Column(
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => _openSavedWordDetail(w),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 14, 10, 6),
+                child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   Row(
@@ -656,6 +720,7 @@ class _VocabTabState extends State<VocabTab> {
                 ],
               ),
             ),
+            ),
           );
         },
       ),
@@ -668,22 +733,29 @@ class _VocabTabState extends State<VocabTab> {
     setState(() {
       _cardIndex = next;
       _revealed = false;
+      _roundCompleted = false;
     });
   }
 
-  void _markMastered(MobileSavedWord word, int total) {
+  void _markMastered(
+    MobileAppState state,
+    MobileSavedWord word,
+    int total,
+  ) {
+    state.recordVocabReview(word.id, mastered: true);
     setState(() {
       _masteredIds.add(word.id);
       _revealed = false;
       if (_cardIndex < total - 1) {
         _cardIndex++;
       } else {
-        _cardIndex = 0;
+        _roundCompleted = true;
       }
     });
   }
 
-  void _reviewAgain(MobileSavedWord word) {
+  void _reviewAgain(MobileAppState state, MobileSavedWord word) {
+    state.recordVocabReview(word.id, mastered: false);
     setState(() {
       _masteredIds.remove(word.id);
       _reviewAgainCount++;
@@ -701,15 +773,18 @@ class _VocabTabState extends State<VocabTab> {
 
   Widget _buildFlashcardView(
     BuildContext context,
+    MobileAppState state,
     List<MobileSavedWord> words,
   ) {
     final safeIdx = _cardIndex.clamp(0, words.length - 1);
     final word = words[safeIdx];
     final palette = MobileAppPalette.of(context);
-    final tts = context.read<MobileAppState>().tts;
+    final tts = state.tts;
     final masteredCount =
         words.where((w) => _masteredIds.contains(w.id)).length;
-    final isMastered = _masteredIds.contains(word.id);
+    final reviewState = state.vocabReviewStates[word.id];
+    final isMastered = _masteredIds.contains(word.id) ||
+        (reviewState != null && !state.isWordDueForReview(word.id));
 
     return Padding(
       padding: const EdgeInsets.fromLTRB(18, 10, 18, 20),
@@ -762,11 +837,96 @@ class _VocabTabState extends State<VocabTab> {
           ClipRRect(
             borderRadius: BorderRadius.circular(4),
             child: LinearProgressIndicator(
-              value: (safeIdx + 1) / words.length,
+              value: _roundCompleted ? 1.0 : (safeIdx + 1) / words.length,
               minHeight: 3.5,
             ),
           ),
           const SizedBox(height: 12),
+          if (_roundCompleted)
+            Expanded(
+              child: Card(
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(20),
+                  side: BorderSide(color: palette.greenBorder, width: 1.4),
+                ),
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.all(24),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 56,
+                          height: 56,
+                          decoration: BoxDecoration(
+                            color: palette.greenSoft,
+                            shape: BoxShape.circle,
+                            border: Border.all(color: palette.greenBorder),
+                          ),
+                          child: Icon(
+                            Icons.task_alt,
+                            size: 30,
+                            color: palette.greenDeep,
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        Text(
+                          '本轮复习完成',
+                          style: TextStyle(
+                            fontSize: 20,
+                            fontWeight: FontWeight.w700,
+                            color: palette.ink,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          '共复习 ${words.length} 个生词 · 本轮掌握 $masteredCount 个 · 重练 $_reviewAgainCount 次',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 13.5,
+                            color: palette.inkSoft,
+                            height: 1.45,
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          state.dueVocabCount > 0
+                              ? '当前仍有 ${state.dueVocabCount} 个生词待复习，复习进度已自动保存在本机。'
+                              : '所有生词均已按记忆曲线安排下次复习！',
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: palette.muted,
+                          ),
+                        ),
+                        const SizedBox(height: 22),
+                        Wrap(
+                          spacing: 10,
+                          runSpacing: 10,
+                          alignment: WrapAlignment.center,
+                          children: [
+                            FilledButton.icon(
+                              onPressed: () => _restartFlashcardRound(words),
+                              icon: const Icon(Icons.replay, size: 18),
+                              label: const Text('再来一轮'),
+                            ),
+                            OutlinedButton.icon(
+                              onPressed: () => setState(() {
+                                _flashcardMode = false;
+                                _roundCompleted = false;
+                              }),
+                              icon: const Icon(Icons.view_list_outlined, size: 18),
+                              label: const Text('返回列表'),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            )
+          else ...[
           Expanded(
             child: GestureDetector(
               onTap: () => setState(() => _revealed = !_revealed),
@@ -921,7 +1081,7 @@ class _VocabTabState extends State<VocabTab> {
               children: [
                 Expanded(
                   child: OutlinedButton.icon(
-                    onPressed: () => _reviewAgain(word),
+                    onPressed: () => _reviewAgain(state, word),
                     icon: const Icon(Icons.replay, size: 18),
                     label: const Text('再练一次'),
                   ),
@@ -929,7 +1089,7 @@ class _VocabTabState extends State<VocabTab> {
                 const SizedBox(width: 12),
                 Expanded(
                   child: FilledButton.icon(
-                    onPressed: () => _markMastered(word, words.length),
+                    onPressed: () => _markMastered(state, word, words.length),
                     icon: const Icon(Icons.check, size: 18),
                     label: const Text('已掌握'),
                   ),
@@ -959,8 +1119,176 @@ class _VocabTabState extends State<VocabTab> {
                 ),
               ],
             ),
+          ],
         ],
       ),
+    );
+  }
+}
+
+class _StandaloneDictionaryDialog extends StatefulWidget {
+  const _StandaloneDictionaryDialog({this.initialQuery = ''});
+
+  final String initialQuery;
+
+  @override
+  State<_StandaloneDictionaryDialog> createState() =>
+      _StandaloneDictionaryDialogState();
+}
+
+class _StandaloneDictionaryDialogState
+    extends State<_StandaloneDictionaryDialog> {
+  late final TextEditingController _ctrl;
+  List<MobileDictionarySuggestion> _suggestions = const [];
+  int _requestSeq = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    _ctrl = TextEditingController(text: widget.initialQuery);
+    if (widget.initialQuery.trim().isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _loadSuggestions(_ctrl.text);
+      });
+    }
+  }
+
+  @override
+  void dispose() {
+    _ctrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _loadSuggestions(String raw) async {
+    final seq = ++_requestSeq;
+    final trimmed = raw.trim();
+    if (trimmed.isEmpty) {
+      if (mounted) setState(() => _suggestions = const []);
+      return;
+    }
+    try {
+      final list = await context
+          .read<MobileAppState>()
+          .dictionary
+          .suggestPrefix(trimmed, limit: 8);
+      if (!mounted || seq != _requestSeq) return;
+      setState(() => _suggestions = list);
+    } catch (_) {
+      if (!mounted || seq != _requestSeq) return;
+      setState(() => _suggestions = const []);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final state = context.watch<MobileAppState>();
+    final palette = MobileAppPalette.of(context);
+    final query = _ctrl.text.trim();
+    final history = state.recentLookupWords;
+
+    return AlertDialog(
+      title: const Text('离线英汉词典'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              TextField(
+                key: const ValueKey('standalone_dict_field'),
+                controller: _ctrl,
+                autofocus: true,
+                textInputAction: TextInputAction.search,
+                onChanged: _loadSuggestions,
+                onSubmitted: (v) => Navigator.pop(context, v.trim()),
+                decoration: InputDecoration(
+                  labelText: '输入英文单词',
+                  hintText: '如 consolidate、ephemeral…',
+                  prefixIcon: const Icon(Icons.search),
+                  suffixIcon: query.isNotEmpty
+                      ? IconButton(
+                          tooltip: '清空',
+                          onPressed: () {
+                            _ctrl.clear();
+                            _loadSuggestions('');
+                          },
+                          icon: const Icon(Icons.close, size: 18),
+                        )
+                      : null,
+                ),
+              ),
+              if (query.isNotEmpty && _suggestions.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                for (final s in _suggestions)
+                  ListTile(
+                    dense: true,
+                    contentPadding: const EdgeInsets.symmetric(horizontal: 4),
+                    title: Text(
+                      s.word,
+                      style: TextStyle(
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    subtitle: s.translation.isNotEmpty
+                        ? Text(
+                            s.translation,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12,
+                              color: palette.muted,
+                            ),
+                          )
+                        : null,
+                    onTap: () => Navigator.pop(context, s.word),
+                  ),
+              ] else if (query.isEmpty && history.isNotEmpty) ...[
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Text(
+                      '最近查词',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: palette.muted,
+                      ),
+                    ),
+                    const Spacer(),
+                    TextButton(
+                      onPressed: () => state.clearLookupHistory(),
+                      child: const Text('清空'),
+                    ),
+                  ],
+                ),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    for (final w in history.take(12))
+                      ActionChip(
+                        label: Text(w),
+                        onPressed: () => Navigator.pop(context, w),
+                      ),
+                  ],
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => Navigator.pop(context, _ctrl.text.trim()),
+          child: const Text('查词'),
+        ),
+      ],
     );
   }
 }

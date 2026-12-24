@@ -20,6 +20,7 @@ import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
 import 'package:english_learn_mobile/services/mobile_url_article_fetcher.dart';
 import 'package:english_learn_mobile/state/mobile_app_state.dart';
 import 'package:english_learn_mobile/theme/mobile_theme.dart';
+import 'package:english_learn_mobile/widgets/reader_annotation_dialogs.dart';
 import 'package:english_learn_mobile/widgets/reader_markdown_text.dart';
 import 'package:english_learn_mobile/widgets/word_lookup_sheet.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -39,6 +40,12 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   Duration position = Duration.zero;
   @override
   bool singleSentenceLoop = false;
+  @override
+  bool pauseAfterEachSentence = false;
+  @override
+  int? abLoopStartIndex;
+  @override
+  int? abLoopEndIndex;
   @override
   bool onlyStarredPlayback = false;
   @override
@@ -61,6 +68,7 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
     required List<MobileSubtitleItem> subtitles,
     MobileEpisodeProgress? initialProgress,
     ProgressPersistCallback? onPersistProgress,
+    Uri? artUri,
   }) async {}
   @override
   Future<void> nextSentence() async {}
@@ -84,6 +92,12 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   Future<void> togglePlayPause() async {}
   @override
   void toggleSingleLoop() {}
+  @override
+  void togglePauseAfterEachSentence() {}
+  @override
+  void cycleAbLoop() {}
+  @override
+  void clearAbLoop() {}
   @override
   void setOnlyStarredPlayback(bool enabled) {}
   @override
@@ -141,9 +155,15 @@ class _SlowPasswordCloudClient extends MobileCloudClient {
 }
 
 class _FakeExtractingDictionary extends MobileOfflineDictionary {
-  _FakeExtractingDictionary(this._completer);
+  _FakeExtractingDictionary(
+    this._completer, {
+    this.entriesByWord = const {},
+    this.prefixSuggestions = const [],
+  });
 
   final Completer<MobileDictionaryEntry?> _completer;
+  final Map<String, MobileDictionaryEntry> entriesByWord;
+  final List<MobileDictionarySuggestion> prefixSuggestions;
   final ValueNotifier<DictionaryInitState> _fakeStatus =
       ValueNotifier<DictionaryInitState>(DictionaryInitState.extracting);
 
@@ -156,7 +176,26 @@ class _FakeExtractingDictionary extends MobileOfflineDictionary {
   void markReady() => _fakeStatus.value = DictionaryInitState.ready;
 
   @override
-  Future<MobileDictionaryEntry?> lookup(String rawWord) => _completer.future;
+  Future<MobileDictionaryEntry?> lookup(String rawWord) {
+    final key = rawWord.trim().toLowerCase();
+    if (entriesByWord.containsKey(key)) {
+      return Future.value(entriesByWord[key]);
+    }
+    return _completer.future;
+  }
+
+  @override
+  Future<List<MobileDictionarySuggestion>> suggestPrefix(
+    String prefix, {
+    int limit = 12,
+  }) async {
+    final p = prefix.trim().toLowerCase();
+    if (p.isEmpty) return const [];
+    return prefixSuggestions
+        .where((s) => s.word.toLowerCase().startsWith(p))
+        .take(limit)
+        .toList();
+  }
 }
 
 void main() {
@@ -1762,6 +1801,803 @@ void main() {
     completer.complete();
     await tester.pumpAndSettle();
     expect(find.text('密码修改成功，其他设备已自动退出登录'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('VocabTab supports manual chip, flashcard source filter, SRS persistence, completion card, and tap-to-lookup', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final dictCompleter = Completer<MobileDictionaryEntry?>()
+      ..complete(
+        const MobileDictionaryEntry(
+          lemma: 'ephemeral',
+          definition: 'adj. 短暂的；瞬息的',
+          pronunciationUs: '/ɪˈfemərəl/',
+        ),
+      );
+    final fakeDict = _FakeExtractingDictionary(dictCompleter)..markReady();
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_vocab_stageb_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-vsb');
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-manual-1',
+          sourceType: 'manual',
+          sourceTitle: '离线词典查询',
+          lemma: 'ephemeral',
+          definition: 'adj. 短暂的；瞬息的',
+          sentence: 'Fame can be ephemeral.',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-read-1',
+          sourceType: 'reading',
+          sourceTitle: 'Deep Reading',
+          lemma: 'lucid',
+          definition: 'adj. 清晰的；明了的',
+          sentence: 'She gave a lucid explanation.',
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: fakeDict,
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: VocabTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // '词典' (manual) filter chip is available and filters manual words
+    expect(find.widgetWithText(FilterChip, '词典'), findsOneWidget);
+    await tester.tap(find.widgetWithText(FilterChip, '词典'));
+    await tester.pumpAndSettle();
+    expect(find.text('ephemeral'), findsOneWidget);
+    expect(find.text('lucid'), findsNothing);
+
+    // Tapping a saved word card opens WordLookupSheet details
+    await tester.tap(find.text('ephemeral'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WordLookupSheet), findsOneWidget);
+    Navigator.of(tester.element(find.byType(WordLookupSheet))).pop();
+    await tester.pumpAndSettle();
+
+    // Switch to flashcard mode: source filter chips stay usable
+    await tester.tap(find.text('闪卡'));
+    await tester.pumpAndSettle();
+    expect(find.widgetWithText(FilterChip, '词典'), findsOneWidget);
+    expect(find.text('ephemeral'), findsOneWidget);
+
+    // Reveal and mark mastered -> persists to SQLite SRS and shows round completion card
+    await tester.tap(find.text('ephemeral'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('已掌握'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+
+    expect(find.text('本轮复习完成'), findsOneWidget);
+    expect(find.text('再来一轮'), findsOneWidget);
+    expect(state.vocabReviewStates['w-manual-1']?.repetitions, 1);
+    expect(state.dueVocabCount, 1); // w-read-1 still due, w-manual-1 scheduled for tomorrow
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('MobileShellScreen displays due review badge on Vocab navigation destination', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_shell_badge_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-badge');
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-due-1',
+          sourceType: 'reading',
+          lemma: 'tenacious',
+          definition: 'adj. 顽强的',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-due-2',
+          sourceType: 'listening',
+          lemma: 'cadence',
+          definition: 'n. 节奏',
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: MobileShellScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(Badge), findsWidgets);
+    expect(find.descendant(of: find.byType(NavigationBar), matching: find.text('2')), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('WordLookupSheet supports note/context editing, deduplicated save, unsave, copy, and chained example lookup', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    final fakeDict = _FakeExtractingDictionary(
+      Completer<MobileDictionaryEntry?>()..complete(null),
+      entriesByWord: const {
+        'resilient': MobileDictionaryEntry(
+          lemma: 'resilient',
+          definition: 'adj. 有韧性的；能迅速恢复的',
+          pronunciationUs: '/rɪˈzɪljənt/',
+          examples: [
+            MobileDictionaryExample(
+              en: 'Children remain resilient under pressure.',
+              zh: '孩子们在压力下依然有韧性。',
+            ),
+          ],
+        ),
+        'pressure': MobileDictionaryEntry(
+          lemma: 'pressure',
+          definition: 'n. 压力；压迫',
+          pronunciationUs: '/ˈpreʃər/',
+        ),
+      },
+    )..markReady();
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_lookup_stageb_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-lkp');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: fakeDict,
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: Scaffold(
+            body: WordLookupSheet(
+              rawWord: 'resilient',
+              sourceType: 'reading',
+              sentence: 'Children remain resilient under pressure.',
+              articleId: 'art-1',
+              sourceTitle: 'Test Article',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Copy definition button exists
+    expect(find.byTooltip('复制释义'), findsOneWidget);
+
+    // Inline context meaning and note fields work and save deduplicated
+    await tester.enterText(
+      find.byKey(const ValueKey('lookup_context_meaning_field')),
+      '有弹性的、抗压的',
+    );
+    await tester.enterText(
+      find.byKey(const ValueKey('lookup_note_field')),
+      '记忆词根 re + sil',
+    );
+    await tester.tap(find.text('加入生词本'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+
+    expect(state.savedWords.length, 1);
+    expect(state.savedWords.first.contextMeaning, '有弹性的、抗压的');
+    expect(state.savedWords.first.note, '记忆词根 re + sil');
+
+    // Editing note & saving again updates existing row instead of duplicating
+    await tester.enterText(
+      find.byKey(const ValueKey('lookup_note_field')),
+      '更新后的笔记',
+    );
+    await tester.tap(find.text('更新生词'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(state.savedWords.length, 1);
+    expect(state.savedWords.first.note, '更新后的笔记');
+
+    // Unsave removes the saved word cleanly
+    await tester.tap(find.byTooltip('移出生词本'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(state.savedWords, isEmpty);
+
+    // Chained lookup: tapping 'pressure' inside example switches entry and offers back navigation
+    List<TextSpan> flattenSpans(InlineSpan span) {
+      final out = <TextSpan>[];
+      if (span is TextSpan) {
+        out.add(span);
+        for (final child in span.children ?? const <InlineSpan>[]) {
+          out.addAll(flattenSpans(child));
+        }
+      }
+      return out;
+    }
+
+    final exRich = tester.widget<RichText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('lookup_example_0')),
+        matching: find.byType(RichText),
+      ).first,
+    );
+    final pressureSpan = flattenSpans(exRich.text)
+        .firstWhere((s) => s.text == 'pressure');
+    expect(pressureSpan.recognizer, isNotNull);
+    (pressureSpan.recognizer as dynamic).onTap();
+    await tester.pumpAndSettle();
+    expect(find.text('n. 压力；压迫'), findsOneWidget);
+    expect(find.text('返回 resilient'), findsOneWidget);
+
+    await tester.tap(find.text('返回 resilient'));
+    await tester.pumpAndSettle();
+    expect(find.text('adj. 有韧性的；能迅速恢复的'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('VocabTab standalone dictionary dialog shows prefix suggestions and recent lookup history', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    final fakeDict = _FakeExtractingDictionary(
+      Completer<MobileDictionaryEntry?>()..complete(null),
+      entriesByWord: const {
+        'consolidate': MobileDictionaryEntry(
+          lemma: 'consolidate',
+          definition: 'vt. 巩固；合并',
+        ),
+      },
+      prefixSuggestions: const [
+        MobileDictionarySuggestion(word: 'consolidate', translation: 'vt. 巩固；合并'),
+        MobileDictionarySuggestion(word: 'consistent', translation: 'adj. 一致的'),
+      ],
+    )..markReady();
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_dict_dlg_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-ddlg');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: fakeDict,
+        playback: _StubPlayback(),
+      );
+      await state.recordLookupHistory('ephemeral');
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: VocabTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('查词典'));
+    await tester.pumpAndSettle();
+
+    // Recent lookup history chip is visible when input is empty
+    expect(find.text('最近查词'), findsOneWidget);
+    expect(find.text('ephemeral'), findsOneWidget);
+
+    // Typing prefix shows autocomplete suggestions
+    await tester.enterText(find.byKey(const ValueKey('standalone_dict_field')), 'cons');
+    await tester.pumpAndSettle();
+    expect(find.text('consolidate'), findsOneWidget);
+    expect(find.text('consistent'), findsOneWidget);
+
+    // Tapping a suggestion closes dialog and opens WordLookupSheet for that word
+    await tester.tap(find.text('consolidate'));
+    await tester.pumpAndSettle();
+    expect(find.byType(WordLookupSheet), findsOneWidget);
+    expect(find.text('vt. 巩固；合并'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('MobileReaderMarkdownText highlights active tapped word', (tester) async {
+    final colors = MobileReaderColors.resolve(
+      ReaderThemeMode.paper,
+      MobileAppPalette.classic,
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: MobileReaderMarkdownText(
+            text: 'Sleep consolidates fragile memories.',
+            style: const TextStyle(fontSize: 16),
+            colors: colors,
+            lookupEnabled: true,
+            activeHighlightWord: 'consolidates',
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    List<TextSpan> flattenSpans(InlineSpan span) {
+      final out = <TextSpan>[];
+      if (span is TextSpan) {
+        out.add(span);
+        for (final child in span.children ?? const <InlineSpan>[]) {
+          out.addAll(flattenSpans(child));
+        }
+      }
+      return out;
+    }
+
+    final rich = tester.widget<RichText>(find.byType(RichText).first);
+    final matched = flattenSpans(rich.text)
+        .where((s) => s.text == 'consolidates' && s.style?.backgroundColor != null)
+        .toList();
+    expect(matched, isNotEmpty);
+  });
+
+  test('splitParagraphSentences splits multi-sentence paragraphs cleanly', () {
+    final sentences = splitParagraphSentences(
+      'Sleep strengthens memory. It also clears metabolic waste! Why does rest matter?',
+    );
+    expect(sentences.length, 3);
+    expect(sentences[0], 'Sleep strengthens memory.');
+    expect(sentences[1], 'It also clears metabolic waste!');
+    expect(sentences[2], 'Why does rest matter?');
+  });
+
+  testWidgets('ReadingTab supports file/transcript filters, folder/tags badges, and card delete with undo', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_read_stageb_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-rsb');
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'art-file-1',
+          title: 'Markdown Notes',
+          content: 'Imported from desktop markdown file.',
+          sourceType: 'markdown',
+          folder: 'Science',
+          tags: 'neuroscience, sleep',
+          wordCount: 5,
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'art-tr-1',
+          title: 'Podcast Transcript',
+          content: 'Converted from listening episode.',
+          sourceType: 'transcript',
+          folder: 'Podcasts',
+          tags: 'listening',
+          wordCount: 4,
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ReadingTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Folder and tags badges appear on cards
+    expect(find.text('Science'), findsWidgets);
+    expect(find.text('#neuroscience'), findsOneWidget);
+
+    // Filter by '文档' matches desktop 'markdown' sourceType
+    await tester.tap(find.widgetWithText(FilterChip, '文档'));
+    await tester.pumpAndSettle();
+    expect(find.text('Markdown Notes'), findsOneWidget);
+    expect(find.text('Podcast Transcript'), findsNothing);
+
+    // Filter by '精听文稿' matches 'transcript'
+    await tester.tap(find.widgetWithText(FilterChip, '精听文稿'));
+    await tester.pumpAndSettle();
+    expect(find.text('Podcast Transcript'), findsOneWidget);
+    expect(find.text('Markdown Notes'), findsNothing);
+
+    // Card quick menu deletes article with Undo SnackBar
+    await tester.tap(find.byTooltip('文章操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('删除文章'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(state.articles.any((a) => a.id == 'art-tr-1'), isFalse);
+    expect(find.text('撤销'), findsOneWidget);
+
+    await tester.tap(find.text('撤销'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(state.articles.any((a) => a.id == 'art-tr-1'), isTrue);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ArticleReaderScreen toggles completed back to unread, edits article, and offers sentence chips in note dialog', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    const article = MobileReadingArticle(
+      id: 'art-toggle-1',
+      title: 'Original Title',
+      content: 'First sentence here. Second sentence follows cleanly.\n\nThird paragraph.',
+      sourceType: 'manual',
+      wordCount: 9,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_read_tog_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-rtog');
+      await store.upsertArticle(article);
+      await store.upsertProgress(
+        const MobileReadingProgress(
+          articleId: 'art-toggle-1',
+          paragraphIndex: 1,
+          percent: 1.0,
+          updatedAt: '2026-12-24T01:00:00Z',
+          completedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ArticleReaderScreen(article: article)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Tapping '已读完' toggles article back to unread
+    expect(state.readingProgress['art-toggle-1']?.isCompleted, isTrue);
+    await tester.tap(find.text('已读完'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(state.readingProgress['art-toggle-1']?.isCompleted, isFalse);
+    expect(find.text('标记已读'), findsOneWidget);
+
+    // Edit article title from AppBar menu
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('编辑文章'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('edit_article_title_field')),
+      'Revised Title',
+    );
+    await tester.tap(find.text('保存修改'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(find.text('Revised Title'), findsAtLeastNWidgets(1));
+    expect(
+      state.articles.firstWhere((a) => a.id == 'art-toggle-1').title,
+      'Revised Title',
+    );
+
+    // Paragraph note dialog displays sentence chips
+    await tester.longPress(find.textContaining('First sentence here.').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('添加高亮与笔记'));
+    await tester.pumpAndSettle();
+    expect(find.text('句 1'), findsOneWidget);
+    expect(find.text('句 2'), findsOneWidget);
+    await tester.tap(find.text('句 2'));
+    await tester.pumpAndSettle();
+    expect(find.text('Second sentence follows cleanly.'), findsWidgets);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ImportArticleSheet imports local txt/md file, guards unsaved draft, and buffers pre-login share intents', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_imp_stageb_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-isb');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+        filePickerOverride: () async => (
+          name: 'habit_loop.md',
+          content: '# Habit Loop\n\nCue, routine, and reward shape daily behavior.',
+        ),
+      );
+      await state.reloadLocalData();
+    });
+
+    // 1. Pre-login share intent buffered on MobileAppState is consumed by MobileShellScreen
+    state.enqueueSharedPayload(
+      'https://example.com/shared-before-login',
+      subject: 'Shared Link',
+    );
+    expect(state.pendingShare?.text, 'https://example.com/shared-before-login');
+    final consumed = state.consumePendingShare();
+    expect(consumed?.subject, 'Shared Link');
+    expect(state.pendingShare, isNull);
+
+    // 2. Import local .md file + unsaved draft pop guard
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: MaterialApp(
+          home: Builder(
+            builder: (ctx) => Scaffold(
+              body: ElevatedButton(
+                onPressed: () {
+                  showModalBottomSheet<void>(
+                    context: ctx,
+                    isScrollControlled: true,
+                    builder: (_) => const ImportArticleSheet(),
+                  );
+                },
+                child: const Text('Open Import'),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('Open Import'));
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('导入 .txt / .md 文件'));
+    await tester.pumpAndSettle();
+    expect(find.text('habit_loop'), findsOneWidget);
+
+    // Back press with unsaved draft asks confirmation instead of silently discarding
+    await tester.binding.handlePopRoute();
+    await tester.pumpAndSettle();
+    expect(find.text('放弃草稿？'), findsOneWidget);
+    await tester.tap(find.text('继续编辑'));
+    await tester.pumpAndSettle();
+
+    // Save imported file -> persists with sourceType='file'
+    await tester.tap(find.text('保存并开始阅读'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(
+      state.articles.any(
+        (a) => a.title == 'habit_loop' && a.sourceType == 'file',
+      ),
+      isTrue,
+    );
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ProfileTab shows expanded stats, offline quota bar, pending dirty badge, follow-system pairing, server ping, and unsynced logout warning', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_prof_stageb_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-psb');
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'p-art-1',
+          title: 'Completed Article',
+          content: 'Finished body.',
+          wordCount: 2,
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertProgress(
+        const MobileReadingProgress(
+          articleId: 'p-art-1',
+          paragraphIndex: 0,
+          percent: 1.0,
+          updatedAt: '2026-12-24T02:00:00Z',
+          completedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      await store.upsertAnnotation(
+        const MobileReadingAnnotation(
+          id: 'p-ann-1',
+          articleId: 'p-art-1',
+          paragraphIndex: 0,
+          note: 'Key idea',
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      await store.upsertEpisodeProgress(
+        const MobileEpisodeProgress(
+          episodeId: 'ep-p1',
+          positionMs: 10000,
+          starredIndices: [0, 2],
+          listenedSeconds: 900, // 15 minutes
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      // Seed cached offline account status (50% quota usage)
+      await store.setSyncCursor(
+        'cached_account_status_json',
+        '{"episodeCount":2,"storageUsageBytes":157286400,"storageQuotaBytes":314572800,"articleCount":1,"savedWordCount":0}',
+      );
+
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: _FakeHealthCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ProfileTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Expanded stats: 15 分钟 listened, 1 completed article, 3 starred+notes
+    expect(find.text('15 分钟'), findsOneWidget);
+    expect(find.text('已读完'), findsOneWidget);
+    expect(find.text('难句与笔记'), findsOneWidget);
+    expect(find.text('3'), findsAtLeastNWidgets(1));
+
+    // Follow-system theme: tapping a swatch updates preferred light/dark WITHOUT disabling followSystemTheme
+    await state.setFollowSystemTheme(true);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('松纸亮色'));
+    await tester.pumpAndSettle();
+    expect(state.followSystemTheme, isTrue);
+    expect(state.preferredLightTheme, MobileAppThemeStyle.pinePaper);
+
+    // Pending dirty count badge + offline cached quota bar
+    await tester.scrollUntilVisible(
+      find.text('云端空间配额'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('待上传 4 项'), findsOneWidget);
+    expect(find.byType(LinearProgressIndicator), findsAtLeastNWidgets(1));
+    expect(find.textContaining('50%'), findsOneWidget);
+
+    // Server connectivity check
+    await tester.scrollUntilVisible(
+      find.text('服务器连通性检测'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('服务器连通性检测'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('2.1.0'), findsOneWidget);
+
+    // Unsynced warning before logout
+    await tester.scrollUntilVisible(
+      find.text('退出登录'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    expect(find.textContaining('v1.0.0'), findsOneWidget);
+
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('尚未同步到云端'), findsOneWidget);
+    expect(find.text('先同步再退出'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
 
     await tester.runAsync(() async {
       await store.close();

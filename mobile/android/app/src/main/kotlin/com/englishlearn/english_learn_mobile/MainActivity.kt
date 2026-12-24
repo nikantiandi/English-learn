@@ -1,16 +1,21 @@
 package com.englishlearn.english_learn_mobile
 
 import android.Manifest
+import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.media.AudioAttributes
 import android.media.AudioFocusRequest
 import android.media.AudioManager
+import android.net.ConnectivityManager
+import android.net.NetworkCapabilities
+import android.net.Uri
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.provider.OpenableColumns
 import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.ActivityCompat
@@ -18,6 +23,8 @@ import androidx.core.content.ContextCompat
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.Locale
 
 class MainActivity : AudioServiceActivity() {
@@ -25,7 +32,9 @@ class MainActivity : AudioServiceActivity() {
         private const val PERMISSION_CHANNEL = "com.englishlearn.mobile/permissions"
         private const val TTS_CHANNEL = "com.englishlearn.mobile/tts"
         private const val SHARE_CHANNEL = "com.englishlearn.mobile/share"
+        private const val SYSTEM_CHANNEL = "com.englishlearn.mobile/system"
         private const val REQ_POST_NOTIFICATIONS = 1001
+        private const val REQ_PICK_TEXT_FILE = 1002
     }
 
     private var tts: TextToSpeech? = null
@@ -37,6 +46,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingSpeak: (() -> Unit)? = null
     private var pendingSpeakUtteranceId: String? = null
     private var activeFinalUtteranceId: String? = null
+    private var pendingFilePickResult: MethodChannel.Result? = null
 
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -138,6 +148,113 @@ class MainActivity : AudioServiceActivity() {
                 else -> result.notImplemented()
             }
         }
+
+        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, SYSTEM_CHANNEL)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isCellularNetwork" -> {
+                        result.success(isOnCellularNetwork())
+                    }
+                    "getAppVersion" -> {
+                        result.success(resolveAppVersion())
+                    }
+                    "pickTextFile" -> {
+                        if (pendingFilePickResult != null) {
+                            result.error("BUSY", "文件选择窗口已打开", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingFilePickResult = result
+                        val pickIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "*/*"
+                            putExtra(
+                                Intent.EXTRA_MIME_TYPES,
+                                arrayOf("text/plain", "text/markdown", "text/*"),
+                            )
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(pickIntent, REQ_PICK_TEXT_FILE)
+                        } catch (e: Throwable) {
+                            pendingFilePickResult = null
+                            result.error("PICK_FAILED", "无法打开系统文件选择器：${e.message}", null)
+                        }
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+    }
+
+    private fun isOnCellularNetwork(): Boolean {
+        val cm = getSystemService(Context.CONNECTIVITY_SERVICE) as? ConnectivityManager
+            ?: return false
+        return try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                val net = cm.activeNetwork ?: return false
+                val caps = cm.getNetworkCapabilities(net) ?: return false
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) &&
+                    !caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET)
+            } else {
+                @Suppress("DEPRECATION")
+                val info = cm.activeNetworkInfo
+                @Suppress("DEPRECATION")
+                info != null && info.isConnected && info.type == ConnectivityManager.TYPE_MOBILE
+            }
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun resolveAppVersion(): String {
+        return try {
+            val info = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                packageManager.getPackageInfo(
+                    packageName,
+                    PackageManager.PackageInfoFlags.of(0),
+                )
+            } else {
+                @Suppress("DEPRECATION")
+                packageManager.getPackageInfo(packageName, 0)
+            }
+            info.versionName ?: "1.0.0"
+        } catch (_: Throwable) {
+            "1.0.0"
+        }
+    }
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        if (requestCode == REQ_PICK_TEXT_FILE) {
+            val res = pendingFilePickResult
+            pendingFilePickResult = null
+            if (res == null) return
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                res.success(null)
+                return
+            }
+            val uri: Uri = data.data!!
+            try {
+                var displayName = "imported.txt"
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val name = cursor.getString(idx)
+                            if (!name.isNullOrBlank()) displayName = name
+                        }
+                    }
+                }
+                val content = contentResolver.openInputStream(uri)?.use { stream ->
+                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
+                } ?: ""
+                res.success(mapOf("name" to displayName, "content" to content))
+            } catch (e: Throwable) {
+                res.error("READ_FAILED", "读取本地文本文件失败：${e.message}", null)
+            }
+            return
+        }
+        super.onActivityResult(requestCode, resultCode, data)
     }
 
     private fun requestTtsAudioFocus() {

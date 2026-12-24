@@ -26,9 +26,10 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
     with SingleTickerProviderStateMixin {
   late final TabController _tabCtrl;
 
-  // Tab 1: Paste text
+  // Tab 1: Paste text or local .txt/.md file
   final _titleCtrl = TextEditingController();
   final _contentCtrl = TextEditingController();
+  String? _importedFileName;
 
   // Tab 2: Paste URL
   final _urlCtrl = TextEditingController();
@@ -37,8 +38,15 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
   FetchedMobileArticle? _fetched;
   bool _fetching = false;
   bool _saving = false;
+  bool _allowDiscardPop = false;
   String? _error;
   String? _clipboardUrlHint;
+
+  bool get _hasUnsavedDraft =>
+      _titleCtrl.text.trim().isNotEmpty ||
+      _contentCtrl.text.trim().isNotEmpty ||
+      _fetched != null ||
+      _fetchedContentCtrl.text.trim().isNotEmpty;
 
   @override
   void initState() {
@@ -56,6 +64,9 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
     if (widget.initialText != null && widget.initialText!.trim().isNotEmpty) {
       _contentCtrl.text = widget.initialText!.trim();
     }
+    _titleCtrl.addListener(_onDraftChanged);
+    _contentCtrl.addListener(_onDraftChanged);
+    _fetchedContentCtrl.addListener(_onDraftChanged);
     if (startOnUrlTab) {
       _urlCtrl.text = widget.initialUrl!.trim();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -80,8 +91,66 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
     } catch (_) {}
   }
 
+  void _onDraftChanged() {
+    if (mounted) setState(() {});
+  }
+
+  Future<void> _pickLocalFile() async {
+    try {
+      final picked = await context.read<MobileAppState>().pickLocalTextFile();
+      if (!mounted || picked == null) return;
+      final content = picked.content.trim();
+      if (content.isEmpty) {
+        setState(() => _error = '所选文件内容为空。');
+        return;
+      }
+      final baseName = picked.name
+          .replaceFirst(RegExp(r'\.(txt|md|markdown)$', caseSensitive: false), '')
+          .trim();
+      setState(() {
+        _error = null;
+        _importedFileName = picked.name;
+        if (baseName.isNotEmpty) {
+          _titleCtrl.text = baseName;
+        }
+        _contentCtrl.text = content;
+      });
+    } catch (e) {
+      if (mounted) {
+        setState(() => _error = '导入本地文件失败：$e');
+      }
+    }
+  }
+
+  Future<void> _confirmDiscardDraft() async {
+    final discard = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('放弃草稿？'),
+        content: const Text('当前导入的文章内容尚未保存，确定放弃并关闭吗？'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('继续编辑'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            child: const Text('放弃草稿'),
+          ),
+        ],
+      ),
+    );
+    if (discard == true && mounted) {
+      setState(() => _allowDiscardPop = true);
+      Navigator.of(context).pop();
+    }
+  }
+
   @override
   void dispose() {
+    _titleCtrl.removeListener(_onDraftChanged);
+    _contentCtrl.removeListener(_onDraftChanged);
+    _fetchedContentCtrl.removeListener(_onDraftChanged);
     _tabCtrl.dispose();
     _titleCtrl.dispose();
     _contentCtrl.dispose();
@@ -133,16 +202,18 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
     });
     try {
       final firstLine = content.split('\n').first.trim();
+      final isFile = _importedFileName != null;
       final created = await context.read<MobileAppState>().createArticle(
             title: _titleCtrl.text.trim().isEmpty
                 ? firstLine.substring(0, firstLine.length.clamp(0, 60))
                 : _titleCtrl.text.trim(),
             content: content,
-            sourceType: 'manual',
-            sourceName: '手机粘贴导入',
+            sourceType: isFile ? 'file' : 'manual',
+            sourceName: isFile ? _importedFileName! : '手机粘贴导入',
           );
       if (mounted) {
-        Navigator.of(context).maybePop(created);
+        _allowDiscardPop = true;
+        Navigator.of(context).pop(created);
       }
     } catch (e) {
       if (mounted) {
@@ -176,7 +247,8 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
             summary: _fetched?.summary ?? '',
           );
       if (mounted) {
-        Navigator.of(context).maybePop(created);
+        _allowDiscardPop = true;
+        Navigator.of(context).pop(created);
       }
     } catch (e) {
       if (mounted) {
@@ -196,13 +268,20 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
     final availableHeight =
         (mq.size.height - mq.viewInsets.bottom - 100).clamp(260.0, 540.0);
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        bottom: mq.viewInsets.bottom + 16,
-      ),
-      child: SizedBox(
+    return PopScope(
+      canPop: _allowDiscardPop || _saving || !_hasUnsavedDraft,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _hasUnsavedDraft && !_saving) {
+          _confirmDiscardDraft();
+        }
+      },
+      child: Padding(
+        padding: EdgeInsets.only(
+          left: 20,
+          right: 20,
+          bottom: mq.viewInsets.bottom + 16,
+        ),
+        child: SizedBox(
         height: availableHeight,
         child: Column(
           children: [
@@ -275,11 +354,21 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
               child: TabBarView(
                 controller: _tabCtrl,
                 children: [
-                  // Tab 1: Paste English text
+                  // Tab 1: Paste English text or pick local .txt/.md file
                   SingleChildScrollView(
                     child: Column(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
+                        OutlinedButton.icon(
+                          onPressed: _saving ? null : _pickLocalFile,
+                          icon: const Icon(Icons.upload_file_outlined, size: 18),
+                          label: Text(
+                            _importedFileName != null
+                                ? '已载入文件：$_importedFileName（点击更换）'
+                                : '导入 .txt / .md 文件',
+                          ),
+                        ),
+                        const SizedBox(height: 10),
                         TextField(
                           controller: _titleCtrl,
                           decoration: const InputDecoration(
@@ -383,6 +472,7 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
             ),
           ],
         ),
+      ),
       ),
     );
   }

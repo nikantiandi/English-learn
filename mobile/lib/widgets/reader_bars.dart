@@ -259,17 +259,28 @@ class ReaderBottomBar extends StatelessWidget {
               icon: Icon(Icons.tune, color: colors.secondary),
             ),
             const Spacer(),
-            FilledButton.icon(
-              onPressed: completed ? null : onMarkCompleted,
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.action,
-                foregroundColor: colors.onAction,
-              ),
-              icon: Icon(
-                completed ? Icons.check_circle : Icons.done_all,
-                size: 18,
-              ),
-              label: Text(completed ? '已读完' : '标记已读'),
+            Tooltip(
+              message: completed ? '点击取消读完标记' : '标记为已读完',
+              child: completed
+                  ? OutlinedButton.icon(
+                      onPressed: onMarkCompleted,
+                      style: OutlinedButton.styleFrom(
+                        backgroundColor: colors.accentSoft,
+                        foregroundColor: colors.accent,
+                        side: BorderSide(color: colors.accentBorder),
+                      ),
+                      icon: const Icon(Icons.check_circle, size: 18),
+                      label: const Text('已读完'),
+                    )
+                  : FilledButton.icon(
+                      onPressed: onMarkCompleted,
+                      style: FilledButton.styleFrom(
+                        backgroundColor: colors.action,
+                        foregroundColor: colors.onAction,
+                      ),
+                      icon: const Icon(Icons.done_all, size: 18),
+                      label: const Text('标记已读'),
+                    ),
             ),
           ],
         ),

@@ -22,9 +22,10 @@ class MobileShellScreen extends StatefulWidget {
 
 class _MobileShellScreenState extends State<MobileShellScreen>
     with WidgetsBindingObserver {
-  static const _shareChannel = MethodChannel('com.englishlearn.mobile/share');
   int _tabIndex = 0;
   DateTime? _lastBackPressedAt;
+  MobileAppState? _appState;
+  bool _handlingShare = false;
 
   static const _pages = [
     ListeningTab(),
@@ -37,14 +38,18 @@ class _MobileShellScreenState extends State<MobileShellScreen>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
-    _shareChannel.setMethodCallHandler(_handleShareCall);
-    WidgetsBinding.instance.addPostFrameCallback((_) => _consumeInitialShare());
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      _appState = context.read<MobileAppState>();
+      _appState!.addListener(_checkPendingShare);
+      _checkPendingShare();
+    });
   }
 
   @override
   void dispose() {
+    _appState?.removeListener(_checkPendingShare);
     WidgetsBinding.instance.removeObserver(this);
-    _shareChannel.setMethodCallHandler(null);
     super.dispose();
   }
 
@@ -57,29 +62,19 @@ class _MobileShellScreenState extends State<MobileShellScreen>
     }
   }
 
-  Future<void> _consumeInitialShare() async {
-    try {
-      final raw = await _shareChannel.invokeMethod<dynamic>(
-        'consumeInitialSharedText',
-      );
-      if (!mounted || raw is! Map) return;
-      final text = (raw['text'] as String?)?.trim() ?? '';
-      final subject = (raw['subject'] as String?)?.trim() ?? '';
-      if (text.isNotEmpty) {
-        _openImportFromShare(text, subject: subject);
-      }
-    } catch (_) {}
-  }
-
-  Future<void> _handleShareCall(MethodCall call) async {
-    if (call.method != 'onSharedText' || !mounted) return;
-    final raw = call.arguments;
-    if (raw is! Map) return;
-    final text = (raw['text'] as String?)?.trim() ?? '';
-    final subject = (raw['subject'] as String?)?.trim() ?? '';
-    if (text.isNotEmpty) {
-      _openImportFromShare(text, subject: subject);
-    }
+  void _checkPendingShare() {
+    if (!mounted || _handlingShare) return;
+    final payload = _appState?.consumePendingShare();
+    if (payload == null) return;
+    _handlingShare = true;
+    _openImportFromShare(payload.text, subject: payload.subject).whenComplete(
+      () {
+        _handlingShare = false;
+        if (mounted && _appState?.pendingShare != null) {
+          _checkPendingShare();
+        }
+      },
+    );
   }
 
   Future<void> _openImportFromShare(
@@ -137,6 +132,16 @@ class _MobileShellScreenState extends State<MobileShellScreen>
   @override
   Widget build(BuildContext context) {
     final palette = MobileAppPalette.of(context);
+    final dueVocabCount =
+        context.select<MobileAppState, int>((s) => s.dueVocabCount);
+    Widget vocabIcon(IconData icon) {
+      if (dueVocabCount <= 0) return Icon(icon);
+      return Badge(
+        label: Text(dueVocabCount > 99 ? '99+' : '$dueVocabCount'),
+        child: Icon(icon),
+      );
+    }
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: _handlePopInvoked,
@@ -154,23 +159,23 @@ class _MobileShellScreenState extends State<MobileShellScreen>
               child: NavigationBar(
                 selectedIndex: _tabIndex,
                 onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                destinations: const [
-                  NavigationDestination(
+                destinations: [
+                  const NavigationDestination(
                     icon: Icon(Icons.headphones_outlined),
                     selectedIcon: Icon(Icons.headphones),
                     label: '精听',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.menu_book_outlined),
                     selectedIcon: Icon(Icons.menu_book),
                     label: '精读',
                   ),
                   NavigationDestination(
-                    icon: Icon(Icons.bookmark_border),
-                    selectedIcon: Icon(Icons.bookmark),
+                    icon: vocabIcon(Icons.bookmark_border),
+                    selectedIcon: vocabIcon(Icons.bookmark),
                     label: '生词',
                   ),
-                  NavigationDestination(
+                  const NavigationDestination(
                     icon: Icon(Icons.person_outline),
                     selectedIcon: Icon(Icons.person),
                     label: '我的',

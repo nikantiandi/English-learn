@@ -149,45 +149,331 @@ Future<void> showParagraphActionsSheet({
   );
 }
 
+/// Splits a paragraph into clean sentences for quick highlight selection.
+List<String> splitParagraphSentences(String paragraph) {
+  final cleaned = paragraph
+      .replaceAll(RegExp(r'^#{1,4}\s+', multiLine: true), '')
+      .replaceAll(RegExp(r'^>\s?', multiLine: true), '')
+      .replaceAll(RegExp(r'\*\*([^*]+)\*\*'), r'$1')
+      .replaceAll(RegExp(r'\*([^*]+)\*'), r'$1')
+      .replaceAll('`', '')
+      .replaceAll(RegExp(r'\s+'), ' ')
+      .trim();
+  if (cleaned.isEmpty) return const [];
+  final matches = RegExp(r'[^.!?。！？]+[.!?。！？]+["”’\)\]]*|[^.!?。！？]+$')
+      .allMatches(cleaned);
+  final out = <String>[
+    for (final m in matches)
+      if (m.group(0)!.trim().isNotEmpty) m.group(0)!.trim(),
+  ];
+  return out;
+}
+
+typedef EditArticleDialogResult = ({
+  String title,
+  String folder,
+  String tags,
+  String content,
+});
+
+/// Shows an editor dialog for updating article title, folder, tags, and content.
+Future<EditArticleDialogResult?> showEditArticleDialog({
+  required BuildContext context,
+  required MobileReadingArticle article,
+}) {
+  return showDialog<EditArticleDialogResult>(
+    context: context,
+    builder: (_) => _EditArticleDialog(article: article),
+  );
+}
+
+class _EditArticleDialog extends StatefulWidget {
+  const _EditArticleDialog({required this.article});
+
+  final MobileReadingArticle article;
+
+  @override
+  State<_EditArticleDialog> createState() => _EditArticleDialogState();
+}
+
+class _EditArticleDialogState extends State<_EditArticleDialog> {
+  late final TextEditingController _titleCtrl;
+  late final TextEditingController _folderCtrl;
+  late final TextEditingController _tagsCtrl;
+  late final TextEditingController _contentCtrl;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _titleCtrl = TextEditingController(text: widget.article.title);
+    _folderCtrl = TextEditingController(text: widget.article.folder);
+    _tagsCtrl = TextEditingController(text: widget.article.tags);
+    _contentCtrl = TextEditingController(text: widget.article.content);
+  }
+
+  @override
+  void dispose() {
+    _titleCtrl.dispose();
+    _folderCtrl.dispose();
+    _tagsCtrl.dispose();
+    _contentCtrl.dispose();
+    super.dispose();
+  }
+
+  void _save() {
+    final title = _titleCtrl.text.trim();
+    final content = _contentCtrl.text.trim();
+    if (title.isEmpty) {
+      setState(() => _error = '文章标题不能为空。');
+      return;
+    }
+    if (content.isEmpty) {
+      setState(() => _error = '文章正文不能为空。');
+      return;
+    }
+    Navigator.pop<EditArticleDialogResult>(
+      context,
+      (
+        title: title,
+        folder: _folderCtrl.text.trim(),
+        tags: _tagsCtrl.text.trim(),
+        content: content,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return AlertDialog(
+      title: const Text('编辑文章'),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              TextField(
+                key: const ValueKey('edit_article_title_field'),
+                controller: _titleCtrl,
+                decoration: const InputDecoration(labelText: '文章标题'),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      controller: _folderCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '文件夹（可选）',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: TextField(
+                      controller: _tagsCtrl,
+                      decoration: const InputDecoration(
+                        labelText: '标签（逗号分隔）',
+                        isDense: true,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 10),
+              TextField(
+                key: const ValueKey('edit_article_content_field'),
+                controller: _contentCtrl,
+                maxLines: 8,
+                decoration: const InputDecoration(
+                  labelText: '正文内容（支持 Markdown）',
+                  alignLabelWithHint: true,
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    color: MobileAppPalette.of(context).danger,
+                    fontSize: 12.5,
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: _save,
+          child: const Text('保存修改'),
+        ),
+      ],
+    );
+  }
+}
+
 /// Shows the highlight-color + note editor dialog for a paragraph.
 Future<ParagraphNoteDialogResult?> showParagraphNoteDialog({
   required BuildContext context,
   required int paragraphIndex,
   required String paragraph,
   MobileReadingAnnotation? editing,
-}) async {
-  final defaultSnippet = editing?.selectedText.isNotEmpty == true
-      ? editing!.selectedText
-      : (paragraph.length > 140 ? paragraph.substring(0, 140) : paragraph);
-  final snippetCtrl = TextEditingController(text: defaultSnippet);
-  final noteCtrl = TextEditingController(text: editing?.note ?? '');
-  var selectedColor =
-      editing?.color.isNotEmpty == true ? editing!.color : 'yellow';
+}) {
+  return showDialog<ParagraphNoteDialogResult>(
+    context: context,
+    builder: (_) => _ParagraphNoteDialog(
+      paragraphIndex: paragraphIndex,
+      paragraph: paragraph,
+      editing: editing,
+    ),
+  );
+}
 
-  const colorOptions = <(String, String, Color)>[
+class _ParagraphNoteDialog extends StatefulWidget {
+  const _ParagraphNoteDialog({
+    required this.paragraphIndex,
+    required this.paragraph,
+    this.editing,
+  });
+
+  final int paragraphIndex;
+  final String paragraph;
+  final MobileReadingAnnotation? editing;
+
+  @override
+  State<_ParagraphNoteDialog> createState() => _ParagraphNoteDialogState();
+}
+
+class _ParagraphNoteDialogState extends State<_ParagraphNoteDialog> {
+  static const _colorOptions = <(String, String, Color)>[
     ('yellow', '暖黄', Color(0xFFF6D96B)),
     ('green', '松绿', Color(0xFF8CC48A)),
     ('blue', '雾蓝', Color(0xFF87BBE8)),
     ('pink', '浅樱', Color(0xFFEBA0BC)),
   ];
 
-  final action = await showDialog<String>(
-    context: context,
-    builder: (ctx) => StatefulBuilder(
-      builder: (ctx, setDialogState) => AlertDialog(
-        title: Text(
-          editing == null
-              ? '第 ${paragraphIndex + 1} 段 · 高亮与笔记'
-              : '第 ${paragraphIndex + 1} 段 · 编辑标注',
-        ),
-        content: SingleChildScrollView(
+  late final List<String> _sentences;
+  late final TextEditingController _snippetCtrl;
+  late final TextEditingController _noteCtrl;
+  late String _selectedColor;
+  int? _selectedChipIndex; // -1 = full paragraph, 0..N-1 = sentence
+
+  @override
+  void initState() {
+    super.initState();
+    _sentences = splitParagraphSentences(widget.paragraph);
+    final editing = widget.editing;
+    final String initialSnippet;
+    if (editing?.selectedText.isNotEmpty == true) {
+      initialSnippet = editing!.selectedText;
+    } else if (_sentences.isNotEmpty) {
+      initialSnippet = _sentences.first;
+      _selectedChipIndex = 0;
+    } else {
+      initialSnippet = widget.paragraph;
+      _selectedChipIndex = -1;
+    }
+    _snippetCtrl = TextEditingController(text: initialSnippet);
+    _noteCtrl = TextEditingController(text: editing?.note ?? '');
+    _selectedColor =
+        editing?.color.isNotEmpty == true ? editing!.color : 'yellow';
+  }
+
+  @override
+  void dispose() {
+    _snippetCtrl.dispose();
+    _noteCtrl.dispose();
+    super.dispose();
+  }
+
+  void _finish(String action) {
+    final fallback = _sentences.isNotEmpty ? _sentences.first : widget.paragraph;
+    final snippet = _snippetCtrl.text.trim().isNotEmpty
+        ? _snippetCtrl.text.trim()
+        : fallback;
+    Navigator.pop<ParagraphNoteDialogResult>(
+      context,
+      (
+        action: action,
+        snippet: snippet,
+        note: _noteCtrl.text,
+        color: _selectedColor,
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final editing = widget.editing;
+    final palette = MobileAppPalette.of(context);
+    return AlertDialog(
+      title: Text(
+        editing == null
+            ? '第 ${widget.paragraphIndex + 1} 段 · 高亮与笔记'
+            : '第 ${widget.paragraphIndex + 1} 段 · 编辑标注',
+      ),
+      content: SizedBox(
+        width: double.maxFinite,
+        child: SingleChildScrollView(
           child: Column(
             mainAxisSize: MainAxisSize.min,
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              if (_sentences.length >= 2) ...[
+                Text(
+                  '快捷选择高亮句子',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: palette.muted,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Wrap(
+                  spacing: 6,
+                  runSpacing: 6,
+                  children: [
+                    ChoiceChip(
+                      selected: _selectedChipIndex == -1,
+                      label: const Text('全段'),
+                      onSelected: (_) {
+                        setState(() {
+                          _selectedChipIndex = -1;
+                          _snippetCtrl.text = widget.paragraph.trim();
+                        });
+                      },
+                    ),
+                    for (var i = 0; i < _sentences.length; i++)
+                      ChoiceChip(
+                        selected: _selectedChipIndex == i,
+                        label: Text('句 ${i + 1}'),
+                        onSelected: (_) {
+                          setState(() {
+                            _selectedChipIndex = i;
+                            _snippetCtrl.text = _sentences[i];
+                          });
+                        },
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 10),
+              ],
               TextField(
-                controller: snippetCtrl,
-                maxLines: 2,
+                controller: _snippetCtrl,
+                maxLines: 3,
+                onChanged: (_) {
+                  if (_selectedChipIndex != null) {
+                    setState(() => _selectedChipIndex = null);
+                  }
+                },
                 decoration: const InputDecoration(
                   labelText: '高亮摘录片段（正文中自动标色）',
                   alignLabelWithHint: true,
@@ -197,22 +483,22 @@ Future<ParagraphNoteDialogResult?> showParagraphNoteDialog({
               Wrap(
                 spacing: 8,
                 children: [
-                  for (final (code, label, swatch) in colorOptions)
+                  for (final (code, label, swatch) in _colorOptions)
                     ChoiceChip(
-                      selected: selectedColor == code,
+                      selected: _selectedColor == code,
                       avatar: CircleAvatar(
                         backgroundColor: swatch,
                         radius: 7,
                       ),
                       label: Text(label),
                       onSelected: (_) =>
-                          setDialogState(() => selectedColor = code),
+                          setState(() => _selectedColor = code),
                     ),
                 ],
               ),
               const SizedBox(height: 12),
               TextField(
-                controller: noteCtrl,
+                controller: _noteCtrl,
                 maxLines: 4,
                 autofocus: true,
                 decoration: const InputDecoration(
@@ -223,42 +509,27 @@ Future<ParagraphNoteDialogResult?> showParagraphNoteDialog({
             ],
           ),
         ),
-        actions: [
-          if (editing != null)
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 'delete'),
-              style: TextButton.styleFrom(
-                foregroundColor: MobileAppPalette.of(ctx).danger,
-              ),
-              child: const Text('删除'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cancel'),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'save'),
-            child: const Text('保存标注'),
-          ),
-        ],
       ),
-    ),
-  );
-
-  final snippet = snippetCtrl.text.trim().isNotEmpty
-      ? snippetCtrl.text.trim()
-      : (paragraph.length > 160 ? paragraph.substring(0, 160) : paragraph);
-  final note = noteCtrl.text;
-  snippetCtrl.dispose();
-  noteCtrl.dispose();
-
-  if (action == null || action == 'cancel') return null;
-  return (
-    action: action,
-    snippet: snippet,
-    note: note,
-    color: selectedColor,
-  );
+      actions: [
+        if (editing != null)
+          TextButton(
+            onPressed: () => _finish('delete'),
+            style: TextButton.styleFrom(
+              foregroundColor: palette.danger,
+            ),
+            child: const Text('删除'),
+          ),
+        TextButton(
+          onPressed: () => Navigator.pop(context),
+          child: const Text('取消'),
+        ),
+        FilledButton(
+          onPressed: () => _finish('save'),
+          child: const Text('保存标注'),
+        ),
+      ],
+    );
+  }
 }
 
 /// Confirms deleting the current reading article.

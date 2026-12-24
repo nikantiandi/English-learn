@@ -426,6 +426,14 @@ void main() {
       expect(heuristic, isNotNull);
       expect(heuristic!.lemma, 'consolidate');
 
+      // Prefix autocomplete returns matching words with translations
+      final suggestions = await dict.suggestPrefix('cons');
+      expect(suggestions.length, 1);
+      expect(suggestions.first.word, 'consolidate');
+      expect(suggestions.first.translation, contains('巩固'));
+      expect(await dict.suggestPrefix('zzz'), isEmpty);
+      expect(await dict.suggestPrefix('   '), isEmpty);
+
       await dict.close();
     } finally {
       await tempDir.delete(recursive: true);

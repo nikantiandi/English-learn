@@ -15,6 +15,15 @@ String _formatBytes(int bytes) {
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
+String _formatListenedDuration(int totalSeconds) {
+  if (totalSeconds <= 0) return '0 分钟';
+  if (totalSeconds < 60) return '<1 分钟';
+  final mins = totalSeconds ~/ 60;
+  if (mins < 60) return '$mins 分钟';
+  final hours = totalSeconds / 3600.0;
+  return '${hours.toStringAsFixed(1)} 小时';
+}
+
 String _formatLocalSyncTime(String? isoRaw) {
   if (isoRaw == null || isoRaw.trim().isEmpty) return '尚未同步';
   final parsed = DateTime.tryParse(isoRaw.trim());
@@ -25,8 +34,47 @@ String _formatLocalSyncTime(String? isoRaw) {
       '${two(local.hour)}:${two(local.minute)}';
 }
 
-class ProfileTab extends StatelessWidget {
+class ProfileTab extends StatefulWidget {
   const ProfileTab({super.key});
+
+  @override
+  State<ProfileTab> createState() => _ProfileTabState();
+}
+
+class _ProfileTabState extends State<ProfileTab> {
+  bool _checkingServer = false;
+  String? _serverCheckSummary;
+  bool? _serverCheckOk;
+
+  Future<void> _checkServerConnectivity() async {
+    if (_checkingServer) return;
+    final state = context.read<MobileAppState>();
+    setState(() {
+      _checkingServer = true;
+      _serverCheckSummary = null;
+      _serverCheckOk = null;
+    });
+    final sw = Stopwatch()..start();
+    try {
+      final health = await state.cloudClient.checkHealth(state.serverUrl);
+      sw.stop();
+      if (!mounted) return;
+      setState(() {
+        _checkingServer = false;
+        _serverCheckOk = true;
+        _serverCheckSummary =
+            '连接正常 · 服务端 v${health.version} · 延迟 ${sw.elapsedMilliseconds} ms';
+      });
+    } catch (e) {
+      sw.stop();
+      if (!mounted) return;
+      setState(() {
+        _checkingServer = false;
+        _serverCheckOk = false;
+        _serverCheckSummary = '$e';
+      });
+    }
+  }
 
   Future<void> _showChangePasswordDialog(BuildContext context) async {
     final changed = await showDialog<bool>(
@@ -72,28 +120,78 @@ class ProfileTab extends StatelessWidget {
   }
 
   Future<void> _confirmLogout(BuildContext context) async {
-    final ok = await showDialog<bool>(
+    final state = context.read<MobileAppState>();
+    final pending = state.pendingSyncCount;
+    final decision = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: const Text('退出登录'),
-        content: const Text('确定退出当前账号吗？本地数据将按账号保留，下次登录可继续同步。'),
-        actions: [
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, false),
-            child: const Text('取消'),
+      builder: (ctx) {
+        final palette = MobileAppPalette.of(ctx);
+        return AlertDialog(
+          title: const Text('退出登录'),
+          content: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('确定退出当前账号吗？本地数据将按账号保留，下次登录可继续同步。'),
+              if (pending > 0) ...[
+                const SizedBox(height: 12),
+                Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.all(10),
+                  decoration: BoxDecoration(
+                    color: palette.dangerSoft,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: palette.dangerBorder),
+                  ),
+                  child: Text(
+                    '注意：当前有 $pending 项本地学习记录尚未同步到云端，建议先同步后再退出。',
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      color: palette.danger,
+                      fontWeight: FontWeight.w600,
+                      height: 1.4,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, true),
-            style: FilledButton.styleFrom(
-              backgroundColor: MobileAppPalette.of(ctx).danger,
+          actions: [
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'cancel'),
+              child: const Text('取消'),
             ),
-            child: const Text('退出登录'),
-          ),
-        ],
-      ),
+            if (pending > 0)
+              OutlinedButton(
+                onPressed: () => Navigator.pop(ctx, 'sync_and_logout'),
+                child: const Text('先同步再退出'),
+              ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'logout'),
+              style: FilledButton.styleFrom(
+                backgroundColor: palette.danger,
+              ),
+              child: Text(pending > 0 ? '仍然退出' : '退出登录'),
+            ),
+          ],
+        );
+      },
     );
-    if (ok == true && context.mounted) {
-      await context.read<MobileAppState>().logout();
+    if (!context.mounted || decision == null || decision == 'cancel') return;
+    if (decision == 'sync_and_logout') {
+      try {
+        await state.syncNow();
+      } catch (e) {
+        if (context.mounted) {
+          ScaffoldMessenger.of(context).showSnackBar(
+            SnackBar(content: Text('同步失败，已取消退出：$e')),
+          );
+        }
+        return;
+      }
+    }
+    if (context.mounted) {
+      await state.logout();
     }
   }
 
@@ -103,6 +201,18 @@ class ProfileTab extends StatelessWidget {
     final user = state.user;
     final palette = MobileAppPalette.of(context);
     final status = state.accountStatus;
+    final pendingCount = state.pendingSyncCount;
+    final starredAndNotes =
+        state.totalStarredSentencesCount + state.totalAnnotationsCount;
+
+    final quotaFraction = status != null && status.storageQuotaBytes > 0
+        ? (status.storageUsageBytes / status.storageQuotaBytes).clamp(0.0, 1.0)
+        : 0.0;
+    final quotaColor = quotaFraction >= 0.9
+        ? palette.danger
+        : quotaFraction >= 0.8
+            ? palette.starActive
+            : palette.green;
 
     return Scaffold(
       appBar: AppBar(
@@ -194,6 +304,25 @@ class ProfileTab extends StatelessWidget {
               _StatBox(label: '收藏生词', value: '${state.savedWords.length}'),
             ],
           ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              _StatBox(
+                label: '累计精听',
+                value: _formatListenedDuration(state.totalListenedSeconds),
+              ),
+              const SizedBox(width: 8),
+              _StatBox(
+                label: '已读完',
+                value: '${state.completedArticlesCount}',
+              ),
+              const SizedBox(width: 8),
+              _StatBox(
+                label: '难句与笔记',
+                value: '$starredAndNotes',
+              ),
+            ],
+          ),
           const SizedBox(height: 16),
           // 与电脑端完全一致的 4 套界面风格选择器
           Card(
@@ -226,7 +355,9 @@ class ProfileTab extends StatelessWidget {
                     dense: true,
                     title: const Text('跟随系统深浅色'),
                     subtitle: Text(
-                      '浅色：${state.preferredLightTheme.label} · 深色：${state.preferredDarkTheme.label}',
+                      state.followSystemTheme
+                          ? '点击下方色块可分别指定日间与夜间配色（日间：${state.preferredLightTheme.label} · 夜间：${state.preferredDarkTheme.label}）'
+                          : '浅色：${state.preferredLightTheme.label} · 深色：${state.preferredDarkTheme.label}',
                       style: TextStyle(fontSize: 12, color: palette.muted),
                     ),
                     value: state.followSystemTheme,
@@ -239,10 +370,6 @@ class ProfileTab extends StatelessWidget {
                       final tileWidth = cols == 2
                           ? (constraints.maxWidth - 8) / 2
                           : constraints.maxWidth;
-                      final activeSystemStyle =
-                          Theme.of(context).brightness == Brightness.dark
-                              ? state.preferredDarkTheme
-                              : state.preferredLightTheme;
                       return Wrap(
                         spacing: 8,
                         runSpacing: 8,
@@ -253,8 +380,16 @@ class ProfileTab extends StatelessWidget {
                               child: _ThemeSwatchTile(
                                 style: style,
                                 selected: state.followSystemTheme
-                                    ? activeSystemStyle == style
+                                    ? (style == state.preferredLightTheme ||
+                                        style == state.preferredDarkTheme)
                                     : state.themeStyle == style,
+                                roleBadge: state.followSystemTheme
+                                    ? (style == state.preferredLightTheme
+                                        ? '日间'
+                                        : style == state.preferredDarkTheme
+                                            ? '夜间'
+                                            : null)
+                                    : null,
                                 onTap: () => state.setThemeStyle(style),
                               ),
                             ),
@@ -277,7 +412,34 @@ class ProfileTab extends StatelessWidget {
                         ? palette.danger
                         : palette.greenDeep,
                   ),
-                  title: const Text('立即双向同步'),
+                  title: Wrap(
+                    spacing: 8,
+                    runSpacing: 4,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      const Text('立即双向同步'),
+                      if (pendingCount > 0)
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 1.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: palette.highlight,
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(color: palette.highlightBorder),
+                          ),
+                          child: Text(
+                            '待上传 $pendingCount 项',
+                            style: TextStyle(
+                              fontSize: 11,
+                              fontWeight: FontWeight.w600,
+                              color: palette.starActive,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
                   subtitle: Text(
                     state.syncError != null
                         ? state.syncError!
@@ -317,14 +479,74 @@ class ProfileTab extends StatelessWidget {
                 if (status != null) ...[
                   const Divider(height: 1),
                   ListTile(
-                    leading:
-                        Icon(Icons.cloud_outlined, color: palette.greenDeep),
-                    title: const Text('云端空间配额'),
-                    subtitle: Text(
-                      '${_formatBytes(status.storageUsageBytes)} / ${_formatBytes(status.storageQuotaBytes)}',
+                    leading: Icon(Icons.cloud_outlined, color: quotaColor),
+                    title: Row(
+                      children: [
+                        const Text('云端空间配额'),
+                        const Spacer(),
+                        Text(
+                          '${(quotaFraction * 100).round()}%',
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w700,
+                            color: quotaColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                    subtitle: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        const SizedBox(height: 4),
+                        Text(
+                          '${_formatBytes(status.storageUsageBytes)} / ${_formatBytes(status.storageQuotaBytes)}',
+                        ),
+                        const SizedBox(height: 6),
+                        ClipRRect(
+                          borderRadius: BorderRadius.circular(4),
+                          child: LinearProgressIndicator(
+                            value: quotaFraction,
+                            minHeight: 5,
+                            color: quotaColor,
+                            backgroundColor: palette.panelTint,
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                 ],
+                const Divider(height: 1),
+                ListTile(
+                  leading: Icon(
+                    Icons.network_check_outlined,
+                    color: _serverCheckOk == false
+                        ? palette.danger
+                        : palette.greenDeep,
+                  ),
+                  title: const Text('服务器连通性检测'),
+                  subtitle: Text(
+                    _serverCheckSummary ?? '点击检测当前云端服务器状态与延迟',
+                    style: _serverCheckOk == false
+                        ? TextStyle(color: palette.danger)
+                        : null,
+                  ),
+                  trailing: _checkingServer
+                      ? const SizedBox(
+                          width: 18,
+                          height: 18,
+                          child: CircularProgressIndicator(strokeWidth: 2),
+                        )
+                      : Icon(
+                          _serverCheckOk == true
+                              ? Icons.check_circle_outline
+                              : Icons.chevron_right,
+                          size: 20,
+                          color: _serverCheckOk == true
+                              ? palette.greenDeep
+                              : palette.muted,
+                        ),
+                  onTap: _checkingServer ? null : _checkServerConnectivity,
+                ),
                 const Divider(height: 1),
                 ValueListenableBuilder<DictionaryInitState>(
                   valueListenable: state.dictionary.statusListenable,
@@ -404,6 +626,13 @@ class ProfileTab extends StatelessWidget {
               ],
             ),
           ),
+          const SizedBox(height: 14),
+          Center(
+            child: Text(
+              'English Learn v${state.appVersion}',
+              style: TextStyle(fontSize: 12, color: palette.muted),
+            ),
+          ),
         ],
       ),
     );
@@ -415,11 +644,13 @@ class _ThemeSwatchTile extends StatelessWidget {
     required this.style,
     required this.selected,
     required this.onTap,
+    this.roleBadge,
   });
 
   final MobileAppThemeStyle style;
   final bool selected;
   final VoidCallback onTap;
+  final String? roleBadge;
 
   @override
   Widget build(BuildContext context) {
@@ -463,15 +694,31 @@ class _ThemeSwatchTile extends StatelessWidget {
               ),
               const SizedBox(width: 8),
               Expanded(
-                child: Text(
-                  style.label,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    fontSize: 12.5,
-                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                    color: selected ? current.greenDeep : current.ink,
-                  ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      style.label,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        fontWeight:
+                            selected ? FontWeight.w700 : FontWeight.w500,
+                        color: selected ? current.greenDeep : current.ink,
+                      ),
+                    ),
+                    if (roleBadge != null)
+                      Text(
+                        roleBadge!,
+                        style: TextStyle(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w600,
+                          color: current.greenDeep,
+                        ),
+                      ),
+                  ],
                 ),
               ),
               if (selected)
@@ -495,7 +742,7 @@ class _StatBox extends StatelessWidget {
     final palette = MobileAppPalette.of(context);
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(vertical: 14),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
         decoration: BoxDecoration(
           color: palette.panel,
           borderRadius: BorderRadius.circular(14),
@@ -505,8 +752,10 @@ class _StatBox extends StatelessWidget {
           children: [
             Text(
               value,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                fontSize: 20,
+                fontSize: 18,
                 fontWeight: FontWeight.w700,
                 color: palette.greenDeep,
               ),
@@ -514,6 +763,8 @@ class _StatBox extends StatelessWidget {
             const SizedBox(height: 2),
             Text(
               label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
               style: TextStyle(fontSize: 11.5, color: palette.muted),
             ),
           ],

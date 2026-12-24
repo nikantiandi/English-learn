@@ -35,6 +35,12 @@ class FakePlaybackController extends ChangeNotifier
   @override
   bool singleSentenceLoop = false;
   @override
+  bool pauseAfterEachSentence = false;
+  @override
+  int? abLoopStartIndex;
+  @override
+  int? abLoopEndIndex;
+  @override
   bool onlyStarredPlayback = false;
   @override
   Set<int> starredIndices = <int>{};
@@ -57,6 +63,7 @@ class FakePlaybackController extends ChangeNotifier
     required List<MobileSubtitleItem> subtitles,
     MobileEpisodeProgress? initialProgress,
     ProgressPersistCallback? onPersistProgress,
+    Uri? artUri,
   }) async {
     currentEpisode = episode;
     this.subtitles = subtitles;
@@ -139,6 +146,48 @@ class FakePlaybackController extends ChangeNotifier
   @override
   void toggleSingleLoop() {
     singleSentenceLoop = !singleSentenceLoop;
+    if (singleSentenceLoop) {
+      pauseAfterEachSentence = false;
+      abLoopStartIndex = null;
+      abLoopEndIndex = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void togglePauseAfterEachSentence() {
+    pauseAfterEachSentence = !pauseAfterEachSentence;
+    if (pauseAfterEachSentence) {
+      singleSentenceLoop = false;
+      abLoopStartIndex = null;
+      abLoopEndIndex = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void cycleAbLoop() {
+    if (subtitles.isEmpty) return;
+    if (abLoopStartIndex == null) {
+      abLoopStartIndex = activeSentenceIndex;
+      abLoopEndIndex = null;
+    } else if (abLoopEndIndex == null) {
+      final a = abLoopStartIndex!;
+      abLoopStartIndex = a <= activeSentenceIndex ? a : activeSentenceIndex;
+      abLoopEndIndex = a <= activeSentenceIndex ? activeSentenceIndex : a;
+      singleSentenceLoop = false;
+      pauseAfterEachSentence = false;
+    } else {
+      abLoopStartIndex = null;
+      abLoopEndIndex = null;
+    }
+    notifyListeners();
+  }
+
+  @override
+  void clearAbLoop() {
+    abLoopStartIndex = null;
+    abLoopEndIndex = null;
     notifyListeners();
   }
 
@@ -774,6 +823,269 @@ void main() {
     await tester.binding.handlePopRoute();
     await tester.pumpAndSettle();
     expect(cloud.capturedToken!.isCancelled, isTrue);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ListeningPlayerScreen honors initialSentenceIndex when jumping from Vocab', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late FakePlaybackController playback;
+    late MobileAppState state;
+
+    const ep = MobileListeningEpisode(
+      id: 'ep-jump-1',
+      series: 'Series',
+      title: 'Jump Back Episode',
+      duration: 20.0,
+      sentenceCount: 3,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 1024,
+      audioSha256: 'abc12345',
+    );
+    const subs = [
+      MobileSubtitleItem(index: 1, start: 0.0, end: 4.0, text: 'Alpha sentence', zh: '第一句'),
+      MobileSubtitleItem(index: 2, start: 4.5, end: 8.0, text: 'Beta sentence', zh: '第二句'),
+      MobileSubtitleItem(index: 3, start: 8.5, end: 12.0, text: 'Gamma target sentence', zh: '第三句'),
+    ];
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_listen_jump_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-jump');
+      playback = FakePlaybackController();
+      final dummyFile = File('${tempDir.path}/dummy.mp3')..writeAsBytesSync([1, 2]);
+      await playback.loadEpisode(
+        episode: ep,
+        localAudioFile: dummyFile,
+        subtitles: subs,
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: ListeningPlayerScreen(
+            episode: ep,
+            autoPrepare: false,
+            initialSentenceIndex: 2,
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(playback.activeSentenceIndex, 2);
+    expect(playback.isPlaying, isFalse);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ListeningPlayerScreen supports shadowing pause, A-B loop, extended speeds, subtitle search, and transcript export', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late FakePlaybackController playback;
+    late MobileAppState state;
+
+    const ep = MobileListeningEpisode(
+      id: 'ep-parity-1',
+      series: 'Tech Talks',
+      title: 'Memory Consolidation Basics',
+      duration: 20.0,
+      sentenceCount: 3,
+      audioFile: 'audio.mp3',
+      audioExt: '.mp3',
+      audioSizeBytes: 1024,
+      audioSha256: 'abc12345',
+    );
+    const subs = [
+      MobileSubtitleItem(index: 1, start: 0.0, end: 4.0, text: 'Sleep shapes human memory.', zh: '睡眠塑造人类记忆。'),
+      MobileSubtitleItem(index: 2, start: 4.5, end: 8.0, text: 'Neural synapses grow stronger.', zh: '神经突触变得更强。'),
+      MobileSubtitleItem(index: 3, start: 8.5, end: 12.0, text: 'Practice reinforces recall.', zh: '练习会巩固回忆。'),
+    ];
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_listen_parity_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-par');
+      playback = FakePlaybackController();
+      final dummyFile = File('${tempDir.path}/dummy.mp3')..writeAsBytesSync([1, 2]);
+      await playback.loadEpisode(
+        episode: ep,
+        localAudioFile: dummyFile,
+        subtitles: subs,
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(
+          home: ListeningPlayerScreen(episode: ep, autoPrepare: false),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Shadowing pause toggle works
+    await tester.tap(find.byTooltip('逐句停顿跟读'));
+    await tester.pumpAndSettle();
+    expect(playback.pauseAfterEachSentence, isTrue);
+
+    // A-B loop cycling: first tap sets A=0, jump to 2, second tap sets B=2, third clears
+    await tester.tap(find.byTooltip('A-B 区间循环'));
+    await tester.pumpAndSettle();
+    expect(playback.abLoopStartIndex, 0);
+    expect(playback.abLoopEndIndex, isNull);
+    await playback.jumpToSentence(2, autoPlay: false);
+    await tester.pumpAndSettle();
+    await tester.tap(find.byTooltip('A-B 区间循环'));
+    await tester.pumpAndSettle();
+    expect(playback.abLoopStartIndex, 0);
+    expect(playback.abLoopEndIndex, 2);
+
+    // Extended speed menu includes 0.5x and 2.0x
+    await tester.tap(find.text('1.0x'));
+    await tester.pumpAndSettle();
+    expect(find.text('0.5x 语速'), findsOneWidget);
+    expect(find.text('2.0x 语速'), findsOneWidget);
+    await tester.tap(find.text('2.0x 语速'));
+    await tester.pumpAndSettle();
+    expect(playback.speed, 2.0);
+
+    // Subtitle search via More menu
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('搜索字幕'));
+    await tester.pumpAndSettle();
+    await tester.enterText(
+      find.byKey(const ValueKey('listening_search_subtitle_field')),
+      'synapses',
+    );
+    await tester.pumpAndSettle();
+    expect(find.text('1/1'), findsOneWidget);
+    await tester.tap(find.byTooltip('关闭字幕搜索'));
+    await tester.pumpAndSettle();
+
+    // Convert episode transcript to reading article
+    await tester.tap(find.byTooltip('更多操作'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('转为精读文章'));
+    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await tester.pumpAndSettle();
+    expect(
+      state.articles.any(
+        (a) =>
+            a.title == ep.title &&
+            a.sourceType == 'transcript' &&
+            a.content.contains('Neural synapses grow stronger.'),
+      ),
+      isTrue,
+    );
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ListeningTab shows continue banner, listened duration stats, and cellular download confirmation', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_ltab_parity_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-ltp');
+      await store.upsertEpisodes(const [
+        MobileListeningEpisode(
+          id: 'ep-a',
+          series: 'Daily News',
+          title: 'Morning Briefing',
+          duration: 180.0,
+          sentenceCount: 20,
+          audioFile: 'audio.mp3',
+          audioExt: '.mp3',
+          audioSizeBytes: 2 * 1024 * 1024,
+          audioSha256: 'aaaa1111',
+        ),
+        MobileListeningEpisode(
+          id: 'ep-b',
+          series: 'Daily News',
+          title: 'Evening Recap',
+          duration: 120.0,
+          sentenceCount: 12,
+          audioFile: 'audio.mp3',
+          audioExt: '.mp3',
+          audioSizeBytes: 1500000,
+          audioSha256: 'bbbb2222',
+        ),
+      ]);
+      await store.upsertEpisodeProgress(
+        const MobileEpisodeProgress(
+          episodeId: 'ep-a',
+          positionMs: 45000,
+          durationMs: 180000,
+          activeSentenceIndex: 5,
+          totalSentences: 20,
+          maxReachedIndex: 6,
+          listenedSeconds: 780, // 13 minutes
+          completed: false,
+          lastStudiedAt: '2026-12-24T10:00:00Z',
+          updatedAt: '2026-12-24T10:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: FakePlaybackController(),
+        cellularCheckOverride: () async => true,
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ListeningTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // Overview stats show total listened minutes and continue-listening CTA
+    expect(find.text('13 分钟'), findsOneWidget);
+    expect(find.text('继续精听'), findsOneWidget);
+
+    // Triggering pre-cache on cellular network opens confirmation dialog
+    await tester.tap(find.byTooltip('更多操作').first);
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('预先缓存音频'));
+    await tester.pumpAndSettle();
+    expect(find.text('移动数据下载提醒'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
 
     await tester.runAsync(() async {
       await store.close();

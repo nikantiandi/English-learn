@@ -2,8 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../services/mobile_cloud_client.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/cellular_download_guard.dart';
 import '../widgets/sync_error_banner.dart';
 import 'listening_player_screen.dart';
 
@@ -12,6 +14,15 @@ String _formatDuration(double seconds) {
   final m = total ~/ 60;
   final s = total % 60;
   return '${m.toString().padLeft(2, '0')}:${s.toString().padLeft(2, '0')}';
+}
+
+String _formatListenedDuration(int totalSeconds) {
+  if (totalSeconds <= 0) return '0 分钟';
+  if (totalSeconds < 60) return '<1 分钟';
+  final mins = totalSeconds ~/ 60;
+  if (mins < 60) return '$mins 分钟';
+  final hours = totalSeconds / 3600.0;
+  return '${hours.toStringAsFixed(1)} 小时';
 }
 
 String _formatBytes(int bytes) {
@@ -42,12 +53,32 @@ class _ListeningTabState extends State<ListeningTab> {
   String _seriesFilter = 'all';
   _ListeningSort _sort = _ListeningSort.newest;
   final Map<String, double> _cachingProgress = {};
+  bool _batchCaching = false;
+  int _batchDone = 0;
+  int _batchTotal = 0;
+  MobileDownloadCancelToken? _batchCancelToken;
+
+  @override
+  void dispose() {
+    _batchCancelToken?.cancel();
+    super.dispose();
+  }
 
   Future<void> _preCacheEpisode(MobileListeningEpisode ep) async {
     if (_cachingProgress.containsKey(ep.id)) return;
+    final state = context.read<MobileAppState>();
+    if (!state.isEpisodeCached(ep)) {
+      final proceed = await confirmCellularDownloadIfNeeded(
+        context,
+        state,
+        totalBytes: ep.audioSizeBytes,
+        description: '缓存「${ep.title}」',
+      );
+      if (!proceed || !mounted) return;
+    }
     setState(() => _cachingProgress[ep.id] = 0.0);
     try {
-      await context.read<MobileAppState>().preCacheEpisode(
+      await state.preCacheEpisode(
         ep,
         onDownloadProgress: (received, total) {
           if (!mounted) return;
@@ -71,6 +102,74 @@ class _ListeningTabState extends State<ListeningTab> {
     } finally {
       if (mounted) {
         setState(() => _cachingProgress.remove(ep.id));
+      }
+    }
+  }
+
+  Future<void> _batchPreCache(List<MobileListeningEpisode> uncached) async {
+    if (_batchCaching || uncached.isEmpty) return;
+    final state = context.read<MobileAppState>();
+    final totalBytes = uncached.fold<int>(0, (s, e) => s + e.audioSizeBytes);
+    final proceed = await confirmCellularDownloadIfNeeded(
+      context,
+      state,
+      totalBytes: totalBytes,
+      description: '批量缓存 ${uncached.length} 集音频',
+    );
+    if (!proceed || !mounted) return;
+
+    final token = MobileDownloadCancelToken();
+    _batchCancelToken = token;
+    setState(() {
+      _batchCaching = true;
+      _batchDone = 0;
+      _batchTotal = uncached.length;
+    });
+
+    var succeeded = 0;
+    try {
+      for (final ep in uncached) {
+        if (token.isCancelled || !mounted) break;
+        setState(() => _cachingProgress[ep.id] = 0.0);
+        try {
+          await state.preCacheEpisode(
+            ep,
+            cancelToken: token,
+            onDownloadProgress: (received, total) {
+              if (!mounted) return;
+              setState(() {
+                _cachingProgress[ep.id] =
+                    total > 0 ? (received / total).clamp(0.0, 1.0) : 0.0;
+              });
+            },
+          );
+          succeeded++;
+        } on MobileDownloadCancelledException {
+          break;
+        } catch (_) {
+          // Continue caching remaining episodes on single failure
+        } finally {
+          if (mounted) {
+            setState(() {
+              _cachingProgress.remove(ep.id);
+              _batchDone++;
+            });
+          }
+        }
+      }
+    } finally {
+      if (_batchCancelToken == token) _batchCancelToken = null;
+      if (mounted) {
+        setState(() => _batchCaching = false);
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              token.isCancelled
+                  ? '已取消批量缓存（已完成 $succeeded / ${uncached.length} 集）'
+                  : '批量缓存完成（成功 $succeeded / ${uncached.length} 集）',
+            ),
+          ),
+        );
       }
     }
   }
@@ -134,6 +233,23 @@ class _ListeningTabState extends State<ListeningTab> {
     final activeSeries =
         seriesSet.contains(_seriesFilter) ? _seriesFilter : 'all';
 
+    final completedCount = episodes
+        .where((e) => state.episodeProgress[e.id]?.completed == true)
+        .length;
+    final totalListened = state.totalListenedSeconds;
+    MobileListeningEpisode? continueEpisode;
+    String continueStudiedAt = '';
+    for (final ep in episodes) {
+      final p = state.episodeProgress[ep.id];
+      if (p != null && (p.percent > 0 || p.listenedSeconds > 0) && !p.completed) {
+        final ts = p.lastStudiedAt.isNotEmpty ? p.lastStudiedAt : p.updatedAt;
+        if (continueEpisode == null || ts.compareTo(continueStudiedAt) > 0) {
+          continueEpisode = ep;
+          continueStudiedAt = ts;
+        }
+      }
+    }
+
     final filtered = episodes.where((ep) {
       if (activeSeries != 'all' && ep.series.trim() != activeSeries) {
         return false;
@@ -142,6 +258,11 @@ class _ListeningTabState extends State<ListeningTab> {
       return ep.title.toLowerCase().contains(q) ||
           ep.series.toLowerCase().contains(q);
     }).toList();
+
+    final uncachedFiltered = [
+      for (final ep in filtered)
+        if (!state.isEpisodeCached(ep)) ep,
+    ];
 
     filtered.sort((a, b) {
       final pa = state.episodeProgress[a.id];
@@ -178,6 +299,17 @@ class _ListeningTabState extends State<ListeningTab> {
           ],
         ),
         actions: [
+          if (uncachedFiltered.isNotEmpty && !_batchCaching)
+            IconButton(
+              tooltip: activeSeries == 'all'
+                  ? '批量缓存当前列表 (${uncachedFiltered.length})'
+                  : '批量缓存「$activeSeries」(${uncachedFiltered.length})',
+              onPressed: () => _batchPreCache(uncachedFiltered),
+              icon: Icon(
+                Icons.download_for_offline_outlined,
+                color: palette.greenDeep,
+              ),
+            ),
           PopupMenuButton<_ListeningSort>(
             tooltip: '排序方式',
             initialValue: _sort,
@@ -240,13 +372,124 @@ class _ListeningTabState extends State<ListeningTab> {
           if (episodes.isNotEmpty) ...[
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 10, 16, 4),
-              child: TextField(
-                key: const ValueKey('listening_search_field'),
-                onChanged: (v) => setState(() => _query = v),
-                decoration: const InputDecoration(
-                  hintText: '搜索精听标题或系列…',
-                  prefixIcon: Icon(Icons.search, size: 20),
-                ),
+              child: Column(
+                children: [
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    margin: const EdgeInsets.only(bottom: 10),
+                    decoration: BoxDecoration(
+                      color: palette.panel,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: palette.cardBorder),
+                    ),
+                    child: Row(
+                      children: [
+                        _MiniListeningStat(
+                          label: '剧集',
+                          value: '${episodes.length}',
+                          palette: palette,
+                        ),
+                        _ListeningStatHairline(palette: palette),
+                        _MiniListeningStat(
+                          label: '已完成',
+                          value: '$completedCount',
+                          palette: palette,
+                        ),
+                        _ListeningStatHairline(palette: palette),
+                        Expanded(
+                          child: _MiniListeningStat(
+                            label: '累计',
+                            value: _formatListenedDuration(totalListened),
+                            palette: palette,
+                          ),
+                        ),
+                        if (continueEpisode != null) ...[
+                          const SizedBox(width: 6),
+                          OutlinedButton.icon(
+                            onPressed: () {
+                              Navigator.of(context).push(
+                                MaterialPageRoute<void>(
+                                  builder: (_) => ListeningPlayerScreen(
+                                    episode: continueEpisode!,
+                                  ),
+                                ),
+                              );
+                            },
+                            style: OutlinedButton.styleFrom(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 6,
+                              ),
+                              minimumSize: const Size(0, 36),
+                              backgroundColor: palette.greenSoft,
+                              foregroundColor: palette.greenDeep,
+                              side: BorderSide(color: palette.greenBorder),
+                            ),
+                            icon: const Icon(
+                              Icons.play_arrow_rounded,
+                              size: 16,
+                            ),
+                            label: const Text(
+                              '继续精听',
+                              style: TextStyle(
+                                fontSize: 12,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  if (_batchCaching)
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 8),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.greenSoft,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: palette.greenBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          const SizedBox(
+                            width: 16,
+                            height: 16,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          ),
+                          const SizedBox(width: 10),
+                          Expanded(
+                            child: Text(
+                              '正在批量缓存离线音频 ($_batchDone / $_batchTotal)…',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.greenDeep,
+                              ),
+                            ),
+                          ),
+                          TextButton(
+                            onPressed: () => _batchCancelToken?.cancel(),
+                            child: const Text('取消'),
+                          ),
+                        ],
+                      ),
+                    ),
+                  TextField(
+                    key: const ValueKey('listening_search_field'),
+                    onChanged: (v) => setState(() => _query = v),
+                    decoration: const InputDecoration(
+                      hintText: '搜索精听标题或系列…',
+                      prefixIcon: Icon(Icons.search, size: 20),
+                    ),
+                  ),
+                ],
               ),
             ),
             if (seriesList.length > 1)
@@ -607,6 +850,62 @@ class _EpisodeCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+class _MiniListeningStat extends StatelessWidget {
+  const _MiniListeningStat({
+    required this.label,
+    required this.value,
+    required this.palette,
+  });
+
+  final String label;
+  final String value;
+  final MobileAppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.baseline,
+      textBaseline: TextBaseline.alphabetic,
+      children: [
+        Flexible(
+          child: Text(
+            value,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              fontSize: 15,
+              fontWeight: FontWeight.w700,
+              color: palette.greenDeep,
+            ),
+          ),
+        ),
+        const SizedBox(width: 3),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11.5, color: palette.muted),
+        ),
+      ],
+    );
+  }
+}
+
+class _ListeningStatHairline extends StatelessWidget {
+  const _ListeningStatHairline({required this.palette});
+
+  final MobileAppPalette palette;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: 1,
+      height: 16,
+      margin: const EdgeInsets.symmetric(horizontal: 8),
+      color: palette.cardBorder,
     );
   }
 }

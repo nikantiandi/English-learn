@@ -319,5 +319,65 @@ void main() {
       );
       expect(off.action, StarredBoundaryAction.none);
     });
+
+    test('shouldPauseAfterSentence triggers at active sentence end only when shadowing mode is enabled', () {
+      expect(
+        shouldPauseAfterSentence(
+          subs,
+          activeIndex: 0,
+          currentSeconds: 4.45,
+          pauseAfterEachSentence: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldPauseAfterSentence(
+          subs,
+          activeIndex: 0,
+          currentSeconds: 4.5,
+          pauseAfterEachSentence: true,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldPauseAfterSentence(
+          subs,
+          activeIndex: 0,
+          currentSeconds: 4.6,
+          pauseAfterEachSentence: false,
+        ),
+        isFalse,
+      );
+    });
+
+    test('shouldRewindForAbLoop rewinds when passing point B end and ignores incomplete ranges', () {
+      expect(
+        shouldRewindForAbLoop(
+          subs,
+          startIndex: 0,
+          endIndex: null,
+          currentSeconds: 12.0,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRewindForAbLoop(
+          subs,
+          startIndex: 0,
+          endIndex: 1,
+          currentSeconds: 8.9,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldRewindForAbLoop(
+          subs,
+          startIndex: 0,
+          endIndex: 1,
+          currentSeconds: 9.0,
+        ),
+        isTrue,
+      );
+    });
   });
 }

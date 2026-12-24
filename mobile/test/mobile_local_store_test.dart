@@ -374,4 +374,103 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('local vocab SRS review state persists across store restarts without polluting cloud sync payload', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_vocab_srs_');
+    try {
+      final now = DateTime.utc(2026, 12, 24, 12, 0, 0);
+      final s1 = computeNextVocabReview(
+        null,
+        wordId: 'w-srs-1',
+        mastered: true,
+        now: now,
+      );
+      expect(s1.repetitions, 1);
+      expect(s1.intervalDays, 1);
+      expect(s1.isDueAt(now), isFalse);
+      expect(s1.isDueAt(now.add(const Duration(days: 1))), isTrue);
+
+      final s2 = computeNextVocabReview(
+        s1,
+        wordId: 'w-srs-1',
+        mastered: true,
+        now: now.add(const Duration(days: 1)),
+      );
+      expect(s2.repetitions, 2);
+      expect(s2.intervalDays, 3);
+
+      final lapsed = computeNextVocabReview(
+        s2,
+        wordId: 'w-srs-1',
+        mastered: false,
+        now: now.add(const Duration(days: 4)),
+      );
+      expect(lapsed.repetitions, 0);
+      expect(lapsed.intervalDays, 0);
+      expect(lapsed.lapseCount, 1);
+      expect(lapsed.isDueAt(now.add(const Duration(days: 4))), isTrue);
+
+      final store1 = await MobileLocalStore.openForUser(tempDir.path, 'u-srs');
+      await store1.upsertVocabReviewState(s2);
+      // Local review table must NOT alter cloud sync schema or mark cloud rows dirty
+      final syncPayload = await store1.exportDirtyReadingPayload(null);
+      expect(syncPayload.containsKey('vocabReviewStates'), isFalse);
+      await store1.close();
+
+      final store2 = await MobileLocalStore.openForUser(tempDir.path, 'u-srs');
+      final loaded = await store2.getAllVocabReviewStates();
+      expect(loaded.containsKey('w-srs-1'), isTrue);
+      expect(loaded['w-srs-1']!.repetitions, 2);
+      expect(loaded['w-srs-1']!.intervalDays, 3);
+      await store2.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
+
+  test('countPendingDirtyItems aggregates unsynced rows across reading and listening tables', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_dirty_cnt_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'u-dirty');
+      expect(await store.countPendingDirtyItems(), 0);
+
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'd-art-1',
+          title: 'Dirty Art',
+          content: 'Body',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'd-word-1',
+          lemma: 'vivid',
+          definition: 'adj. 生动的',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertEpisodeProgress(
+        const MobileEpisodeProgress(
+          episodeId: 'ep-1',
+          positionMs: 1000,
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      expect(await store.countPendingDirtyItems(), 3);
+
+      final readingPayload = await store.exportDirtyReadingPayload(null);
+      await store.markReadingPayloadSynced(readingPayload);
+      expect(await store.countPendingDirtyItems(), 1);
+
+      final listenPayload = await store.exportListeningProgressPayload(null);
+      await store.markListeningPayloadSynced(listenPayload);
+      expect(await store.countPendingDirtyItems(), 0);
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

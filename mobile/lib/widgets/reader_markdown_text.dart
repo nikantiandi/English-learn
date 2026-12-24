@@ -95,6 +95,7 @@ class MobileReaderMarkdownText extends StatelessWidget {
     this.annotations = const [],
     this.highlightQuery,
     this.activeMatchIndex,
+    this.activeHighlightWord,
     this.onWordTap,
   });
 
@@ -107,6 +108,7 @@ class MobileReaderMarkdownText extends StatelessWidget {
   final List<MobileReadingAnnotation> annotations;
   final String? highlightQuery;
   final int? activeMatchIndex;
+  final String? activeHighlightWord;
   final void Function(String word)? onWordTap;
 
   @override
@@ -149,6 +151,7 @@ class MobileReaderMarkdownText extends StatelessWidget {
         annotations: annotations,
         highlightQuery: highlightQuery,
         activeMatchIndex: localActive,
+        activeHighlightWord: activeHighlightWord,
         onWordTap: onWordTap,
       );
     }
@@ -252,6 +255,7 @@ class _MobileInteractiveLine extends StatefulWidget {
     this.annotations = const [],
     this.highlightQuery,
     this.activeMatchIndex,
+    this.activeHighlightWord,
     this.onWordTap,
   });
 
@@ -264,6 +268,7 @@ class _MobileInteractiveLine extends StatefulWidget {
   final List<MobileReadingAnnotation> annotations;
   final String? highlightQuery;
   final int? activeMatchIndex;
+  final String? activeHighlightWord;
   final void Function(String word)? onWordTap;
 
   @override
@@ -294,6 +299,7 @@ class _MobileInteractiveLineState extends State<_MobileInteractiveLine> {
         oldWidget.highlightSavedWords != widget.highlightSavedWords ||
         oldWidget.highlightQuery != widget.highlightQuery ||
         oldWidget.activeMatchIndex != widget.activeMatchIndex ||
+        oldWidget.activeHighlightWord != widget.activeHighlightWord ||
         !listEquals(oldWidget.annotations, widget.annotations) ||
         !setEquals(oldWidget.savedLemmas, widget.savedLemmas)) {
       _rebuildSpans();
@@ -468,6 +474,17 @@ class _MobileInteractiveLineState extends State<_MobileInteractiveLine> {
         final other = m.group(2);
         if (word != null) {
           var style = seg.style;
+          final activeWord = widget.activeHighlightWord?.trim().toLowerCase();
+          if (activeWord != null &&
+              activeWord.isNotEmpty &&
+              word.toLowerCase() == activeWord) {
+            final tappedDecor = TextStyle(
+              backgroundColor: widget.colors.accent.withValues(alpha: 0.24),
+              color: widget.colors.text,
+              fontWeight: FontWeight.w600,
+            );
+            style = style?.merge(tappedDecor) ?? tappedDecor;
+          }
           if (_isSavedWord(word)) {
             final savedDecor = TextStyle(
               decoration: TextDecoration.underline,

@@ -6,6 +6,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/reader_annotation_dialogs.dart';
 import '../widgets/sync_error_banner.dart';
 import 'article_reader_screen.dart';
 import 'import_article_sheet.dart';
@@ -39,8 +40,54 @@ class ReadingTab extends StatefulWidget {
 class _ReadingTabState extends State<ReadingTab> {
   String _query = '';
   String _sourceFilter = 'all';
+  String _folderFilter = 'all';
   _ReadingStatusFilter _statusFilter = _ReadingStatusFilter.all;
   _ReadingSort _sort = _ReadingSort.recent;
+
+  List<String> _parseTags(String raw) {
+    if (raw.trim().isEmpty) return const [];
+    return raw
+        .split(RegExp(r'[,，;；\n]+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList();
+  }
+
+  Future<void> _editArticleFromCard(MobileReadingArticle art) async {
+    final result = await showEditArticleDialog(context: context, article: art);
+    if (result == null || !mounted) return;
+    await context.read<MobileAppState>().updateArticle(
+          art,
+          title: result.title,
+          content: result.content,
+          folder: result.folder,
+          tags: result.tags,
+        );
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('已保存文章修改')),
+      );
+    }
+  }
+
+  Future<void> _deleteArticleWithUndo(MobileReadingArticle art) async {
+    final state = context.read<MobileAppState>();
+    await state.deleteArticle(art.id);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.of(context);
+    messenger.hideCurrentSnackBar();
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('已删除文章「${art.title}」'),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            state.restoreArticle(art);
+          },
+        ),
+      ),
+    );
+  }
 
   String _sourceLabel(String src) => switch (src.toLowerCase()) {
         'sample' => '示例',
@@ -68,6 +115,9 @@ class _ReadingTabState extends State<ReadingTab> {
       'sample' => s == 'sample',
       'manual' => s == 'manual' || s == 'paste',
       'url' => s == 'url' || s == 'web' || s == 'rss',
+      'file' =>
+        s == 'file' || s == 'txt' || s == 'markdown' || s == 'epub' || s == 'pdf',
+      'transcript' => s == 'transcript',
       _ => s == _sourceFilter,
     };
   }
@@ -116,8 +166,19 @@ class _ReadingTabState extends State<ReadingTab> {
       }
     }
 
+    final folderSet = <String>{
+      for (final a in state.articles)
+        if (a.folder.trim().isNotEmpty) a.folder.trim(),
+    };
+    final folderList = folderSet.toList()..sort();
+    final activeFolder =
+        folderSet.contains(_folderFilter) ? _folderFilter : 'all';
+
     final filtered = state.articles.where((a) {
       if (!_matchesSourceFilter(a.sourceType)) return false;
+      if (activeFolder != 'all' && a.folder.trim() != activeFolder) {
+        return false;
+      }
       final prog = state.readingProgress[a.id];
       final annCount = state.annotationCounts[a.id] ?? 0;
       final statusOk = switch (_statusFilter) {
@@ -132,6 +193,7 @@ class _ReadingTabState extends State<ReadingTab> {
       return a.title.toLowerCase().contains(q) ||
           a.content.toLowerCase().contains(q) ||
           a.sourceName.toLowerCase().contains(q) ||
+          a.folder.toLowerCase().contains(q) ||
           a.tags.toLowerCase().contains(q);
     }).toList();
 
@@ -317,6 +379,8 @@ class _ReadingTabState extends State<ReadingTab> {
                   ('sample', '精选示例'),
                   ('manual', '手动粘贴'),
                   ('url', '网页导入'),
+                  ('file', '文档'),
+                  ('transcript', '精听文稿'),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),
@@ -347,6 +411,48 @@ class _ReadingTabState extends State<ReadingTab> {
               ],
             ),
           ),
+          if (folderList.isNotEmpty)
+            SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              padding: const EdgeInsets.fromLTRB(16, 0, 16, 4),
+              child: Row(
+                children: [
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      avatar: Icon(
+                        Icons.folder_outlined,
+                        size: 15,
+                        color: activeFolder == 'all'
+                            ? palette.greenDeep
+                            : palette.muted,
+                      ),
+                      selected: activeFolder == 'all',
+                      label: const Text('全部文件夹'),
+                      onSelected: (_) =>
+                          setState(() => _folderFilter = 'all'),
+                    ),
+                  ),
+                  for (final folder in folderList)
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: ChoiceChip(
+                        avatar: Icon(
+                          Icons.folder_outlined,
+                          size: 15,
+                          color: activeFolder == folder
+                              ? palette.greenDeep
+                              : palette.muted,
+                        ),
+                        selected: activeFolder == folder,
+                        label: Text(folder),
+                        onSelected: (_) =>
+                            setState(() => _folderFilter = folder),
+                      ),
+                    ),
+                ],
+              ),
+            ),
           Expanded(
             child: RefreshIndicator(
               onRefresh: () async {
@@ -398,6 +504,7 @@ class _ReadingTabState extends State<ReadingTab> {
                         final annCount = state.annotationCounts[art.id] ?? 0;
                         final diffLabel = _difficultyLabel(art.difficulty);
                         final mins = math.max(1, (art.wordCount / 180).ceil());
+                        final artTags = _parseTags(art.tags);
 
                         return Card(
                           child: InkWell(
@@ -411,7 +518,7 @@ class _ReadingTabState extends State<ReadingTab> {
                               );
                             },
                             child: Padding(
-                              padding: const EdgeInsets.all(14),
+                              padding: const EdgeInsets.fromLTRB(14, 12, 8, 14),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.start,
                                 children: [
@@ -465,11 +572,15 @@ class _ReadingTabState extends State<ReadingTab> {
                                         ),
                                       ],
                                       const SizedBox(width: 8),
-                                      Text(
-                                        '${art.wordCount} 词 · $mins 分钟',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          color: palette.muted,
+                                      Flexible(
+                                        child: Text(
+                                          '${art.wordCount} 词 · $mins 分钟',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5,
+                                            color: palette.muted,
+                                          ),
                                         ),
                                       ),
                                       const Spacer(),
@@ -488,7 +599,7 @@ class _ReadingTabState extends State<ReadingTab> {
                                             color: palette.greenDeep,
                                           ),
                                         ),
-                                        const SizedBox(width: 8),
+                                        const SizedBox(width: 6),
                                       ],
                                       if (prog?.isCompleted == true)
                                         Icon(
@@ -505,38 +616,162 @@ class _ReadingTabState extends State<ReadingTab> {
                                             color: palette.greenDeep,
                                           ),
                                         ),
+                                      PopupMenuButton<String>(
+                                        tooltip: '文章操作',
+                                        padding: EdgeInsets.zero,
+                                        icon: Icon(
+                                          Icons.more_vert,
+                                          size: 18,
+                                          color: palette.muted,
+                                        ),
+                                        onSelected: (action) {
+                                          if (action == 'edit') {
+                                            _editArticleFromCard(art);
+                                          } else if (action == 'delete') {
+                                            _deleteArticleWithUndo(art);
+                                          }
+                                        },
+                                        itemBuilder: (_) => [
+                                          const PopupMenuItem(
+                                            value: 'edit',
+                                            child: Row(
+                                              children: [
+                                                Icon(Icons.edit_outlined,
+                                                    size: 18),
+                                                SizedBox(width: 8),
+                                                Text('编辑文章'),
+                                              ],
+                                            ),
+                                          ),
+                                          PopupMenuItem(
+                                            value: 'delete',
+                                            child: Row(
+                                              children: [
+                                                Icon(
+                                                  Icons.delete_outline,
+                                                  size: 18,
+                                                  color: palette.danger,
+                                                ),
+                                                const SizedBox(width: 8),
+                                                Text(
+                                                  '删除文章',
+                                                  style: TextStyle(
+                                                    color: palette.danger,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                          ),
+                                        ],
+                                      ),
                                     ],
                                   ),
-                                  const SizedBox(height: 9),
-                                  Text(
-                                    art.title,
-                                    style: TextStyle(
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w700,
-                                      color: palette.ink,
-                                      height: 1.35,
+                                  const SizedBox(height: 6),
+                                  Padding(
+                                    padding: const EdgeInsets.only(right: 6),
+                                    child: Text(
+                                      art.title,
+                                      style: TextStyle(
+                                        fontSize: 15.5,
+                                        fontWeight: FontWeight.w700,
+                                        color: palette.ink,
+                                        height: 1.35,
+                                      ),
                                     ),
                                   ),
+                                  if (art.folder.trim().isNotEmpty ||
+                                      artTags.isNotEmpty) ...[
+                                    const SizedBox(height: 6),
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Wrap(
+                                        spacing: 6,
+                                        runSpacing: 4,
+                                        children: [
+                                          if (art.folder.trim().isNotEmpty)
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: palette.panelTint,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                border: Border.all(
+                                                  color: palette.cardBorder,
+                                                ),
+                                              ),
+                                              child: Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Icon(
+                                                    Icons.folder_outlined,
+                                                    size: 12,
+                                                    color: palette.muted,
+                                                  ),
+                                                  const SizedBox(width: 3),
+                                                  Text(
+                                                    art.folder.trim(),
+                                                    style: TextStyle(
+                                                      fontSize: 11,
+                                                      color: palette.inkSoft,
+                                                    ),
+                                                  ),
+                                                ],
+                                              ),
+                                            ),
+                                          for (final tag in artTags.take(4))
+                                            Container(
+                                              padding:
+                                                  const EdgeInsets.symmetric(
+                                                horizontal: 7,
+                                                vertical: 2,
+                                              ),
+                                              decoration: BoxDecoration(
+                                                color: palette.panelTint,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                              ),
+                                              child: Text(
+                                                '#$tag',
+                                                style: TextStyle(
+                                                  fontSize: 11,
+                                                  color: palette.muted,
+                                                ),
+                                              ),
+                                            ),
+                                        ],
+                                      ),
+                                    ),
+                                  ],
                                   if (art.summary.isNotEmpty) ...[
                                     const SizedBox(height: 5),
-                                    Text(
-                                      art.summary,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 12.5,
-                                        color: palette.muted,
-                                        height: 1.45,
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: Text(
+                                        art.summary,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 12.5,
+                                          color: palette.muted,
+                                          height: 1.45,
+                                        ),
                                       ),
                                     ),
                                   ],
                                   if (pct > 0) ...[
                                     const SizedBox(height: 10),
-                                    ClipRRect(
-                                      borderRadius: BorderRadius.circular(4),
-                                      child: LinearProgressIndicator(
-                                        value: pct,
-                                        minHeight: 3.5,
+                                    Padding(
+                                      padding: const EdgeInsets.only(right: 6),
+                                      child: ClipRRect(
+                                        borderRadius: BorderRadius.circular(4),
+                                        child: LinearProgressIndicator(
+                                          value: pct,
+                                          minHeight: 3.5,
+                                        ),
                                       ),
                                     ),
                                   ],

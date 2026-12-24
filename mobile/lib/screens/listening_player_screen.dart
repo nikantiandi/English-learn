@@ -10,7 +10,9 @@ import '../services/mobile_cloud_client.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/cellular_download_guard.dart';
 import '../widgets/word_lookup_sheet.dart';
+import 'article_reader_screen.dart';
 
 enum ListeningDisplayMode {
   bilingual('bilingual', '双语'),
@@ -30,7 +32,21 @@ enum ListeningDisplayMode {
   }
 }
 
-const _speeds = [0.75, 1.0, 1.15, 1.25, 1.5];
+const _speeds = [0.5, 0.75, 0.85, 1.0, 1.15, 1.25, 1.5, 1.75, 2.0];
+
+String formatSubtitlesAsArticleContent(List<MobileSubtitleItem> subtitles) {
+  final sentences = [
+    for (final s in subtitles)
+      if (s.text.trim().isNotEmpty) s.text.trim(),
+  ];
+  if (sentences.isEmpty) return '';
+  final paragraphs = <String>[];
+  for (var i = 0; i < sentences.length; i += 4) {
+    final end = i + 4 < sentences.length ? i + 4 : sentences.length;
+    paragraphs.add(sentences.sublist(i, end).join(' '));
+  }
+  return paragraphs.join('\n\n');
+}
 
 String _clockText(Duration d) {
   final totalSec = d.inSeconds.clamp(0, 999999);
@@ -44,10 +60,12 @@ class ListeningPlayerScreen extends StatefulWidget {
     super.key,
     required this.episode,
     this.autoPrepare = true,
+    this.initialSentenceIndex,
   });
 
   final MobileListeningEpisode episode;
   final bool autoPrepare;
+  final int? initialSentenceIndex;
 
   @override
   State<ListeningPlayerScreen> createState() => _ListeningPlayerScreenState();
@@ -55,6 +73,7 @@ class ListeningPlayerScreen extends StatefulWidget {
 
 class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   final _scrollCtrl = ScrollController();
+  final _searchCtrl = TextEditingController();
   final Map<int, GlobalKey> _sentenceKeys = {};
   late final ListeningPlaybackController _playback;
   late final MobileAppState _appState;
@@ -67,7 +86,14 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   String? _loadError;
   MobileDownloadCancelToken? _prepareCancelToken;
 
+  bool _showSubtitleSearch = false;
+  String _subtitleSearchQuery = '';
+  List<int> _subtitleMatchIndices = const [];
+  int _subtitleMatchCursor = 0;
+
   final Set<int> _peekedIndices = <int>{};
+  int? _activeLookupSentenceIndex;
+  String? _activeLookupWord;
   int _lastScrolledActiveIndex = -1;
   DateTime? _lastUserScrollAt;
   bool _showLocateButton = false;
@@ -86,6 +112,28 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     _playback.addListener(_onPlaybackTick);
     if (widget.autoPrepare) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prepareIfNeeded());
+    } else if (widget.initialSentenceIndex != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _applyInitialSentenceIfNeeded();
+      });
+    }
+  }
+
+  bool _appliedInitialSentence = false;
+
+  Future<void> _applyInitialSentenceIfNeeded() async {
+    if (_appliedInitialSentence) return;
+    final target = widget.initialSentenceIndex;
+    if (target == null) return;
+    if (_playback.currentEpisode?.id != widget.episode.id ||
+        _playback.subtitles.isEmpty) {
+      return;
+    }
+    _appliedInitialSentence = true;
+    final clamped = target.clamp(0, _playback.subtitles.length - 1);
+    await _playback.jumpToSentence(clamped, autoPlay: false);
+    if (mounted) {
+      await _scrollToSentence(clamped, animate: false);
     }
   }
 
@@ -95,6 +143,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     _prepareCancelToken = null;
     _playback.removeListener(_onPlaybackTick);
     _scrollCtrl.dispose();
+    _searchCtrl.dispose();
     _appState.scheduleAutoSync();
     super.dispose();
   }
@@ -180,12 +229,30 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
   Future<void> _prepareIfNeeded() async {
     if (_playback.currentEpisode?.id == widget.episode.id &&
         _playback.subtitles.isNotEmpty) {
+      await _applyInitialSentenceIfNeeded();
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) {
           _scrollToSentence(_playback.activeSentenceIndex, animate: false);
         }
       });
       return;
+    }
+    if (!_appState.isEpisodeCached(widget.episode)) {
+      final proceed = await confirmCellularDownloadIfNeeded(
+        context,
+        _appState,
+        totalBytes: widget.episode.audioSizeBytes,
+        description: '缓存精听音频「${widget.episode.title}」',
+      );
+      if (!proceed) {
+        if (mounted) {
+          setState(() {
+            _preparing = false;
+            _loadError = '已取消移动数据下载，连接 Wi-Fi 后点击重试即可加载。';
+          });
+        }
+        return;
+      }
     }
     _prepareCancelToken?.cancel();
     final cancelToken = MobileDownloadCancelToken();
@@ -208,6 +275,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         },
       );
       if (mounted && !cancelToken.isCancelled) {
+        await _applyInitialSentenceIfNeeded();
+        if (!mounted) return;
         setState(() => _preparing = false);
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) {
@@ -249,6 +318,93 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     _appState.setListeningDisplayMode(next.code);
   }
 
+  void _toggleSubtitleSearch() {
+    setState(() {
+      _showSubtitleSearch = !_showSubtitleSearch;
+      if (!_showSubtitleSearch) {
+        _searchCtrl.clear();
+        _subtitleSearchQuery = '';
+        _subtitleMatchIndices = const [];
+        _subtitleMatchCursor = 0;
+      }
+    });
+  }
+
+  void _onSubtitleSearchChanged(String raw) {
+    final q = raw.trim().toLowerCase();
+    final subs = _playback.currentEpisode?.id == widget.episode.id
+        ? _playback.subtitles
+        : const <MobileSubtitleItem>[];
+    final matches = <int>[
+      if (q.isNotEmpty)
+        for (var i = 0; i < subs.length; i++)
+          if (subs[i].text.toLowerCase().contains(q) ||
+              subs[i].zh.toLowerCase().contains(q))
+            i,
+    ];
+    setState(() {
+      _subtitleSearchQuery = raw;
+      _subtitleMatchIndices = matches;
+      _subtitleMatchCursor = 0;
+    });
+    if (matches.isNotEmpty) {
+      _scrollToSentence(matches.first, animate: true);
+    }
+  }
+
+  void _stepSubtitleSearch(int delta) {
+    if (_subtitleMatchIndices.isEmpty) return;
+    final next = (_subtitleMatchCursor + delta + _subtitleMatchIndices.length) %
+        _subtitleMatchIndices.length;
+    setState(() => _subtitleMatchCursor = next);
+    _scrollToSentence(_subtitleMatchIndices[next], animate: true);
+  }
+
+  Future<void> _convertTranscriptToArticle() async {
+    final loaded = _playback.currentEpisode?.id == widget.episode.id;
+    final subs = loaded ? _playback.subtitles : const <MobileSubtitleItem>[];
+    final content = formatSubtitlesAsArticleContent(subs);
+    if (content.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前剧集暂无可转换的英文字幕')),
+      );
+      return;
+    }
+    try {
+      final created = await _appState.createArticle(
+        title: widget.episode.title,
+        content: content,
+        sourceType: 'transcript',
+        sourceName: widget.episode.series,
+      );
+      if (!mounted) return;
+      final messenger = ScaffoldMessenger.of(context);
+      messenger.hideCurrentSnackBar();
+      messenger.showSnackBar(
+        SnackBar(
+          content: const Text('已将精听字幕转为精读文章'),
+          action: SnackBarAction(
+            label: '立即阅读',
+            onPressed: () {
+              if (!mounted) return;
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => ArticleReaderScreen(article: created),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('转换失败：$e')),
+        );
+      }
+    }
+  }
+
   void _toggleLookupEnabled() {
     final next = !_lookupEnabled;
     setState(() => _lookupEnabled = next);
@@ -263,20 +419,38 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     );
   }
 
-  Future<void> _openWordLookup(MobileSubtitleItem item, String word) async {
+  Future<void> _openWordLookup(
+    MobileSubtitleItem item,
+    int sentenceIndex,
+    String word,
+  ) async {
     if (_playback.isPlaying) {
       await _playback.pausePlayback();
     }
     if (!mounted) return;
-    await showWordLookupSheet(
-      context: context,
-      word: word,
-      sourceType: 'listening',
-      sentence: item.text,
-      sentenceTranslation: item.zh,
-      sourceId: widget.episode.id,
-      sourceTitle: widget.episode.title,
-    );
+    setState(() {
+      _activeLookupSentenceIndex = sentenceIndex;
+      _activeLookupWord = word;
+    });
+    try {
+      await showWordLookupSheet(
+        context: context,
+        word: word,
+        sourceType: 'listening',
+        sentence: item.text,
+        sentenceTranslation: item.zh,
+        sourceId: widget.episode.id,
+        sourceTitle: widget.episode.title,
+        paragraphIndex: sentenceIndex,
+      );
+    } finally {
+      if (mounted) {
+        setState(() {
+          _activeLookupSentenceIndex = null;
+          _activeLookupWord = null;
+        });
+      }
+    }
   }
 
   Future<void> _openSleepTimerSheet() async {
@@ -411,13 +585,45 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
             tooltip: '更多操作',
             icon: Icon(Icons.more_vert, color: palette.inkSoft),
             onSelected: (action) {
-              if (action == 'lookup') {
+              if (action == 'search') {
+                _toggleSubtitleSearch();
+              } else if (action == 'to_article') {
+                _convertTranscriptToArticle();
+              } else if (action == 'lookup') {
                 _toggleLookupEnabled();
               } else if (action == 'delete') {
                 _confirmDelete();
               }
             },
             itemBuilder: (_) => [
+              PopupMenuItem(
+                value: 'search',
+                child: Row(
+                  children: [
+                    Icon(
+                      _showSubtitleSearch ? Icons.search_off : Icons.search,
+                      size: 18,
+                      color: palette.greenDeep,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(_showSubtitleSearch ? '关闭字幕搜索' : '搜索字幕'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'to_article',
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.article_outlined,
+                      size: 18,
+                      color: palette.greenDeep,
+                    ),
+                    const SizedBox(width: 8),
+                    const Text('转为精读文章'),
+                  ],
+                ),
+              ),
               PopupMenuItem(
                 value: 'lookup',
                 child: Row(
@@ -467,6 +673,69 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       ),
       body: Column(
         children: [
+          if (_showSubtitleSearch)
+            Container(
+              padding: const EdgeInsets.fromLTRB(12, 6, 6, 6),
+              decoration: BoxDecoration(
+                color: palette.panel,
+                border: Border(bottom: BorderSide(color: palette.cardBorder)),
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: TextField(
+                      key: const ValueKey('listening_search_subtitle_field'),
+                      controller: _searchCtrl,
+                      autofocus: true,
+                      onChanged: _onSubtitleSearchChanged,
+                      decoration: const InputDecoration(
+                        hintText: '搜索英文或中文译文…',
+                        prefixIcon: Icon(Icons.search, size: 18),
+                        isDense: true,
+                        contentPadding: EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 8,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (_subtitleSearchQuery.trim().isNotEmpty)
+                    Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Text(
+                        _subtitleMatchIndices.isEmpty
+                            ? '0/0'
+                            : '${_subtitleMatchCursor + 1}/${_subtitleMatchIndices.length}',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                          color: palette.muted,
+                        ),
+                      ),
+                    ),
+                  IconButton(
+                    tooltip: '上一处匹配',
+                    onPressed: _subtitleMatchIndices.isEmpty
+                        ? null
+                        : () => _stepSubtitleSearch(-1),
+                    icon: Icon(Icons.keyboard_arrow_up, color: palette.inkSoft),
+                  ),
+                  IconButton(
+                    tooltip: '下一处匹配',
+                    onPressed: _subtitleMatchIndices.isEmpty
+                        ? null
+                        : () => _stepSubtitleSearch(1),
+                    icon:
+                        Icon(Icons.keyboard_arrow_down, color: palette.inkSoft),
+                  ),
+                  IconButton(
+                    tooltip: '关闭字幕搜索',
+                    onPressed: _toggleSubtitleSearch,
+                    icon: Icon(Icons.close, size: 18, color: palette.muted),
+                  ),
+                ],
+              ),
+            ),
           Expanded(
             child: _preparing
                 ? Center(
@@ -624,15 +893,33 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
           final isPeeked = _peekedIndices.contains(idx);
           final hideText =
               _mode == ListeningDisplayMode.blind && !isPeeked;
+          final isSearchHit = _showSubtitleSearch &&
+              _subtitleMatchIndices.isNotEmpty &&
+              _subtitleMatchCursor < _subtitleMatchIndices.length &&
+              _subtitleMatchIndices[_subtitleMatchCursor] == idx;
+          final inAbLoop = _playback.abLoopStartIndex != null &&
+              ((_playback.abLoopEndIndex == null &&
+                      idx == _playback.abLoopStartIndex) ||
+                  (_playback.abLoopEndIndex != null &&
+                      idx >= _playback.abLoopStartIndex! &&
+                      idx <= _playback.abLoopEndIndex!));
 
           return Container(
             key: _keyForSentence(idx),
             decoration: BoxDecoration(
-              color: active ? palette.greenSoft : palette.panel,
+              color: active
+                  ? palette.greenSoft
+                  : (isSearchHit || inAbLoop)
+                      ? palette.highlight
+                      : palette.panel,
               borderRadius: BorderRadius.circular(14),
               border: Border.all(
-                color: active ? palette.greenBorder : palette.cardBorder,
-                width: active ? 1.4 : 1.0,
+                color: active
+                    ? palette.greenBorder
+                    : (isSearchHit || inAbLoop)
+                        ? palette.highlightBorder
+                        : palette.cardBorder,
+                width: (active || isSearchHit) ? 1.4 : 1.0,
               ),
             ),
             child: InkWell(
@@ -748,6 +1035,10 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                               lookupEnabled: _lookupEnabled,
                               savedLemmas: savedLemmas,
                               accentColor: palette.greenDeep,
+                              activeHighlightWord:
+                                  _activeLookupSentenceIndex == idx
+                                      ? _activeLookupWord
+                                      : null,
                               style: TextStyle(
                                 fontSize: 16,
                                 height: 1.5,
@@ -755,7 +1046,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                 fontWeight:
                                     active ? FontWeight.w600 : FontWeight.w400,
                               ),
-                              onWordTap: (word) => _openWordLookup(item, word),
+                              onWordTap: (word) =>
+                                  _openWordLookup(item, idx, word),
                             ),
                           if ((_mode == ListeningDisplayMode.bilingual ||
                                   (_mode == ListeningDisplayMode.blind &&
@@ -802,11 +1094,19 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         : _playback.position;
     final sleepRem = _playback.sleepTimerRemaining;
     final hasSleep = sleepRem != null || _playback.sleepAtEpisodeEnd;
+    final abStart = _playback.abLoopStartIndex;
+    final abEnd = _playback.abLoopEndIndex;
+    final hasAb = abStart != null;
+    final abLabel = abStart == null
+        ? 'A-B'
+        : abEnd == null
+            ? 'A#${abStart + 1}'
+            : '#${abStart + 1}-${abEnd + 1}';
 
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
+        padding: const EdgeInsets.fromLTRB(14, 6, 14, 10),
         decoration: BoxDecoration(
           color: palette.panel,
           border: Border(top: BorderSide(color: palette.cardBorder)),
@@ -814,6 +1114,66 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
+            if (hasAb || _playback.pauseAfterEachSentence)
+              Container(
+                width: double.infinity,
+                margin: const EdgeInsets.only(bottom: 4),
+                padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
+                decoration: BoxDecoration(
+                  color: hasAb ? palette.highlight : palette.greenSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: hasAb ? palette.highlightBorder : palette.greenBorder,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      hasAb ? Icons.repeat : Icons.record_voice_over_outlined,
+                      size: 14,
+                      color: hasAb ? palette.starActive : palette.greenDeep,
+                    ),
+                    const SizedBox(width: 6),
+                    Expanded(
+                      child: Text(
+                        hasAb
+                            ? (abEnd == null
+                                ? 'A-B 起点已设 (#${abStart + 1})，跳到终点后再点 A-B'
+                                : 'A-B 区间循环中：第 ${abStart + 1} – ${abEnd + 1} 句')
+                            : '跟读模式：每句播完自动停顿，点播放继续下一句',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: hasAb ? palette.starActive : palette.greenDeep,
+                        ),
+                      ),
+                    ),
+                    InkWell(
+                      onTap: hasAb
+                          ? _playback.clearAbLoop
+                          : _playback.togglePauseAfterEachSentence,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 2,
+                        ),
+                        child: Text(
+                          '关闭',
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w700,
+                            color: hasAb
+                                ? palette.starActive
+                                : palette.greenDeep,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
             Row(
               children: [
                 Text(
@@ -912,7 +1272,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 40),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 3,
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
@@ -930,19 +1290,19 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           children: [
                             Icon(
                               Icons.repeat_one,
-                              size: 18,
+                              size: 16,
                               color: _playback.singleSentenceLoop
                                   ? palette.greenDeep
                                   : palette.muted,
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 2),
                             Flexible(
                               child: Text(
-                                '单句循环',
+                                '单句',
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                   fontWeight: _playback.singleSentenceLoop
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -958,7 +1318,117 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: Tooltip(
+                    message: 'A-B 区间循环',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: isLoaded ? _playback.cycleAbLoop : null,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: hasAb
+                              ? palette.highlight
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: hasAb
+                              ? Border.all(color: palette.highlightBorder)
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.repeat,
+                              size: 15,
+                              color: hasAb ? palette.starActive : palette.muted,
+                            ),
+                            const SizedBox(width: 2),
+                            Flexible(
+                              child: Text(
+                                abLabel,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: hasAb
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: hasAb
+                                      ? palette.starActive
+                                      : palette.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 3),
+                Expanded(
+                  child: Tooltip(
+                    message: '逐句停顿跟读',
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(10),
+                      onTap: _playback.togglePauseAfterEachSentence,
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 3,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _playback.pauseAfterEachSentence
+                              ? palette.greenSoft
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: _playback.pauseAfterEachSentence
+                              ? Border.all(color: palette.greenBorder)
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.pause_circle_outline,
+                              size: 15,
+                              color: _playback.pauseAfterEachSentence
+                                  ? palette.greenDeep
+                                  : palette.muted,
+                            ),
+                            const SizedBox(width: 2),
+                            Flexible(
+                              child: Text(
+                                '跟读',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: _playback.pauseAfterEachSentence
+                                      ? FontWeight.w700
+                                      : FontWeight.w500,
+                                  color: _playback.pauseAfterEachSentence
+                                      ? palette.greenDeep
+                                      : palette.muted,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 3),
                 Expanded(
                   child: PopupMenuButton<double>(
                     tooltip: '调整语速',
@@ -986,7 +1456,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     child: Container(
                       constraints: const BoxConstraints(minHeight: 40),
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 6,
+                        horizontal: 3,
                         vertical: 6,
                       ),
                       decoration: BoxDecoration(
@@ -1004,17 +1474,17 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                         children: [
                           Icon(
                             Icons.speed,
-                            size: 17,
+                            size: 15,
                             color: palette.greenDeep,
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 2),
                           Flexible(
                             child: Text(
                               '${_playback.speed}x',
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                fontSize: 12,
+                                fontSize: 11.5,
                                 fontWeight: FontWeight.w700,
                                 color: palette.greenDeep,
                               ),
@@ -1025,7 +1495,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     ),
                   ),
                 ),
-                const SizedBox(width: 6),
+                const SizedBox(width: 3),
                 Expanded(
                   child: Tooltip(
                     message: '睡眠定时暂停',
@@ -1035,7 +1505,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                       child: Container(
                         constraints: const BoxConstraints(minHeight: 40),
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 6,
+                          horizontal: 3,
                           vertical: 6,
                         ),
                         decoration: BoxDecoration(
@@ -1053,12 +1523,12 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           children: [
                             Icon(
                               Icons.bedtime_outlined,
-                              size: 17,
+                              size: 15,
                               color: hasSleep
                                   ? palette.starActive
                                   : palette.muted,
                             ),
-                            const SizedBox(width: 4),
+                            const SizedBox(width: 2),
                             Flexible(
                               child: Text(
                                 hasSleep
@@ -1069,7 +1539,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                   fontWeight: hasSleep
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -1101,6 +1571,7 @@ class _TappableSentenceText extends StatefulWidget {
     required this.lookupEnabled,
     required this.savedLemmas,
     required this.accentColor,
+    this.activeHighlightWord,
     this.style,
   });
 
@@ -1109,6 +1580,7 @@ class _TappableSentenceText extends StatefulWidget {
   final bool lookupEnabled;
   final Set<String> savedLemmas;
   final Color accentColor;
+  final String? activeHighlightWord;
   final void Function(String word) onWordTap;
 
   @override
@@ -1133,6 +1605,7 @@ class _TappableSentenceTextState extends State<_TappableSentenceText> {
     if (oldWidget.text != widget.text ||
         oldWidget.lookupEnabled != widget.lookupEnabled ||
         oldWidget.accentColor != widget.accentColor ||
+        oldWidget.activeHighlightWord != widget.activeHighlightWord ||
         !setEquals(oldWidget.savedLemmas, widget.savedLemmas)) {
       _rebuildSpans();
     }
@@ -1166,15 +1639,28 @@ class _TappableSentenceTextState extends State<_TappableSentenceText> {
             ..onTap = () => widget.onWordTap(word);
           _recognizers.add(recognizer);
         }
-        final savedStyle = _isSavedWord(word)
-            ? TextStyle(
-                decoration: TextDecoration.underline,
-                decorationColor: widget.accentColor,
-                decorationStyle: TextDecorationStyle.dotted,
-                decorationThickness: 1.8,
-              )
-            : null;
-        spans.add(TextSpan(text: word, style: savedStyle, recognizer: recognizer));
+        TextStyle? tokenStyle;
+        final activeWord = widget.activeHighlightWord?.trim().toLowerCase();
+        if (activeWord != null &&
+            activeWord.isNotEmpty &&
+            word.toLowerCase() == activeWord) {
+          tokenStyle = TextStyle(
+            backgroundColor: widget.accentColor.withValues(alpha: 0.22),
+            fontWeight: FontWeight.w700,
+          );
+        }
+        if (_isSavedWord(word)) {
+          final savedStyle = TextStyle(
+            decoration: TextDecoration.underline,
+            decorationColor: widget.accentColor,
+            decorationStyle: TextDecorationStyle.dotted,
+            decorationThickness: 1.8,
+          );
+          tokenStyle = tokenStyle?.merge(savedStyle) ?? savedStyle;
+        }
+        spans.add(
+          TextSpan(text: word, style: tokenStyle, recognizer: recognizer),
+        );
       } else if (other != null) {
         spans.add(TextSpan(text: other));
       }

@@ -36,6 +36,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   final _searchCtrl = TextEditingController();
   late final MobileTtsService _tts;
   late final MobileAppState _appState;
+  late MobileReadingArticle _article;
   late List<String> _paragraphs;
   late List<GlobalKey> _paraKeys;
   late List<MobileTocEntry> _tocEntries;
@@ -54,6 +55,10 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   List<MobileSearchMatch> _searchMatches = const [];
   int _searchMatchIndex = 0;
 
+  // Active tapped-word lookup feedback
+  int? _activeLookupParagraph;
+  String? _activeLookupWord;
+
   // TTS state
   bool _ttsActive = false;
   bool _ttsPlaying = false;
@@ -67,7 +72,8 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     _appState = context.read<MobileAppState>();
     _tts = _appState.tts;
     _ttsRate = _appState.ttsRate;
-    _paragraphs = widget.article.paragraphs;
+    _article = widget.article;
+    _paragraphs = _article.paragraphs;
     _paraKeys = List<GlobalKey>.generate(
       _paragraphs.length,
       (i) => GlobalKey(debugLabel: 'mobile-para-$i'),
@@ -469,19 +475,52 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     );
   }
 
+  Future<void> _editArticle(BuildContext dialogContext) async {
+    final result = await showEditArticleDialog(
+      context: dialogContext,
+      article: _article,
+    );
+    if (result == null || !mounted) return;
+    final updated = await _appState.updateArticle(
+      _article,
+      title: result.title,
+      content: result.content,
+      folder: result.folder,
+      tags: result.tags,
+    );
+    if (updated == null || !mounted) return;
+    final nextParas = updated.paragraphs;
+    setState(() {
+      _article = updated;
+      _paragraphs = nextParas;
+      _paraKeys = List<GlobalKey>.generate(
+        nextParas.length,
+        (i) => GlobalKey(debugLabel: 'mobile-para-$i'),
+      );
+      _tocEntries = buildMobileTocEntries(nextParas);
+      if (_showSearch && _searchQuery.trim().isNotEmpty) {
+        _searchMatches = findMobileSearchMatches(nextParas, _searchQuery);
+        _searchMatchIndex = 0;
+      }
+    });
+    ScaffoldMessenger.of(context).showSnackBar(
+      const SnackBar(content: Text('已保存文章修改')),
+    );
+  }
+
   Future<void> _confirmDelete(BuildContext dialogContext) async {
     final ok = await showDeleteArticleConfirmDialog(dialogContext);
     if (ok && mounted) {
-      await _appState.deleteArticle(widget.article.id);
+      await _appState.deleteArticle(_article.id);
       if (mounted) Navigator.of(context).pop();
     }
   }
 
   String _articleMetaLine() {
     final parts = <String>[];
-    if (widget.article.siteName.isNotEmpty) parts.add(widget.article.siteName);
-    if (widget.article.author.isNotEmpty) parts.add(widget.article.author);
-    final wc = widget.article.wordCount;
+    if (_article.siteName.isNotEmpty) parts.add(_article.siteName);
+    if (_article.author.isNotEmpty) parts.add(_article.author);
+    final wc = _article.wordCount;
     parts.add('$wc 词');
     final mins = math.max(1, (wc / 180).ceil());
     parts.add('约 $mins 分钟');
@@ -539,7 +578,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                         children: [
                           Expanded(
                             child: Text(
-                              widget.article.title,
+                              _article.title,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
@@ -586,6 +625,8 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                           onSelected: (action) {
                             if (action == 'focus') {
                               setState(() => _focusMode = true);
+                            } else if (action == 'edit') {
+                              _editArticle(themedCtx);
                             } else if (action == 'delete') {
                               _confirmDelete(themedCtx);
                             }
@@ -598,6 +639,16 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                                   Icon(Icons.fullscreen, size: 18),
                                   SizedBox(width: 8),
                                   Text('进入专注模式'),
+                                ],
+                              ),
+                            ),
+                            const PopupMenuItem(
+                              value: 'edit',
+                              child: Row(
+                                children: [
+                                  Icon(Icons.edit_outlined, size: 18),
+                                  SizedBox(width: 8),
+                                  Text('编辑文章'),
                                 ],
                               ),
                             ),
@@ -736,18 +787,35 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                           ),
                           onMarkCompleted: () async {
                             _progressDirty = true;
-                            await _appState.updateReadingProgress(
-                              articleId: widget.article.id,
-                              paragraphIndex: _paragraphs.isEmpty
-                                  ? 0
-                                  : _paragraphs.length - 1,
-                              percent: 1.0,
-                              markCompleted: true,
-                            );
-                            if (themedCtx.mounted) {
-                              ScaffoldMessenger.of(themedCtx).showSnackBar(
-                                const SnackBar(content: Text('已标记为读完')),
+                            final currentlyDone = prog?.isCompleted == true;
+                            if (currentlyDone) {
+                              final currentP = _currentVisibleParagraphIndex();
+                              final pct = _scrollPercent.clamp(0.0, 0.99);
+                              await _appState.updateReadingProgress(
+                                articleId: _article.id,
+                                paragraphIndex: currentP,
+                                percent: pct,
+                                clearCompleted: true,
                               );
+                              if (themedCtx.mounted) {
+                                ScaffoldMessenger.of(themedCtx).showSnackBar(
+                                  const SnackBar(content: Text('已取消读完标记')),
+                                );
+                              }
+                            } else {
+                              await _appState.updateReadingProgress(
+                                articleId: _article.id,
+                                paragraphIndex: _paragraphs.isEmpty
+                                    ? 0
+                                    : _paragraphs.length - 1,
+                                percent: 1.0,
+                                markCompleted: true,
+                              );
+                              if (themedCtx.mounted) {
+                                ScaffoldMessenger.of(themedCtx).showSnackBar(
+                                  const SnackBar(content: Text('已标记为读完')),
+                                );
+                              }
                             }
                           },
                         ),
@@ -824,7 +892,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           Text(
-            widget.article.title,
+            _article.title,
             style: TextStyle(
               color: colors.text,
               fontFamily: settings.fontStyle.fontFamily,
@@ -946,22 +1014,38 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
               activeMatchIndex: currentSearchMatch?.paragraphIndex == pIdx
                   ? currentSearchMatch!.occurrenceIndex
                   : null,
+              activeHighlightWord: _activeLookupParagraph == pIdx
+                  ? _activeLookupWord
+                  : null,
               style: TextStyle(
                 color: colors.text,
                 fontFamily: settings.fontStyle.fontFamily,
                 fontSize: settings.fontSize,
                 height: settings.lineHeight,
               ),
-              onWordTap: (word) {
-                showWordLookupSheet(
-                  context: sheetContext,
-                  word: word,
-                  sourceType: 'reading',
-                  sentence: para,
-                  articleId: widget.article.id,
-                  sourceTitle: widget.article.title,
-                  paragraphIndex: pIdx,
-                );
+              onWordTap: (word) async {
+                setState(() {
+                  _activeLookupParagraph = pIdx;
+                  _activeLookupWord = word;
+                });
+                try {
+                  await showWordLookupSheet(
+                    context: sheetContext,
+                    word: word,
+                    sourceType: 'reading',
+                    sentence: para,
+                    articleId: _article.id,
+                    sourceTitle: _article.title,
+                    paragraphIndex: pIdx,
+                  );
+                } finally {
+                  if (mounted) {
+                    setState(() {
+                      _activeLookupParagraph = null;
+                      _activeLookupWord = null;
+                    });
+                  }
+                }
               },
             ),
             for (final ann in noteAnns)

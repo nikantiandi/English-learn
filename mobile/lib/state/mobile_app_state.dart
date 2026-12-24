@@ -19,6 +19,18 @@ import '../services/mobile_tts_service.dart';
 import '../services/mobile_url_article_fetcher.dart';
 import '../theme/mobile_theme.dart';
 
+typedef LocalTextFilePickResult = ({String name, String content});
+
+class PendingSharePayload {
+  const PendingSharePayload({
+    required this.text,
+    this.subject = '',
+  });
+
+  final String text;
+  final String subject;
+}
+
 class MobileAppState extends ChangeNotifier {
   MobileAppState({
     required this.cloudClient,
@@ -29,6 +41,8 @@ class MobileAppState extends ChangeNotifier {
     MobileTtsService? tts,
     this.audioCacheOverride,
     this.dbBaseDirOverride,
+    this.cellularCheckOverride,
+    this.filePickerOverride,
   }) : tts = tts ?? MobileTtsService() {
     _lastPlaybackEpisodeId = playback.currentEpisode?.id;
     playback.addListener(_onPlaybackChanged);
@@ -48,6 +62,8 @@ class MobileAppState extends ChangeNotifier {
     MobileUrlArticleFetcher? urlFetcher,
     MobileTtsService? tts,
     AuthSession? session,
+    Future<bool> Function()? cellularCheckOverride,
+    Future<LocalTextFilePickResult?> Function()? filePickerOverride,
   }) {
     final state = MobileAppState(
       cloudClient: cloudClient,
@@ -57,6 +73,8 @@ class MobileAppState extends ChangeNotifier {
       playback: playback,
       tts: tts,
       audioCacheOverride: audioCache,
+      cellularCheckOverride: cellularCheckOverride,
+      filePickerOverride: filePickerOverride,
     );
     state._store = store;
     state._audioCache = audioCache;
@@ -87,6 +105,15 @@ class MobileAppState extends ChangeNotifier {
   final MobileTtsService tts;
   final MobileAudioCache? audioCacheOverride;
   final String? dbBaseDirOverride;
+  final Future<bool> Function()? cellularCheckOverride;
+  final Future<LocalTextFilePickResult?> Function()? filePickerOverride;
+
+  static const _systemChannel = MethodChannel('com.englishlearn.mobile/system');
+  static const _shareChannel = MethodChannel('com.englishlearn.mobile/share');
+  bool _cellularDownloadsApprovedThisSession = false;
+  Uri? _cachedArtworkUri;
+  PendingSharePayload? _pendingShare;
+  bool _shareChannelBound = false;
 
   final _uuid = const Uuid();
 
@@ -114,6 +141,7 @@ class MobileAppState extends ChangeNotifier {
   String _listeningDisplayMode = 'bilingual';
   bool _listeningLookupEnabled = true;
   double _ttsRate = 1.0;
+  List<String> _recentLookupWords = const [];
   String? _prefsFilePath;
 
   List<MobileListeningEpisode> _episodes = const [];
@@ -123,8 +151,11 @@ class MobileAppState extends ChangeNotifier {
   Map<String, int> _annotationCounts = const {};
   List<MobileSavedWord> _savedWords = const [];
   Set<String> _savedWordLemmas = const {};
+  Map<String, MobileVocabReviewState> _vocabReviewStates = const {};
   Set<String> _cachedEpisodeIds = const {};
   int _audioCacheBytes = 0;
+  int _pendingSyncCount = 0;
+  String _appVersion = '1.0.0';
 
   bool get initialized => _initialized;
   bool get isAuthenticated => _session != null && _store != null;
@@ -148,6 +179,7 @@ class MobileAppState extends ChangeNotifier {
   String get listeningDisplayMode => _listeningDisplayMode;
   bool get listeningLookupEnabled => _listeningLookupEnabled;
   double get ttsRate => _ttsRate;
+  List<String> get recentLookupWords => _recentLookupWords;
 
   List<MobileListeningEpisode> get episodes => _episodes;
   Map<String, MobileEpisodeProgress> get episodeProgress => _episodeProgress;
@@ -156,8 +188,153 @@ class MobileAppState extends ChangeNotifier {
   Map<String, int> get annotationCounts => _annotationCounts;
   List<MobileSavedWord> get savedWords => _savedWords;
   Set<String> get savedWordLemmas => _savedWordLemmas;
+  Map<String, MobileVocabReviewState> get vocabReviewStates =>
+      _vocabReviewStates;
   Set<String> get cachedEpisodeIds => _cachedEpisodeIds;
   int get audioCacheBytes => _audioCacheBytes;
+  int get pendingSyncCount => _pendingSyncCount;
+  String get appVersion => _appVersion;
+  bool get cellularDownloadsApprovedThisSession =>
+      _cellularDownloadsApprovedThisSession;
+  PendingSharePayload? get pendingShare => _pendingShare;
+
+  int get completedArticlesCount => _articles
+      .where((a) => _readingProgress[a.id]?.isCompleted == true)
+      .length;
+
+  int get totalStarredSentencesCount {
+    var sum = 0;
+    for (final p in _episodeProgress.values) {
+      sum += p.starredIndices.length;
+    }
+    return sum;
+  }
+
+  int get totalAnnotationsCount {
+    var sum = 0;
+    for (final cnt in _annotationCounts.values) {
+      sum += cnt;
+    }
+    return sum;
+  }
+
+  void enqueueSharedPayload(String text, {String subject = ''}) {
+    final cleaned = text.trim();
+    if (cleaned.isEmpty) return;
+    _pendingShare = PendingSharePayload(
+      text: cleaned,
+      subject: subject.trim(),
+    );
+    notifyListeners();
+  }
+
+  PendingSharePayload? consumePendingShare() {
+    final payload = _pendingShare;
+    if (payload == null) return null;
+    _pendingShare = null;
+    return payload;
+  }
+
+  Future<LocalTextFilePickResult?> pickLocalTextFile() async {
+    final override = filePickerOverride;
+    if (override != null) return override();
+    if (!Platform.isAndroid) return null;
+    final raw = await _systemChannel.invokeMethod<dynamic>('pickTextFile');
+    if (raw is! Map) return null;
+    final name = (raw['name'] as String?)?.trim() ?? 'imported.txt';
+    final content = (raw['content'] as String?) ?? '';
+    return (name: name, content: content);
+  }
+
+  Future<void> _bindShareChannel() async {
+    if (_shareChannelBound) return;
+    _shareChannelBound = true;
+    try {
+      _shareChannel.setMethodCallHandler((call) async {
+        if (call.method != 'onSharedText') return;
+        final raw = call.arguments;
+        if (raw is! Map) return;
+        final text = (raw['text'] as String?)?.trim() ?? '';
+        final subject = (raw['subject'] as String?)?.trim() ?? '';
+        if (text.isNotEmpty) {
+          enqueueSharedPayload(text, subject: subject);
+        }
+      });
+      final initial = await _shareChannel.invokeMethod<dynamic>(
+        'consumeInitialSharedText',
+      );
+      if (initial is Map) {
+        final text = (initial['text'] as String?)?.trim() ?? '';
+        final subject = (initial['subject'] as String?)?.trim() ?? '';
+        if (text.isNotEmpty) {
+          enqueueSharedPayload(text, subject: subject);
+        }
+      }
+    } catch (_) {}
+  }
+
+  int get totalListenedSeconds {
+    var sum = 0;
+    for (final p in _episodeProgress.values) {
+      sum += p.listenedSeconds;
+    }
+    return sum;
+  }
+
+  void approveCellularDownloadsForSession() {
+    _cellularDownloadsApprovedThisSession = true;
+  }
+
+  Future<bool> isOnCellularNetwork() async {
+    final override = cellularCheckOverride;
+    if (override != null) return override();
+    if (!Platform.isAndroid) return false;
+    try {
+      return await _systemChannel.invokeMethod<bool>('isCellularNetwork') ==
+          true;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<Uri?> _ensureArtworkUri() async {
+    if (_cachedArtworkUri != null) return _cachedArtworkUri;
+    try {
+      final cache = _audioCache;
+      if (cache == null) return null;
+      final artFile = File(p.join(cache.cacheRoot.path, 'app_mark_art.png'));
+      if (!await artFile.exists()) {
+        final data = await rootBundle.load('assets/brand/app_mark.png');
+        await artFile.parent.create(recursive: true);
+        await artFile.writeAsBytes(
+          data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
+          flush: true,
+        );
+      }
+      _cachedArtworkUri = Uri.file(artFile.path);
+      return _cachedArtworkUri;
+    } catch (_) {
+      return null;
+    }
+  }
+
+  bool isWordDueForReview(String wordId, {DateTime? now}) {
+    final review = _vocabReviewStates[wordId];
+    if (review == null) return true;
+    return review.isDueAt((now ?? DateTime.now()).toUtc());
+  }
+
+  int get dueVocabCount {
+    final nowUtc = DateTime.now().toUtc();
+    var count = 0;
+    for (final w in _savedWords) {
+      final review = _vocabReviewStates[w.id];
+      if (review == null || review.isDueAt(nowUtc)) {
+        count++;
+      }
+    }
+    return count;
+  }
 
   void _onPlaybackChanged() {
     // Only notify global app listeners when the active episode switches or stops.
@@ -229,6 +406,13 @@ class MobileAppState extends ChangeNotifier {
       if (savedTtsRate != null && savedTtsRate >= 0.5 && savedTtsRate <= 2.0) {
         _ttsRate = savedTtsRate;
       }
+      final rawHistory = map['recentLookupWords'];
+      if (rawHistory is List) {
+        _recentLookupWords = [
+          for (final item in rawHistory)
+            if (item is String && item.trim().isNotEmpty) item.trim(),
+        ].take(20).toList(growable: false);
+      }
     } catch (_) {}
   }
 
@@ -249,6 +433,7 @@ class MobileAppState extends ChangeNotifier {
           'listeningDisplayMode': _listeningDisplayMode,
           'listeningLookupEnabled': _listeningLookupEnabled,
           'ttsRate': _ttsRate,
+          'recentLookupWords': _recentLookupWords,
         }),
         flush: true,
       );
@@ -256,10 +441,20 @@ class MobileAppState extends ChangeNotifier {
   }
 
   Future<void> setThemeStyle(MobileAppThemeStyle style) async {
-    final changed = _themeStyle != style || _followSystemTheme;
-    if (!changed) return;
+    if (_followSystemTheme) {
+      if (style.isDark) {
+        if (_preferredDarkTheme == style) return;
+        _preferredDarkTheme = style;
+      } else {
+        if (_preferredLightTheme == style) return;
+        _preferredLightTheme = style;
+      }
+      notifyListeners();
+      await _saveLocalPreferences();
+      return;
+    }
+    if (_themeStyle == style) return;
     _themeStyle = style;
-    _followSystemTheme = false;
     if (style.isDark) {
       _preferredDarkTheme = style;
     } else {
@@ -312,6 +507,27 @@ class MobileAppState extends ChangeNotifier {
     await _saveLocalPreferences();
   }
 
+  Future<void> recordLookupHistory(String word) async {
+    final cleaned = word.trim();
+    if (cleaned.isEmpty) return;
+    final lower = cleaned.toLowerCase();
+    final next = <String>[
+      cleaned,
+      for (final w in _recentLookupWords)
+        if (w.toLowerCase() != lower) w,
+    ].take(20).toList(growable: false);
+    _recentLookupWords = next;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> clearLookupHistory() async {
+    if (_recentLookupWords.isEmpty) return;
+    _recentLookupWords = const [];
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
   Future<void> initialize() async {
     await _loadLocalPreferences();
     if (_listeningSpeed != 1.0) {
@@ -332,6 +548,15 @@ class MobileAppState extends ChangeNotifier {
     }
     // Warm up offline dictionary in background without blocking splash
     dictionary.ensureReady().catchError((_) {});
+    if (Platform.isAndroid) {
+      try {
+        final v = await _systemChannel.invokeMethod<String>('getAppVersion');
+        if (v != null && v.trim().isNotEmpty) {
+          _appVersion = v.trim();
+        }
+      } catch (_) {}
+    }
+    await _bindShareChannel();
     _initialized = true;
     notifyListeners();
   }
@@ -407,7 +632,9 @@ class MobileAppState extends ChangeNotifier {
     _annotationCounts = const {};
     _savedWords = const [];
     _savedWordLemmas = const {};
+    _vocabReviewStates = const {};
     _cachedEpisodeIds = const {};
+    _pendingSyncCount = 0;
     _pendingSync = false;
     _pendingForceFull = false;
     _syncError = null;
@@ -442,7 +669,23 @@ class MobileAppState extends ChangeNotifier {
       for (final w in _savedWords)
         if (w.lemma.trim().isNotEmpty) w.lemma.trim().toLowerCase(),
     };
+    _vocabReviewStates = await st.getAllVocabReviewStates();
     _lastSyncAt = await st.getSyncCursor('last_sync_at');
+    _pendingSyncCount = await st.countPendingDirtyItems();
+    if (_accountStatus == null) {
+      final cachedStatusRaw =
+          await st.getSyncCursor('cached_account_status_json');
+      if (cachedStatusRaw != null && cachedStatusRaw.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(cachedStatusRaw);
+          if (decoded is Map) {
+            _accountStatus = CloudAccountStatus.fromJson(
+              Map<String, dynamic>.from(decoded),
+            );
+          }
+        } catch (_) {}
+      }
+    }
     if (_audioCache != null) {
       _audioCacheBytes = await _audioCache!.totalCacheBytes();
       _cachedEpisodeIds = await _audioCache!.computeCachedEpisodeIds(_episodes);
@@ -491,9 +734,14 @@ class MobileAppState extends ChangeNotifier {
         forceFullReading: forceFullReading,
       );
       try {
-        _accountStatus = await cloudClient.fetchStatus(
+        final fetchedStatus = await cloudClient.fetchStatus(
           serverUrl: s.serverUrl,
           token: s.accessToken,
+        );
+        _accountStatus = fetchedStatus;
+        await st.setSyncCursor(
+          'cached_account_status_json',
+          jsonEncode(fetchedStatus.toJson()),
         );
       } catch (_) {}
       await reloadLocalData();
@@ -640,14 +888,19 @@ class MobileAppState extends ChangeNotifier {
     if (cancelToken?.isCancelled == true) {
       throw const MobileDownloadCancelledException();
     }
+    final artUri = await _ensureArtworkUri();
     await playback.loadEpisode(
       episode: ep,
       localAudioFile: prepared.audioFile,
       subtitles: prepared.subtitles,
       initialProgress: initial,
+      artUri: artUri,
       onPersistProgress: (prog) async {
-        await _store?.upsertEpisodeProgress(prog);
+        final storeRef = _store;
+        if (storeRef == null || !storeRef.db.isOpen) return;
+        await storeRef.upsertEpisodeProgress(prog);
         _episodeProgress = {..._episodeProgress, prog.episodeId: prog};
+        _pendingSyncCount = await storeRef.countPendingDirtyItems();
         notifyListeners();
       },
     );
@@ -726,28 +979,104 @@ class MobileAppState extends ChangeNotifier {
     syncNow().catchError((_) => null);
   }
 
+  Future<MobileReadingArticle?> updateArticle(
+    MobileReadingArticle existing, {
+    required String title,
+    required String content,
+    String? folder,
+    String? tags,
+  }) async {
+    final st = _store;
+    if (st == null) return null;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    final cleanContent = content.trim();
+    final wc = cleanContent
+        .split(RegExp(r'\s+'))
+        .where((w) => w.isNotEmpty)
+        .length;
+    final updated = MobileReadingArticle(
+      id: existing.id,
+      title: title.trim().isEmpty ? existing.title : title.trim(),
+      content: cleanContent.isEmpty ? existing.content : cleanContent,
+      sourceType: existing.sourceType,
+      sourceName: existing.sourceName,
+      author: existing.author,
+      publishedAt: existing.publishedAt,
+      summary: existing.summary,
+      siteName: existing.siteName,
+      wordCount: wc,
+      difficulty: existing.difficulty,
+      folder: (folder ?? existing.folder).trim(),
+      tags: (tags ?? existing.tags).trim(),
+      createdAt: existing.createdAt,
+      updatedAt: nowIso,
+      deletedAt: null,
+    );
+    await st.upsertArticle(updated);
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+    return updated;
+  }
+
+  Future<void> restoreArticle(MobileReadingArticle article) async {
+    final st = _store;
+    if (st == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await st.upsertArticle(
+      MobileReadingArticle(
+        id: article.id,
+        title: article.title,
+        content: article.content,
+        sourceType: article.sourceType,
+        sourceName: article.sourceName,
+        author: article.author,
+        publishedAt: article.publishedAt,
+        summary: article.summary,
+        siteName: article.siteName,
+        wordCount: article.wordCount,
+        difficulty: article.difficulty,
+        folder: article.folder,
+        tags: article.tags,
+        createdAt: article.createdAt,
+        updatedAt: nowIso,
+        deletedAt: null,
+      ),
+    );
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+  }
+
   Future<void> updateReadingProgress({
     required String articleId,
     required int paragraphIndex,
     required double percent,
     bool markCompleted = false,
+    bool clearCompleted = false,
   }) async {
     final st = _store;
     if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final existing = await st.getProgress(articleId);
-    final completedAt = markCompleted
-        ? (existing?.completedAt ?? nowIso)
-        : existing?.completedAt;
+    final completedAt = clearCompleted
+        ? null
+        : (markCompleted
+            ? (existing?.completedAt ?? nowIso)
+            : existing?.completedAt);
+    final resolvedPct = markCompleted
+        ? 1.0
+        : (clearCompleted
+            ? percent.clamp(0.0, 0.99)
+            : percent.clamp(0.0, 1.0));
     final prog = MobileReadingProgress(
       articleId: articleId,
       paragraphIndex: paragraphIndex,
-      percent: markCompleted ? 1.0 : percent.clamp(0.0, 1.0),
+      percent: resolvedPct,
       updatedAt: nowIso,
       completedAt: completedAt,
     );
     await st.upsertProgress(prog);
     _readingProgress = {..._readingProgress, articleId: prog};
+    _pendingSyncCount = await st.countPendingDirtyItems();
     notifyListeners();
   }
 
@@ -774,6 +1103,7 @@ class MobileAppState extends ChangeNotifier {
     );
     await st.upsertAnnotation(ann);
     _annotationCounts = await st.getAnnotationCountsByArticle();
+    _pendingSyncCount = await st.countPendingDirtyItems();
     notifyListeners();
     syncNow().catchError((_) => null);
     return ann;
@@ -803,6 +1133,7 @@ class MobileAppState extends ChangeNotifier {
       updatedAt: nowIso,
     );
     await st.upsertAnnotation(updated);
+    _pendingSyncCount = await st.countPendingDirtyItems();
     notifyListeners();
     syncNow().catchError((_) => null);
   }
@@ -815,8 +1146,25 @@ class MobileAppState extends ChangeNotifier {
       DateTime.now().toUtc().toIso8601String(),
     );
     _annotationCounts = await st.getAnnotationCountsByArticle();
+    _pendingSyncCount = await st.countPendingDirtyItems();
     notifyListeners();
     syncNow().catchError((_) => null);
+  }
+
+  MobileSavedWord? findExistingSavedWord({
+    required String lemma,
+    String sentence = '',
+  }) {
+    final normLemma = lemma.trim().toLowerCase();
+    if (normLemma.isEmpty) return null;
+    final normSentence = sentence.trim();
+    for (final w in _savedWords) {
+      if (w.lemma.trim().toLowerCase() == normLemma &&
+          w.sentence.trim() == normSentence) {
+        return w;
+      }
+    }
+    return null;
   }
 
   Future<MobileSavedWord> saveWord({
@@ -832,26 +1180,69 @@ class MobileAppState extends ChangeNotifier {
     String sourceId = '',
     String sourceTitle = '',
     int paragraphIndex = 0,
+    String? existingId,
   }) async {
     final st = _store!;
     final nowIso = DateTime.now().toUtc().toIso8601String();
-    final word = MobileSavedWord(
-      id: _uuid.v4(),
-      articleId: articleId,
-      sourceType: sourceType,
-      sourceId: sourceId,
-      sourceTitle: sourceTitle,
-      lemma: lemma.trim(),
-      definition: definition.trim(),
-      pronunciation: pronunciation.trim(),
-      contextMeaning: contextMeaning.trim(),
-      note: note.trim(),
-      sentence: sentence.trim(),
-      sentenceTranslation: sentenceTranslation.trim(),
-      paragraphIndex: paragraphIndex,
-      createdAt: nowIso,
-      updatedAt: nowIso,
-    );
+    MobileSavedWord? existing;
+    if (existingId != null && existingId.isNotEmpty) {
+      for (final w in _savedWords) {
+        if (w.id == existingId) {
+          existing = w;
+          break;
+        }
+      }
+    }
+    existing ??= findExistingSavedWord(lemma: lemma, sentence: sentence);
+
+    final word = existing != null
+        ? MobileSavedWord(
+            id: existing.id,
+            articleId:
+                articleId.isNotEmpty ? articleId : existing.articleId,
+            sourceType:
+                existing.sourceType.isNotEmpty ? existing.sourceType : sourceType,
+            sourceId: sourceId.isNotEmpty ? sourceId : existing.sourceId,
+            sourceTitle:
+                sourceTitle.isNotEmpty ? sourceTitle : existing.sourceTitle,
+            wordId: existing.wordId,
+            lemma: lemma.trim().isNotEmpty ? lemma.trim() : existing.lemma,
+            definition: definition.trim().isNotEmpty
+                ? definition.trim()
+                : existing.definition,
+            pronunciation: pronunciation.trim().isNotEmpty
+                ? pronunciation.trim()
+                : existing.pronunciation,
+            contextMeaning: contextMeaning.trim(),
+            note: note.trim(),
+            sentence:
+                sentence.trim().isNotEmpty ? sentence.trim() : existing.sentence,
+            sentenceTranslation: sentenceTranslation.trim().isNotEmpty
+                ? sentenceTranslation.trim()
+                : existing.sentenceTranslation,
+            paragraphIndex:
+                paragraphIndex != 0 ? paragraphIndex : existing.paragraphIndex,
+            createdAt: existing.createdAt,
+            updatedAt: nowIso,
+            deletedAt: null,
+          )
+        : MobileSavedWord(
+            id: _uuid.v4(),
+            articleId: articleId,
+            sourceType: sourceType,
+            sourceId: sourceId,
+            sourceTitle: sourceTitle,
+            lemma: lemma.trim(),
+            definition: definition.trim(),
+            pronunciation: pronunciation.trim(),
+            contextMeaning: contextMeaning.trim(),
+            note: note.trim(),
+            sentence: sentence.trim(),
+            sentenceTranslation: sentenceTranslation.trim(),
+            paragraphIndex: paragraphIndex,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          );
     await st.upsertSavedWord(word);
     await reloadLocalData();
     syncNow().catchError((_) => null);
@@ -878,6 +1269,25 @@ class MobileAppState extends ChangeNotifier {
     );
     await reloadLocalData();
     syncNow().catchError((_) => null);
+  }
+
+  Future<MobileVocabReviewState?> recordVocabReview(
+    String wordId, {
+    required bool mastered,
+    DateTime? now,
+  }) async {
+    final st = _store;
+    if (st == null || !st.db.isOpen) return null;
+    final next = computeNextVocabReview(
+      _vocabReviewStates[wordId],
+      wordId: wordId,
+      mastered: mastered,
+      now: now,
+    );
+    await st.upsertVocabReviewState(next);
+    _vocabReviewStates = {..._vocabReviewStates, wordId: next};
+    notifyListeners();
+    return next;
   }
 
   Future<void> restoreSavedWord(MobileSavedWord word) async {
@@ -911,6 +1321,10 @@ class MobileAppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    if (_shareChannelBound) {
+      _shareChannel.setMethodCallHandler(null);
+      _shareChannelBound = false;
+    }
     playback.removeListener(_onPlaybackChanged);
     super.dispose();
   }

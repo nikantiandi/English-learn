@@ -11,20 +11,40 @@
     <div class="login-card">
       <div class="brand-badge">EL</div>
       <h1>English-learn</h1>
-      <p class="subtitle">个人云端复习站 · 请输入你的访问密钥</p>
+      <p class="subtitle">多用户云端学习同步 · 账号密码登录 / 注册</p>
+      <div class="chip-row" style="justify-content:center;margin-bottom:14px">
+        <button id="tab-auth-login" type="button" class="chip active">登录</button>
+        <button id="tab-auth-register" type="button" class="chip">注册新账号</button>
+      </div>
       <form id="login-form">
-        <label class="field-label" for="token-input">个人访问密钥 (Token)</label>
+        <label class="field-label" for="username-input">用户名（3-32位字母/数字/下划线）</label>
         <input
-          id="token-input"
-          type="password"
-          autocomplete="current-password"
-          placeholder="粘贴服务器生成的访问密钥"
+          id="username-input"
+          type="text"
+          autocomplete="username"
+          placeholder="请输入用户名"
           required
         />
+        <div id="display-name-wrap" class="hidden">
+          <label class="field-label" for="display-name-input">昵称（可选）</label>
+          <input id="display-name-input" type="text" placeholder="显示名称" />
+        </div>
+        <label class="field-label" for="password-input">密码（至少 6 位）</label>
+        <input
+          id="password-input"
+          type="password"
+          autocomplete="current-password"
+          placeholder="请输入密码"
+          required
+        />
+        <div id="invite-code-wrap" class="hidden">
+          <label class="field-label" for="invite-code-input">邀请码</label>
+          <input id="invite-code-input" type="text" placeholder="请输入管理员提供的邀请码" />
+        </div>
         <div id="login-error" class="error-banner hidden"></div>
-        <button id="login-btn" type="submit" class="btn-primary full-width">进入复习站</button>
+        <button id="login-btn" type="submit" class="btn-primary full-width">登录</button>
       </form>
-      <p class="hint">登录凭证保存在 HttpOnly Cookie 中，仅你本人可访问学习数据与音频。</p>
+      <p class="hint">推荐使用 English Learn 安卓原生 App 获得离线词典查词与后台锁屏精听体验。</p>
     </div>
   </div>
 

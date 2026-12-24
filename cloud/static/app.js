@@ -3,6 +3,9 @@
 
   const state = {
     tab: "overview",
+    authMode: "login",
+    inviteCodeRequired: false,
+    user: null,
     overview: null,
     vocabKind: "words",
     vocabSource: "all",
@@ -154,7 +157,18 @@
   function showLogin() {
     $("#app-shell").classList.add("hidden");
     $("#login-view").classList.remove("hidden");
-    $("#token-input").focus();
+    $("#username-input").focus();
+  }
+
+  function setAuthMode(mode) {
+    state.authMode = mode;
+    const isReg = mode === "register";
+    $("#tab-auth-login").classList.toggle("active", !isReg);
+    $("#tab-auth-register").classList.toggle("active", isReg);
+    $("#display-name-wrap").classList.toggle("hidden", !isReg);
+    $("#invite-code-wrap").classList.toggle("hidden", !isReg || !state.inviteCodeRequired);
+    $("#login-btn").textContent = isReg ? "注册并进入" : "登录";
+    $("#login-error").classList.add("hidden");
   }
 
   function showApp() {
@@ -386,7 +400,7 @@
             <div class="word-meta">${escapeHtml(ep.series)} · ${ep.sentenceCount} 句 · ${formatClock(ep.duration)} · 推送于 ${escapeHtml(formatIsoLocal(ep.pushedAt))}</div>
             <div class="chip-row" style="margin-top:10px">
               <button class="chip active" data-open-ep="${escapeHtml(ep.id)}">开始精听</button>
-              <button class="chip danger" data-del-ep="${escapeHtml(ep.id)}">从云端删除</button>
+              ${ep.isDemo ? '<span class="badge accent">公共示例</span>' : `<button class="chip danger" data-del-ep="${escapeHtml(ep.id)}">从云端删除</button>`}
             </div>
           </article>`
         )
@@ -508,29 +522,42 @@
   }
 
   function bindEvents() {
+    $("#tab-auth-login").addEventListener("click", () => setAuthMode("login"));
+    $("#tab-auth-register").addEventListener("click", () => setAuthMode("register"));
+
     $("#login-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const btn = $("#login-btn");
       const errEl = $("#login-error");
-      const token = $("#token-input").value.trim();
+      const username = $("#username-input").value.trim();
+      const password = $("#password-input").value;
+      const displayName = $("#display-name-input").value.trim();
+      const inviteCode = $("#invite-code-input").value.trim();
       errEl.classList.add("hidden");
       btn.disabled = true;
       try {
-        const resp = await fetch("/api/auth/login", {
+        const isReg = state.authMode === "register";
+        const url = isReg ? "/api/auth/register" : "/api/auth/login";
+        const body = isReg
+          ? { username, password, displayName, inviteCode, deviceName: "Web Browser" }
+          : { username, password, deviceName: "Web Browser" };
+        const resp = await fetch(url, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           credentials: "same-origin",
-          body: JSON.stringify({ token }),
+          body: JSON.stringify(body),
         });
         if (!resp.ok) {
-          let detail = "密钥验证失败";
+          let detail = isReg ? "注册失败" : "登录失败";
           try {
             const j = await resp.json();
             if (j.detail) detail = j.detail;
           } catch (_) {}
           throw new Error(detail);
         }
-        $("#token-input").value = "";
+        const data = await resp.json();
+        state.user = data.user || null;
+        $("#password-input").value = "";
         showApp();
         switchTab("overview");
       } catch (err) {
@@ -666,8 +693,21 @@
     initTheme();
     bindEvents();
     try {
+      const healthResp = await fetch("/api/health", { credentials: "same-origin" });
+      if (healthResp.ok) {
+        const h = await healthResp.json();
+        state.inviteCodeRequired = Boolean(h.inviteCodeRequired);
+        if (h.allowRegister === false) {
+          $("#tab-auth-register").classList.add("hidden");
+        }
+      }
+    } catch (_) {}
+    setAuthMode("login");
+    try {
       const resp = await fetch("/api/auth/me", { credentials: "same-origin" });
       if (resp.ok) {
+        const me = await resp.json();
+        state.user = me.user || null;
         showApp();
         switchTab("overview");
       } else {

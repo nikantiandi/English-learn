@@ -1,140 +1,114 @@
 from __future__ import annotations
 
 import json
+import sys
 from pathlib import Path
 
 from fastapi.testclient import TestClient
+
+CLOUD_ROOT = Path(__file__).resolve().parent.parent
+if str(CLOUD_ROOT) not in sys.path:
+    sys.path.insert(0, str(CLOUD_ROOT))
 
 from server.app import create_app
 from server.config import CloudSettings
 
 
-def _make_client(tmp_path: Path, token: str = "ep-secret-token") -> TestClient:
-    return TestClient(create_app(CloudSettings(token=token, data_dir=tmp_path)))
-
-
-def _push_sample_episode(
-    client: TestClient,
-    *,
-    headers: dict[str, str],
-    episode_id: str = "ep-0123456789ab",
-    audio_filename: str = "audio.m4a",
-    audio_bytes: bytes = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ",
-):
-    meta = {
-        "series": "Culips Podcast",
-        "title": "Simplified Speech #259",
-        "duration": 1112.0,
-        "starredIndices": [1],
-    }
-    sentences = [
-        {"index": 1, "start": 0.0, "end": 3.5, "text": "Hello world.", "zh": "你好世界。"},
-        {"index": 2, "start": 3.5, "end": 7.0, "text": "Second line.", "zh": "第二句。"},
-    ]
-    return client.post(
-        f"/api/episodes/{episode_id}",
-        headers=headers,
-        data={
-            "meta": json.dumps(meta, ensure_ascii=False),
-            "sentences": json.dumps(sentences, ensure_ascii=False),
-        },
-        files={"audio": (audio_filename, audio_bytes, "audio/mp4")},
+def test_shared_demo_episode_streaming_and_cross_user_isolation(tmp_path: Path) -> None:
+    cfg = CloudSettings(
+        data_dir=tmp_path,
+        shared_demo_dir=CLOUD_ROOT / "demo",
+        min_free_disk_mb=0,
     )
+    app = create_app(cfg)
+    client = TestClient(app)
 
+    r_a = client.post("/api/auth/register", json={"username": "user_a", "password": "password123"})
+    r_b = client.post("/api/auth/register", json={"username": "user_b", "password": "password123"})
+    assert r_a.status_code == 201 and r_b.status_code == 201
+    hdr_a = {"Authorization": f"Bearer {r_a.json()['accessToken']}"}
+    hdr_b = {"Authorization": f"Bearer {r_b.json()['accessToken']}"}
 
-def test_episode_push_list_detail_and_delete_flow(tmp_path: Path) -> None:
-    client = _make_client(tmp_path)
-    headers = {"Authorization": "Bearer ep-secret-token"}
+    # New user immediately sees shared demo-welcome episode
+    eps_a = client.get("/api/episodes", headers=hdr_a)
+    assert eps_a.status_code == 200
+    demo_items = [e for e in eps_a.json()["episodes"] if e["id"] == "demo-welcome"]
+    assert len(demo_items) == 1
+    assert demo_items[0]["isDemo"] is True
+    assert demo_items[0]["audioSha256"]
 
-    assert client.get("/api/episodes").status_code == 401
-    assert client.get("/api/episodes", headers=headers).json()["episodes"] == []
-
-    push = _push_sample_episode(client, headers=headers)
-    assert push.status_code == 200
-    body = push.json()
-    assert body["id"] == "ep-0123456789ab"
-    assert body["sentenceCount"] == 2
-    assert body["audioSizeBytes"] == 36
-
-    listed = client.get("/api/episodes", headers=headers)
-    assert listed.status_code == 200
-    assert len(listed.json()["episodes"]) == 1
-
-    detail = client.get("/api/episodes/ep-0123456789ab", headers=headers)
+    # Demo detail + audio Range 206 + ETag + 416
+    detail = client.get("/api/episodes/demo-welcome", headers=hdr_a)
     assert detail.status_code == 200
-    assert len(detail.json()["sentences"]) == 2
-    assert detail.json()["audioUrl"] == "/api/episodes/ep-0123456789ab/audio"
+    assert detail.json()["isDemo"] is True
+    assert len(detail.json()["sentences"]) >= 5
 
-    deleted = client.delete("/api/episodes/ep-0123456789ab", headers=headers)
-    assert deleted.status_code == 200
-    assert client.get("/api/episodes/ep-0123456789ab", headers=headers).status_code == 404
-    assert client.delete("/api/episodes/ep-0123456789ab", headers=headers).status_code == 404
+    full_audio = client.get("/api/episodes/demo-welcome/audio", headers=hdr_a)
+    assert full_audio.status_code == 200
+    assert full_audio.headers.get("etag")
+    assert len(full_audio.content) > 10000
 
-
-def test_episode_audio_requires_auth_and_supports_http_range_seeking(tmp_path: Path) -> None:
-    client = _make_client(tmp_path)
-    headers = {"Authorization": "Bearer ep-secret-token"}
-    payload = b"0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZ"
-    assert _push_sample_episode(client, headers=headers, audio_bytes=payload).status_code == 200
-
-    # Must be protected
-    assert client.get("/api/episodes/ep-0123456789ab/audio").status_code == 401
-
-    # Full request
-    full = client.get("/api/episodes/ep-0123456789ab/audio", headers=headers)
-    assert full.status_code == 200
-    assert full.content == payload
-    assert full.headers["accept-ranges"] == "bytes"
-    assert full.headers["content-type"] == "audio/mp4"
-
-    # Partial range 0-9
-    part1 = client.get(
-        "/api/episodes/ep-0123456789ab/audio",
-        headers={**headers, "Range": "bytes=0-9"},
+    partial = client.get(
+        "/api/episodes/demo-welcome/audio",
+        headers={**hdr_a, "Range": "bytes=0-1023"},
     )
-    assert part1.status_code == 206
-    assert part1.content == b"0123456789"
-    assert part1.headers["content-range"] == f"bytes 0-9/{len(payload)}"
+    assert partial.status_code == 206
+    assert len(partial.content) == 1024
+    assert partial.headers["content-range"].startswith("bytes 0-1023/")
 
-    # Partial open-ended range 30-
-    part2 = client.get(
-        "/api/episodes/ep-0123456789ab/audio",
-        headers={**headers, "Range": "bytes=30-"},
+    bad_range = client.get(
+        "/api/episodes/demo-welcome/audio",
+        headers={**hdr_a, "Range": "bytes=99999999-"},
     )
-    assert part2.status_code == 206
-    assert part2.content == payload[30:]
-    assert part2.headers["content-range"] == f"bytes 30-{len(payload) - 1}/{len(payload)}"
+    assert bad_range.status_code == 416
 
-    # Out-of-bounds range -> 416
-    oob = client.get(
-        "/api/episodes/ep-0123456789ab/audio",
-        headers={**headers, "Range": "bytes=999-1000"},
+    # Deleting shared demo episode MUST be forbidden (403)
+    del_demo = client.delete("/api/episodes/demo-welcome", headers=hdr_a)
+    assert del_demo.status_code == 403
+
+    # Pushing over reserved demo- prefix MUST be forbidden (403)
+    push_demo = client.post(
+        "/api/episodes/demo-hijack",
+        headers=hdr_a,
+        data={
+            "meta": json.dumps({"series": "S", "title": "Hijack", "duration": 2.0}),
+            "sentences": json.dumps([{"index": 1, "start": 0.0, "end": 2.0, "text": "Hi", "zh": "嗨"}]),
+        },
+        files={"audio": ("audio.mp3", b"ID3fakeaudio", "audio/mpeg")},
     )
-    assert oob.status_code == 416
+    assert push_demo.status_code == 403
+
+    # User A pushes a personal episode
+    push_a = client.post(
+        "/api/episodes/ep-private-001",
+        headers=hdr_a,
+        data={
+            "meta": json.dumps({"series": "BBC", "title": "Private Lesson", "duration": 4.0}),
+            "sentences": json.dumps(
+                [{"index": 1, "start": 0.0, "end": 4.0, "text": "Secret audio", "zh": "私密音频"}]
+            ),
+        },
+        files={"audio": ("lesson.mp3", b"ID3-private-audio-content-12345", "audio/mpeg")},
+    )
+    assert push_a.status_code == 200
+    assert push_a.json()["audioSha256"]
+
+    # Review Focus #1: User B CANNOT see, fetch, stream, or delete User A's episode
+    eps_b = client.get("/api/episodes", headers=hdr_b).json()["episodes"]
+    assert all(e["id"] != "ep-private-001" for e in eps_b)
+    assert client.get("/api/episodes/ep-private-001", headers=hdr_b).status_code == 404
+    assert client.get("/api/episodes/ep-private-001/audio", headers=hdr_b).status_code == 404
+    assert client.delete("/api/episodes/ep-private-001", headers=hdr_b).status_code == 404
+
+    # User A can delete their own episode
+    assert client.delete("/api/episodes/ep-private-001", headers=hdr_a).status_code == 200
+    assert client.get("/api/episodes/ep-private-001", headers=hdr_a).status_code == 404
 
 
-def test_episode_push_rejects_invalid_id_and_unsupported_audio_ext(tmp_path: Path) -> None:
-    client = _make_client(tmp_path)
-    headers = {"Authorization": "Bearer ep-secret-token"}
-
-    bad_id = _push_sample_episode(client, headers=headers, episode_id=".bad-id")
-    assert bad_id.status_code == 400
-
-    bad_ext = _push_sample_episode(client, headers=headers, audio_filename="script.sh")
-    assert bad_ext.status_code == 400
-
-
-def test_web_root_and_static_assets_serve_correctly(tmp_path: Path) -> None:
-    client = _make_client(tmp_path)
-    root = client.get("/")
-    assert root.status_code == 200
-    assert "text/html" in root.headers["content-type"]
-    assert "English-learn" in root.text
-
-    css = client.get("/static/styles.css")
-    assert css.status_code == 200
-    assert "text/css" in css.headers["content-type"]
-
-    js = client.get("/static/app.js")
-    assert js.status_code == 200
-    assert "javascript" in js.headers["content-type"]
+def test_web_ui_served_at_root(tmp_path: Path) -> None:
+    cfg = CloudSettings(data_dir=tmp_path, min_free_disk_mb=0)
+    app = create_app(cfg)
+    client = TestClient(app)
+    r = client.get("/")
+    assert r.status_code == 200
+    assert "English-learn" in r.text

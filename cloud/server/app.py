@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import hmac
 import json
 import os
 import re
@@ -10,23 +11,56 @@ from typing import Any
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 from server.auth import (
     DEFAULT_SESSION_TTL_SECONDS,
     SESSION_COOKIE_NAME,
-    LoginRateLimiter,
-    create_session_cookie,
-    verify_bearer_token,
-    verify_session_cookie,
-    verify_token_value,
+    SlidingRateLimiter,
+    extract_bearer_token,
 )
 from server.config import CloudSettings
-from server.storage import CloudStorage, StorageValidationError
+from server.db import AuthError, CloudDatabase, ConflictError, DatabaseError, QuotaLimitError
+from server.storage import (
+    CloudStorage,
+    DiskSpaceError,
+    ForbiddenResourceError,
+    QuotaExceededError,
+    StorageValidationError,
+)
+
+
+class RegisterRequest(BaseModel):
+    username: str
+    password: str
+    displayName: str = ""
+    inviteCode: str = ""
+    deviceName: str = ""
 
 
 class LoginRequest(BaseModel):
-    token: str
+    username: str
+    password: str
+    deviceName: str = ""
+
+
+class ChangePasswordRequest(BaseModel):
+    oldPassword: str
+    newPassword: str
+
+
+class SyncReadingRequest(BaseModel):
+    since: str | None = None
+    articles: list[dict[str, Any]] = Field(default_factory=list)
+    progress: list[dict[str, Any]] = Field(default_factory=list)
+    annotations: list[dict[str, Any]] = Field(default_factory=list)
+    savedWords: list[dict[str, Any]] = Field(default_factory=list)
+    aiCache: list[dict[str, Any]] = Field(default_factory=list)
+
+
+class SyncListeningRequest(BaseModel):
+    since: str | None = None
+    progress: list[dict[str, Any]] = Field(default_factory=list)
 
 
 def _client_ip(request: Request) -> str:
@@ -38,43 +72,67 @@ def _client_ip(request: Request) -> str:
     return "unknown"
 
 
+def _set_session_cookie(response: Response, request: Request, raw_token: str) -> None:
+    is_https = (
+        request.url.scheme == "https"
+        or request.headers.get("x-forwarded-proto", "").lower() == "https"
+    )
+    response.set_cookie(
+        key=SESSION_COOKIE_NAME,
+        value=raw_token,
+        max_age=DEFAULT_SESSION_TTL_SECONDS,
+        httponly=True,
+        samesite="lax",
+        secure=is_https,
+        path="/",
+    )
+
+
+def _extract_request_token(request: Request) -> str | None:
+    bearer = extract_bearer_token(request.headers.get("authorization"))
+    if bearer:
+        return bearer
+    cookie = request.cookies.get(SESSION_COOKIE_NAME)
+    if cookie and cookie.strip():
+        return cookie.strip()
+    return None
+
+
 def create_app(settings: CloudSettings | None = None) -> FastAPI:
     cfg = settings or CloudSettings.from_env()
-    storage = CloudStorage(
-        data_dir=cfg.data_dir,
-        max_backups=cfg.max_backups,
-        max_backup_bytes=cfg.max_backup_bytes,
-        max_episode_bytes=cfg.max_episode_bytes,
-    )
-    limiter = LoginRateLimiter(max_failures=10, window_seconds=300)
+    cfg.data_dir.mkdir(parents=True, exist_ok=True)
+    db = CloudDatabase(cfg.data_dir / "cloud.db")
+    storage = CloudStorage(settings=cfg, db=db)
+    login_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
+    register_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=3600)
 
     app = FastAPI(
-        title="English-learn Personal Cloud",
-        version="1.0.0",
+        title="English-learn Multi-User Cloud",
+        version="2.0.0",
         docs_url=None,
         redoc_url=None,
         openapi_url=None,
     )
     app.state.settings = cfg
+    app.state.db = db
     app.state.storage = storage
-    app.state.limiter = limiter
+    app.state.login_limiter = login_limiter
+    app.state.register_limiter = register_limiter
 
-    def require_auth(request: Request) -> None:
-        if not cfg.token:
+    def require_session(request: Request) -> dict[str, Any]:
+        raw_token = _extract_request_token(request)
+        if not raw_token:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="服务端未配置访问密钥（ENGLISH_LEARN_CLOUD_TOKEN）。",
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="未登录或登录已过期，请重新登录。",
             )
-        auth_header = request.headers.get("authorization")
-        if verify_bearer_token(auth_header, cfg.token):
-            return
-        cookie = request.cookies.get(SESSION_COOKIE_NAME)
-        if verify_session_cookie(cookie, cfg.token):
-            return
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail="未授权，请先验证个人访问密钥。",
-        )
+        session = db.resolve_session(raw_token)
+        if session is None:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="会话无效或已失效，请重新登录。",
+            )
+        return {**session, "rawToken": raw_token}
 
     # ------------------------------------------------------------------
     # Health & Authentication
@@ -82,109 +140,207 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {"status": "ok", "configured": bool(cfg.token)}
+        return {
+            "status": "ok",
+            "version": "2.0.0",
+            "allowRegister": cfg.allow_register,
+            "inviteCodeRequired": bool(cfg.invite_code),
+        }
 
-    @app.post("/api/auth/login")
-    def login(payload: LoginRequest, request: Request, response: Response) -> dict[str, Any]:
-        if not cfg.token:
+    @app.post("/api/auth/register", status_code=status.HTTP_201_CREATED)
+    def register(
+        payload: RegisterRequest,
+        request: Request,
+        response: Response,
+    ) -> dict[str, Any]:
+        if not cfg.allow_register:
             raise HTTPException(
-                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-                detail="服务端未配置访问密钥。",
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="服务器当前已关闭新账号注册。",
             )
         ip = _client_ip(request)
-        if limiter.is_blocked(ip):
+        if register_limiter.is_blocked(ip):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-                detail="尝试次数过多，请 5 分钟后再试。",
+                detail="注册过于频繁，请稍后再试。",
             )
-        if not verify_token_value(payload.token, cfg.token):
-            limiter.record_failure(ip)
+        register_limiter.record(ip)
+
+        if cfg.invite_code:
+            candidate = payload.inviteCode.strip()
+            if not candidate or not hmac.compare_digest(candidate, cfg.invite_code):
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail="邀请码不正确。",
+                )
+
+        try:
+            user = db.create_user(
+                username=payload.username,
+                password=payload.password,
+                display_name=payload.displayName,
+                settings=cfg,
+                seed_sample=True,
+            )
+        except ConflictError as exc:
+            raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail=str(exc)) from exc
+        except QuotaLimitError as exc:
+            raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail=str(exc)) from exc
+        except (DatabaseError, ValueError) as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+
+        session = db.create_session(
+            user["id"],
+            device_name=payload.deviceName or "Unknown Device",
+            ttl_seconds=DEFAULT_SESSION_TTL_SECONDS,
+        )
+        _set_session_cookie(response, request, session["accessToken"])
+        return {
+            "user": user,
+            "accessToken": session["accessToken"],
+            "expiresAt": session["expiresAt"],
+        }
+
+    @app.post("/api/auth/login")
+    def login(
+        payload: LoginRequest,
+        request: Request,
+        response: Response,
+    ) -> dict[str, Any]:
+        ip = _client_ip(request)
+        if login_limiter.is_blocked(ip):
+            raise HTTPException(
+                status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+                detail="登录失败次数过多，请 5 分钟后再试。",
+            )
+        user = db.authenticate_user(payload.username, payload.password)
+        if user is None:
+            login_limiter.record(ip)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
-                detail="访问密钥错误。",
+                detail="用户名或密码错误。",
             )
-        limiter.reset(ip)
-        cookie_val = create_session_cookie(cfg.token, ttl_seconds=DEFAULT_SESSION_TTL_SECONDS)
-        is_https = (
-            request.url.scheme == "https"
-            or request.headers.get("x-forwarded-proto", "").lower() == "https"
+        login_limiter.reset(ip)
+        session = db.create_session(
+            user["id"],
+            device_name=payload.deviceName or "Unknown Device",
+            ttl_seconds=DEFAULT_SESSION_TTL_SECONDS,
         )
-        response.set_cookie(
-            key=SESSION_COOKIE_NAME,
-            value=cookie_val,
-            max_age=DEFAULT_SESSION_TTL_SECONDS,
-            httponly=True,
-            samesite="lax",
-            secure=is_https,
-            path="/",
-        )
-        return {"authenticated": True}
+        _set_session_cookie(response, request, session["accessToken"])
+        return {
+            "user": user,
+            "accessToken": session["accessToken"],
+            "expiresAt": session["expiresAt"],
+        }
 
     @app.post("/api/auth/logout")
-    def logout(response: Response) -> dict[str, Any]:
+    def logout(request: Request, response: Response) -> dict[str, Any]:
+        raw_token = _extract_request_token(request)
+        if raw_token:
+            db.revoke_session(raw_token)
         response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
         return {"authenticated": False}
 
-    @app.get("/api/auth/me", dependencies=[Depends(require_auth)])
-    def auth_me() -> dict[str, Any]:
-        return {"authenticated": True}
-
-    # ------------------------------------------------------------------
-    # Status & Full Backup Sync
-    # ------------------------------------------------------------------
-
-    @app.get("/api/status", dependencies=[Depends(require_auth)])
-    def get_status() -> dict[str, Any]:
-        episodes = storage.list_episodes()
+    @app.get("/api/auth/me")
+    def auth_me(session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
         return {
-            "status": "ok",
-            "backup": storage.get_latest_backup_meta(),
-            "episodeCount": len(episodes),
-            "storageUsageBytes": storage.storage_usage_bytes(),
+            "authenticated": True,
+            "user": session["user"],
+            "expiresAt": session["expiresAt"],
         }
 
-    @app.post("/api/backup", dependencies=[Depends(require_auth)])
-    async def upload_backup(request: Request) -> JSONResponse:
+    @app.post("/api/auth/change-password")
+    def change_password(
+        payload: ChangePasswordRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        try:
+            user = db.change_password(
+                session["user"]["id"],
+                old_password=payload.oldPassword,
+                new_password=payload.newPassword,
+                keep_token_hash=session["tokenHash"],
+            )
+        except AuthError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+        except (DatabaseError, ValueError) as exc:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
+        return {"updated": True, "user": user}
+
+    # ------------------------------------------------------------------
+    # Bidirectional LWW Sync Endpoints (Reading & Listening)
+    # ------------------------------------------------------------------
+
+    @app.post("/api/sync/reading")
+    def sync_reading(
+        payload: SyncReadingRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        return db.sync_reading(session["user"]["id"], payload.model_dump())
+
+    @app.post("/api/sync/listening")
+    def sync_listening(
+        payload: SyncListeningRequest,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        return db.sync_listening(session["user"]["id"], payload.model_dump())
+
+    # ------------------------------------------------------------------
+    # Status & Full Backup Sync (Per-User Isolated)
+    # ------------------------------------------------------------------
+
+    @app.get("/api/status")
+    def get_status(session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
+        user = session["user"]
+        user_id = user["id"]
+        episodes = storage.list_episodes_for_user(user_id)
+        counts = db.get_user_reading_counts(user_id)
+        return {
+            "status": "ok",
+            "user": user,
+            "backup": storage.get_latest_backup_meta(user_id),
+            "episodeCount": len(episodes),
+            "storageUsageBytes": storage.user_storage_usage_bytes(user_id),
+            "storageQuotaBytes": user["storageQuotaBytes"],
+            "articleCount": counts["articleCount"],
+            "savedWordCount": counts["savedWordCount"],
+        }
+
+    @app.post("/api/backup")
+    async def upload_backup(
+        request: Request,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> JSONResponse:
         content_length = request.headers.get("content-length")
         if content_length and content_length.isdigit():
             if int(content_length) > cfg.max_backup_bytes + (2 * 1024 * 1024):
-                raise HTTPException(
-                    status_code=413,
-                    detail="备份文件超过大小限制。",
-                )
+                raise HTTPException(status_code=413, detail="备份文件超过大小限制。")
 
         content_type = request.headers.get("content-type", "").lower()
         if "multipart/form-data" in content_type:
             form = await request.form()
             uploaded = form.get("file")
             if uploaded is None or not hasattr(uploaded, "read"):
-                raise HTTPException(
-                    status_code=status.HTTP_400_BAD_REQUEST,
-                    detail="缺少 file 上传字段。",
-                )
+                raise HTTPException(status_code=400, detail="缺少 file 上传字段。")
             raw_bytes = await uploaded.read()
         else:
             raw_bytes = await request.body()
 
-        if len(raw_bytes) > cfg.max_backup_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail="备份文件超过大小限制。",
-            )
-
         try:
-            meta = storage.save_backup(raw_bytes)
+            meta = storage.save_backup(session["user"], raw_bytes)
+        except DiskSpaceError as exc:
+            raise HTTPException(status_code=507, detail=str(exc)) from exc
+        except QuotaExceededError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
         except StorageValidationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return JSONResponse(status_code=status.HTTP_200_OK, content=meta)
 
-    @app.get("/api/backup/latest", dependencies=[Depends(require_auth)])
-    def download_latest_backup() -> FileResponse:
-        zip_path = storage.get_latest_backup_path()
-        meta = storage.get_latest_backup_meta()
+    @app.get("/api/backup/latest")
+    def download_latest_backup(session: dict[str, Any] = Depends(require_session)) -> FileResponse:
+        user_id = session["user"]["id"]
+        zip_path = storage.get_latest_backup_path(user_id)
+        meta = storage.get_latest_backup_meta(user_id)
         if zip_path is None or meta is None:
             raise HTTPException(
                 status_code=status.HTTP_404_NOT_FOUND,
@@ -202,110 +358,135 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         )
 
     # ------------------------------------------------------------------
-    # Review Data APIs
+    # Review Data APIs (Fallback Web UI)
     # ------------------------------------------------------------------
 
-    @app.get("/api/review/overview", dependencies=[Depends(require_auth)])
-    def review_overview() -> dict[str, Any]:
-        return storage.read_overview()
+    @app.get("/api/review/overview")
+    def review_overview(session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
+        return storage.read_overview_for_user(session["user"])
 
-    @app.get("/api/review/vocabulary", dependencies=[Depends(require_auth)])
-    def review_vocabulary(q: str = "", source_type: str = "all") -> dict[str, Any]:
-        return storage.read_vocabulary(query=q, source_type=source_type)
+    @app.get("/api/review/vocabulary")
+    def review_vocabulary(
+        q: str = "",
+        source_type: str = "all",
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        return storage.read_vocabulary_for_user(
+            session["user"]["id"],
+            query=q,
+            source_type=source_type,
+        )
 
-    @app.get("/api/review/wrong-book", dependencies=[Depends(require_auth)])
-    def review_wrong_book(status: str = "active", exam_type: str = "all") -> dict[str, Any]:
-        return storage.read_wrong_book(status=status, exam_type=exam_type)
+    @app.get("/api/review/wrong-book")
+    def review_wrong_book(
+        status: str = "active",
+        exam_type: str = "all",
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        return storage.read_wrong_book_for_user(
+            session["user"]["id"],
+            status=status,
+            exam_type=exam_type,
+        )
 
     # ------------------------------------------------------------------
-    # Listening Episodes & HTTP Range Audio Streaming
+    # Listening Episodes & HTTP Range + ETag Audio Streaming
     # ------------------------------------------------------------------
 
-    @app.get("/api/episodes", dependencies=[Depends(require_auth)])
-    def list_episodes() -> dict[str, Any]:
-        return {"episodes": storage.list_episodes()}
+    @app.get("/api/episodes")
+    def list_episodes(session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
+        return {"episodes": storage.list_episodes_for_user(session["user"]["id"])}
 
-    @app.post("/api/episodes/{episode_id}", dependencies=[Depends(require_auth)])
+    @app.post("/api/episodes/{episode_id}")
     async def push_episode(
         episode_id: str,
         meta: str = Form(...),
-        sentences: str = Form(...),
+        sentences: str | None = Form(None),
+        subtitles: str | None = Form(None),
         audio: UploadFile = File(...),
+        session: dict[str, Any] = Depends(require_session),
     ) -> JSONResponse:
+        raw_subtitles = sentences if sentences is not None else subtitles
+        if raw_subtitles is None:
+            raise HTTPException(status_code=400, detail="缺少 sentences 或 subtitles 字段。")
         try:
             meta_obj = json.loads(meta)
-            sentences_obj = json.loads(sentences)
+            sentences_obj = json.loads(raw_subtitles)
         except json.JSONDecodeError as exc:
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=400,
                 detail="meta 或 sentences 不是有效的 JSON。",
             ) from exc
         if not isinstance(meta_obj, dict) or not isinstance(sentences_obj, list):
             raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
+                status_code=400,
                 detail="meta 必须是对象且 sentences 必须是数组。",
             )
 
         audio_bytes = await audio.read()
-        if len(audio_bytes) > cfg.max_episode_bytes:
-            raise HTTPException(
-                status_code=413,
-                detail="音频文件超过大小限制。",
-            )
-
         try:
             saved = storage.save_episode(
+                user=session["user"],
                 episode_id=episode_id,
                 meta=meta_obj,
                 sentences=sentences_obj,
                 audio_filename=audio.filename or "audio.m4a",
                 audio_bytes=audio_bytes,
             )
+        except ForbiddenResourceError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        except DiskSpaceError as exc:
+            raise HTTPException(status_code=507, detail=str(exc)) from exc
+        except QuotaExceededError as exc:
+            raise HTTPException(status_code=413, detail=str(exc)) from exc
         except StorageValidationError as exc:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail=str(exc),
-            ) from exc
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
         return JSONResponse(status_code=status.HTTP_200_OK, content=saved)
 
-    @app.get("/api/episodes/{episode_id}", dependencies=[Depends(require_auth)])
-    def get_episode(episode_id: str) -> dict[str, Any]:
-        detail = storage.get_episode(episode_id)
+    @app.get("/api/episodes/{episode_id}")
+    def get_episode(
+        episode_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        detail = storage.get_episode_for_user(session["user"]["id"], episode_id)
         if detail is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="找不到该精听集。",
-            )
+            raise HTTPException(status_code=404, detail="找不到该精听集。")
         return detail
 
-    @app.get("/api/episodes/{episode_id}/audio", dependencies=[Depends(require_auth)])
-    def stream_episode_audio(episode_id: str, request: Request) -> Response:
-        audio_info = storage.get_episode_audio_path(episode_id)
+    @app.get("/api/episodes/{episode_id}/audio")
+    def stream_episode_audio(
+        episode_id: str,
+        request: Request,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> Response:
+        audio_info = storage.get_episode_audio_path(session["user"]["id"], episode_id)
         if audio_info is None:
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="找不到该精听集的音频文件。",
-            )
-        audio_path, media_type = audio_info
+            raise HTTPException(status_code=404, detail="找不到该精听集的音频文件。")
+        audio_path, media_type, sha256 = audio_info
         file_size = audio_path.stat().st_size
+        etag = f'"{sha256}"'
+        if request.headers.get("if-none-match") == etag and not request.headers.get("range"):
+            return Response(status_code=304, headers={"ETag": etag})
+
+        common_headers = {
+            "Accept-Ranges": "bytes",
+            "ETag": etag,
+            "Cache-Control": "private, max-age=3600",
+        }
         range_header = request.headers.get("range")
         if not range_header:
             return StreamingResponse(
                 _iter_file_range(audio_path, 0, file_size - 1),
                 status_code=status.HTTP_200_OK,
                 media_type=media_type,
-                headers={
-                    "Accept-Ranges": "bytes",
-                    "Content-Length": str(file_size),
-                    "Cache-Control": "private, max-age=3600",
-                },
+                headers={**common_headers, "Content-Length": str(file_size)},
             )
 
         parsed = _parse_byte_range(range_header, file_size)
         if parsed is None:
             return Response(
                 status_code=416,
-                headers={"Content-Range": f"bytes */{file_size}"},
+                headers={"Content-Range": f"bytes */{file_size}", "ETag": etag},
             )
         start, end = parsed
         content_length = end - start + 1
@@ -314,24 +495,27 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             status_code=status.HTTP_206_PARTIAL_CONTENT,
             media_type=media_type,
             headers={
-                "Accept-Ranges": "bytes",
+                **common_headers,
                 "Content-Range": f"bytes {start}-{end}/{file_size}",
                 "Content-Length": str(content_length),
-                "Cache-Control": "private, max-age=3600",
             },
         )
 
-    @app.delete("/api/episodes/{episode_id}", dependencies=[Depends(require_auth)])
-    def delete_episode(episode_id: str) -> dict[str, Any]:
-        if not storage.delete_episode(episode_id):
-            raise HTTPException(
-                status_code=status.HTTP_404_NOT_FOUND,
-                detail="找不到该精听集。",
-            )
+    @app.delete("/api/episodes/{episode_id}")
+    def delete_episode(
+        episode_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        try:
+            deleted = storage.delete_episode_for_user(session["user"]["id"], episode_id)
+        except ForbiddenResourceError as exc:
+            raise HTTPException(status_code=403, detail=str(exc)) from exc
+        if not deleted:
+            raise HTTPException(status_code=404, detail="找不到该精听集。")
         return {"deleted": True, "id": episode_id}
 
     # ------------------------------------------------------------------
-    # Static Mobile Review Web App
+    # Static Fallback Web App
     # ------------------------------------------------------------------
 
     static_dir = Path(__file__).resolve().parent.parent / "static"

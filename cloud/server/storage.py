@@ -14,11 +14,15 @@ from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 from typing import Any
 
+from server.config import CloudSettings
+from server.db import CloudDatabase
+
 BACKUP_FORMAT = "english-learn-full-backup"
 MAX_ZIP_ENTRY_BYTES = 100 * 1024 * 1024
 MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
 
 EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
+DEMO_PREFIX = "demo-"
 
 ALLOWED_AUDIO_TYPES: dict[str, str] = {
     ".m4a": "audio/mp4",
@@ -33,16 +37,36 @@ ALLOWED_AUDIO_TYPES: dict[str, str] = {
 
 
 class StorageValidationError(ValueError):
-    """Raised when uploaded backup or episode data fails validation."""
+    """Raised when uploaded backup or episode data fails validation (HTTP 400)."""
+
+
+class QuotaExceededError(StorageValidationError):
+    """Raised when upload exceeds user storage quota or file size limit (HTTP 413)."""
+
+
+class DiskSpaceError(StorageValidationError):
+    """Raised when server free disk space drops below safety floor (HTTP 507)."""
+
+
+class ForbiddenResourceError(StorageValidationError):
+    """Raised when modifying or deleting a protected resource such as shared demo (HTTP 403)."""
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).replace(microsecond=0).isoformat().replace("+00:00", "Z")
+    return (
+        datetime.now(timezone.utc)
+        .isoformat(timespec="milliseconds")
+        .replace("+00:00", "Z")
+    )
 
 
 def _atomic_write_bytes(target: Path, data: bytes) -> None:
     target.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
     tmp_path = Path(tmp_name)
     try:
         with os.fdopen(fd, "wb") as handle:
@@ -73,7 +97,6 @@ def _read_json(path: Path) -> Any:
 
 
 def _swap_directory(staging_dir: Path, target_dir: Path) -> None:
-    """Replace target_dir with staging_dir cleanly across Linux and Windows."""
     backup_old: Path | None = None
     if target_dir.exists():
         backup_old = target_dir.parent / f".{target_dir.name}.old-{uuid.uuid4().hex[:8]}"
@@ -135,8 +158,6 @@ def _compute_streaks(day_keys: list[str]) -> tuple[int, int]:
                 longest = run
         else:
             run = 1
-    # Current streak ending on the latest recorded day if within today/yesterday,
-    # otherwise consecutive streak ending on the latest check-in day.
     latest_run = 1
     for i in range(len(unique_days) - 1, 0, -1):
         if unique_days[i] - unique_days[i - 1] == timedelta(days=1):
@@ -146,40 +167,132 @@ def _compute_streaks(day_keys: list[str]) -> tuple[int, int]:
     return latest_run, longest
 
 
+def _dir_size_bytes(directory: Path) -> int:
+    if not directory.exists():
+        return 0
+    total = 0
+    for root, _, files in os.walk(directory):
+        for name in files:
+            try:
+                total += (Path(root) / name).stat().st_size
+            except OSError:
+                continue
+    return total
+
+
+def _decode_json_bytes(raw: bytes | None) -> Any:
+    if raw is None:
+        return None
+    try:
+        return json.loads(raw.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return None
+
+
+def _normalize_sentences(sentences: list[Any]) -> list[dict[str, Any]]:
+    normalized: list[dict[str, Any]] = []
+    for idx, item in enumerate(sentences, start=1):
+        if not isinstance(item, dict):
+            continue
+        text = str(item.get("text") or item.get("en") or "").strip()
+        if not text:
+            continue
+        start = float(item.get("start") or 0.0)
+        end = float(item.get("end") or (start + 0.5))
+        normalized.append(
+            {
+                "index": int(item.get("index") or idx),
+                "start": start,
+                "end": end if end > start else start + 0.5,
+                "text": text,
+                "zh": str(item.get("zh") or "").strip(),
+            }
+        )
+    return normalized
+
+
 class CloudStorage:
-    def __init__(
+    def __init__(self, *, settings: CloudSettings, db: CloudDatabase) -> None:
+        self.settings = settings
+        self.db = db
+        self.data_dir = Path(settings.data_dir)
+        self.users_root = self.data_dir / "users"
+        self.users_root.mkdir(parents=True, exist_ok=True)
+        self._lock = threading.RLock()
+
+    def _user_dir(self, user_id: str) -> Path:
+        root = self.users_root / user_id
+        (root / "backups" / "history").mkdir(parents=True, exist_ok=True)
+        (root / "episodes").mkdir(parents=True, exist_ok=True)
+        return root
+
+    def _user_backups_dir(self, user_id: str) -> Path:
+        return self._user_dir(user_id) / "backups"
+
+    def _user_snapshot_dir(self, user_id: str) -> Path:
+        return self._user_dir(user_id) / "snapshot"
+
+    def _user_episodes_dir(self, user_id: str) -> Path:
+        return self._user_dir(user_id) / "episodes"
+
+    def user_storage_usage_bytes(self, user_id: str) -> int:
+        root = self.users_root / user_id
+        return _dir_size_bytes(root)
+
+    def _check_free_disk_floor(self, incoming_bytes: int) -> None:
+        if self.settings.min_free_disk_mb <= 0:
+            return
+        usage = shutil.disk_usage(self.data_dir)
+        free_bytes = usage[2] if isinstance(usage, tuple) else usage.free
+        floor_bytes = self.settings.min_free_disk_mb * 1024 * 1024
+        if free_bytes - incoming_bytes < floor_bytes:
+            raise DiskSpaceError("服务器磁盘剩余空间不足，已暂停新文件上传以保护系统安全。")
+
+    def _prune_history_files(
         self,
-        data_dir: Path,
+        user_id: str,
         *,
-        max_backups: int = 10,
-        max_backup_bytes: int = 150 * 1024 * 1024,
-        max_episode_bytes: int = 200 * 1024 * 1024,
+        max_keep: int,
+        target_free_bytes: int = 0,
+        quota_bytes: int = 0,
     ) -> None:
-        self.data_dir = Path(data_dir)
-        self.max_backups = max(1, int(max_backups))
-        self.max_backup_bytes = max(1, int(max_backup_bytes))
-        self.max_episode_bytes = max(1, int(max_episode_bytes))
-        self._lock = threading.Lock()
-
-        self.backups_dir = self.data_dir / "backups"
-        self.history_dir = self.backups_dir / "history"
-        self.latest_zip_path = self.backups_dir / "latest.zip"
-        self.latest_meta_path = self.backups_dir / "latest_meta.json"
-        self.snapshot_dir = self.data_dir / "snapshot"
-        self.episodes_dir = self.data_dir / "episodes"
-
-        for directory in (self.history_dir, self.episodes_dir):
-            directory.mkdir(parents=True, exist_ok=True)
+        history_dir = self._user_backups_dir(user_id) / "history"
+        if not history_dir.is_dir():
+            return
+        files = sorted(
+            history_dir.glob("*.zip"),
+            key=lambda p: (p.stat().st_mtime_ns, p.name),
+            reverse=True,
+        )
+        # First trim by count
+        for stale in files[max_keep:]:
+            stale.unlink(missing_ok=True)
+        # Then if still over quota when adding target_free_bytes, prune oldest history files
+        if quota_bytes > 0 and target_free_bytes > 0:
+            remaining = sorted(
+                history_dir.glob("*.zip"),
+                key=lambda p: (p.stat().st_mtime_ns, p.name),
+            )
+            for oldest in remaining:
+                if self.user_storage_usage_bytes(user_id) + target_free_bytes <= quota_bytes:
+                    break
+                oldest.unlink(missing_ok=True)
 
     # ------------------------------------------------------------------
-    # Backups & Snapshots
+    # Full Backups + LWW Merge into SQLite
     # ------------------------------------------------------------------
 
-    def save_backup(self, zip_bytes: bytes) -> dict[str, Any]:
+    def save_backup(self, user: dict[str, Any], zip_bytes: bytes) -> dict[str, Any]:
+        user_id = str(user["id"])
+        quota_bytes = int(user.get("storageQuotaBytes") or self.settings.user_quota_bytes)
+        max_backups = int(user.get("maxBackups") or self.settings.user_max_backups)
+
         if not zip_bytes:
             raise StorageValidationError("备份文件不能为空。")
-        if len(zip_bytes) > self.max_backup_bytes:
-            raise StorageValidationError("备份文件超过大小限制。")
+        if len(zip_bytes) > self.settings.max_backup_bytes:
+            raise QuotaExceededError("备份文件超过单次上传大小限制。")
+
+        self._check_free_disk_floor(len(zip_bytes) * 2)
 
         try:
             zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
@@ -219,9 +332,10 @@ class CloudStorage:
         exported_at = str(manifest.get("exportedAt") or "")
         files_list = sorted(extracted.keys())
 
-        reading_data = self._decode_json_bytes(extracted.get("reading.json"))
-        practice_data = self._decode_json_bytes(extracted.get("practice.json"))
-        check_ins_raw = self._decode_json_bytes(extracted.get("state/check_ins.json"))
+        reading_data = _decode_json_bytes(extracted.get("reading.json"))
+        practice_data = _decode_json_bytes(extracted.get("practice.json"))
+        check_ins_raw = _decode_json_bytes(extracted.get("state/check_ins.json"))
+        listening_raw = _decode_json_bytes(extracted.get("state/listening_progress.json"))
         check_ins = _parse_check_ins(check_ins_raw)
 
         counts = {
@@ -247,7 +361,39 @@ class CloudStorage:
         }
 
         with self._lock:
-            staging = self.data_dir / f".snapshot-staging-{uuid.uuid4().hex[:8]}"
+            backups_dir = self._user_backups_dir(user_id)
+            history_dir = backups_dir / "history"
+            latest_zip = backups_dir / "latest.zip"
+            latest_meta = backups_dir / "latest_meta.json"
+            snapshot_dir = self._user_snapshot_dir(user_id)
+
+            # Estimate net growth: replacing latest.zip + snapshot, adding 1 history file
+            prev_latest_size = latest_zip.stat().st_size if latest_zip.is_file() else 0
+            prev_snapshot_size = _dir_size_bytes(snapshot_dir)
+            base_other_usage = max(
+                0,
+                self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
+            )
+            # Needed for latest.zip + snapshot (extracted) + optional history copy
+            needed_min = len(zip_bytes) + total_uncompressed
+            # Auto-prune oldest rolling history before rejecting
+            if base_other_usage + needed_min + len(zip_bytes) > quota_bytes:
+                self._prune_history_files(
+                    user_id,
+                    max_keep=max(0, max_backups - 1),
+                    target_free_bytes=needed_min + len(zip_bytes),
+                    quota_bytes=quota_bytes,
+                )
+            current_other_usage = max(
+                0,
+                self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
+            )
+            if current_other_usage + needed_min > quota_bytes:
+                raise QuotaExceededError("已超出当前账号的云端存储配额，请清理旧剧集或联系管理员扩容。")
+
+            keep_history_copy = (current_other_usage + needed_min + len(zip_bytes)) <= quota_bytes
+
+            staging = self._user_dir(user_id) / f".snapshot-staging-{uuid.uuid4().hex[:8]}"
             staging.mkdir(parents=True, exist_ok=True)
             try:
                 for rel_name, content in extracted.items():
@@ -257,105 +403,351 @@ class CloudStorage:
                     dest.parent.mkdir(parents=True, exist_ok=True)
                     dest.write_bytes(content)
 
-                stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
-                history_name = f"backup-{stamp}-{uuid.uuid4().hex[:6]}-{sha256[:8]}.zip"
-                _atomic_write_bytes(self.history_dir / history_name, zip_bytes)
-                _atomic_write_bytes(self.latest_zip_path, zip_bytes)
-                _swap_directory(staging, self.snapshot_dir)
-                _atomic_write_json(self.latest_meta_path, meta)
-                self._prune_history()
+                if keep_history_copy:
+                    stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
+                    history_name = f"backup-{stamp}-{uuid.uuid4().hex[:6]}-{sha256[:8]}.zip"
+                    _atomic_write_bytes(history_dir / history_name, zip_bytes)
+                _atomic_write_bytes(latest_zip, zip_bytes)
+                _swap_directory(staging, snapshot_dir)
+                _atomic_write_json(latest_meta, meta)
+                self._prune_history_files(user_id, max_keep=max_backups)
             except Exception:
                 shutil.rmtree(staging, ignore_errors=True)
                 raise
 
+        # LWW-merge structured reading & listening progress from backup into SQLite
+        if isinstance(reading_data, dict):
+            self.db.sync_reading(
+                user_id,
+                {
+                    "since": None,
+                    "articles": reading_data.get("articles") or [],
+                    "progress": reading_data.get("progress") or [],
+                    "annotations": reading_data.get("annotations") or [],
+                    "savedWords": reading_data.get("savedWords") or [],
+                    "aiCache": reading_data.get("aiCache") or [],
+                },
+            )
+        if isinstance(listening_raw, dict):
+            ep_map = listening_raw.get("episodes")
+            if isinstance(ep_map, dict):
+                progress_list: list[dict[str, Any]] = []
+                for ep_id, item in ep_map.items():
+                    if isinstance(item, dict):
+                        progress_list.append({**item, "episodeId": str(item.get("episodeId") or ep_id)})
+                if progress_list:
+                    self.db.sync_listening(user_id, {"since": None, "progress": progress_list})
+
         return meta
 
-    def _decode_json_bytes(self, raw: bytes | None) -> Any:
-        if raw is None:
-            return None
-        try:
-            return json.loads(raw.decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError):
-            return None
-
-    def _prune_history(self) -> None:
-        files = sorted(
-            self.history_dir.glob("*.zip"),
-            key=lambda p: (p.stat().st_mtime_ns, p.name),
-            reverse=True,
-        )
-        for stale in files[self.max_backups :]:
-            stale.unlink(missing_ok=True)
-
-    def get_latest_backup_meta(self) -> dict[str, Any] | None:
-        data = _read_json(self.latest_meta_path)
+    def get_latest_backup_meta(self, user_id: str) -> dict[str, Any] | None:
+        meta_path = self.users_root / user_id / "backups" / "latest_meta.json"
+        data = _read_json(meta_path)
         return data if isinstance(data, dict) else None
 
-    def get_latest_backup_path(self) -> Path | None:
-        return self.latest_zip_path if self.latest_zip_path.is_file() else None
+    def get_latest_backup_path(self, user_id: str) -> Path | None:
+        path = self.users_root / user_id / "backups" / "latest.zip"
+        return path if path.is_file() else None
 
     # ------------------------------------------------------------------
-    # Review Data Readers (from extracted snapshot)
+    # Shared Read-Only Demo Episodes & User Episodes
     # ------------------------------------------------------------------
 
-    def read_overview(self) -> dict[str, Any]:
-        meta = self.get_latest_backup_meta()
-        reading = _read_json(self.snapshot_dir / "reading.json")
-        practice = _read_json(self.snapshot_dir / "practice.json")
-        check_ins_raw = _read_json(self.snapshot_dir / "state" / "check_ins.json")
-        listening_raw = _read_json(self.snapshot_dir / "state" / "listening_progress.json")
+    def _validate_episode_id(self, episode_id: str) -> str:
+        clean = episode_id.strip()
+        if not EPISODE_ID_RE.match(clean):
+            raise StorageValidationError("无效的精听集 ID。")
+        return clean
+
+    def _is_demo_id(self, episode_id: str) -> bool:
+        return episode_id.strip().lower().startswith(DEMO_PREFIX)
+
+    def _list_shared_demos(self) -> list[dict[str, Any]]:
+        demo_root = self.settings.resolved_shared_demo_dir()
+        if not demo_root.is_dir():
+            return []
+        demos: list[dict[str, Any]] = []
+        for entry in sorted(demo_root.iterdir(), key=lambda p: p.name):
+            if not entry.is_dir() or entry.name.startswith("."):
+                continue
+            meta = _read_json(entry / "meta.json")
+            if not isinstance(meta, dict):
+                continue
+            ep_id = str(meta.get("id") or entry.name)
+            audio_file = str(meta.get("audioFile") or "audio.mp3")
+            audio_path = entry / audio_file
+            if not audio_path.is_file():
+                continue
+            sha = str(meta.get("audioSha256") or "")
+            if not sha:
+                sha = hashlib.sha256(audio_path.read_bytes()).hexdigest()
+            demos.append(
+                {
+                    **meta,
+                    "id": ep_id,
+                    "audioFile": audio_file,
+                    "audioExt": Path(audio_file).suffix.lower(),
+                    "audioSizeBytes": audio_path.stat().st_size,
+                    "audioSha256": sha,
+                    "isDemo": True,
+                }
+            )
+        return demos
+
+    def _get_shared_demo_detail(self, episode_id: str) -> dict[str, Any] | None:
+        demo_root = self.settings.resolved_shared_demo_dir()
+        ep_dir = (demo_root / episode_id).resolve()
+        if not demo_root.is_dir() or demo_root.resolve() not in ep_dir.parents or not ep_dir.is_dir():
+            return None
+        meta = _read_json(ep_dir / "meta.json")
+        raw_sentences = _read_json(ep_dir / "subtitles.json")
+        if raw_sentences is None:
+            raw_sentences = _read_json(ep_dir / "sentences.json")
+        if not isinstance(meta, dict) or not isinstance(raw_sentences, list):
+            return None
+        audio_file = str(meta.get("audioFile") or "audio.mp3")
+        audio_path = ep_dir / audio_file
+        if not audio_path.is_file():
+            return None
+        sha = str(meta.get("audioSha256") or "") or hashlib.sha256(audio_path.read_bytes()).hexdigest()
+        return {
+            **meta,
+            "id": str(meta.get("id") or episode_id),
+            "audioFile": audio_file,
+            "audioExt": Path(audio_file).suffix.lower(),
+            "audioSizeBytes": audio_path.stat().st_size,
+            "audioSha256": sha,
+            "isDemo": True,
+            "sentences": _normalize_sentences(raw_sentences),
+            "audioUrl": f"/api/episodes/{episode_id}/audio",
+        }
+
+    def _get_shared_demo_audio_path(self, episode_id: str) -> tuple[Path, str, str] | None:
+        demo_root = self.settings.resolved_shared_demo_dir()
+        ep_dir = (demo_root / episode_id).resolve()
+        if not demo_root.is_dir() or demo_root.resolve() not in ep_dir.parents or not ep_dir.is_dir():
+            return None
+        meta = _read_json(ep_dir / "meta.json")
+        if not isinstance(meta, dict):
+            return None
+        audio_file = str(meta.get("audioFile") or "audio.mp3")
+        ext = Path(audio_file).suffix.lower()
+        media_type = ALLOWED_AUDIO_TYPES.get(ext)
+        path = (ep_dir / audio_file).resolve()
+        if not media_type or ep_dir not in path.parents or not path.is_file():
+            return None
+        sha = str(meta.get("audioSha256") or "") or hashlib.sha256(path.read_bytes()).hexdigest()
+        return path, media_type, sha
+
+    def save_episode(
+        self,
+        user: dict[str, Any],
+        episode_id: str,
+        meta: dict[str, Any],
+        sentences: list[dict[str, Any]],
+        audio_filename: str,
+        audio_bytes: bytes,
+    ) -> dict[str, Any]:
+        user_id = str(user["id"])
+        quota_bytes = int(user.get("storageQuotaBytes") or self.settings.user_quota_bytes)
+        clean_id = self._validate_episode_id(episode_id)
+        if self._is_demo_id(clean_id):
+            raise ForbiddenResourceError("禁止覆盖公共示例精听 ID。")
+
+        ext = Path(audio_filename).suffix.lower()
+        if ext not in ALLOWED_AUDIO_TYPES:
+            raise StorageValidationError(f"不支持的音频格式：{ext or '(无扩展名)'}")
+        if not audio_bytes:
+            raise StorageValidationError("音频文件不能为空。")
+        if len(audio_bytes) > self.settings.max_episode_bytes:
+            raise QuotaExceededError("音频文件超过单集大小限制。")
+        if not isinstance(sentences, list) or not sentences:
+            raise StorageValidationError("字幕句子不能为空。")
+
+        normalized_sentences = _normalize_sentences(sentences)
+        if not normalized_sentences:
+            raise StorageValidationError("没有有效的字幕句子。")
+
+        self._check_free_disk_floor(len(audio_bytes))
+
+        raw_starred = meta.get("starredIndices")
+        starred_indices = (
+            sorted({int(x) for x in raw_starred if isinstance(x, (int, float))})
+            if isinstance(raw_starred, list)
+            else []
+        )
+
+        duration = float(meta.get("duration") or 0.0)
+        if duration <= 0 and normalized_sentences:
+            duration = float(normalized_sentences[-1]["end"])
+
+        audio_sha256 = hashlib.sha256(audio_bytes).hexdigest()
+        pushed_at = _utc_now_iso()
+        record_meta: dict[str, Any] = {
+            "id": clean_id,
+            "series": str(meta.get("series") or "未分类").strip() or "未分类",
+            "title": str(meta.get("title") or clean_id).strip() or clean_id,
+            "duration": duration,
+            "sentenceCount": len(normalized_sentences),
+            "audioFile": f"audio{ext}",
+            "audioExt": ext,
+            "audioSizeBytes": len(audio_bytes),
+            "audioSha256": audio_sha256,
+            "starredIndices": starred_indices,
+            "isDemo": False,
+            "pushedAt": pushed_at,
+        }
+
+        with self._lock:
+            episodes_dir = self._user_episodes_dir(user_id)
+            target = episodes_dir / clean_id
+            prev_size = _dir_size_bytes(target) if target.exists() else 0
+            projected = self.user_storage_usage_bytes(user_id) - prev_size + len(audio_bytes) + 4096
+            if projected > quota_bytes:
+                raise QuotaExceededError("已超出当前账号的云端存储配额，无法上传新音频。")
+
+            staging = episodes_dir / f".ep-staging-{uuid.uuid4().hex[:8]}"
+            staging.mkdir(parents=True, exist_ok=True)
+            try:
+                _atomic_write_bytes(staging / f"audio{ext}", audio_bytes)
+                _atomic_write_json(staging / "sentences.json", normalized_sentences)
+                _atomic_write_json(staging / "meta.json", record_meta)
+                _swap_directory(staging, target)
+            except Exception:
+                shutil.rmtree(staging, ignore_errors=True)
+                raise
+
+        self.db.upsert_episode(user_id, record_meta)
+        return record_meta
+
+    def list_episodes_for_user(self, user_id: str) -> list[dict[str, Any]]:
+        progress_map = self.db.get_listening_progress_map(user_id)
+        items: list[dict[str, Any]] = []
+
+        # User's own episodes (from DB + filesystem fallback)
+        db_eps = self.db.list_episodes(user_id)
+        for ep in db_eps:
+            prog = progress_map.get(ep["id"])
+            items.append({**ep, "progress": prog})
+
+        # Append shared read-only demo episodes
+        for demo in self._list_shared_demos():
+            prog = progress_map.get(demo["id"])
+            items.append({**demo, "progress": prog})
+
+        return items
+
+    def get_episode_for_user(self, user_id: str, episode_id: str) -> dict[str, Any] | None:
+        try:
+            clean_id = self._validate_episode_id(episode_id)
+        except StorageValidationError:
+            return None
+
+        if self._is_demo_id(clean_id):
+            detail = self._get_shared_demo_detail(clean_id)
+            if detail is None:
+                return None
+            prog = self.db.get_listening_progress_map(user_id).get(clean_id)
+            if prog:
+                detail["progress"] = prog
+                detail["starredIndices"] = prog.get("starredIndices", [])
+            return detail
+
+        db_ep = self.db.get_episode(user_id, clean_id)
+        if db_ep is None:
+            return None
+        ep_dir = self.users_root / user_id / "episodes" / clean_id
+        sentences = _read_json(ep_dir / "sentences.json")
+        if sentences is None:
+            sentences = _read_json(ep_dir / "subtitles.json")
+        if not isinstance(sentences, list):
+            return None
+        prog = self.db.get_listening_progress_map(user_id).get(clean_id)
+        meta_disk = _read_json(ep_dir / "meta.json")
+        starred = (
+            prog.get("starredIndices", [])
+            if prog
+            else (meta_disk.get("starredIndices", []) if isinstance(meta_disk, dict) else [])
+        )
+        return {
+            **db_ep,
+            "starredIndices": starred,
+            "progress": prog,
+            "sentences": _normalize_sentences(sentences),
+            "audioUrl": f"/api/episodes/{clean_id}/audio",
+        }
+
+    def get_episode_audio_path(self, user_id: str, episode_id: str) -> tuple[Path, str, str] | None:
+        try:
+            clean_id = self._validate_episode_id(episode_id)
+        except StorageValidationError:
+            return None
+
+        if self._is_demo_id(clean_id):
+            return self._get_shared_demo_audio_path(clean_id)
+
+        db_ep = self.db.get_episode(user_id, clean_id)
+        if db_ep is None:
+            return None
+        ep_dir = (self.users_root / user_id / "episodes" / clean_id).resolve()
+        audio_file = str(db_ep.get("audioFile") or "")
+        ext = Path(audio_file).suffix.lower()
+        media_type = ALLOWED_AUDIO_TYPES.get(ext)
+        if not audio_file or not media_type:
+            return None
+        path = (ep_dir / audio_file).resolve()
+        if ep_dir not in path.parents or not path.is_file():
+            return None
+        sha = str(db_ep.get("audioSha256") or "") or hashlib.sha256(path.read_bytes()).hexdigest()
+        return path, media_type, sha
+
+    def delete_episode_for_user(self, user_id: str, episode_id: str) -> bool:
+        try:
+            clean_id = self._validate_episode_id(episode_id)
+        except StorageValidationError:
+            return False
+
+        if self._is_demo_id(clean_id):
+            raise ForbiddenResourceError("公共示例精听音频为只读资源，不可删除。")
+
+        with self._lock:
+            deleted = self.db.soft_delete_episode(user_id, clean_id)
+            ep_dir = self.users_root / user_id / "episodes" / clean_id
+            if ep_dir.is_dir():
+                shutil.rmtree(ep_dir, ignore_errors=True)
+                return True
+            return deleted
+
+    # ------------------------------------------------------------------
+    # Review Data Readers (for fallback Web UI, scoped strictly to user)
+    # ------------------------------------------------------------------
+
+    def read_overview_for_user(self, user: dict[str, Any]) -> dict[str, Any]:
+        user_id = str(user["id"])
+        meta = self.get_latest_backup_meta(user_id)
+        snapshot_dir = self.users_root / user_id / "snapshot"
+        practice = _read_json(snapshot_dir / "practice.json")
+        check_ins_raw = _read_json(snapshot_dir / "state" / "check_ins.json")
+        reading_snap = _read_json(snapshot_dir / "reading.json")
 
         check_in_days = _parse_check_ins(check_ins_raw)
         latest_streak, longest_streak = _compute_streaks(list(check_in_days.keys()))
 
-        # Listening stats
-        total_listened_seconds = 0
-        completed_episodes = 0
-        total_starred = 0
-        if isinstance(listening_raw, dict):
-            episodes_map = listening_raw.get("episodes")
-            if isinstance(episodes_map, dict):
-                for ep in episodes_map.values():
-                    if not isinstance(ep, dict):
-                        continue
-                    total_listened_seconds += int(ep.get("listenedSeconds") or 0)
-                    if ep.get("completed"):
-                        completed_episodes += 1
-                    starred = ep.get("starredIndices")
-                    if isinstance(starred, list):
-                        total_starred += len(starred)
+        progress_map = self.db.get_listening_progress_map(user_id)
+        total_listened_seconds = sum(int(p.get("listenedSeconds") or 0) for p in progress_map.values())
+        completed_episodes = sum(1 for p in progress_map.values() if p.get("completed"))
+        total_starred = sum(len(p.get("starredIndices") or []) for p in progress_map.values())
 
-        # Reading stats
-        article_count = 0
-        completed_articles = 0
-        saved_word_count = 0
-        annotation_count = 0
+        reading_counts = self.db.get_user_reading_counts(user_id)
         reading_minutes = 0
         reading_words = 0
-        if isinstance(reading, dict):
-            articles = reading.get("articles") or []
-            active_article_ids: set[str] = set()
-            for art in articles:
-                if isinstance(art, dict) and not art.get("deletedAt"):
-                    article_count += 1
-                    if isinstance(art.get("id"), str):
-                        active_article_ids.add(art["id"])
-            for prog in reading.get("progress") or []:
-                if (
-                    isinstance(prog, dict)
-                    and prog.get("articleId") in active_article_ids
-                    and prog.get("completedAt")
-                ):
-                    completed_articles += 1
-            saved_word_count = len(reading.get("savedWords") or [])
-            annotation_count = len(reading.get("annotations") or [])
-            for stat in reading.get("dailyStats") or []:
+        if isinstance(reading_snap, dict):
+            for stat in reading_snap.get("dailyStats") or []:
                 if isinstance(stat, dict):
                     reading_minutes += int(stat.get("activeSeconds") or 0)
                     reading_words += int(stat.get("wordsRead") or 0)
             reading_minutes //= 60
 
-        # Practice stats
         submitted_attempts = 0
         active_wrong = 0
         total_wrong = 0
@@ -373,8 +765,9 @@ class CloudStorage:
                     if item.get("status", "active") == "active":
                         active_wrong += 1
 
-        episodes_list = self.list_episodes()
+        episodes_list = self.list_episodes_for_user(user_id)
         return {
+            "user": user,
             "hasBackup": meta is not None,
             "backup": meta,
             "checkIns": {
@@ -390,10 +783,7 @@ class CloudStorage:
                 "cloudEpisodeCount": len(episodes_list),
             },
             "reading": {
-                "articleCount": article_count,
-                "completedArticleCount": completed_articles,
-                "savedWordCount": saved_word_count,
-                "annotationCount": annotation_count,
+                **reading_counts,
                 "totalMinutes": reading_minutes,
                 "totalWordsRead": reading_words,
             },
@@ -403,30 +793,27 @@ class CloudStorage:
                 "totalWrongCount": total_wrong,
                 "accuracyPercent": round(correct_obj * 100 / total_obj) if total_obj > 0 else None,
             },
-            "storageUsageBytes": self.storage_usage_bytes(),
+            "storageUsageBytes": self.user_storage_usage_bytes(user_id),
+            "storageQuotaBytes": int(user.get("storageQuotaBytes") or self.settings.user_quota_bytes),
         }
 
-    def read_vocabulary(
+    def read_vocabulary_for_user(
         self,
+        user_id: str,
         *,
         query: str = "",
         source_type: str = "all",
     ) -> dict[str, Any]:
-        reading = _read_json(self.snapshot_dir / "reading.json")
-        if not isinstance(reading, dict):
-            return {"savedWords": [], "annotations": [], "totalWords": 0, "totalAnnotations": 0}
-
-        article_titles: dict[str, str] = {}
-        for art in reading.get("articles") or []:
-            if isinstance(art, dict) and isinstance(art.get("id"), str):
-                article_titles[art["id"]] = str(art.get("title") or "")
-
+        synced = self.db.sync_reading(user_id, {"since": None})
+        article_titles = {
+            a["id"]: a["title"] for a in synced["articles"] if not a.get("deletedAt")
+        }
         q = query.strip().lower()
         src_filter = source_type.strip().lower() or "all"
 
-        raw_words = [w for w in (reading.get("savedWords") or []) if isinstance(w, dict)]
+        active_words = [w for w in synced["savedWords"] if not w.get("deletedAt")]
         filtered_words: list[dict[str, Any]] = []
-        for word in raw_words:
+        for word in active_words:
             w_src = str(word.get("sourceType") or "reading").lower()
             if src_filter != "all" and w_src != src_filter:
                 continue
@@ -439,25 +826,16 @@ class CloudStorage:
                     continue
             filtered_words.append(
                 {
-                    "id": word.get("id", ""),
-                    "lemma": word.get("lemma", ""),
-                    "definition": word.get("definition", ""),
-                    "pronunciation": word.get("pronunciation") or "",
-                    "contextMeaning": word.get("contextMeaning") or "",
-                    "note": word.get("note") or "",
-                    "sentence": word.get("sentence") or "",
-                    "sentenceTranslation": word.get("sentenceTranslation") or "",
-                    "sourceType": w_src,
+                    **word,
                     "sourceTitle": word.get("sourceTitle")
                     or article_titles.get(str(word.get("articleId") or ""), ""),
-                    "createdAt": word.get("createdAt") or "",
                 }
             )
         filtered_words.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
 
-        raw_annotations = [a for a in (reading.get("annotations") or []) if isinstance(a, dict)]
-        filtered_annotations: list[dict[str, Any]] = []
-        for ann in raw_annotations:
+        active_anns = [a for a in synced["annotations"] if not a.get("deletedAt")]
+        filtered_anns: list[dict[str, Any]] = []
+        for ann in active_anns:
             title = article_titles.get(str(ann.get("articleId") or ""), "")
             if q:
                 haystack = " ".join(
@@ -470,33 +848,24 @@ class CloudStorage:
                 ).lower()
                 if q not in haystack:
                     continue
-            filtered_annotations.append(
-                {
-                    "id": ann.get("id", ""),
-                    "kind": ann.get("kind") or "note",
-                    "selectedText": ann.get("selectedText") or "",
-                    "meaning": ann.get("meaning") or "",
-                    "note": ann.get("note") or "",
-                    "articleTitle": title,
-                    "createdAt": ann.get("createdAt") or "",
-                }
-            )
-        filtered_annotations.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
+            filtered_anns.append({**ann, "articleTitle": title})
+        filtered_anns.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
 
         return {
             "savedWords": filtered_words,
-            "annotations": filtered_annotations,
-            "totalWords": len(raw_words),
-            "totalAnnotations": len(raw_annotations),
+            "annotations": filtered_anns,
+            "totalWords": len(active_words),
+            "totalAnnotations": len(active_anns),
         }
 
-    def read_wrong_book(
+    def read_wrong_book_for_user(
         self,
+        user_id: str,
         *,
         status: str = "active",
         exam_type: str = "all",
     ) -> dict[str, Any]:
-        practice = _read_json(self.snapshot_dir / "practice.json")
+        practice = _read_json(self.users_root / user_id / "snapshot" / "practice.json")
         if not isinstance(practice, dict):
             return {"items": [], "totalCount": 0, "activeCount": 0}
 
@@ -523,8 +892,8 @@ class CloudStorage:
         raw_wrong = [w for w in (practice.get("wrongBook") or []) if isinstance(w, dict)]
         status_filter = status.strip().lower() or "active"
         exam_filter = exam_type.strip().lower() or "all"
-
         active_count = sum(1 for w in raw_wrong if str(w.get("status") or "active") == "active")
+
         filtered: list[dict[str, Any]] = []
         for entry in raw_wrong:
             w_status = str(entry.get("status") or "active").lower()
@@ -557,164 +926,3 @@ class CloudStorage:
             "totalCount": len(raw_wrong),
             "activeCount": active_count,
         }
-
-    # ------------------------------------------------------------------
-    # Listening Episodes (Selectively Pushed from PC)
-    # ------------------------------------------------------------------
-
-    def _validate_episode_id(self, episode_id: str) -> str:
-        clean = episode_id.strip()
-        if not EPISODE_ID_RE.match(clean):
-            raise StorageValidationError("无效的精听集 ID。")
-        return clean
-
-    def save_episode(
-        self,
-        episode_id: str,
-        meta: dict[str, Any],
-        sentences: list[dict[str, Any]],
-        audio_filename: str,
-        audio_bytes: bytes,
-    ) -> dict[str, Any]:
-        clean_id = self._validate_episode_id(episode_id)
-        ext = Path(audio_filename).suffix.lower()
-        if ext not in ALLOWED_AUDIO_TYPES:
-            raise StorageValidationError(f"不支持的音频格式：{ext or '(无扩展名)'}")
-        if not audio_bytes:
-            raise StorageValidationError("音频文件不能为空。")
-        if len(audio_bytes) > self.max_episode_bytes:
-            raise StorageValidationError("音频文件超过大小限制。")
-        if not isinstance(sentences, list) or not sentences:
-            raise StorageValidationError("字幕句子不能为空。")
-
-        normalized_sentences: list[dict[str, Any]] = []
-        for idx, item in enumerate(sentences, start=1):
-            if not isinstance(item, dict):
-                continue
-            text = str(item.get("text") or "").strip()
-            if not text:
-                continue
-            start = float(item.get("start") or 0.0)
-            end = float(item.get("end") or (start + 0.5))
-            normalized_sentences.append(
-                {
-                    "index": int(item.get("index") or idx),
-                    "start": start,
-                    "end": end if end > start else start + 0.5,
-                    "text": text,
-                    "zh": str(item.get("zh") or "").strip(),
-                }
-            )
-        if not normalized_sentences:
-            raise StorageValidationError("没有有效的字幕句子。")
-
-        raw_starred = meta.get("starredIndices")
-        starred_indices = (
-            sorted({int(x) for x in raw_starred if isinstance(x, (int, float))})
-            if isinstance(raw_starred, list)
-            else []
-        )
-
-        duration = float(meta.get("duration") or 0.0)
-        if duration <= 0 and normalized_sentences:
-            duration = float(normalized_sentences[-1]["end"])
-
-        record_meta: dict[str, Any] = {
-            "id": clean_id,
-            "series": str(meta.get("series") or "未分类").strip() or "未分类",
-            "title": str(meta.get("title") or clean_id).strip() or clean_id,
-            "duration": duration,
-            "sentenceCount": len(normalized_sentences),
-            "audioFile": f"audio{ext}",
-            "audioExt": ext,
-            "audioSizeBytes": len(audio_bytes),
-            "starredIndices": starred_indices,
-            "pushedAt": _utc_now_iso(),
-        }
-
-        with self._lock:
-            target = self.episodes_dir / clean_id
-            staging = self.episodes_dir / f".ep-staging-{uuid.uuid4().hex[:8]}"
-            staging.mkdir(parents=True, exist_ok=True)
-            try:
-                _atomic_write_bytes(staging / f"audio{ext}", audio_bytes)
-                _atomic_write_json(staging / "sentences.json", normalized_sentences)
-                _atomic_write_json(staging / "meta.json", record_meta)
-                _swap_directory(staging, target)
-            except Exception:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
-
-        return record_meta
-
-    def list_episodes(self) -> list[dict[str, Any]]:
-        if not self.episodes_dir.is_dir():
-            return []
-        items: list[dict[str, Any]] = []
-        for entry in self.episodes_dir.iterdir():
-            if not entry.is_dir() or entry.name.startswith("."):
-                continue
-            meta = _read_json(entry / "meta.json")
-            if isinstance(meta, dict):
-                items.append(meta)
-        items.sort(key=lambda item: str(item.get("pushedAt") or ""), reverse=True)
-        return items
-
-    def get_episode(self, episode_id: str) -> dict[str, Any] | None:
-        try:
-            clean_id = self._validate_episode_id(episode_id)
-        except StorageValidationError:
-            return None
-        ep_dir = self.episodes_dir / clean_id
-        meta = _read_json(ep_dir / "meta.json")
-        sentences = _read_json(ep_dir / "sentences.json")
-        if not isinstance(meta, dict) or not isinstance(sentences, list):
-            return None
-        return {
-            **meta,
-            "sentences": sentences,
-            "audioUrl": f"/api/episodes/{clean_id}/audio",
-        }
-
-    def get_episode_audio_path(self, episode_id: str) -> tuple[Path, str] | None:
-        try:
-            clean_id = self._validate_episode_id(episode_id)
-        except StorageValidationError:
-            return None
-        ep_dir = self.episodes_dir / clean_id
-        meta = _read_json(ep_dir / "meta.json")
-        if not isinstance(meta, dict):
-            return None
-        audio_file = str(meta.get("audioFile") or "")
-        ext = Path(audio_file).suffix.lower()
-        media_type = ALLOWED_AUDIO_TYPES.get(ext)
-        if not audio_file or not media_type:
-            return None
-        path = (ep_dir / audio_file).resolve()
-        if ep_dir.resolve() not in path.parents or not path.is_file():
-            return None
-        return path, media_type
-
-    def delete_episode(self, episode_id: str) -> bool:
-        try:
-            clean_id = self._validate_episode_id(episode_id)
-        except StorageValidationError:
-            return False
-        with self._lock:
-            ep_dir = self.episodes_dir / clean_id
-            if not ep_dir.is_dir():
-                return False
-            shutil.rmtree(ep_dir, ignore_errors=True)
-            return True
-
-    def storage_usage_bytes(self) -> int:
-        total = 0
-        if not self.data_dir.exists():
-            return 0
-        for root, _, files in os.walk(self.data_dir):
-            for name in files:
-                try:
-                    total += (Path(root) / name).stat().st_size
-                except OSError:
-                    continue
-        return total

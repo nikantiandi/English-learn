@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-# English-learn Personal Cloud Service installer / upgrader for Ubuntu 24.04/26.04.
+# English-learn Multi-User Cloud Service installer / upgrader for Ubuntu 24.04/26.04.
 # Installs to /opt/english-learn-cloud using a local Python venv + systemd.
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
@@ -21,12 +21,17 @@ if ! python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
   apt-get install -y python3-venv python3-pip
 fi
 
-echo "==> 2/5 同步服务端代码至 ${INSTALL_DIR}..."
+echo "==> 2/5 同步服务端代码与公共示例至 ${INSTALL_DIR}..."
 mkdir -p "${INSTALL_DIR}/data"
-rm -rf "${INSTALL_DIR}/server" "${INSTALL_DIR}/static" "${INSTALL_DIR}/deploy"
+rm -rf "${INSTALL_DIR}/server" "${INSTALL_DIR}/static" "${INSTALL_DIR}/deploy" "${INSTALL_DIR}/demo"
 cp -r "${SRC_DIR}/server" "${INSTALL_DIR}/server"
 cp -r "${SRC_DIR}/static" "${INSTALL_DIR}/static"
 cp -r "${SRC_DIR}/deploy" "${INSTALL_DIR}/deploy"
+if [[ -d "${SRC_DIR}/demo" ]]; then
+  cp -r "${SRC_DIR}/demo" "${INSTALL_DIR}/demo"
+  rm -rf "${INSTALL_DIR}/data/shared_demo"
+  cp -r "${SRC_DIR}/demo" "${INSTALL_DIR}/data/shared_demo"
+fi
 cp "${SRC_DIR}/main.py" "${INSTALL_DIR}/main.py"
 cp "${SRC_DIR}/requirements.txt" "${INSTALL_DIR}/requirements.txt"
 
@@ -39,19 +44,41 @@ fi
 "${INSTALL_DIR}/.venv/bin/pip" install -r "${INSTALL_DIR}/requirements.txt" -i https://mirrors.aliyun.com/pypi/simple/ \
   || "${INSTALL_DIR}/.venv/bin/pip" install -r "${INSTALL_DIR}/requirements.txt"
 
-echo "==> 4/5 初始化配置文件 ${INSTALL_DIR}/.env..."
-CREATED_TOKEN=0
-if [[ ! -f "${INSTALL_DIR}/.env" ]]; then
-  GENERATED_TOKEN="$(python3 -c 'import secrets; print(secrets.token_urlsafe(32))')"
-  cat > "${INSTALL_DIR}/.env" <<EOF
-ENGLISH_LEARN_CLOUD_TOKEN=${GENERATED_TOKEN}
+echo "==> 4/5 初始化/补全配置文件 ${INSTALL_DIR}/.env..."
+ENV_FILE="${INSTALL_DIR}/.env"
+if [[ ! -f "${ENV_FILE}" ]]; then
+  cat > "${ENV_FILE}" <<EOF
 ENGLISH_LEARN_CLOUD_DATA_DIR=${INSTALL_DIR}/data
 ENGLISH_LEARN_CLOUD_HOST=0.0.0.0
 ENGLISH_LEARN_CLOUD_PORT=${PORT}
-ENGLISH_LEARN_CLOUD_MAX_BACKUPS=10
+ENGLISH_LEARN_CLOUD_ALLOW_REGISTER=true
+ENGLISH_LEARN_CLOUD_INVITE_CODE=
+ENGLISH_LEARN_CLOUD_MAX_USERS=50
+ENGLISH_LEARN_CLOUD_MIN_FREE_DISK_MB=3072
+ENGLISH_LEARN_CLOUD_USER_QUOTA_MB=300
+ENGLISH_LEARN_CLOUD_ADMIN_QUOTA_MB=5120
+ENGLISH_LEARN_CLOUD_USER_MAX_BACKUPS=3
+ENGLISH_LEARN_CLOUD_ADMIN_MAX_BACKUPS=10
+ENGLISH_LEARN_CLOUD_ADMIN_USERS=
 EOF
-  chmod 600 "${INSTALL_DIR}/.env"
-  CREATED_TOKEN=1
+  chmod 600 "${ENV_FILE}"
+else
+  ensure_env_key() {
+    local key="$1"
+    local val="$2"
+    if ! grep -q "^${key}=" "${ENV_FILE}"; then
+      echo "${key}=${val}" >> "${ENV_FILE}"
+    fi
+  }
+  ensure_env_key "ENGLISH_LEARN_CLOUD_ALLOW_REGISTER" "true"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_INVITE_CODE" ""
+  ensure_env_key "ENGLISH_LEARN_CLOUD_MAX_USERS" "50"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_MIN_FREE_DISK_MB" "3072"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_USER_QUOTA_MB" "300"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_ADMIN_QUOTA_MB" "5120"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_USER_MAX_BACKUPS" "3"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_ADMIN_MAX_BACKUPS" "10"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_ADMIN_USERS" ""
 fi
 
 echo "==> 5/5 注册并启动 systemd 服务..."
@@ -64,18 +91,14 @@ sleep 2
 if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
   echo ""
   echo "=========================================="
-  echo "English-learn 云端服务部署成功！"
+  echo "English-learn 多用户云端服务 v2.0 部署成功！"
   echo "本地健康检查：OK (端口 ${PORT})"
   echo "查看服务状态：systemctl status ${SERVICE_NAME}"
   echo "查看实时日志：journalctl -u ${SERVICE_NAME} -f"
-  if [[ "${CREATED_TOKEN}" -eq 1 ]]; then
-    echo ""
-    echo "【重要】你的个人访问密钥（已保存在 ${INSTALL_DIR}/.env）："
-    grep '^ENGLISH_LEARN_CLOUD_TOKEN=' "${INSTALL_DIR}/.env" | cut -d= -f2-
-  else
-    echo ""
-    echo "沿用了已有密钥（如需查看：cat ${INSTALL_DIR}/.env）"
-  fi
+  echo ""
+  echo "提示：现在可以直接在安卓 App 或电脑端注册账号密码登录。"
+  echo "如需迁移旧版 v1 备份/精听至你的新账号并授予管理员配额，注册后运行："
+  echo "  ${INSTALL_DIR}/.venv/bin/python ${INSTALL_DIR}/deploy/migrate_v1.py --username <你的用户名> --grant-admin"
   echo "=========================================="
 else
   echo "服务健康检查未通过，请查看日志：journalctl -u ${SERVICE_NAME} -n 50" >&2

@@ -30,7 +30,13 @@ class MobileAppState extends ChangeNotifier {
     this.audioCacheOverride,
     this.dbBaseDirOverride,
   }) : tts = tts ?? MobileTtsService() {
+    _lastPlaybackEpisodeId = playback.currentEpisode?.id;
     playback.addListener(_onPlaybackChanged);
+    this.tts.onBeforeSpeak = () async {
+      if (playback.isPlaying) {
+        await playback.pausePlayback();
+      }
+    };
   }
 
   factory MobileAppState.forTesting({
@@ -86,6 +92,10 @@ class MobileAppState extends ChangeNotifier {
 
   bool _initialized = false;
   bool _isSyncing = false;
+  bool _pendingSync = false;
+  bool _pendingForceFull = false;
+  DateTime? _lastAutoSyncAt;
+  String? _lastPlaybackEpisodeId;
   String _serverUrl = defaultCloudServerUrl;
   AuthSession? _session;
   MobileLocalStore? _store;
@@ -93,9 +103,14 @@ class MobileAppState extends ChangeNotifier {
   CloudAccountStatus? _accountStatus;
   String? _lastSyncAt;
   String? _syncError;
+  String? _authNotice;
 
   MobileAppThemeStyle _themeStyle = MobileAppThemeStyle.classic;
   MobileReaderSettings _readerSettings = const MobileReaderSettings();
+  double _listeningSpeed = 1.0;
+  String _listeningDisplayMode = 'bilingual';
+  bool _listeningLookupEnabled = true;
+  double _ttsRate = 1.0;
   String? _prefsFilePath;
 
   List<MobileListeningEpisode> _episodes = const [];
@@ -105,6 +120,7 @@ class MobileAppState extends ChangeNotifier {
   Map<String, int> _annotationCounts = const {};
   List<MobileSavedWord> _savedWords = const [];
   Set<String> _savedWordLemmas = const {};
+  Set<String> _cachedEpisodeIds = const {};
   int _audioCacheBytes = 0;
 
   bool get initialized => _initialized;
@@ -118,9 +134,14 @@ class MobileAppState extends ChangeNotifier {
   CloudAccountStatus? get accountStatus => _accountStatus;
   String? get lastSyncAt => _lastSyncAt;
   String? get syncError => _syncError;
+  String? get authNotice => _authNotice;
 
   MobileAppThemeStyle get themeStyle => _themeStyle;
   MobileReaderSettings get readerSettings => _readerSettings;
+  double get listeningSpeed => _listeningSpeed;
+  String get listeningDisplayMode => _listeningDisplayMode;
+  bool get listeningLookupEnabled => _listeningLookupEnabled;
+  double get ttsRate => _ttsRate;
 
   List<MobileListeningEpisode> get episodes => _episodes;
   Map<String, MobileEpisodeProgress> get episodeProgress => _episodeProgress;
@@ -129,9 +150,28 @@ class MobileAppState extends ChangeNotifier {
   Map<String, int> get annotationCounts => _annotationCounts;
   List<MobileSavedWord> get savedWords => _savedWords;
   Set<String> get savedWordLemmas => _savedWordLemmas;
+  Set<String> get cachedEpisodeIds => _cachedEpisodeIds;
   int get audioCacheBytes => _audioCacheBytes;
 
   void _onPlaybackChanged() {
+    // Only notify global app listeners when the active episode switches or stops.
+    // High-frequency 5Hz position ticks are consumed directly via `state.playback`.
+    final currentId = playback.currentEpisode?.id;
+    if (currentId != _lastPlaybackEpisodeId) {
+      _lastPlaybackEpisodeId = currentId;
+      notifyListeners();
+    }
+  }
+
+  void clearSyncError() {
+    if (_syncError == null) return;
+    _syncError = null;
+    notifyListeners();
+  }
+
+  void clearAuthNotice() {
+    if (_authNotice == null) return;
+    _authNotice = null;
     notifyListeners();
   }
 
@@ -151,6 +191,23 @@ class MobileAppState extends ChangeNotifier {
           Map<String, dynamic>.from(map['readerSettings'] as Map),
         );
       }
+      final savedSpeed = (map['listeningSpeed'] as num?)?.toDouble();
+      if (savedSpeed != null && savedSpeed >= 0.5 && savedSpeed <= 2.0) {
+        _listeningSpeed = savedSpeed;
+      }
+      final savedMode = map['listeningDisplayMode'] as String?;
+      if (savedMode == 'bilingual' ||
+          savedMode == 'englishOnly' ||
+          savedMode == 'blind') {
+        _listeningDisplayMode = savedMode!;
+      }
+      if (map['listeningLookupEnabled'] is bool) {
+        _listeningLookupEnabled = map['listeningLookupEnabled'] as bool;
+      }
+      final savedTtsRate = (map['ttsRate'] as num?)?.toDouble();
+      if (savedTtsRate != null && savedTtsRate >= 0.5 && savedTtsRate <= 2.0) {
+        _ttsRate = savedTtsRate;
+      }
     } catch (_) {}
   }
 
@@ -164,6 +221,10 @@ class MobileAppState extends ChangeNotifier {
         jsonEncode({
           'themeStyle': _themeStyle.code,
           'readerSettings': _readerSettings.toJson(),
+          'listeningSpeed': _listeningSpeed,
+          'listeningDisplayMode': _listeningDisplayMode,
+          'listeningLookupEnabled': _listeningLookupEnabled,
+          'ttsRate': _ttsRate,
         }),
         flush: true,
       );
@@ -183,8 +244,41 @@ class MobileAppState extends ChangeNotifier {
     await _saveLocalPreferences();
   }
 
+  Future<void> setListeningSpeed(double speed) async {
+    final clamped = speed.clamp(0.5, 2.0);
+    _listeningSpeed = clamped;
+    await playback.setSpeed(clamped);
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> setListeningDisplayMode(String mode) async {
+    if (_listeningDisplayMode == mode) return;
+    _listeningDisplayMode = mode;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> setListeningLookupEnabled(bool enabled) async {
+    if (_listeningLookupEnabled == enabled) return;
+    _listeningLookupEnabled = enabled;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> setTtsRate(double rate) async {
+    final clamped = rate.clamp(0.5, 2.0);
+    if (_ttsRate == clamped) return;
+    _ttsRate = clamped;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
   Future<void> initialize() async {
     await _loadLocalPreferences();
+    if (_listeningSpeed != 1.0) {
+      await playback.setSpeed(_listeningSpeed);
+    }
     _serverUrl = await authStore.loadServerUrl();
     if (audioCacheOverride != null) {
       _audioCache = audioCacheOverride;
@@ -215,6 +309,8 @@ class MobileAppState extends ChangeNotifier {
     _store = await MobileLocalStore.openForUser(baseDir, session.user.id);
     _session = session;
     _serverUrl = session.serverUrl;
+    _authNotice = null;
+    _syncError = null;
     await reloadLocalData();
     notifyListeners();
     if (triggerSync) {
@@ -255,7 +351,7 @@ class MobileAppState extends ChangeNotifier {
     await _activateSession(session, triggerSync: true);
   }
 
-  Future<void> logout() async {
+  Future<void> logout({String? notice}) async {
     final s = _session;
     if (s != null) {
       await cloudClient.logout(serverUrl: s.serverUrl, token: s.accessToken);
@@ -273,7 +369,11 @@ class MobileAppState extends ChangeNotifier {
     _annotationCounts = const {};
     _savedWords = const [];
     _savedWordLemmas = const {};
+    _cachedEpisodeIds = const {};
+    _pendingSync = false;
+    _pendingForceFull = false;
     _syncError = null;
+    _authNotice = notice;
     notifyListeners();
   }
 
@@ -307,14 +407,31 @@ class MobileAppState extends ChangeNotifier {
     _lastSyncAt = await st.getSyncCursor('last_sync_at');
     if (_audioCache != null) {
       _audioCacheBytes = await _audioCache!.totalCacheBytes();
+      _cachedEpisodeIds = await _audioCache!.computeCachedEpisodeIds(_episodes);
     }
     notifyListeners();
+  }
+
+  void scheduleAutoSync({Duration minInterval = const Duration(seconds: 12)}) {
+    if (!isAuthenticated) return;
+    final now = DateTime.now();
+    if (_lastAutoSyncAt != null &&
+        now.difference(_lastAutoSyncAt!) < minInterval) {
+      return;
+    }
+    _lastAutoSyncAt = now;
+    syncNow().catchError((_) => null);
   }
 
   Future<SyncSummary?> syncNow({bool forceFullReading = false}) async {
     final s = _session;
     final st = _store;
-    if (s == null || st == null || _isSyncing) return null;
+    if (s == null || st == null) return null;
+    if (_isSyncing) {
+      _pendingSync = true;
+      _pendingForceFull = _pendingForceFull || forceFullReading;
+      return null;
+    }
     _isSyncing = true;
     _syncError = null;
     notifyListeners();
@@ -324,6 +441,7 @@ class MobileAppState extends ChangeNotifier {
         store: st,
         serverUrl: s.serverUrl,
         accessToken: s.accessToken,
+        audioCache: _audioCache,
       );
       final summary = await coordinator.syncAll(
         forceFullReading: forceFullReading,
@@ -339,7 +457,7 @@ class MobileAppState extends ChangeNotifier {
     } on MobileCloudException catch (e) {
       _syncError = e.message;
       if (e.isUnauthorized) {
-        await logout();
+        await logout(notice: '登录状态已失效，请重新登录。');
       }
       rethrow;
     } catch (e) {
@@ -348,6 +466,18 @@ class MobileAppState extends ChangeNotifier {
     } finally {
       _isSyncing = false;
       notifyListeners();
+      if (_pendingSync && isAuthenticated) {
+        final followUpForce = _pendingForceFull;
+        _pendingSync = false;
+        _pendingForceFull = false;
+        // Fire queued follow-up sync without blocking caller
+        Future<void>.microtask(
+          () => syncNow(forceFullReading: followUpForce).catchError((_) => null),
+        );
+      } else {
+        _pendingSync = false;
+        _pendingForceFull = false;
+      }
     }
   }
 
@@ -356,8 +486,7 @@ class MobileAppState extends ChangeNotifier {
   // ------------------------------------------------------------------
 
   bool isEpisodeCached(MobileListeningEpisode ep) {
-    return _audioCache?.getCachedFile(ep.id, ep.audioSha256, ep.audioExt) !=
-        null;
+    return _cachedEpisodeIds.contains(ep.id);
   }
 
   Future<({File audioFile, List<MobileSubtitleItem> subtitles})> prepareEpisode(
@@ -394,8 +523,28 @@ class MobileAppState extends ChangeNotifier {
       onProgress: onDownloadProgress,
     );
     _audioCacheBytes = await cache.totalCacheBytes();
+    _cachedEpisodeIds = {..._cachedEpisodeIds, ep.id};
     notifyListeners();
     return (audioFile: audioFile, subtitles: subtitles);
+  }
+
+  Future<void> preCacheEpisode(
+    MobileListeningEpisode ep, {
+    void Function(int received, int total)? onDownloadProgress,
+  }) async {
+    await prepareEpisode(ep, onDownloadProgress: onDownloadProgress);
+  }
+
+  Future<void> deleteEpisodeCache(MobileListeningEpisode ep) async {
+    if (playback.currentEpisode?.id == ep.id) {
+      await playback.stopAndClear();
+    }
+    await _audioCache?.deleteForEpisode(ep.id);
+    if (_audioCache != null) {
+      _audioCacheBytes = await _audioCache!.totalCacheBytes();
+    }
+    _cachedEpisodeIds = {..._cachedEpisodeIds}..remove(ep.id);
+    notifyListeners();
   }
 
   static const _permissionChannel = MethodChannel(
@@ -460,6 +609,7 @@ class MobileAppState extends ChangeNotifier {
   Future<void> clearAudioCache() async {
     await _audioCache?.clearAll();
     _audioCacheBytes = 0;
+    _cachedEpisodeIds = const {};
     notifyListeners();
   }
 
@@ -568,6 +718,7 @@ class MobileAppState extends ChangeNotifier {
     MobileReadingAnnotation existing, {
     required String note,
     String? selectedText,
+    String? color,
   }) async {
     final st = _store;
     if (st == null) return;
@@ -580,7 +731,7 @@ class MobileAppState extends ChangeNotifier {
       selectedText: (selectedText ?? existing.selectedText).trim(),
       note: note.trim(),
       meaning: existing.meaning,
-      color: existing.color,
+      color: color ?? existing.color,
       startOffset: existing.startOffset,
       endOffset: existing.endOffset,
       createdAt: existing.createdAt,
@@ -659,6 +810,35 @@ class MobileAppState extends ChangeNotifier {
     await st.softDeleteSavedWord(
       wordId,
       DateTime.now().toUtc().toIso8601String(),
+    );
+    await reloadLocalData();
+    syncNow().catchError((_) => null);
+  }
+
+  Future<void> restoreSavedWord(MobileSavedWord word) async {
+    final st = _store;
+    if (st == null) return;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+    await st.upsertSavedWord(
+      MobileSavedWord(
+        id: word.id,
+        articleId: word.articleId,
+        sourceType: word.sourceType,
+        sourceId: word.sourceId,
+        sourceTitle: word.sourceTitle,
+        wordId: word.wordId,
+        lemma: word.lemma,
+        definition: word.definition,
+        pronunciation: word.pronunciation,
+        contextMeaning: word.contextMeaning,
+        note: word.note,
+        sentence: word.sentence,
+        sentenceTranslation: word.sentenceTranslation,
+        paragraphIndex: word.paragraphIndex,
+        createdAt: word.createdAt,
+        updatedAt: nowIso,
+        deletedAt: null,
+      ),
     );
     await reloadLocalData();
     syncNow().catchError((_) => null);

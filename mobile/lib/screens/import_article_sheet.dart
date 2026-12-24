@@ -1,12 +1,23 @@
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
 import '../services/mobile_url_article_fetcher.dart';
 import '../state/mobile_app_state.dart';
+import '../theme/mobile_theme.dart';
 
 class ImportArticleSheet extends StatefulWidget {
-  const ImportArticleSheet({super.key});
+  const ImportArticleSheet({
+    super.key,
+    this.initialUrl,
+    this.initialText,
+    this.initialTitle,
+  });
+
+  final String? initialUrl;
+  final String? initialText;
+  final String? initialTitle;
 
   @override
   State<ImportArticleSheet> createState() => _ImportArticleSheetState();
@@ -28,11 +39,46 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
   bool _fetching = false;
   bool _saving = false;
   String? _error;
+  String? _clipboardUrlHint;
 
   @override
   void initState() {
     super.initState();
-    _tabCtrl = TabController(length: 2, vsync: this);
+    final startOnUrlTab = widget.initialUrl != null &&
+        widget.initialUrl!.trim().isNotEmpty;
+    _tabCtrl = TabController(
+      length: 2,
+      vsync: this,
+      initialIndex: startOnUrlTab ? 1 : 0,
+    );
+    if (widget.initialTitle != null && widget.initialTitle!.trim().isNotEmpty) {
+      _titleCtrl.text = widget.initialTitle!.trim();
+    }
+    if (widget.initialText != null && widget.initialText!.trim().isNotEmpty) {
+      _contentCtrl.text = widget.initialText!.trim();
+    }
+    if (startOnUrlTab) {
+      _urlCtrl.text = widget.initialUrl!.trim();
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) _fetchUrl();
+      });
+    } else if (widget.initialText == null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _peekClipboardUrl());
+    }
+  }
+
+  Future<void> _peekClipboardUrl() async {
+    try {
+      final data = await Clipboard.getData(Clipboard.kTextPlain);
+      final raw = data?.text?.trim() ?? '';
+      if (!mounted || raw.isEmpty || raw.contains('\n')) return;
+      final uri = Uri.tryParse(raw);
+      if (uri != null &&
+          (uri.scheme == 'http' || uri.scheme == 'https') &&
+          uri.host.isNotEmpty) {
+        setState(() => _clipboardUrlHint = raw);
+      }
+    } catch (_) {}
   }
 
   @override
@@ -87,12 +133,10 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
       _error = null;
     });
     try {
+      final firstLine = content.split('\n').first.trim();
       final created = await context.read<MobileAppState>().createArticle(
             title: _titleCtrl.text.trim().isEmpty
-                ? content.split('\n').first.trim().substring(
-                      0,
-                      content.split('\n').first.trim().length.clamp(0, 60),
-                    )
+                ? firstLine.substring(0, firstLine.length.clamp(0, 60))
                 : _titleCtrl.text.trim(),
             content: content,
             sourceType: 'manual',
@@ -148,14 +192,19 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
+    final palette = MobileAppPalette.of(context);
+    final mq = MediaQuery.of(context);
+    final availableHeight =
+        (mq.size.height - mq.viewInsets.bottom - 100).clamp(260.0, 540.0);
+
     return Padding(
       padding: EdgeInsets.only(
         left: 20,
         right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 16,
+        bottom: mq.viewInsets.bottom + 16,
       ),
       child: SizedBox(
-        height: 520,
+        height: availableHeight,
         child: Column(
           children: [
             TabBar(
@@ -165,6 +214,48 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
                 Tab(text: '粘贴网址'),
               ],
             ),
+            if (_clipboardUrlHint != null) ...[
+              const SizedBox(height: 8),
+              InkWell(
+                borderRadius: BorderRadius.circular(10),
+                onTap: () {
+                  final url = _clipboardUrlHint!;
+                  setState(() {
+                    _urlCtrl.text = url;
+                    _clipboardUrlHint = null;
+                  });
+                  _tabCtrl.animateTo(1);
+                },
+                child: Container(
+                  width: double.infinity,
+                  padding:
+                      const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                  decoration: BoxDecoration(
+                    color: palette.greenSoft,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: palette.greenBorder),
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(Icons.link, size: 16, color: palette.greenDeep),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Text(
+                          '检测到剪贴板链接，点此填入：$_clipboardUrlHint',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            color: palette.greenDeep,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
             if (_error != null) ...[
               const SizedBox(height: 10),
               Container(
@@ -200,7 +291,7 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
                         const SizedBox(height: 12),
                         TextField(
                           controller: _contentCtrl,
-                          maxLines: 10,
+                          maxLines: 8,
                           decoration: const InputDecoration(
                             labelText: '粘贴英文文章正文',
                             alignLabelWithHint: true,
@@ -271,7 +362,7 @@ class _ImportArticleSheetState extends State<ImportArticleSheet>
                           const SizedBox(height: 10),
                           TextField(
                             controller: _fetchedContentCtrl,
-                            maxLines: 8,
+                            maxLines: 7,
                             decoration: const InputDecoration(
                               labelText: '正文预览（可编辑）',
                               alignLabelWithHint: true,

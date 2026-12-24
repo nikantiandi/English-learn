@@ -15,6 +15,16 @@ String _formatBytes(int bytes) {
   return '${(bytes / (1024 * 1024 * 1024)).toStringAsFixed(2)} GB';
 }
 
+String _formatLocalSyncTime(String? isoRaw) {
+  if (isoRaw == null || isoRaw.trim().isEmpty) return '尚未同步';
+  final parsed = DateTime.tryParse(isoRaw.trim());
+  if (parsed == null) return '上次同步：$isoRaw';
+  final local = parsed.toLocal();
+  String two(int v) => v.toString().padLeft(2, '0');
+  return '上次同步：${local.year}-${two(local.month)}-${two(local.day)} '
+      '${two(local.hour)}:${two(local.minute)}';
+}
+
 class ProfileTab extends StatelessWidget {
   const ProfileTab({super.key});
 
@@ -124,6 +134,32 @@ class ProfileTab extends StatelessWidget {
           const SnackBar(content: Text('本地音频缓存已清理')),
         );
       }
+    }
+  }
+
+  Future<void> _confirmLogout(BuildContext context) async {
+    final ok = await showDialog<bool>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('退出登录'),
+        content: const Text('确定退出当前账号吗？本地数据将按账号保留，下次登录可继续同步。'),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.pop(ctx, true),
+            style: FilledButton.styleFrom(
+              backgroundColor: MobileAppPalette.of(ctx).danger,
+            ),
+            child: const Text('退出登录'),
+          ),
+        ],
+      ),
+    );
+    if (ok == true && context.mounted) {
+      await context.read<MobileAppState>().logout();
     }
   }
 
@@ -276,12 +312,22 @@ class ProfileTab extends StatelessWidget {
             child: Column(
               children: [
                 ListTile(
-                  leading: Icon(Icons.sync, color: palette.greenDeep),
+                  leading: Icon(
+                    state.syncError != null ? Icons.sync_problem : Icons.sync,
+                    color: state.syncError != null
+                        ? palette.danger
+                        : palette.greenDeep,
+                  ),
                   title: const Text('立即双向同步'),
                   subtitle: Text(
-                    state.lastSyncAt != null
-                        ? '上次同步：${state.lastSyncAt!.replaceFirst('T', ' ').substring(0, 16)} UTC'
-                        : '尚未同步',
+                    state.syncError != null
+                        ? state.syncError!
+                        : _formatLocalSyncTime(state.lastSyncAt),
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: state.syncError != null
+                        ? TextStyle(color: palette.danger)
+                        : null,
                   ),
                   trailing: state.isSyncing
                       ? const SizedBox(
@@ -346,7 +392,7 @@ class ProfileTab extends StatelessWidget {
                     '退出登录',
                     style: TextStyle(color: palette.danger),
                   ),
-                  onTap: () => state.logout(),
+                  onTap: () => _confirmLogout(context),
                 ),
               ],
             ),

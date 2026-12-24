@@ -1,4 +1,5 @@
 import '../data/mobile_local_store.dart';
+import 'mobile_audio_cache.dart';
 import 'mobile_cloud_client.dart';
 
 class SyncSummary {
@@ -21,44 +22,59 @@ class MobileSyncCoordinator {
     required this.store,
     required this.serverUrl,
     required this.accessToken,
+    this.audioCache,
   });
 
   final MobileCloudClient client;
   final MobileLocalStore store;
   final String serverUrl;
   final String accessToken;
+  final MobileAudioCache? audioCache;
 
   Future<SyncSummary> syncAll({bool forceFullReading = false}) async {
-    // 1. Reading bidirectional LWW sync
+    // 1. Reading bidirectional LWW sync (dirty-row incremental by default)
     final readingSince = forceFullReading
         ? null
         : await store.getSyncCursor('reading_since');
-    final readingPayload = await store.exportDirtyReadingPayload(readingSince);
+    final readingPayload = await store.exportDirtyReadingPayload(
+      readingSince,
+      includeAll: forceFullReading,
+    );
     final readingResponse = await client.syncReading(
       serverUrl: serverUrl,
       token: accessToken,
       payload: readingPayload,
     );
+    await store.markReadingPayloadSynced(readingPayload);
     await store.applyRemoteReadingSync(readingResponse);
 
     // 2. Listening progress bidirectional LWW sync
-    final listeningSince = await store.getSyncCursor('listening_since');
+    final listeningSince = forceFullReading
+        ? null
+        : await store.getSyncCursor('listening_since');
     final listeningPayload = await store.exportListeningProgressPayload(
       listeningSince,
+      includeAll: forceFullReading,
     );
     final listeningResponse = await client.syncListening(
       serverUrl: serverUrl,
       token: accessToken,
       payload: listeningPayload,
     );
+    await store.markListeningPayloadSynced(listeningPayload);
     await store.applyRemoteListeningSync(listeningResponse);
 
-    // 3. Refresh episodes catalog
+    // 3. Refresh episodes catalog and prune orphaned local audio caches
     final episodes = await client.listEpisodes(
       serverUrl: serverUrl,
       token: accessToken,
     );
-    await store.upsertEpisodes(episodes);
+    final removedEpisodeIds = await store.upsertEpisodes(episodes);
+    if (audioCache != null) {
+      for (final removedId in removedEpisodeIds) {
+        await audioCache!.deleteForEpisode(removedId);
+      }
+    }
 
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await store.setSyncCursor('last_sync_at', nowIso);

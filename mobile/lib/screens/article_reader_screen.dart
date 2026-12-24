@@ -32,6 +32,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   final _scrollCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   late final MobileTtsService _tts;
+  late final MobileAppState _appState;
   late List<String> _paragraphs;
   late List<GlobalKey> _paraKeys;
   late List<MobileTocEntry> _tocEntries;
@@ -40,6 +41,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   List<MobileAiCacheEntry> _aiCache = const [];
   double _scrollPercent = 0.0;
   bool _restoredPosition = false;
+  bool _progressDirty = false;
 
   // In-article search state
   bool _showSearch = false;
@@ -57,7 +59,9 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   @override
   void initState() {
     super.initState();
-    _tts = context.read<MobileAppState>().tts;
+    _appState = context.read<MobileAppState>();
+    _tts = _appState.tts;
+    _ttsRate = _appState.ttsRate;
     _paragraphs = widget.article.paragraphs;
     _paraKeys = List<GlobalKey>.generate(
       _paragraphs.length,
@@ -76,6 +80,9 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     _scrollCtrl.removeListener(_onScroll);
     _scrollCtrl.dispose();
     _searchCtrl.dispose();
+    if (_progressDirty) {
+      _appState.scheduleAutoSync();
+    }
     super.dispose();
   }
 
@@ -115,14 +122,40 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     final pct = (_scrollCtrl.offset / max).clamp(0.0, 1.0);
     if ((pct - _scrollPercent).abs() >= 0.03) {
       setState(() => _scrollPercent = pct);
+      _progressDirty = true;
       final pIdx =
           _paragraphs.isNotEmpty ? (pct * (_paragraphs.length - 1)).round() : 0;
-      context.read<MobileAppState>().updateReadingProgress(
-            articleId: widget.article.id,
-            paragraphIndex: pIdx,
-            percent: pct,
-          );
+      _appState.updateReadingProgress(
+        articleId: widget.article.id,
+        paragraphIndex: pIdx,
+        percent: pct,
+      );
     }
+  }
+
+  int _currentVisibleParagraphIndex() {
+    if (_paragraphs.isEmpty) return 0;
+    final topEdge = MediaQuery.paddingOf(context).top + 72.0;
+    var bestIdx = -1;
+    var bestDist = double.infinity;
+    for (var i = 0; i < _paraKeys.length; i++) {
+      final ctx = _paraKeys[i].currentContext;
+      if (ctx == null) continue;
+      final ro = ctx.findRenderObject();
+      if (ro is! RenderBox || !ro.hasSize) continue;
+      final dy = ro.localToGlobal(Offset.zero).dy;
+      final bottom = dy + ro.size.height;
+      if (bottom < topEdge) continue;
+      final dist = (dy - topEdge).abs();
+      if (dist < bestDist) {
+        bestDist = dist;
+        bestIdx = i;
+      }
+    }
+    if (bestIdx >= 0) return bestIdx;
+    return (_scrollPercent * (_paragraphs.length - 1))
+        .round()
+        .clamp(0, _paragraphs.length - 1);
   }
 
   Future<void> _jumpToParagraph(int index, {bool animate = true}) async {
@@ -208,7 +241,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
   Future<void> _startTtsFrom(int paragraphIndex) async {
     if (_paragraphs.isEmpty) return;
     final clamped = paragraphIndex.clamp(0, _paragraphs.length - 1);
-    final tts = context.read<MobileAppState>().tts;
+    final tts = _tts;
     tts.onDone = (uttId) {
       if (!mounted || !_ttsPlaying || uttId != _activeUtteranceId) return;
       if (_ttsParagraphIndex + 1 < _paragraphs.length) {
@@ -219,10 +252,21 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
         });
       }
     };
-    tts.onError = (_) {
-      if (mounted) {
-        setState(() => _ttsPlaying = false);
-      }
+    tts.onError = (uttId, reason) {
+      if (!mounted) return;
+      setState(() {
+        _ttsPlaying = false;
+        _ttsActive = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            reason?.isNotEmpty == true
+                ? reason!
+                : '离线语音朗读失败，请检查手机系统英语 TTS 语音包。',
+          ),
+        ),
+      );
     };
     setState(() {
       _ttsActive = true;
@@ -232,14 +276,26 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     _jumpToParagraph(clamped);
     final text = _plainTextForTts(_paragraphs[clamped]);
     final id = await tts.speak(text, rate: _ttsRate);
+    if (!mounted) return;
+    if (id == null) {
+      setState(() {
+        _ttsPlaying = false;
+        _ttsActive = false;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('当前设备语音朗读不可用，请检查系统文字转语音（TTS）设置。'),
+        ),
+      );
+      return;
+    }
     _activeUtteranceId = id;
   }
 
   Future<void> _toggleTtsPlayPause() async {
-    final tts = context.read<MobileAppState>().tts;
     if (_ttsPlaying) {
       _activeUtteranceId = null;
-      await tts.stop();
+      await _tts.stop();
       if (mounted) setState(() => _ttsPlaying = false);
     } else {
       await _startTtsFrom(_ttsParagraphIndex);
@@ -248,8 +304,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
 
   Future<void> _stopTts() async {
     _activeUtteranceId = null;
-    final tts = context.read<MobileAppState>().tts;
-    await tts.stop();
+    await _tts.stop();
     if (mounted) {
       setState(() {
         _ttsActive = false;
@@ -262,6 +317,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     final idx = _ttsRates.indexOf(_ttsRate);
     final next = _ttsRates[(idx + 1) % _ttsRates.length];
     setState(() => _ttsRate = next);
+    await _appState.setTtsRate(next);
     if (_ttsPlaying) {
       await _startTtsFrom(_ttsParagraphIndex);
     }
@@ -380,73 +436,120 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     String paragraph, {
     MobileReadingAnnotation? editing,
   }) async {
+    final defaultSnippet = editing?.selectedText.isNotEmpty == true
+        ? editing!.selectedText
+        : (paragraph.length > 140 ? paragraph.substring(0, 140) : paragraph);
+    final snippetCtrl = TextEditingController(text: defaultSnippet);
     final noteCtrl = TextEditingController(text: editing?.note ?? '');
+    var selectedColor = editing?.color.isNotEmpty == true
+        ? editing!.color
+        : 'yellow';
+
+    const colorOptions = <(String, String, Color)>[
+      ('yellow', '暖黄', Color(0xFFF6D96B)),
+      ('green', '松绿', Color(0xFF8CC48A)),
+      ('blue', '雾蓝', Color(0xFF87BBE8)),
+      ('pink', '浅樱', Color(0xFFEBA0BC)),
+    ];
+
     final action = await showDialog<String>(
       context: context,
-      builder: (ctx) => AlertDialog(
-        title: Text(
-          editing == null
-              ? '第 ${pIndex + 1} 段 · 添加笔记'
-              : '第 ${pIndex + 1} 段 · 编辑笔记',
-        ),
-        content: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              paragraph.length > 130
-                  ? '${paragraph.substring(0, 130)}…'
-                  : paragraph,
-              style: Theme.of(ctx).textTheme.bodySmall,
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setDialogState) => AlertDialog(
+          title: Text(
+            editing == null
+                ? '第 ${pIndex + 1} 段 · 高亮与笔记'
+                : '第 ${pIndex + 1} 段 · 编辑标注',
+          ),
+          content: SingleChildScrollView(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                TextField(
+                  controller: snippetCtrl,
+                  maxLines: 2,
+                  decoration: const InputDecoration(
+                    labelText: '高亮摘录片段（正文中自动标色）',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Wrap(
+                  spacing: 8,
+                  children: [
+                    for (final (code, label, swatch) in colorOptions)
+                      ChoiceChip(
+                        selected: selectedColor == code,
+                        avatar: CircleAvatar(
+                          backgroundColor: swatch,
+                          radius: 7,
+                        ),
+                        label: Text(label),
+                        onSelected: (_) =>
+                            setDialogState(() => selectedColor = code),
+                      ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                TextField(
+                  controller: noteCtrl,
+                  maxLines: 4,
+                  autofocus: true,
+                  decoration: const InputDecoration(
+                    labelText: '笔记 / 句意理解 / 语法拆解',
+                    alignLabelWithHint: true,
+                  ),
+                ),
+              ],
             ),
-            const SizedBox(height: 12),
-            TextField(
-              controller: noteCtrl,
-              maxLines: 4,
-              autofocus: true,
-              decoration: const InputDecoration(
-                labelText: '笔记 / 句意理解 / 语法拆解',
-                alignLabelWithHint: true,
+          ),
+          actions: [
+            if (editing != null)
+              TextButton(
+                onPressed: () => Navigator.pop(ctx, 'delete'),
+                style: TextButton.styleFrom(
+                  foregroundColor: MobileAppPalette.of(ctx).danger,
+                ),
+                child: const Text('删除'),
               ),
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'cancel'),
+              child: const Text('取消'),
+            ),
+            FilledButton(
+              onPressed: () => Navigator.pop(ctx, 'save'),
+              child: const Text('保存标注'),
             ),
           ],
         ),
-        actions: [
-          if (editing != null)
-            TextButton(
-              onPressed: () => Navigator.pop(ctx, 'delete'),
-              style: TextButton.styleFrom(
-                foregroundColor: MobileAppPalette.of(ctx).danger,
-              ),
-              child: const Text('删除'),
-            ),
-          TextButton(
-            onPressed: () => Navigator.pop(ctx, 'cancel'),
-            child: const Text('取消'),
-          ),
-          FilledButton(
-            onPressed: () => Navigator.pop(ctx, 'save'),
-            child: const Text('保存标注'),
-          ),
-        ],
       ),
     );
     if (!mounted) {
+      snippetCtrl.dispose();
       noteCtrl.dispose();
       return;
     }
     final state = context.read<MobileAppState>();
     if (action == 'save') {
+      final snippet = snippetCtrl.text.trim().isNotEmpty
+          ? snippetCtrl.text.trim()
+          : (paragraph.length > 160 ? paragraph.substring(0, 160) : paragraph);
       if (editing != null) {
-        await state.updateAnnotation(editing, note: noteCtrl.text);
+        await state.updateAnnotation(
+          editing,
+          note: noteCtrl.text,
+          selectedText: snippet,
+          color: selectedColor,
+        );
       } else {
         await state.addAnnotation(
           articleId: widget.article.id,
           paragraphIndex: pIndex,
-          kind: 'note',
-          selectedText:
-              paragraph.length > 160 ? paragraph.substring(0, 160) : paragraph,
+          kind: noteCtrl.text.trim().isEmpty ? 'highlight' : 'note',
+          selectedText: snippet,
           note: noteCtrl.text,
+          color: selectedColor,
         );
       }
       await _loadExtras();
@@ -454,6 +557,7 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
       await state.deleteAnnotation(editing.id);
       await _loadExtras();
     }
+    snippetCtrl.dispose();
     noteCtrl.dispose();
   }
 
@@ -696,275 +800,280 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
       isScrollControlled: true,
       useSafeArea: true,
       showDragHandle: true,
-      builder: (ctx) {
-        final state = ctx.watch<MobileAppState>();
-        final palette = MobileAppPalette.of(ctx);
-        final articleWords = state.savedWords
-            .where((w) => w.articleId == widget.article.id)
-            .toList();
+      builder: (ctx) => StatefulBuilder(
+        builder: (ctx, setSheetState) {
+          final state = ctx.watch<MobileAppState>();
+          final palette = MobileAppPalette.of(ctx);
+          final articleWords = state.savedWords
+              .where((w) => w.articleId == widget.article.id)
+              .toList();
 
-        return DefaultTabController(
-          length: 3,
-          initialIndex: initialTab.clamp(0, 2),
-          child: SizedBox(
-            height: MediaQuery.sizeOf(ctx).height * 0.68,
-            child: Column(
-              children: [
-                TabBar(
-                  tabs: [
-                    Tab(text: '笔记与书签 (${_annotations.length})'),
-                    Tab(text: '本篇生词 (${articleWords.length})'),
-                    Tab(text: 'AI 精读 (${_aiCache.length})'),
-                  ],
-                ),
-                Expanded(
-                  child: TabBarView(
-                    children: [
-                      // Tab 1: Annotations & Bookmarks
-                      _annotations.isEmpty
-                          ? Center(
-                              child: Text(
-                                '长按任意段落即可添加书签或笔记',
-                                style: TextStyle(color: palette.muted),
+          return DefaultTabController(
+            length: 3,
+            initialIndex: initialTab.clamp(0, 2),
+            child: SizedBox(
+              height: MediaQuery.sizeOf(ctx).height * 0.68,
+              child: Column(
+                children: [
+                  TabBar(
+                    tabs: [
+                      Tab(text: '笔记与书签 (${_annotations.length})'),
+                      Tab(text: '本篇生词 (${articleWords.length})'),
+                      Tab(text: 'AI 精读 (${_aiCache.length})'),
+                    ],
+                  ),
+                  Expanded(
+                    child: TabBarView(
+                      children: [
+                        // Tab 1: Annotations & Bookmarks
+                        _annotations.isEmpty
+                            ? Center(
+                                child: Text(
+                                  '长按任意段落即可添加书签或笔记',
+                                  style: TextStyle(color: palette.muted),
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: _annotations.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (_, i) {
+                                  final ann = _annotations[i];
+                                  final isBookmark = ann.kind == 'bookmark';
+                                  final paraText = ann.paragraphIndex >= 0 &&
+                                          ann.paragraphIndex <
+                                              _paragraphs.length
+                                      ? _paragraphs[ann.paragraphIndex]
+                                      : ann.selectedText;
+                                  return Card(
+                                    child: InkWell(
+                                      borderRadius: BorderRadius.circular(14),
+                                      onTap: () {
+                                        Navigator.pop(ctx);
+                                        _jumpToParagraph(ann.paragraphIndex);
+                                      },
+                                      child: Padding(
+                                        padding: const EdgeInsets.all(12),
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Row(
+                                              children: [
+                                                Icon(
+                                                  isBookmark
+                                                      ? Icons.bookmark
+                                                      : Icons.edit_note,
+                                                  size: 16,
+                                                  color: isBookmark
+                                                      ? palette.starActive
+                                                      : palette.greenDeep,
+                                                ),
+                                                const SizedBox(width: 6),
+                                                Text(
+                                                  '第 ${ann.paragraphIndex + 1} 段 · ${isBookmark ? '书签' : '笔记'}',
+                                                  style: TextStyle(
+                                                    fontSize: 12.5,
+                                                    fontWeight: FontWeight.w600,
+                                                    color: palette.greenDeep,
+                                                  ),
+                                                ),
+                                                const Spacer(),
+                                                if (!isBookmark)
+                                                  IconButton(
+                                                    visualDensity:
+                                                        VisualDensity.compact,
+                                                    tooltip: '编辑笔记',
+                                                    onPressed: () {
+                                                      Navigator.pop(ctx);
+                                                      _openParagraphNoteDialog(
+                                                        ann.paragraphIndex,
+                                                        paraText,
+                                                        editing: ann,
+                                                      );
+                                                    },
+                                                    icon: const Icon(
+                                                      Icons.edit_outlined,
+                                                      size: 17,
+                                                    ),
+                                                  ),
+                                                IconButton(
+                                                  visualDensity:
+                                                      VisualDensity.compact,
+                                                  tooltip: '删除标注',
+                                                  onPressed: () async {
+                                                    await state
+                                                        .deleteAnnotation(
+                                                      ann.id,
+                                                    );
+                                                    await _loadExtras();
+                                                    if (ctx.mounted) {
+                                                      setSheetState(() {});
+                                                    }
+                                                  },
+                                                  icon: const Icon(
+                                                    Icons.delete_outline,
+                                                    size: 17,
+                                                  ),
+                                                ),
+                                              ],
+                                            ),
+                                            if (ann.note.isNotEmpty) ...[
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                ann.note,
+                                                style: TextStyle(
+                                                  color: palette.ink,
+                                                  height: 1.45,
+                                                ),
+                                              ),
+                                            ],
+                                            if (ann.selectedText.isNotEmpty) ...[
+                                              const SizedBox(height: 6),
+                                              Text(
+                                                ann.selectedText,
+                                                maxLines: 2,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: palette.muted,
+                                                  fontStyle: FontStyle.italic,
+                                                ),
+                                              ),
+                                            ],
+                                          ],
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
                               ),
-                            )
-                          : ListView.separated(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: _annotations.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 10),
-                              itemBuilder: (_, i) {
-                                final ann = _annotations[i];
-                                final isBookmark = ann.kind == 'bookmark';
-                                final paraText = ann.paragraphIndex >= 0 &&
-                                        ann.paragraphIndex < _paragraphs.length
-                                    ? _paragraphs[ann.paragraphIndex]
-                                    : ann.selectedText;
-                                return Card(
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(14),
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      _jumpToParagraph(ann.paragraphIndex);
-                                    },
+                        // Tab 2: Saved words from this article
+                        articleWords.isEmpty
+                            ? Center(
+                                child: Text(
+                                  '在正文中点击单词即可查词并收藏到本篇生词',
+                                  style: TextStyle(color: palette.muted),
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: articleWords.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 8),
+                                itemBuilder: (_, i) {
+                                  final w = articleWords[i];
+                                  return Card(
+                                    child: ListTile(
+                                      title: Row(
+                                        children: [
+                                          Text(
+                                            w.lemma,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                          ),
+                                          if (w.pronunciation.isNotEmpty) ...[
+                                            const SizedBox(width: 8),
+                                            Flexible(
+                                              child: Text(
+                                                w.pronunciation,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: TextStyle(
+                                                  fontSize: 12,
+                                                  color: palette.greenDeep,
+                                                ),
+                                              ),
+                                            ),
+                                          ],
+                                        ],
+                                      ),
+                                      subtitle: Text(
+                                        w.contextMeaning.isNotEmpty
+                                            ? w.contextMeaning
+                                            : w.definition,
+                                        maxLines: 2,
+                                        overflow: TextOverflow.ellipsis,
+                                      ),
+                                      trailing: Text(
+                                        'P${w.paragraphIndex + 1}',
+                                        style: TextStyle(
+                                          fontSize: 12,
+                                          color: palette.muted,
+                                        ),
+                                      ),
+                                      onTap: () {
+                                        Navigator.pop(ctx);
+                                        _jumpToParagraph(w.paragraphIndex);
+                                      },
+                                    ),
+                                  );
+                                },
+                              ),
+                        // Tab 3: Synced PC AI Notes
+                        _aiCache.isEmpty
+                            ? Center(
+                                child: Text(
+                                  '暂无电脑端同步的 AI 精读笔记',
+                                  style: TextStyle(color: palette.muted),
+                                ),
+                              )
+                            : ListView.separated(
+                                padding: const EdgeInsets.all(16),
+                                itemCount: _aiCache.length,
+                                separatorBuilder: (_, _) =>
+                                    const SizedBox(height: 10),
+                                itemBuilder: (_, i) {
+                                  final item = _aiCache[i];
+                                  return Card(
                                     child: Padding(
-                                      padding: const EdgeInsets.all(12),
+                                      padding: const EdgeInsets.all(14),
                                       child: Column(
                                         crossAxisAlignment:
                                             CrossAxisAlignment.start,
                                         children: [
-                                          Row(
-                                            children: [
-                                              Icon(
-                                                isBookmark
-                                                    ? Icons.bookmark
-                                                    : Icons.edit_note,
-                                                size: 16,
-                                                color: isBookmark
-                                                    ? palette.starActive
-                                                    : palette.greenDeep,
-                                              ),
-                                              const SizedBox(width: 6),
-                                              Text(
-                                                '第 ${ann.paragraphIndex + 1} 段 · ${isBookmark ? '书签' : '笔记'}',
-                                                style: TextStyle(
-                                                  fontSize: 12.5,
-                                                  fontWeight: FontWeight.w600,
-                                                  color: palette.greenDeep,
-                                                ),
-                                              ),
-                                              const Spacer(),
-                                              if (!isBookmark)
-                                                IconButton(
-                                                  visualDensity:
-                                                      VisualDensity.compact,
-                                                  tooltip: '编辑笔记',
-                                                  onPressed: () {
-                                                    Navigator.pop(ctx);
-                                                    _openParagraphNoteDialog(
-                                                      ann.paragraphIndex,
-                                                      paraText,
-                                                      editing: ann,
-                                                    );
-                                                  },
-                                                  icon: const Icon(
-                                                    Icons.edit_outlined,
-                                                    size: 17,
-                                                  ),
-                                                ),
-                                              IconButton(
-                                                visualDensity:
-                                                    VisualDensity.compact,
-                                                tooltip: '删除标注',
-                                                onPressed: () async {
-                                                  await state
-                                                      .deleteAnnotation(ann.id);
-                                                  await _loadExtras();
-                                                  if (ctx.mounted) {
-                                                    Navigator.pop(ctx);
-                                                  }
-                                                },
-                                                icon: const Icon(
-                                                  Icons.delete_outline,
-                                                  size: 17,
-                                                ),
-                                              ),
-                                            ],
-                                          ),
-                                          if (ann.note.isNotEmpty) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              ann.note,
-                                              style: TextStyle(
-                                                color: palette.ink,
-                                                height: 1.45,
-                                              ),
+                                          Container(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 8,
+                                              vertical: 3,
                                             ),
-                                          ],
-                                          if (ann.selectedText.isNotEmpty) ...[
-                                            const SizedBox(height: 6),
-                                            Text(
-                                              ann.selectedText,
-                                              maxLines: 2,
-                                              overflow: TextOverflow.ellipsis,
-                                              style: TextStyle(
-                                                fontSize: 12,
-                                                color: palette.muted,
-                                                fontStyle: FontStyle.italic,
-                                              ),
+                                            decoration: BoxDecoration(
+                                              color: palette.greenSoft,
+                                              borderRadius:
+                                                  BorderRadius.circular(999),
                                             ),
-                                          ],
-                                        ],
-                                      ),
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                      // Tab 2: Saved words from this article
-                      articleWords.isEmpty
-                          ? Center(
-                              child: Text(
-                                '在正文中点击单词即可查词并收藏到本篇生词',
-                                style: TextStyle(color: palette.muted),
-                              ),
-                            )
-                          : ListView.separated(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: articleWords.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 8),
-                              itemBuilder: (_, i) {
-                                final w = articleWords[i];
-                                return Card(
-                                  child: ListTile(
-                                    title: Row(
-                                      children: [
-                                        Text(
-                                          w.lemma,
-                                          style: const TextStyle(
-                                            fontWeight: FontWeight.w700,
-                                          ),
-                                        ),
-                                        if (w.pronunciation.isNotEmpty) ...[
-                                          const SizedBox(width: 8),
-                                          Flexible(
                                             child: Text(
-                                              w.pronunciation,
-                                              overflow: TextOverflow.ellipsis,
+                                              item.kind.isEmpty
+                                                  ? 'AI 解析'
+                                                  : item.kind,
                                               style: TextStyle(
-                                                fontSize: 12,
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
                                                 color: palette.greenDeep,
                                               ),
                                             ),
                                           ),
+                                          const SizedBox(height: 8),
+                                          SelectableText(
+                                            item.content,
+                                            style: const TextStyle(height: 1.5),
+                                          ),
                                         ],
-                                      ],
-                                    ),
-                                    subtitle: Text(
-                                      w.contextMeaning.isNotEmpty
-                                          ? w.contextMeaning
-                                          : w.definition,
-                                      maxLines: 2,
-                                      overflow: TextOverflow.ellipsis,
-                                    ),
-                                    trailing: Text(
-                                      'P${w.paragraphIndex + 1}',
-                                      style: TextStyle(
-                                        fontSize: 12,
-                                        color: palette.muted,
                                       ),
                                     ),
-                                    onTap: () {
-                                      Navigator.pop(ctx);
-                                      _jumpToParagraph(w.paragraphIndex);
-                                    },
-                                  ),
-                                );
-                              },
-                            ),
-                      // Tab 3: Synced PC AI Notes
-                      _aiCache.isEmpty
-                          ? Center(
-                              child: Text(
-                                '暂无电脑端同步的 AI 精读笔记',
-                                style: TextStyle(color: palette.muted),
+                                  );
+                                },
                               ),
-                            )
-                          : ListView.separated(
-                              padding: const EdgeInsets.all(16),
-                              itemCount: _aiCache.length,
-                              separatorBuilder: (_, _) =>
-                                  const SizedBox(height: 10),
-                              itemBuilder: (_, i) {
-                                final item = _aiCache[i];
-                                return Card(
-                                  child: Padding(
-                                    padding: const EdgeInsets.all(14),
-                                    child: Column(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 8,
-                                            vertical: 3,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: palette.greenSoft,
-                                            borderRadius:
-                                                BorderRadius.circular(999),
-                                          ),
-                                          child: Text(
-                                            item.kind.isEmpty
-                                                ? 'AI 解析'
-                                                : item.kind,
-                                            style: TextStyle(
-                                              fontSize: 11.5,
-                                              fontWeight: FontWeight.w600,
-                                              color: palette.greenDeep,
-                                            ),
-                                          ),
-                                        ),
-                                        const SizedBox(height: 8),
-                                        SelectableText(
-                                          item.content,
-                                          style: const TextStyle(height: 1.5),
-                                        ),
-                                      ],
-                                    ),
-                                  ),
-                                );
-                              },
-                            ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
-              ],
+                ],
+              ),
             ),
-          ),
-        );
-      },
+          );
+        },
+      ),
     );
   }
 
@@ -1022,393 +1131,413 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
             ? _searchMatches[_searchMatchIndex]
             : null;
 
-    return Scaffold(
-      backgroundColor: colors.background,
-      appBar: settings.focusMode
-          ? null
-          : AppBar(
-              backgroundColor: colors.panel,
-              foregroundColor: colors.text,
-              elevation: 0,
-              titleSpacing: 4,
-              title: Row(
-                children: [
-                  Expanded(
-                    child: Text(
-                      widget.article.title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.text,
+    final overlayStyle = colors.isDark
+        ? SystemUiOverlayStyle.light
+        : SystemUiOverlayStyle.dark;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: overlayStyle,
+      child: Scaffold(
+        backgroundColor: colors.background,
+        appBar: settings.focusMode
+            ? null
+            : AppBar(
+                backgroundColor: colors.panel,
+                foregroundColor: colors.text,
+                systemOverlayStyle: overlayStyle,
+                elevation: 0,
+                titleSpacing: 4,
+                title: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        widget.article.title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.text,
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
-                    decoration: BoxDecoration(
-                      color: colors.panelTint,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: colors.cardBorder),
-                    ),
-                    child: Text(
-                      '${(effectivePct * 100).round()}%',
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w600,
-                        color: colors.muted,
+                    const SizedBox(width: 6),
+                    Container(
+                      padding:
+                          const EdgeInsets.symmetric(horizontal: 7, vertical: 2),
+                      decoration: BoxDecoration(
+                        color: colors.panelTint,
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: colors.cardBorder),
+                      ),
+                      child: Text(
+                        '${(effectivePct * 100).round()}%',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: colors.muted,
+                        ),
                       ),
                     ),
-                  ),
-                ],
-              ),
-              actions: [
-                IconButton(
-                  tooltip: '搜索本篇',
-                  onPressed: _toggleSearch,
-                  icon: Icon(
-                    _showSearch ? Icons.search_off : Icons.search,
-                    color: _showSearch ? colors.accent : colors.secondary,
-                  ),
+                  ],
                 ),
-                IconButton(
-                  tooltip: '全文朗读',
-                  onPressed: () {
-                    if (_ttsActive) {
-                      _toggleTtsPlayPause();
-                    } else {
-                      _startTtsFrom(0);
-                    }
-                  },
-                  icon: Icon(
-                    _ttsPlaying
-                        ? Icons.pause_circle_outline
-                        : Icons.auto_stories_outlined,
-                    color: _ttsActive ? colors.accent : colors.secondary,
-                  ),
-                ),
-                if (_tocEntries.isNotEmpty)
+                actions: [
                   IconButton(
-                    tooltip: '文章目录',
-                    onPressed: _openTocSheet,
+                    tooltip: '搜索本篇',
+                    onPressed: _toggleSearch,
                     icon: Icon(
-                      Icons.format_list_bulleted,
-                      color: colors.secondary,
+                      _showSearch ? Icons.search_off : Icons.search,
+                      color: _showSearch ? colors.accent : colors.secondary,
                     ),
                   ),
-                IconButton(
-                  tooltip: '本篇笔记与生词',
-                  onPressed: () => _openToolsSheet(),
-                  icon: Icon(
-                    Icons.sticky_note_2_outlined,
-                    color: (_annotations.isNotEmpty || _aiCache.isNotEmpty)
-                        ? colors.accent
-                        : colors.secondary,
-                  ),
-                ),
-                IconButton(
-                  tooltip: '排版与护眼主题',
-                  onPressed: _openDisplaySettings,
-                  icon: Icon(Icons.tune, color: colors.secondary),
-                ),
-                IconButton(
-                  tooltip: '删除文章',
-                  onPressed: _confirmDelete,
-                  icon: Icon(Icons.delete_outline, color: colors.secondary),
-                ),
-              ],
-              bottom: PreferredSize(
-                preferredSize: const Size.fromHeight(2),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: FractionallySizedBox(
-                    widthFactor: effectivePct.clamp(0.0, 1.0),
-                    child: Container(
-                      height: 2,
-                      color: colors.accent.withValues(alpha: 0.78),
-                    ),
-                  ),
-                ),
-              ),
-            ),
-      body: Stack(
-        children: [
-          Column(
-            children: [
-              if (_showSearch && !settings.focusMode)
-                _buildSearchBar(colors),
-              Expanded(
-                child: ListView.builder(
-                  controller: _scrollCtrl,
-                  padding: EdgeInsets.fromLTRB(
-                    20,
-                    settings.focusMode ? MediaQuery.paddingOf(context).top + 20 : 18,
-                    20,
-                    40,
-                  ),
-                  itemCount: _paragraphs.length + 1,
-                  itemBuilder: (context, index) {
-                    if (index == 0) {
-                      return Padding(
-                        padding: const EdgeInsets.only(bottom: 20),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                  PopupMenuButton<String>(
+                    tooltip: '更多操作',
+                    icon: Icon(Icons.more_vert, color: colors.secondary),
+                    onSelected: (action) {
+                      if (action == 'focus') {
+                        state.updateReaderSettings(
+                          settings.copyWith(focusMode: true),
+                        );
+                      } else if (action == 'delete') {
+                        _confirmDelete();
+                      }
+                    },
+                    itemBuilder: (_) => [
+                      const PopupMenuItem(
+                        value: 'focus',
+                        child: Row(
                           children: [
-                            Text(
-                              widget.article.title,
-                              style: TextStyle(
-                                color: colors.text,
-                                fontFamily: settings.fontStyle.fontFamily,
-                                fontSize: settings.fontSize + 6,
-                                fontWeight: FontWeight.w700,
-                                height: 1.32,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 8),
-                            Text(
-                              _articleMetaLine(),
-                              style: TextStyle(
-                                color: colors.muted,
-                                fontSize: 12.5,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Text(
-                              settings.lookupEnabled
-                                  ? '点击单词离线查词 · 长按段落可朗读/书签/笔记'
-                                  : '已暂停点词查词 · 长按段落可朗读/书签/笔记',
-                              style: TextStyle(
-                                color: colors.muted.withValues(alpha: 0.85),
-                                fontSize: 12,
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            Divider(height: 1, color: colors.cardBorder),
+                            Icon(Icons.fullscreen, size: 18),
+                            SizedBox(width: 8),
+                            Text('进入专注模式'),
                           ],
                         ),
-                      );
-                    }
-
-                    final pIdx = index - 1;
-                    final para = _paragraphs[pIdx];
-                    final paraAnns = annsByPara[pIdx] ?? const [];
-                    final hasBookmark =
-                        paraAnns.any((a) => a.kind == 'bookmark');
-                    final noteAnns = paraAnns
-                        .where((a) => a.kind != 'bookmark')
-                        .toList();
-                    final isSpeakingThis =
-                        _ttsActive && _ttsParagraphIndex == pIdx;
-
-                    return GestureDetector(
-                      key: _paraKeys[pIdx],
-                      onLongPress: () => _openParagraphActions(pIdx, para),
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 180),
-                        margin: const EdgeInsets.only(bottom: 16),
-                        padding: (isSpeakingThis ||
-                                hasBookmark ||
-                                noteAnns.isNotEmpty)
-                            ? const EdgeInsets.all(12)
-                            : const EdgeInsets.symmetric(vertical: 2),
-                        decoration: isSpeakingThis
-                            ? BoxDecoration(
-                                color: colors.accentSoft,
-                                borderRadius: BorderRadius.circular(12),
-                                border: Border.all(color: colors.accentBorder),
-                              )
-                            : (hasBookmark || noteAnns.isNotEmpty)
-                                ? BoxDecoration(
-                                    color: colors.noteTint,
-                                    borderRadius: BorderRadius.circular(12),
-                                    border: Border.all(
-                                      color: colors.border,
-                                    ),
-                                  )
-                                : null,
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
+                      ),
+                      const PopupMenuDivider(),
+                      PopupMenuItem(
+                        value: 'delete',
+                        child: Row(
                           children: [
-                            if (hasBookmark || isSpeakingThis)
-                              Padding(
-                                padding: const EdgeInsets.only(bottom: 6),
-                                child: Row(
-                                  children: [
-                                    if (isSpeakingThis) ...[
-                                      Icon(
-                                        Icons.graphic_eq,
-                                        size: 14,
-                                        color: colors.accent,
-                                      ),
-                                      const SizedBox(width: 4),
-                                      Text(
-                                        '正在朗读',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: colors.accent,
-                                        ),
-                                      ),
-                                      const SizedBox(width: 10),
-                                    ],
-                                    if (hasBookmark) ...[
-                                      Icon(
-                                        Icons.bookmark,
-                                        size: 14,
-                                        color: appPalette.starActive,
-                                      ),
-                                      const SizedBox(width: 3),
-                                      Text(
-                                        '已加书签',
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: appPalette.starActive,
-                                        ),
-                                      ),
-                                    ],
-                                  ],
-                                ),
-                              ),
-                            MobileReaderMarkdownText(
-                              text: para,
-                              colors: colors,
-                              lookupEnabled: settings.lookupEnabled,
-                              savedLemmas: state.savedWordLemmas,
-                              highlightSavedWords: settings.highlightSavedWords,
-                              highlightQuery: _showSearch && _searchQuery.isNotEmpty
-                                  ? _searchQuery
-                                  : null,
-                              activeMatchIndex:
-                                  currentSearchMatch?.paragraphIndex == pIdx
-                                      ? currentSearchMatch!.occurrenceIndex
-                                      : null,
-                              style: TextStyle(
-                                color: colors.text,
-                                fontFamily: settings.fontStyle.fontFamily,
-                                fontSize: settings.fontSize,
-                                height: settings.lineHeight,
-                              ),
-                              onWordTap: (word) {
-                                showWordLookupSheet(
-                                  context: context,
-                                  word: word,
-                                  sourceType: 'reading',
-                                  sentence: para,
-                                  articleId: widget.article.id,
-                                  sourceTitle: widget.article.title,
-                                  paragraphIndex: pIdx,
-                                );
-                              },
+                            Icon(Icons.delete_outline,
+                                size: 18, color: colors.danger),
+                            const SizedBox(width: 8),
+                            Text(
+                              '删除文章',
+                              style: TextStyle(color: colors.danger),
                             ),
-                            for (final ann in noteAnns)
-                              if (ann.note.isNotEmpty)
-                                Padding(
-                                  padding: const EdgeInsets.only(top: 8),
-                                  child: InkWell(
-                                    borderRadius: BorderRadius.circular(8),
-                                    onTap: () => _openParagraphNoteDialog(
-                                      pIdx,
-                                      para,
-                                      editing: ann,
-                                    ),
-                                    child: Container(
-                                      width: double.infinity,
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 10,
-                                        vertical: 7,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: colors.panel,
-                                        borderRadius: BorderRadius.circular(8),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+                bottom: PreferredSize(
+                  preferredSize: const Size.fromHeight(2),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: FractionallySizedBox(
+                      widthFactor: effectivePct.clamp(0.0, 1.0),
+                      child: Container(
+                        height: 2,
+                        color: colors.accent.withValues(alpha: 0.78),
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+        body: GestureDetector(
+          behavior: HitTestBehavior.translucent,
+          onDoubleTap: settings.focusMode
+              ? () => state.updateReaderSettings(
+                    settings.copyWith(focusMode: false),
+                  )
+              : null,
+          child: Stack(
+            children: [
+              Column(
+                children: [
+                  if (_showSearch && !settings.focusMode)
+                    _buildSearchBar(colors),
+                  Expanded(
+                    child: ListView.builder(
+                      controller: _scrollCtrl,
+                      padding: EdgeInsets.fromLTRB(
+                        20,
+                        settings.focusMode
+                            ? MediaQuery.paddingOf(context).top + 20
+                            : 18,
+                        20,
+                        40,
+                      ),
+                      itemCount: _paragraphs.length + 1,
+                      itemBuilder: (context, index) {
+                        if (index == 0) {
+                          return Padding(
+                            padding: const EdgeInsets.only(bottom: 20),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  widget.article.title,
+                                  style: TextStyle(
+                                    color: colors.text,
+                                    fontFamily: settings.fontStyle.fontFamily,
+                                    fontSize: settings.fontSize + 6,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.32,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 8),
+                                Text(
+                                  _articleMetaLine(),
+                                  style: TextStyle(
+                                    color: colors.muted,
+                                    fontSize: 12.5,
+                                  ),
+                                ),
+                                const SizedBox(height: 4),
+                                Text(
+                                  settings.lookupEnabled
+                                      ? '点击单词离线查词 · 长按段落可朗读/书签/笔记'
+                                      : '已暂停点词查词 · 长按段落可朗读/书签/笔记',
+                                  style: TextStyle(
+                                    color: colors.muted.withValues(alpha: 0.85),
+                                    fontSize: 12,
+                                  ),
+                                ),
+                                const SizedBox(height: 16),
+                                Divider(height: 1, color: colors.cardBorder),
+                              ],
+                            ),
+                          );
+                        }
+
+                        final pIdx = index - 1;
+                        final para = _paragraphs[pIdx];
+                        final paraAnns = annsByPara[pIdx] ?? const [];
+                        final hasBookmark =
+                            paraAnns.any((a) => a.kind == 'bookmark');
+                        final noteAnns = paraAnns
+                            .where((a) => a.kind != 'bookmark')
+                            .toList();
+                        final isSpeakingThis =
+                            _ttsActive && _ttsParagraphIndex == pIdx;
+
+                        return GestureDetector(
+                          key: _paraKeys[pIdx],
+                          onLongPress: () => _openParagraphActions(pIdx, para),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            margin: const EdgeInsets.only(bottom: 16),
+                            padding: (isSpeakingThis ||
+                                    hasBookmark ||
+                                    noteAnns.isNotEmpty)
+                                ? const EdgeInsets.all(12)
+                                : const EdgeInsets.symmetric(vertical: 2),
+                            decoration: isSpeakingThis
+                                ? BoxDecoration(
+                                    color: colors.accentSoft,
+                                    borderRadius: BorderRadius.circular(12),
+                                    border:
+                                        Border.all(color: colors.accentBorder),
+                                  )
+                                : (hasBookmark || noteAnns.isNotEmpty)
+                                    ? BoxDecoration(
+                                        color: colors.noteTint,
+                                        borderRadius: BorderRadius.circular(12),
                                         border: Border.all(
-                                          color: colors.cardBorder,
+                                          color: colors.border,
                                         ),
-                                      ),
-                                      child: Row(
-                                        crossAxisAlignment:
-                                            CrossAxisAlignment.start,
-                                        children: [
+                                      )
+                                    : null,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                if (hasBookmark || isSpeakingThis)
+                                  Padding(
+                                    padding: const EdgeInsets.only(bottom: 6),
+                                    child: Row(
+                                      children: [
+                                        if (isSpeakingThis) ...[
                                           Icon(
-                                            Icons.edit_note,
-                                            size: 16,
+                                            Icons.graphic_eq,
+                                            size: 14,
                                             color: colors.accent,
                                           ),
-                                          const SizedBox(width: 6),
-                                          Expanded(
-                                            child: Text(
-                                              ann.note,
-                                              style: TextStyle(
-                                                color: colors.secondary,
-                                                fontSize: 13,
-                                                height: 1.4,
-                                              ),
+                                          const SizedBox(width: 4),
+                                          Text(
+                                            '正在朗读',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: colors.accent,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 10),
+                                        ],
+                                        if (hasBookmark) ...[
+                                          Icon(
+                                            Icons.bookmark,
+                                            size: 14,
+                                            color: appPalette.starActive,
+                                          ),
+                                          const SizedBox(width: 3),
+                                          Text(
+                                            '已加书签',
+                                            style: TextStyle(
+                                              fontSize: 11.5,
+                                              fontWeight: FontWeight.w600,
+                                              color: appPalette.starActive,
                                             ),
                                           ),
                                         ],
-                                      ),
+                                      ],
                                     ),
                                   ),
+                                MobileReaderMarkdownText(
+                                  text: para,
+                                  colors: colors,
+                                  lookupEnabled: settings.lookupEnabled,
+                                  savedLemmas: state.savedWordLemmas,
+                                  highlightSavedWords:
+                                      settings.highlightSavedWords,
+                                  annotations: noteAnns,
+                                  highlightQuery:
+                                      _showSearch && _searchQuery.isNotEmpty
+                                          ? _searchQuery
+                                          : null,
+                                  activeMatchIndex:
+                                      currentSearchMatch?.paragraphIndex == pIdx
+                                          ? currentSearchMatch!.occurrenceIndex
+                                          : null,
+                                  style: TextStyle(
+                                    color: colors.text,
+                                    fontFamily: settings.fontStyle.fontFamily,
+                                    fontSize: settings.fontSize,
+                                    height: settings.lineHeight,
+                                  ),
+                                  onWordTap: (word) {
+                                    showWordLookupSheet(
+                                      context: context,
+                                      word: word,
+                                      sourceType: 'reading',
+                                      sentence: para,
+                                      articleId: widget.article.id,
+                                      sourceTitle: widget.article.title,
+                                      paragraphIndex: pIdx,
+                                    );
+                                  },
                                 ),
+                                for (final ann in noteAnns)
+                                  if (ann.note.isNotEmpty)
+                                    Padding(
+                                      padding: const EdgeInsets.only(top: 8),
+                                      child: InkWell(
+                                        borderRadius: BorderRadius.circular(8),
+                                        onTap: () => _openParagraphNoteDialog(
+                                          pIdx,
+                                          para,
+                                          editing: ann,
+                                        ),
+                                        child: Container(
+                                          width: double.infinity,
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 10,
+                                            vertical: 7,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: colors.panel,
+                                            borderRadius:
+                                                BorderRadius.circular(8),
+                                            border: Border.all(
+                                              color: colors.cardBorder,
+                                            ),
+                                          ),
+                                          child: Row(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Icon(
+                                                Icons.edit_note,
+                                                size: 16,
+                                                color: colors.accent,
+                                              ),
+                                              const SizedBox(width: 6),
+                                              Expanded(
+                                                child: Text(
+                                                  ann.note,
+                                                  style: TextStyle(
+                                                    color: colors.secondary,
+                                                    fontSize: 13,
+                                                    height: 1.4,
+                                                  ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  if (_ttsActive) _buildTtsBar(colors),
+                  if (!settings.focusMode) _buildBottomBar(colors, prog),
+                ],
+              ),
+              if (settings.focusMode)
+                Positioned(
+                  top: MediaQuery.paddingOf(context).top + 10,
+                  right: 14,
+                  child: Material(
+                    color: colors.panel.withValues(alpha: 0.94),
+                    elevation: 2,
+                    shape: const StadiumBorder(),
+                    child: InkWell(
+                      customBorder: const StadiumBorder(),
+                      onTap: () => state.updateReaderSettings(
+                        settings.copyWith(focusMode: false),
+                      ),
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(color: colors.border),
+                        ),
+                        child: Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.fullscreen_exit,
+                              size: 16,
+                              color: colors.accent,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              '退出专注',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                                color: colors.text,
+                              ),
+                            ),
                           ],
                         ),
                       ),
-                    );
-                  },
+                    ),
+                  ),
                 ),
-              ),
-              if (_ttsActive) _buildTtsBar(colors),
-              if (!settings.focusMode) _buildBottomBar(colors, prog),
             ],
           ),
-          if (settings.focusMode)
-            Positioned(
-              top: MediaQuery.paddingOf(context).top + 10,
-              right: 14,
-              child: Material(
-                color: colors.panel.withValues(alpha: 0.94),
-                elevation: 2,
-                shape: const StadiumBorder(),
-                child: InkWell(
-                  customBorder: const StadiumBorder(),
-                  onTap: () => state.updateReaderSettings(
-                    settings.copyWith(focusMode: false),
-                  ),
-                  child: Container(
-                    padding:
-                        const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(999),
-                      border: Border.all(color: colors.border),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Icon(
-                          Icons.fullscreen_exit,
-                          size: 16,
-                          color: colors.accent,
-                        ),
-                        const SizedBox(width: 4),
-                        Text(
-                          '退出专注',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                            color: colors.text,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-        ],
+        ),
       ),
     );
   }
@@ -1552,52 +1681,62 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     MobileReadingProgress? prog,
   ) {
     final completed = prog?.isCompleted == true;
+    final hasTools = _annotations.isNotEmpty || _aiCache.isNotEmpty;
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        padding: const EdgeInsets.fromLTRB(8, 4, 12, 6),
         decoration: BoxDecoration(
           color: colors.panel,
           border: Border(top: BorderSide(color: colors.cardBorder)),
         ),
         child: Row(
           children: [
-            Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Text(
-                    completed
-                        ? '已完成阅读'
-                        : '阅读进度 ${(_scrollPercent * 100).round()}%',
-                    style: TextStyle(
-                      color: colors.muted,
-                      fontSize: 12.5,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                  const SizedBox(height: 5),
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(4),
-                    child: LinearProgressIndicator(
-                      value: completed ? 1.0 : _scrollPercent,
-                      minHeight: 4,
-                      color: colors.accent,
-                      backgroundColor: colors.cardBorder,
-                    ),
-                  ),
-                ],
+            if (_tocEntries.isNotEmpty)
+              IconButton(
+                tooltip: '文章目录',
+                onPressed: _openTocSheet,
+                icon: Icon(
+                  Icons.format_list_bulleted,
+                  color: colors.secondary,
+                ),
+              ),
+            IconButton(
+              tooltip: '全文朗读',
+              onPressed: () {
+                if (_ttsActive) {
+                  _toggleTtsPlayPause();
+                } else {
+                  _startTtsFrom(_currentVisibleParagraphIndex());
+                }
+              },
+              icon: Icon(
+                _ttsPlaying
+                    ? Icons.pause_circle_outline
+                    : Icons.auto_stories_outlined,
+                color: _ttsActive ? colors.accent : colors.secondary,
               ),
             ),
-            const SizedBox(width: 12),
+            IconButton(
+              tooltip: '本篇笔记与生词',
+              onPressed: () => _openToolsSheet(),
+              icon: Icon(
+                Icons.sticky_note_2_outlined,
+                color: hasTools ? colors.accent : colors.secondary,
+              ),
+            ),
+            IconButton(
+              tooltip: '排版与护眼主题',
+              onPressed: _openDisplaySettings,
+              icon: Icon(Icons.tune, color: colors.secondary),
+            ),
+            const Spacer(),
             FilledButton.icon(
               onPressed: completed
                   ? null
                   : () async {
-                      await context
-                          .read<MobileAppState>()
-                          .updateReadingProgress(
+                      _progressDirty = true;
+                      await _appState.updateReadingProgress(
                             articleId: widget.article.id,
                             paragraphIndex: _paragraphs.isEmpty
                                 ? 0

@@ -35,6 +35,17 @@ class FakePlaybackController extends ChangeNotifier
   bool singleSentenceLoop = false;
   @override
   Set<int> starredIndices = <int>{};
+  @override
+  Duration? sleepTimerRemaining;
+  @override
+  bool sleepAtEpisodeEnd = false;
+
+  int seekCalls = 0;
+
+  void emitPositionTick(Duration nextPos) {
+    position = nextPos;
+    notifyListeners();
+  }
 
   @override
   Future<void> loadEpisode({
@@ -59,10 +70,30 @@ class FakePlaybackController extends ChangeNotifier
   }
 
   @override
-  Future<void> seek(Duration position) async {
-    this.position = position;
+  Future<void> pausePlayback() async {
+    isPlaying = false;
     notifyListeners();
   }
+
+  @override
+  Future<void> seek(Duration position) async {
+    seekCalls++;
+    this.position = position;
+    if (subtitles.isNotEmpty) {
+      activeSentenceIndex = resolveActiveSubtitleIndex(
+        subtitles,
+        position.inMilliseconds / 1000.0,
+      );
+    }
+    notifyListeners();
+  }
+
+  @override
+  Future<void> seekRelative(Duration delta) => seek(position + delta);
+
+  @override
+  Future<void> replayCurrentSentence() =>
+      jumpToSentence(activeSentenceIndex, autoPlay: true);
 
   @override
   Future<void> jumpToSentence(int index, {bool autoPlay = true}) async {
@@ -94,6 +125,13 @@ class FakePlaybackController extends ChangeNotifier
   }
 
   @override
+  void setSleepTimer(Duration? duration, {bool stopAtEpisodeEnd = false}) {
+    sleepTimerRemaining = duration;
+    sleepAtEpisodeEnd = stopAtEpisodeEnd;
+    notifyListeners();
+  }
+
+  @override
   Future<void> toggleStar(int sentenceIndex) async {
     if (starredIndices.contains(sentenceIndex)) {
       starredIndices.remove(sentenceIndex);
@@ -108,6 +146,8 @@ class FakePlaybackController extends ChangeNotifier
     isPlaying = false;
     currentEpisode = null;
     subtitles = const [];
+    sleepTimerRemaining = null;
+    sleepAtEpisodeEnd = false;
     notifyListeners();
   }
 }
@@ -279,9 +319,67 @@ void main() {
     await tester.pumpAndSettle();
     expect(playback.starredIndices.contains(0), isTrue);
 
+    // Blind mode allows single-sentence peek without leaving blind mode
+    expect(find.text('偷看本句'), findsWidgets);
+    await tester.tap(find.text('偷看本句').first);
+    await tester.pumpAndSettle();
+    expect(find.text('欢迎来学习'), findsOneWidget);
+
+    // Rewind 5s and replay current sentence buttons exist
+    expect(find.byTooltip('后退 5 秒'), findsOneWidget);
+    expect(find.byTooltip('重播本句'), findsOneWidget);
+
     await tester.runAsync(() async {
       await store.close();
       await tempDir.delete(recursive: true);
     });
+  });
+
+  test('MobileAppState decouples 5Hz playback position ticks from global listeners', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_decouple_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'u-dec');
+      final playback = FakePlaybackController();
+      final state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: playback,
+      );
+      var appNotifyCount = 0;
+      state.addListener(() => appNotifyCount++);
+
+      const ep = MobileListeningEpisode(
+        id: 'ep-1',
+        series: 'S1',
+        title: 'Episode 1',
+        duration: 20,
+        sentenceCount: 1,
+        audioFile: 'a.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 100,
+        audioSha256: 'abc',
+      );
+      final f = File('${tempDir.path}/a.mp3')..writeAsBytesSync([1, 2]);
+      await playback.loadEpisode(
+        episode: ep,
+        localAudioFile: f,
+        subtitles: const [
+          MobileSubtitleItem(index: 1, start: 0, end: 5, text: 'Hello'),
+        ],
+      );
+      expect(appNotifyCount, 1); // Episode change notifies once
+
+      // 20 rapid position ticks must NOT trigger MobileAppState rebuilds
+      for (var i = 1; i <= 20; i++) {
+        playback.emitPositionTick(Duration(milliseconds: i * 200));
+      }
+      expect(appNotifyCount, 1);
+
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
   });
 }

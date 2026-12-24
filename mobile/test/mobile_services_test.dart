@@ -183,7 +183,7 @@ void main() {
     }
   });
 
-  test('MobileUrlArticleFetcher extracts title and clean paragraphs from HTML', () {
+  test('MobileUrlArticleFetcher extracts title, headings, lists, and charset from HTML', () {
     const sampleHtml = '''
 <!DOCTYPE html>
 <html>
@@ -197,7 +197,12 @@ void main() {
   <script>console.log("ignore this script");</script>
   <article>
     <h1>How Deep Work Shapes Focus</h1>
+    <h2>Why Attention Matters</h2>
     <p>Focused attention has become one of the rarest resources in modern knowledge work. Constant notifications break complex thoughts into shallow fragments.</p>
+    <blockquote><p>Deep work is valuable, rare, and deeply meaningful in modern life.</p></blockquote>
+    <ul>
+      <li>Dedicate ninety uninterrupted minutes to active reading and listening each day.</li>
+    </ul>
     <p>By dedicating uninterrupted blocks of sixty to ninety minutes to reading and listening, learners form stronger neural pathways and retain vocabulary much longer.</p>
   </article>
   <footer>Copyright 2026 Tech Daily</footer>
@@ -213,11 +218,21 @@ void main() {
     expect(extracted.title, 'How Deep Work Shapes Focus');
     expect(extracted.siteName, 'Tech Daily');
     expect(extracted.author, 'Jane Doe');
+    expect(extracted.content, contains('## Why Attention Matters'));
+    expect(extracted.content, contains('> Deep work is valuable'));
+    expect(extracted.content, contains('- Dedicate ninety uninterrupted minutes'));
     expect(extracted.content, contains('Focused attention has become'));
     expect(extracted.content, contains('stronger neural pathways'));
     expect(extracted.content, isNot(contains('ignore this script')));
     expect(extracted.content, isNot(contains('Copyright 2026')));
     expect(extracted.wordCount, greaterThan(30));
+
+    // Verify ISO-8859-1 / Latin-1 charset decoding
+    final latin1Bytes = latin1.encode(
+      '<html><head><meta charset="iso-8859-1"></head><body>Café naïve</body></html>',
+    );
+    final decoded = fetcher.decodeHtmlBytes(latin1Bytes);
+    expect(decoded, contains('Café naïve'));
   });
 
   test('MobileSyncCoordinator propagates tombstones and merges remote changes', () async {
@@ -278,14 +293,39 @@ void main() {
       );
       await store.softDeleteSavedWord('w-del', '2026-12-24T02:00:00Z');
 
+      final cache = MobileAudioCache(tempDir);
+      // Seed a removed episode and its cached audio file to verify orphan cleanup
+      await store.upsertEpisodes(const [
+        MobileListeningEpisode(
+          id: 'ep-removed',
+          series: 'Old',
+          title: 'Removed Ep',
+          duration: 10.0,
+          sentenceCount: 1,
+          audioFile: 'audio.mp3',
+          audioExt: '.mp3',
+          audioSizeBytes: 10,
+          audioSha256: '12345678',
+        ),
+      ]);
+      final epDir = Directory(p.join(tempDir.path, 'episodes'))
+        ..createSync(recursive: true);
+      final orphanFile = File(p.join(epDir.path, 'ep-removed_12345678.mp3'))
+        ..writeAsBytesSync([1, 2, 3, 4]);
+      expect(orphanFile.existsSync(), isTrue);
+
       final coordinator = MobileSyncCoordinator(
         client: MobileCloudClient(),
         store: store,
         serverUrl: baseUrl,
         accessToken: 'tok-xyz',
+        audioCache: cache,
       );
       final summary = await coordinator.syncAll();
       expect(summary.articleCount, 1);
+
+      // Orphaned audio file for removed episode was deleted
+      expect(orphanFile.existsSync(), isFalse);
 
       // Tombstone was sent to server
       final sentWords = (receivedReadingPayload?['savedWords'] as List?) ?? [];
@@ -296,6 +336,12 @@ void main() {
       // Remote article was merged locally
       final articles = await store.listArticles();
       expect(articles.any((a) => a.id == 'remote-art-1'), isTrue);
+
+      // Second sync sends empty reading dirty lists
+      receivedReadingPayload = null;
+      await coordinator.syncAll();
+      expect(receivedReadingPayload?['savedWords'] as List, isEmpty);
+      expect(receivedReadingPayload?['articles'] as List, isEmpty);
       await store.close();
     } finally {
       await sub.cancel();

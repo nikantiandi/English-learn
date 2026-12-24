@@ -92,7 +92,10 @@ class MobileUrlArticleFetcher {
         bytes.addAll(chunk);
         if (bytes.length > 4 * 1024 * 1024) break;
       }
-      final body = utf8.decode(bytes, allowMalformed: true);
+      final body = decodeHtmlBytes(
+        bytes,
+        contentTypeHeader: resp.headers.value(HttpHeaders.contentTypeHeader),
+      );
       return extractArticleFromHtml(body, uri);
     } on MobileArticleFetchException {
       rethrow;
@@ -103,6 +106,32 @@ class MobileUrlArticleFetcher {
     } finally {
       client.close(force: true);
     }
+  }
+
+  String decodeHtmlBytes(List<int> bytes, {String? contentTypeHeader}) {
+    String? detectCharset(String? raw) {
+      if (raw == null) return null;
+      final m = RegExp(
+        r'''charset\s*=\s*["']?([A-Za-z0-9._-]+)''',
+        caseSensitive: false,
+      ).firstMatch(raw);
+      return m?.group(1)?.toLowerCase();
+    }
+
+    var charset = detectCharset(contentTypeHeader);
+    if (charset == null && bytes.isNotEmpty) {
+      final headLen = bytes.length < 4096 ? bytes.length : 4096;
+      final asciiHead = latin1.decode(bytes.sublist(0, headLen));
+      charset = detectCharset(asciiHead);
+    }
+    if (charset == 'iso-8859-1' ||
+        charset == 'latin1' ||
+        charset == 'latin-1' ||
+        charset == 'windows-1252' ||
+        charset == 'cp1252') {
+      return latin1.decode(bytes);
+    }
+    return utf8.decode(bytes, allowMalformed: true);
   }
 
   FetchedMobileArticle extractArticleFromHtml(String htmlText, Uri sourceUri) {
@@ -152,25 +181,56 @@ class MobileUrlArticleFetcher {
         doc.querySelector('[role="main"]') ??
         doc.body;
 
-    final paragraphs = <String>[];
+    final blocks = <String>[];
     if (container != null) {
-      final pNodes = container.querySelectorAll('p, blockquote');
-      for (final node in pNodes) {
+      final nodes = container.querySelectorAll('h2, h3, h4, p, blockquote, li');
+      bool hasAncestorInSet(dom.Element node, Set<String> tags) {
+        var parent = node.parent;
+        while (parent != null && parent != container) {
+          final tag = parent.localName?.toLowerCase();
+          if (tag != null && tags.contains(tag)) return true;
+          parent = parent.parent;
+        }
+        return false;
+      }
+
+      for (final node in nodes) {
+        final tag = node.localName?.toLowerCase() ?? '';
+        // Avoid duplicating <p> nested inside <blockquote> or <li>
+        if (tag == 'p' && hasAncestorInSet(node, const {'blockquote', 'li'})) {
+          continue;
+        }
         final text = node.text.replaceAll(RegExp(r'\s+'), ' ').trim();
-        if (text.length >= 25) {
-          paragraphs.add(text);
+        if (text.isEmpty) continue;
+        if (tag == 'h2' || tag == 'h3' || tag == 'h4') {
+          if (text.length >= 3 && text != title) {
+            final hashes = tag == 'h2' ? '##' : (tag == 'h3' ? '###' : '####');
+            blocks.add('$hashes $text');
+          }
+        } else if (tag == 'blockquote') {
+          if (text.length >= 15) {
+            blocks.add('> $text');
+          }
+        } else if (tag == 'li') {
+          if (text.length >= 15) {
+            blocks.add('- $text');
+          }
+        } else if (tag == 'p') {
+          if (text.length >= 15) {
+            blocks.add(text);
+          }
         }
       }
-      if (paragraphs.isEmpty) {
+      if (blocks.isEmpty) {
         final fallback = container.text
             .split(RegExp(r'\n+'))
             .map((s) => s.replaceAll(RegExp(r'\s+'), ' ').trim())
-            .where((s) => s.length >= 25);
-        paragraphs.addAll(fallback);
+            .where((s) => s.length >= 20);
+        blocks.addAll(fallback);
       }
     }
 
-    final content = paragraphs.join('\n\n').trim();
+    final content = blocks.join('\n\n').trim();
     if (content.isEmpty) {
       throw const MobileArticleFetchException(
         '未能从该网页提取到有效正文段落，建议复制正文后用「粘贴文本」导入。',

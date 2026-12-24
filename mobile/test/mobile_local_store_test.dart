@@ -247,6 +247,40 @@ void main() {
       final words = payload['savedWords'] as List;
       expect(articles.any((a) => a['id'] == 'skew-art-1'), isTrue);
       expect(words.any((w) => w['id'] == 'skew-word-1'), isTrue);
+
+      // Once marked synced, unchanged rows are NOT re-uploaded on next incremental sync
+      await store.markReadingPayloadSynced(payload);
+      final nextPayload = await store.exportDirtyReadingPayload(serverCursor);
+      expect(nextPayload['articles'] as List, isEmpty);
+      expect(nextPayload['savedWords'] as List, isEmpty);
+
+      // Force-full export still includes all rows
+      final fullPayload = await store.exportDirtyReadingPayload(
+        null,
+        includeAll: true,
+      );
+      expect((fullPayload['articles'] as List).length, 1);
+
+      // Concurrent edit while sync is in flight stays dirty even after older payload is marked synced
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'skew-art-1',
+          title: 'Edited Locally Again',
+          content: 'Updated body',
+          sourceType: 'manual',
+          wordCount: 2,
+          createdAt: '2026-12-24T05:00:00Z',
+          updatedAt: '2026-12-24T05:05:00Z',
+        ),
+      );
+      await store.markReadingPayloadSynced(payload); // older updatedAt (05:00)
+      final afterConcurrent =
+          await store.exportDirtyReadingPayload(serverCursor);
+      expect(
+        (afterConcurrent['articles'] as List)
+            .any((a) => a['id'] == 'skew-art-1'),
+        isTrue,
+      );
       await store.close();
     } finally {
       await tempDir.delete(recursive: true);

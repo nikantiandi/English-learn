@@ -101,6 +101,30 @@ class MobileAudioCache {
     }
   }
 
+  Future<Set<String>> computeCachedEpisodeIds(
+    List<MobileListeningEpisode> episodes,
+  ) async {
+    if (episodes.isEmpty || !await _episodesDir.exists()) return const {};
+    final existingNames = <String>{};
+    await for (final entity in _episodesDir.list()) {
+      if (entity is File) {
+        try {
+          if (await entity.length() > 0) {
+            existingNames.add(p.basename(entity.path));
+          }
+        } catch (_) {}
+      }
+    }
+    if (existingNames.isEmpty) return const {};
+    return {
+      for (final ep in episodes)
+        if (existingNames.contains(
+          _cacheFilename(ep.id, ep.audioSha256, ep.audioExt),
+        ))
+          ep.id,
+    };
+  }
+
   Future<int> totalCacheBytes() async {
     if (!await _episodesDir.exists()) return 0;
     var total = 0;

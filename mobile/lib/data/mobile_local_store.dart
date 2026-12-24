@@ -37,7 +37,7 @@ class MobileLocalStore {
     final dbPath = p.join(baseDir, 'mobile_local_$safeId.db');
     final db = await openDatabase(
       dbPath,
-      version: 1,
+      version: 2,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE articles (
@@ -56,7 +56,8 @@ class MobileLocalStore {
             tags TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            deleted_at TEXT
+            deleted_at TEXT,
+            sync_dirty INTEGER NOT NULL DEFAULT 1
           )
         ''');
         await db.execute('''
@@ -65,7 +66,8 @@ class MobileLocalStore {
             paragraph_index INTEGER NOT NULL DEFAULT 0,
             percent REAL NOT NULL DEFAULT 0.0,
             updated_at TEXT NOT NULL,
-            completed_at TEXT
+            completed_at TEXT,
+            sync_dirty INTEGER NOT NULL DEFAULT 1
           )
         ''');
         await db.execute('''
@@ -82,7 +84,8 @@ class MobileLocalStore {
             end_offset INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            deleted_at TEXT
+            deleted_at TEXT,
+            sync_dirty INTEGER NOT NULL DEFAULT 1
           )
         ''');
         await db.execute('''
@@ -103,7 +106,8 @@ class MobileLocalStore {
             paragraph_index INTEGER NOT NULL DEFAULT 0,
             created_at TEXT NOT NULL,
             updated_at TEXT NOT NULL,
-            deleted_at TEXT
+            deleted_at TEXT,
+            sync_dirty INTEGER NOT NULL DEFAULT 1
           )
         ''');
         await db.execute('''
@@ -147,7 +151,8 @@ class MobileLocalStore {
             listened_seconds INTEGER NOT NULL DEFAULT 0,
             completed INTEGER NOT NULL DEFAULT 0,
             last_studied_at TEXT NOT NULL DEFAULT '',
-            updated_at TEXT NOT NULL
+            updated_at TEXT NOT NULL,
+            sync_dirty INTEGER NOT NULL DEFAULT 1
           )
         ''');
         await db.execute('''
@@ -156,9 +161,47 @@ class MobileLocalStore {
             value TEXT NOT NULL
           )
         ''');
+        await _createIndexes(db);
+      },
+      onUpgrade: (db, oldVersion, newVersion) async {
+        if (oldVersion < 2) {
+          for (final table in const [
+            'articles',
+            'reading_progress',
+            'annotations',
+            'saved_words',
+            'episode_progress',
+          ]) {
+            try {
+              await db.execute(
+                'ALTER TABLE $table ADD COLUMN sync_dirty INTEGER NOT NULL DEFAULT 1',
+              );
+            } catch (_) {}
+          }
+          await _createIndexes(db);
+        }
       },
     );
     return MobileLocalStore(db, userId: userId);
+  }
+
+  static Future<void> _createIndexes(Database db) async {
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_articles_active_updated '
+      'ON articles(deleted_at, updated_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_annotations_article_active '
+      'ON annotations(article_id, deleted_at, paragraph_index)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_saved_words_active_created '
+      'ON saved_words(deleted_at, created_at DESC)',
+    );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_saved_words_article '
+      'ON saved_words(article_id, deleted_at)',
+    );
   }
 
   Future<void> close() => db.close();
@@ -211,7 +254,11 @@ class MobileLocalStore {
     );
   }
 
-  Map<String, Object?> _articleToRow(MobileReadingArticle a) => {
+  Map<String, Object?> _articleToRow(
+    MobileReadingArticle a, {
+    int syncDirty = 1,
+  }) =>
+      {
         'id': a.id,
         'title': a.title,
         'content': a.content,
@@ -228,6 +275,7 @@ class MobileLocalStore {
         'created_at': a.createdAt,
         'updated_at': a.updatedAt,
         'deleted_at': a.deletedAt,
+        'sync_dirty': syncDirty,
       };
 
   Future<List<MobileReadingArticle>> listArticles({String? query}) async {
@@ -272,7 +320,7 @@ class MobileLocalStore {
   Future<void> softDeleteArticle(String id, String deletedAt) async {
     await db.update(
       'articles',
-      {'deleted_at': deletedAt, 'updated_at': deletedAt},
+      {'deleted_at': deletedAt, 'updated_at': deletedAt, 'sync_dirty': 1},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -317,6 +365,7 @@ class MobileLocalStore {
         'percent': prog.percent,
         'updated_at': prog.updatedAt,
         'completed_at': prog.completedAt,
+        'sync_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -383,6 +432,7 @@ class MobileLocalStore {
         'created_at': ann.createdAt,
         'updated_at': ann.updatedAt,
         'deleted_at': ann.deletedAt,
+        'sync_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -391,7 +441,7 @@ class MobileLocalStore {
   Future<void> softDeleteAnnotation(String id, String deletedAt) async {
     await db.update(
       'annotations',
-      {'deleted_at': deletedAt, 'updated_at': deletedAt},
+      {'deleted_at': deletedAt, 'updated_at': deletedAt, 'sync_dirty': 1},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -474,6 +524,7 @@ class MobileLocalStore {
         'created_at': word.createdAt,
         'updated_at': word.updatedAt,
         'deleted_at': word.deletedAt,
+        'sync_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -482,7 +533,7 @@ class MobileLocalStore {
   Future<void> softDeleteSavedWord(String id, String deletedAt) async {
     await db.update(
       'saved_words',
-      {'deleted_at': deletedAt, 'updated_at': deletedAt},
+      {'deleted_at': deletedAt, 'updated_at': deletedAt, 'sync_dirty': 1},
       where: 'id = ?',
       whereArgs: [id],
     );
@@ -541,13 +592,17 @@ class MobileLocalStore {
         .toList();
   }
 
-  Future<void> upsertEpisodes(List<MobileListeningEpisode> episodes) async {
+  Future<List<String>> upsertEpisodes(
+    List<MobileListeningEpisode> episodes,
+  ) async {
+    final removedIds = <String>[];
     await db.transaction((txn) async {
       final keepIds = episodes.map((e) => e.id).toSet();
       final existing = await txn.query('episodes', columns: ['id']);
       for (final row in existing) {
         final id = row['id'] as String;
         if (!keepIds.contains(id)) {
+          removedIds.add(id);
           await txn.delete('episodes', where: 'id = ?', whereArgs: [id]);
           await txn.delete(
             'episode_subtitles',
@@ -576,6 +631,7 @@ class MobileLocalStore {
         );
       }
     });
+    return removedIds;
   }
 
   Future<void> deleteEpisodeLocal(String episodeId) async {
@@ -683,6 +739,7 @@ class MobileLocalStore {
         'completed': prog.completed ? 1 : 0,
         'last_studied_at': prog.lastStudiedAt,
         'updated_at': prog.updatedAt,
+        'sync_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -692,15 +749,19 @@ class MobileLocalStore {
   // Sync Payload Export & LWW Remote Merge
   // ------------------------------------------------------------------
 
-  Future<Map<String, dynamic>> exportDirtyReadingPayload(String? since) async {
-    final articleRows = await db.query('articles');
-    final progressRows = await db.query('reading_progress');
-    final annRows = await db.query('annotations');
-    final wordRows = await db.query('saved_words');
+  Future<Map<String, dynamic>> exportDirtyReadingPayload(
+    String? since, {
+    bool includeAll = false,
+  }) async {
+    final whereClause = includeAll ? null : 'sync_dirty = 1';
+    final articleRows = await db.query('articles', where: whereClause);
+    final progressRows = await db.query('reading_progress', where: whereClause);
+    final annRows = await db.query('annotations', where: whereClause);
+    final wordRows = await db.query('saved_words', where: whereClause);
 
-    // Always upload local state (including tombstones) regardless of phone clock
-    // skew vs serverTime; server applies LWW idempotently and uses `since` to
-    // filter returned remote changes.
+    // Dirty flag tracks unacknowledged local edits (including tombstones),
+    // remaining immune to phone-vs-server clock skew while avoiding full
+    // re-upload of unchanged full-text articles on every sync.
     return {
       'since': since,
       'articles': [for (final r in articleRows) _rowToArticle(r).toJson()],
@@ -709,6 +770,73 @@ class MobileLocalStore {
       'savedWords': [for (final r in wordRows) _rowToSavedWord(r).toJson()],
       'aiCache': const <Map<String, dynamic>>[],
     };
+  }
+
+  Future<void> markReadingPayloadSynced(
+    Map<String, dynamic> sentPayload,
+  ) async {
+    await db.transaction((txn) async {
+      final articles = sentPayload['articles'];
+      if (articles is List) {
+        for (final item in articles) {
+          if (item is! Map) continue;
+          final id = item['id'] as String?;
+          final updatedAt = item['updatedAt'] as String?;
+          if (id == null || updatedAt == null) continue;
+          await txn.update(
+            'articles',
+            {'sync_dirty': 0},
+            where: 'id = ? AND updated_at = ?',
+            whereArgs: [id, updatedAt],
+          );
+        }
+      }
+      final progress = sentPayload['progress'];
+      if (progress is List) {
+        for (final item in progress) {
+          if (item is! Map) continue;
+          final id = item['articleId'] as String?;
+          final updatedAt = item['updatedAt'] as String?;
+          if (id == null || updatedAt == null) continue;
+          await txn.update(
+            'reading_progress',
+            {'sync_dirty': 0},
+            where: 'article_id = ? AND updated_at = ?',
+            whereArgs: [id, updatedAt],
+          );
+        }
+      }
+      final annotations = sentPayload['annotations'];
+      if (annotations is List) {
+        for (final item in annotations) {
+          if (item is! Map) continue;
+          final id = item['id'] as String?;
+          final updatedAt = item['updatedAt'] as String?;
+          if (id == null || updatedAt == null) continue;
+          await txn.update(
+            'annotations',
+            {'sync_dirty': 0},
+            where: 'id = ? AND updated_at = ?',
+            whereArgs: [id, updatedAt],
+          );
+        }
+      }
+      final savedWords = sentPayload['savedWords'];
+      if (savedWords is List) {
+        for (final item in savedWords) {
+          if (item is! Map) continue;
+          final id = item['id'] as String?;
+          final updatedAt = item['updatedAt'] as String?;
+          if (id == null || updatedAt == null) continue;
+          await txn.update(
+            'saved_words',
+            {'sync_dirty': 0},
+            where: 'id = ? AND updated_at = ?',
+            whereArgs: [id, updatedAt],
+          );
+        }
+      }
+    });
   }
 
   Future<void> applyRemoteReadingSync(Map<String, dynamic> response) async {
@@ -741,7 +869,7 @@ class MobileLocalStore {
           }
           await txn.insert(
             'articles',
-            _articleToRow(remote),
+            _articleToRow(remote, syncDirty: 0),
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
         }
@@ -766,6 +894,7 @@ class MobileLocalStore {
             final local = _rowToProgress(existing.first);
             final mergedCompleted = local.completedAt ?? remote.completedAt;
             if (_isNewerOrEqual(remote.updatedAt, local.updatedAt)) {
+              final stillDirty = mergedCompleted != remote.completedAt ? 1 : 0;
               await txn.insert(
                 'reading_progress',
                 {
@@ -774,13 +903,14 @@ class MobileLocalStore {
                   'percent': remote.percent,
                   'updated_at': remote.updatedAt,
                   'completed_at': mergedCompleted,
+                  'sync_dirty': stillDirty,
                 },
                 conflictAlgorithm: ConflictAlgorithm.replace,
               );
             } else if (mergedCompleted != local.completedAt) {
               await txn.update(
                 'reading_progress',
-                {'completed_at': mergedCompleted},
+                {'completed_at': mergedCompleted, 'sync_dirty': 1},
                 where: 'article_id = ?',
                 whereArgs: [remote.articleId],
               );
@@ -794,6 +924,7 @@ class MobileLocalStore {
                 'percent': remote.percent,
                 'updated_at': remote.updatedAt,
                 'completed_at': remote.completedAt,
+                'sync_dirty': 0,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
@@ -843,6 +974,7 @@ class MobileLocalStore {
               'created_at': remote.createdAt,
               'updated_at': remote.updatedAt,
               'deleted_at': remote.deletedAt,
+              'sync_dirty': 0,
             },
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
@@ -895,6 +1027,7 @@ class MobileLocalStore {
               'created_at': remote.createdAt,
               'updated_at': remote.updatedAt,
               'deleted_at': remote.deletedAt,
+              'sync_dirty': 0,
             },
             conflictAlgorithm: ConflictAlgorithm.replace,
           );
@@ -935,15 +1068,40 @@ class MobileLocalStore {
   }
 
   Future<Map<String, dynamic>> exportListeningProgressPayload(
-    String? since,
-  ) async {
-    final rows = await db.query('episode_progress');
+    String? since, {
+    bool includeAll = false,
+  }) async {
+    final rows = await db.query(
+      'episode_progress',
+      where: includeAll ? null : 'sync_dirty = 1',
+    );
     return {
       'since': since,
       'progress': [
         for (final r in rows) _rowToEpisodeProgress(r).toJson(),
       ],
     };
+  }
+
+  Future<void> markListeningPayloadSynced(
+    Map<String, dynamic> sentPayload,
+  ) async {
+    final progress = sentPayload['progress'];
+    if (progress is! List || progress.isEmpty) return;
+    await db.transaction((txn) async {
+      for (final item in progress) {
+        if (item is! Map) continue;
+        final id = item['episodeId'] as String?;
+        final updatedAt = item['updatedAt'] as String?;
+        if (id == null || updatedAt == null) continue;
+        await txn.update(
+          'episode_progress',
+          {'sync_dirty': 0},
+          where: 'episode_id = ? AND updated_at = ?',
+          whereArgs: [id, updatedAt],
+        );
+      }
+    });
   }
 
   Future<void> applyRemoteListeningSync(Map<String, dynamic> response) async {
@@ -993,6 +1151,10 @@ class MobileLocalStore {
                   : local.lastStudiedAt,
               updatedAt: remoteWins ? remote.updatedAt : local.updatedAt,
             );
+            final differsFromRemote = !remoteWins ||
+                merged.maxReachedIndex != remote.maxReachedIndex ||
+                merged.listenedSeconds != remote.listenedSeconds ||
+                merged.completed != remote.completed;
             await txn.insert(
               'episode_progress',
               {
@@ -1007,6 +1169,7 @@ class MobileLocalStore {
                 'completed': merged.completed ? 1 : 0,
                 'last_studied_at': merged.lastStudiedAt,
                 'updated_at': merged.updatedAt,
+                'sync_dirty': differsFromRemote ? 1 : 0,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );
@@ -1025,6 +1188,7 @@ class MobileLocalStore {
                 'completed': remote.completed ? 1 : 0,
                 'last_studied_at': remote.lastStudiedAt,
                 'updated_at': remote.updatedAt,
+                'sync_dirty': 0,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
             );

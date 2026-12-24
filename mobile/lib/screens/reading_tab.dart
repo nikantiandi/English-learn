@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/sync_error_banner.dart';
 import 'article_reader_screen.dart';
 import 'import_article_sheet.dart';
 
@@ -104,11 +105,15 @@ class _ReadingTabState extends State<ReadingTab> {
     }).length;
 
     MobileReadingArticle? continueArticle;
+    String continueUpdatedAt = '';
     for (final a in state.articles) {
       final p = state.readingProgress[a.id];
       if (p != null && p.percent > 0 && !p.isCompleted) {
-        continueArticle = a;
-        break;
+        if (continueArticle == null ||
+            p.updatedAt.compareTo(continueUpdatedAt) > 0) {
+          continueArticle = a;
+          continueUpdatedAt = p.updatedAt;
+        }
       }
     }
 
@@ -185,7 +190,22 @@ class _ReadingTabState extends State<ReadingTab> {
             tooltip: '同步云端',
             onPressed: state.isSyncing
                 ? null
-                : () => state.syncNow().catchError((_) => null),
+                : () async {
+                    try {
+                      await state.syncNow();
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('已同步最新文章书架')),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('$e')),
+                        );
+                      }
+                    }
+                  },
             icon: state.isSyncing
                 ? const SizedBox(
                     width: 18,
@@ -207,6 +227,7 @@ class _ReadingTabState extends State<ReadingTab> {
       ),
       body: Column(
         children: [
+          const SyncErrorBanner(),
           // 顶部搜索与阅读概览
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
@@ -332,7 +353,13 @@ class _ReadingTabState extends State<ReadingTab> {
               onRefresh: () async {
                 try {
                   await state.syncNow();
-                } catch (_) {}
+                } catch (e) {
+                  if (context.mounted) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      SnackBar(content: Text('$e')),
+                    );
+                  }
+                }
               },
               child: filtered.isEmpty
                   ? ListView(

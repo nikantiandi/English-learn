@@ -1,15 +1,36 @@
 // ignore: deprecated_member_use
+import 'package:flutter/foundation.dart';
+// ignore: deprecated_member_use
 import 'package:flutter/gestures.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:provider/provider.dart';
 
 import '../models/models.dart';
+import '../services/listening_audio_handler.dart';
+import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 import '../widgets/word_lookup_sheet.dart';
 
-enum ListeningDisplayMode { bilingual, englishOnly, blind }
+enum ListeningDisplayMode {
+  bilingual('bilingual', '双语'),
+  englishOnly('englishOnly', '纯英'),
+  blind('blind', '盲听');
+
+  const ListeningDisplayMode(this.code, this.label);
+
+  final String code;
+  final String label;
+
+  static ListeningDisplayMode fromCode(String raw) {
+    for (final m in values) {
+      if (m.code == raw) return m;
+    }
+    return ListeningDisplayMode.bilingual;
+  }
+}
 
 const _speeds = [0.75, 1.0, 1.15, 1.25, 1.5];
 
@@ -35,24 +56,114 @@ class ListeningPlayerScreen extends StatefulWidget {
 }
 
 class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
-  ListeningDisplayMode _mode = ListeningDisplayMode.bilingual;
+  final _scrollCtrl = ScrollController();
+  final Map<int, GlobalKey> _sentenceKeys = {};
+  late final ListeningPlaybackController _playback;
+  late final MobileAppState _appState;
+
+  late ListeningDisplayMode _mode;
+  late bool _lookupEnabled;
   bool _onlyStarred = false;
   bool _preparing = false;
   double? _downloadFraction;
   String? _loadError;
 
+  final Set<int> _peekedIndices = <int>{};
+  int _lastScrolledActiveIndex = -1;
+  DateTime? _lastUserScrollAt;
+  bool _showLocateButton = false;
+  double? _draggingSliderFraction;
+
   @override
   void initState() {
     super.initState();
+    _appState = context.read<MobileAppState>();
+    _playback = _appState.playback;
+    _mode = ListeningDisplayMode.fromCode(_appState.listeningDisplayMode);
+    _lookupEnabled = _appState.listeningLookupEnabled;
+    _playback.addListener(_onPlaybackTick);
     if (widget.autoPrepare) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _prepareIfNeeded());
     }
   }
 
+  @override
+  void dispose() {
+    _playback.removeListener(_onPlaybackTick);
+    _scrollCtrl.dispose();
+    _appState.scheduleAutoSync();
+    super.dispose();
+  }
+
+  void _onPlaybackTick() {
+    if (!mounted) return;
+    if (_playback.currentEpisode?.id != widget.episode.id) return;
+    final activeIdx = _playback.activeSentenceIndex;
+    if (activeIdx != _lastScrolledActiveIndex) {
+      _lastScrolledActiveIndex = activeIdx;
+      final userRecentlyScrolled = _lastUserScrollAt != null &&
+          DateTime.now().difference(_lastUserScrollAt!) <
+              const Duration(seconds: 4);
+      if (!userRecentlyScrolled) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) _scrollToSentence(activeIdx, animate: true);
+        });
+      } else if (!_showLocateButton) {
+        setState(() => _showLocateButton = true);
+      }
+    }
+  }
+
+  GlobalKey _keyForSentence(int index) {
+    return _sentenceKeys.putIfAbsent(
+      index,
+      () => GlobalKey(debugLabel: 'listen-sent-$index'),
+    );
+  }
+
+  Future<void> _scrollToSentence(int index, {bool animate = true}) async {
+    final key = _sentenceKeys[index];
+    final ctx = key?.currentContext;
+    if (ctx != null) {
+      await Scrollable.ensureVisible(
+        ctx,
+        duration: animate ? const Duration(milliseconds: 260) : Duration.zero,
+        curve: Curves.easeOutCubic,
+        alignment: 0.25,
+      );
+      if (mounted && _showLocateButton) {
+        setState(() => _showLocateButton = false);
+      }
+      return;
+    }
+    if (!_scrollCtrl.hasClients) return;
+    final total = _playback.subtitles.length;
+    if (total <= 1) return;
+    final targetOffset =
+        (index.clamp(0, total - 1) / (total - 1)) *
+            _scrollCtrl.position.maxScrollExtent;
+    if (animate) {
+      await _scrollCtrl.animateTo(
+        targetOffset,
+        duration: const Duration(milliseconds: 280),
+        curve: Curves.easeOutCubic,
+      );
+    } else {
+      _scrollCtrl.jumpTo(targetOffset);
+    }
+    if (mounted && _showLocateButton) {
+      setState(() => _showLocateButton = false);
+    }
+  }
+
   Future<void> _prepareIfNeeded() async {
-    final state = context.read<MobileAppState>();
-    if (state.playback.currentEpisode?.id == widget.episode.id &&
-        state.playback.subtitles.isNotEmpty) {
+    if (_playback.currentEpisode?.id == widget.episode.id &&
+        _playback.subtitles.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) {
+          _scrollToSentence(_playback.activeSentenceIndex, animate: false);
+        }
+      });
       return;
     }
     setState(() {
@@ -61,7 +172,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       _downloadFraction = null;
     });
     try {
-      await state.openEpisodeInPlayer(
+      await _appState.openEpisodeInPlayer(
         widget.episode,
         onDownloadProgress: (received, total) {
           if (!mounted) return;
@@ -73,6 +184,11 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       );
       if (mounted) {
         setState(() => _preparing = false);
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (mounted) {
+            _scrollToSentence(_playback.activeSentenceIndex, animate: false);
+          }
+        });
       }
     } catch (e) {
       if (mounted) {
@@ -84,20 +200,95 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     }
   }
 
-  String get _modeLabel => switch (_mode) {
-        ListeningDisplayMode.bilingual => '双语',
-        ListeningDisplayMode.englishOnly => '纯英',
-        ListeningDisplayMode.blind => '盲听',
-      };
-
   void _cycleMode() {
+    final next = switch (_mode) {
+      ListeningDisplayMode.bilingual => ListeningDisplayMode.englishOnly,
+      ListeningDisplayMode.englishOnly => ListeningDisplayMode.blind,
+      ListeningDisplayMode.blind => ListeningDisplayMode.bilingual,
+    };
     setState(() {
-      _mode = switch (_mode) {
-        ListeningDisplayMode.bilingual => ListeningDisplayMode.englishOnly,
-        ListeningDisplayMode.englishOnly => ListeningDisplayMode.blind,
-        ListeningDisplayMode.blind => ListeningDisplayMode.bilingual,
-      };
+      _mode = next;
+      _peekedIndices.clear();
     });
+    _appState.setListeningDisplayMode(next.code);
+  }
+
+  void _toggleLookupEnabled() {
+    final next = !_lookupEnabled;
+    setState(() => _lookupEnabled = next);
+    _appState.setListeningLookupEnabled(next);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(milliseconds: 1400),
+        content: Text(
+          next ? '已开启点词查词（点句首时间跳转播放）' : '已切换为整句点播（点击句子任意处即可跳转）',
+        ),
+      ),
+    );
+  }
+
+  Future<void> _openWordLookup(MobileSubtitleItem item, String word) async {
+    if (_playback.isPlaying) {
+      await _playback.pausePlayback();
+    }
+    if (!mounted) return;
+    await showWordLookupSheet(
+      context: context,
+      word: word,
+      sourceType: 'listening',
+      sentence: item.text,
+      sentenceTranslation: item.zh,
+      sourceId: widget.episode.id,
+      sourceTitle: widget.episode.title,
+    );
+  }
+
+  Future<void> _openSleepTimerSheet() async {
+    final palette = MobileAppPalette.of(context);
+    await showModalBottomSheet<void>(
+      context: context,
+      showDragHandle: true,
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                child: Text(
+                  '睡眠定时暂停',
+                  style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+              ),
+              for (final (label, dur, endOfEp) in const [
+                ('关闭定时', null, false),
+                ('10 分钟后暂停', Duration(minutes: 10), false),
+                ('20 分钟后暂停', Duration(minutes: 20), false),
+                ('30 分钟后暂停', Duration(minutes: 30), false),
+                ('播完本集后暂停', null, true),
+              ])
+                ListTile(
+                  leading: Icon(
+                    dur == null && !endOfEp
+                        ? Icons.timer_off_outlined
+                        : Icons.bedtime_outlined,
+                    color: palette.greenDeep,
+                  ),
+                  title: Text(label),
+                  onTap: () {
+                    _playback.setSleepTimer(dur, stopAtEpisodeEnd: endOfEp);
+                    Navigator.pop(ctx);
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 
   Future<void> _confirmDelete() async {
@@ -120,7 +311,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     );
     if (ok != true || !mounted) return;
     try {
-      await context.read<MobileAppState>().deleteUserEpisode(widget.episode);
+      await _appState.deleteUserEpisode(widget.episode);
       if (mounted) {
         Navigator.of(context).pop();
       }
@@ -135,8 +326,9 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   @override
   Widget build(BuildContext context) {
-    final playback = context.read<MobileAppState>().playback;
     final palette = MobileAppPalette.of(context);
+    final savedLemmas =
+        context.select<MobileAppState, Set<String>>((s) => s.savedWordLemmas);
 
     return Scaffold(
       appBar: AppBar(
@@ -157,13 +349,21 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
             child: OutlinedButton(
               onPressed: _cycleMode,
               style: OutlinedButton.styleFrom(
-                padding: const EdgeInsets.symmetric(horizontal: 12),
+                padding: const EdgeInsets.symmetric(horizontal: 11),
                 minimumSize: const Size(0, 32),
                 backgroundColor: palette.greenSoft,
                 foregroundColor: palette.greenDeep,
                 side: BorderSide(color: palette.greenBorder),
               ),
-              child: Text(_modeLabel),
+              child: Text(_mode.label),
+            ),
+          ),
+          IconButton(
+            tooltip: _lookupEnabled ? '点词查词已开启' : '点词查词已关闭',
+            onPressed: _toggleLookupEnabled,
+            icon: Icon(
+              _lookupEnabled ? Icons.translate : Icons.touch_app_outlined,
+              color: _lookupEnabled ? palette.greenDeep : palette.muted,
             ),
           ),
           IconButton(
@@ -236,49 +436,56 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                           ),
                         ),
                       )
-                    : Selector<
-                        MobileAppState,
-                        ({
-                          bool isLoaded,
-                          int subtitleCount,
-                          int activeIndex,
-                          int starHash,
-                        })>(
-                        selector: (_, s) {
-                          final p = s.playback;
-                          final loaded =
-                              p.currentEpisode?.id == widget.episode.id;
-                          return (
-                            isLoaded: loaded,
-                            subtitleCount: loaded ? p.subtitles.length : 0,
-                            activeIndex: loaded ? p.activeSentenceIndex : 0,
-                            starHash: loaded
-                                ? Object.hashAll(p.starredIndices)
-                                : 0,
-                          );
-                        },
-                        builder: (ctx, snap, _) {
-                          final subs = snap.isLoaded
-                              ? playback.subtitles
-                              : const <MobileSubtitleItem>[];
-                          final stars = snap.isLoaded
-                              ? playback.starredIndices
-                              : const <int>{};
-                          return _buildSubtitleList(
-                            ctx,
-                            subtitles: subs,
-                            activeIndex: snap.activeIndex,
-                            stars: stars,
-                            onJump: (i) => playback.jumpToSentence(i),
-                            onToggleStar: (i) => playback.toggleStar(i),
-                          );
-                        },
+                    : Stack(
+                        children: [
+                          ListenableBuilder(
+                            listenable: _playback,
+                            builder: (ctx, _) {
+                              final loaded = _playback.currentEpisode?.id ==
+                                  widget.episode.id;
+                              final subs = loaded
+                                  ? _playback.subtitles
+                                  : const <MobileSubtitleItem>[];
+                              final stars = loaded
+                                  ? _playback.starredIndices
+                                  : const <int>{};
+                              final activeIdx =
+                                  loaded ? _playback.activeSentenceIndex : 0;
+                              return _buildSubtitleList(
+                                ctx,
+                                subtitles: subs,
+                                activeIndex: activeIdx,
+                                stars: stars,
+                                savedLemmas: savedLemmas,
+                                onJump: (i) => _playback.jumpToSentence(i),
+                                onToggleStar: (i) => _playback.toggleStar(i),
+                              );
+                            },
+                          ),
+                          if (_showLocateButton)
+                            Positioned(
+                              right: 16,
+                              bottom: 14,
+                              child: FilledButton.tonalIcon(
+                                onPressed: () {
+                                  _lastUserScrollAt = null;
+                                  _scrollToSentence(
+                                    _playback.activeSentenceIndex,
+                                    animate: true,
+                                  );
+                                },
+                                icon: const Icon(Icons.my_location, size: 16),
+                                label: const Text('定位当前句'),
+                              ),
+                            ),
+                        ],
                       ),
           ),
-          Consumer<MobileAppState>(
-            builder: (ctx, s, _) => _buildBottomControls(
+          ListenableBuilder(
+            listenable: _playback,
+            builder: (ctx, _) => _buildBottomControls(
               ctx,
-              s.playback.currentEpisode?.id == widget.episode.id,
+              _playback.currentEpisode?.id == widget.episode.id,
             ),
           ),
         ],
@@ -291,6 +498,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     required List<MobileSubtitleItem> subtitles,
     required int activeIndex,
     required Set<int> stars,
+    required Set<String> savedLemmas,
     required void Function(int) onJump,
     required void Function(int) onToggleStar,
   }) {
@@ -308,117 +516,212 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       );
     }
 
-    return ListView.separated(
-      padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
-      itemCount: visibleIndices.length,
-      separatorBuilder: (_, _) => const SizedBox(height: 8),
-      itemBuilder: (context, pos) {
-        final idx = visibleIndices[pos];
-        final item = subtitles[idx];
-        final active = idx == activeIndex;
-        final starred = stars.contains(idx);
-        return Container(
-          decoration: BoxDecoration(
-            color: active ? palette.greenSoft : palette.panel,
-            borderRadius: BorderRadius.circular(14),
-            border: Border.all(
-              color: active ? palette.greenBorder : palette.cardBorder,
-              width: active ? 1.4 : 1.0,
-            ),
-          ),
-          child: InkWell(
-            borderRadius: BorderRadius.circular(14),
-            onTap: () => onJump(idx),
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 11, 6, 11),
-              child: Row(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '#${item.index} · ${_clockText(Duration(milliseconds: (item.start * 1000).round()))}',
-                          style: TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w600,
-                            color: active ? palette.greenDeep : palette.muted,
-                          ),
-                        ),
-                        const SizedBox(height: 4),
-                        if (_mode == ListeningDisplayMode.blind)
-                          Text(
-                            '（盲听模式 · 点击播放此句）',
-                            style: TextStyle(
-                              color: palette.muted,
-                              fontStyle: FontStyle.italic,
-                            ),
-                          )
-                        else
-                          _TappableSentenceText(
-                            text: item.text,
-                            style: TextStyle(
-                              fontSize: 16,
-                              height: 1.5,
-                              color: palette.ink,
-                              fontWeight:
-                                  active ? FontWeight.w600 : FontWeight.w400,
-                            ),
-                            onWordTap: (word) {
-                              showWordLookupSheet(
-                                context: context,
-                                word: word,
-                                sourceType: 'listening',
-                                sentence: item.text,
-                                sentenceTranslation: item.zh,
-                                sourceId: widget.episode.id,
-                                sourceTitle: widget.episode.title,
-                              );
-                            },
-                          ),
-                        if (_mode == ListeningDisplayMode.bilingual &&
-                            item.zh.isNotEmpty) ...[
-                          const SizedBox(height: 4),
-                          Text(
-                            item.zh,
-                            style: TextStyle(
-                              fontSize: 14,
-                              color: palette.inkSoft,
-                              height: 1.4,
-                            ),
-                          ),
-                        ],
-                      ],
-                    ),
-                  ),
-                  IconButton(
-                    tooltip: starred ? '取消难句' : '标为难句',
-                    onPressed: () => onToggleStar(idx),
-                    icon: Icon(
-                      starred ? Icons.star : Icons.star_border,
-                      color: starred ? palette.starActive : palette.muted,
-                    ),
-                  ),
-                ],
+    return NotificationListener<UserScrollNotification>(
+      onNotification: (notification) {
+        if (notification.direction != ScrollDirection.idle) {
+          _lastUserScrollAt = DateTime.now();
+          if (!_showLocateButton) {
+            setState(() => _showLocateButton = true);
+          }
+        }
+        return false;
+      },
+      child: ListView.separated(
+        controller: _scrollCtrl,
+        padding: const EdgeInsets.fromLTRB(14, 10, 14, 24),
+        itemCount: visibleIndices.length,
+        separatorBuilder: (_, _) => const SizedBox(height: 8),
+        itemBuilder: (context, pos) {
+          final idx = visibleIndices[pos];
+          final item = subtitles[idx];
+          final active = idx == activeIndex;
+          final starred = stars.contains(idx);
+          final isPeeked = _peekedIndices.contains(idx);
+          final hideText =
+              _mode == ListeningDisplayMode.blind && !isPeeked;
+
+          return Container(
+            key: _keyForSentence(idx),
+            decoration: BoxDecoration(
+              color: active ? palette.greenSoft : palette.panel,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(
+                color: active ? palette.greenBorder : palette.cardBorder,
+                width: active ? 1.4 : 1.0,
               ),
             ),
-          ),
-        );
-      },
+            child: InkWell(
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => onJump(idx),
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 6, 11),
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Row(
+                            children: [
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () => onJump(idx),
+                                child: Padding(
+                                  padding:
+                                      const EdgeInsets.symmetric(vertical: 2),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        active
+                                            ? Icons.graphic_eq
+                                            : Icons.play_arrow_rounded,
+                                        size: 14,
+                                        color: active
+                                            ? palette.greenDeep
+                                            : palette.muted,
+                                      ),
+                                      const SizedBox(width: 3),
+                                      Text(
+                                        '#${item.index} · ${_clockText(Duration(milliseconds: (item.start * 1000).round()))}',
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w600,
+                                          color: active
+                                              ? palette.greenDeep
+                                              : palette.muted,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              if (_mode == ListeningDisplayMode.blind) ...[
+                                const SizedBox(width: 8),
+                                InkWell(
+                                  borderRadius: BorderRadius.circular(999),
+                                  onTap: () {
+                                    setState(() {
+                                      if (isPeeked) {
+                                        _peekedIndices.remove(idx);
+                                      } else {
+                                        _peekedIndices.add(idx);
+                                      }
+                                    });
+                                  },
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: palette.panelTint,
+                                      borderRadius: BorderRadius.circular(999),
+                                      border: Border.all(
+                                        color: palette.cardBorder,
+                                      ),
+                                    ),
+                                    child: Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: [
+                                        Icon(
+                                          isPeeked
+                                              ? Icons.visibility_off_outlined
+                                              : Icons.visibility_outlined,
+                                          size: 13,
+                                          color: palette.greenDeep,
+                                        ),
+                                        const SizedBox(width: 3),
+                                        Text(
+                                          isPeeked ? '隐藏' : '偷看本句',
+                                          style: TextStyle(
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                            color: palette.greenDeep,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ],
+                          ),
+                          const SizedBox(height: 5),
+                          if (hideText)
+                            Text(
+                              '（盲听模式 · 点击播放，点「偷看本句」核对原文）',
+                              style: TextStyle(
+                                color: palette.muted,
+                                fontStyle: FontStyle.italic,
+                              ),
+                            )
+                          else
+                            _TappableSentenceText(
+                              text: item.text,
+                              lookupEnabled: _lookupEnabled,
+                              savedLemmas: savedLemmas,
+                              accentColor: palette.greenDeep,
+                              style: TextStyle(
+                                fontSize: 16,
+                                height: 1.5,
+                                color: palette.ink,
+                                fontWeight:
+                                    active ? FontWeight.w600 : FontWeight.w400,
+                              ),
+                              onWordTap: (word) => _openWordLookup(item, word),
+                            ),
+                          if ((_mode == ListeningDisplayMode.bilingual ||
+                                  (_mode == ListeningDisplayMode.blind &&
+                                      isPeeked)) &&
+                              item.zh.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              item.zh,
+                              style: TextStyle(
+                                fontSize: 14,
+                                color: palette.inkSoft,
+                                height: 1.4,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                    IconButton(
+                      tooltip: starred ? '取消难句' : '标为难句',
+                      onPressed: () => onToggleStar(idx),
+                      icon: Icon(
+                        starred ? Icons.star : Icons.star_border,
+                        color: starred ? palette.starActive : palette.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
   Widget _buildBottomControls(BuildContext context, bool isLoaded) {
-    final playback = context.watch<MobileAppState>().playback;
     final palette = MobileAppPalette.of(context);
-    final durMs = playback.duration.inMilliseconds.clamp(1, 999999999);
-    final posMs = playback.position.inMilliseconds.clamp(0, durMs);
+    final durMs = _playback.duration.inMilliseconds.clamp(1, 999999999);
+    final posMs = _playback.position.inMilliseconds.clamp(0, durMs);
+    final sliderValue = _draggingSliderFraction ?? (isLoaded ? posMs / durMs : 0.0);
+    final displayPos = _draggingSliderFraction != null
+        ? Duration(milliseconds: (_draggingSliderFraction! * durMs).round())
+        : _playback.position;
+    final sleepRem = _playback.sleepTimerRemaining;
+    final hasSleep = sleepRem != null || _playback.sleepAtEpisodeEnd;
 
     return SafeArea(
       top: false,
       child: Container(
-        padding: const EdgeInsets.fromLTRB(16, 8, 16, 12),
+        padding: const EdgeInsets.fromLTRB(16, 6, 16, 10),
         decoration: BoxDecoration(
           color: palette.panel,
           border: Border(top: BorderSide(color: palette.cardBorder)),
@@ -429,74 +732,173 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
             Row(
               children: [
                 Text(
-                  _clockText(playback.position),
+                  _clockText(displayPos),
                   style: TextStyle(fontSize: 11.5, color: palette.muted),
                 ),
                 Expanded(
                   child: Slider(
-                    value: isLoaded ? posMs / durMs : 0.0,
+                    value: sliderValue.clamp(0.0, 1.0),
+                    onChangeStart: isLoaded
+                        ? (v) => setState(() => _draggingSliderFraction = v)
+                        : null,
                     onChanged: isLoaded
-                        ? (v) => playback.seek(
+                        ? (v) => setState(() => _draggingSliderFraction = v)
+                        : null,
+                    onChangeEnd: isLoaded
+                        ? (v) {
+                            setState(() => _draggingSliderFraction = null);
+                            _playback.seek(
                               Duration(milliseconds: (v * durMs).round()),
-                            )
+                            );
+                          }
                         : null,
                   ),
                 ),
                 Text(
-                  _clockText(playback.duration),
+                  _clockText(_playback.duration),
                   style: TextStyle(fontSize: 11.5, color: palette.muted),
                 ),
               ],
             ),
             Row(
-              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 IconButton(
                   tooltip: '单句循环',
-                  onPressed: playback.toggleSingleLoop,
+                  onPressed: _playback.toggleSingleLoop,
                   icon: Icon(
                     Icons.repeat_one,
-                    color: playback.singleSentenceLoop
+                    color: _playback.singleSentenceLoop
                         ? palette.greenDeep
                         : palette.muted,
                   ),
                 ),
                 IconButton(
+                  tooltip: '后退 5 秒',
+                  onPressed: isLoaded
+                      ? () =>
+                          _playback.seekRelative(const Duration(seconds: -5))
+                      : null,
+                  icon: Icon(
+                    Icons.replay_5,
+                    size: 23,
+                    color: palette.inkSoft,
+                  ),
+                ),
+                IconButton(
                   tooltip: '上一句',
-                  onPressed: isLoaded ? playback.previousSentence : null,
+                  onPressed: isLoaded ? _playback.previousSentence : null,
                   icon: Icon(
                     Icons.skip_previous,
-                    size: 30,
+                    size: 28,
                     color: palette.inkSoft,
                   ),
                 ),
                 FilledButton(
-                  onPressed: isLoaded ? playback.togglePlayPause : null,
+                  onPressed: isLoaded ? _playback.togglePlayPause : null,
                   style: FilledButton.styleFrom(
                     shape: const CircleBorder(),
-                    padding: const EdgeInsets.all(14),
+                    padding: const EdgeInsets.all(13),
                   ),
                   child: Icon(
-                    playback.isPlaying ? Icons.pause : Icons.play_arrow,
-                    size: 30,
+                    _playback.isPlaying ? Icons.pause : Icons.play_arrow,
+                    size: 28,
                   ),
                 ),
                 IconButton(
                   tooltip: '下一句',
-                  onPressed: isLoaded ? playback.nextSentence : null,
+                  onPressed: isLoaded ? _playback.nextSentence : null,
                   icon: Icon(
                     Icons.skip_next,
-                    size: 30,
+                    size: 28,
                     color: palette.inkSoft,
                   ),
                 ),
-                TextButton(
-                  onPressed: () {
-                    final idx = _speeds.indexOf(playback.speed);
-                    final next = _speeds[(idx + 1) % _speeds.length];
-                    playback.setSpeed(next);
+                IconButton(
+                  tooltip: '重播本句',
+                  onPressed: isLoaded ? _playback.replayCurrentSentence : null,
+                  icon: Icon(
+                    Icons.replay,
+                    size: 22,
+                    color: palette.inkSoft,
+                  ),
+                ),
+                PopupMenuButton<String>(
+                  tooltip: '倍速与定时',
+                  child: Padding(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 6, vertical: 8),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          '${_playback.speed}x',
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w700,
+                            color: palette.greenDeep,
+                          ),
+                        ),
+                        if (hasSleep)
+                          Text(
+                            sleepRem != null
+                                ? _clockText(sleepRem)
+                                : '本集完',
+                            style: TextStyle(
+                              fontSize: 10,
+                              color: palette.starActive,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  onSelected: (val) {
+                    if (val == 'sleep') {
+                      _openSleepTimerSheet();
+                    } else {
+                      final spd = double.tryParse(val);
+                      if (spd != null) {
+                        _appState.setListeningSpeed(spd);
+                      }
+                    }
                   },
-                  child: Text('${playback.speed}x'),
+                  itemBuilder: (_) => [
+                    for (final spd in _speeds)
+                      PopupMenuItem(
+                        value: '$spd',
+                        child: Row(
+                          children: [
+                            if (_playback.speed == spd)
+                              Icon(Icons.check,
+                                  size: 16, color: palette.greenDeep)
+                            else
+                              const SizedBox(width: 16),
+                            const SizedBox(width: 8),
+                            Text('${spd}x 语速'),
+                          ],
+                        ),
+                      ),
+                    const PopupMenuDivider(),
+                    PopupMenuItem(
+                      value: 'sleep',
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.bedtime_outlined,
+                            size: 16,
+                            color: hasSleep
+                                ? palette.starActive
+                                : palette.inkSoft,
+                          ),
+                          const SizedBox(width: 8),
+                          Text(
+                            hasSleep ? '睡眠定时（已开启）' : '睡眠定时暂停…',
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -511,11 +913,17 @@ class _TappableSentenceText extends StatefulWidget {
   const _TappableSentenceText({
     required this.text,
     required this.onWordTap,
+    required this.lookupEnabled,
+    required this.savedLemmas,
+    required this.accentColor,
     this.style,
   });
 
   final String text;
   final TextStyle? style;
+  final bool lookupEnabled;
+  final Set<String> savedLemmas;
+  final Color accentColor;
   final void Function(String word) onWordTap;
 
   @override
@@ -537,7 +945,10 @@ class _TappableSentenceTextState extends State<_TappableSentenceText> {
   @override
   void didUpdateWidget(covariant _TappableSentenceText oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.text != widget.text) {
+    if (oldWidget.text != widget.text ||
+        oldWidget.lookupEnabled != widget.lookupEnabled ||
+        oldWidget.accentColor != widget.accentColor ||
+        !setEquals(oldWidget.savedLemmas, widget.savedLemmas)) {
       _rebuildSpans();
     }
   }
@@ -549,6 +960,14 @@ class _TappableSentenceTextState extends State<_TappableSentenceText> {
     _recognizers.clear();
   }
 
+  bool _isSavedWord(String word) {
+    if (widget.savedLemmas.isEmpty) return false;
+    for (final c in buildMobileWordCandidates(word)) {
+      if (widget.savedLemmas.contains(c)) return true;
+    }
+    return false;
+  }
+
   void _rebuildSpans() {
     _disposeRecognizers();
     final spans = <InlineSpan>[];
@@ -556,10 +975,21 @@ class _TappableSentenceTextState extends State<_TappableSentenceText> {
       final word = match.group(1);
       final other = match.group(2);
       if (word != null) {
-        final recognizer = TapGestureRecognizer()
-          ..onTap = () => widget.onWordTap(word);
-        _recognizers.add(recognizer);
-        spans.add(TextSpan(text: word, recognizer: recognizer));
+        TapGestureRecognizer? recognizer;
+        if (widget.lookupEnabled) {
+          recognizer = TapGestureRecognizer()
+            ..onTap = () => widget.onWordTap(word);
+          _recognizers.add(recognizer);
+        }
+        final savedStyle = _isSavedWord(word)
+            ? TextStyle(
+                decoration: TextDecoration.underline,
+                decorationColor: widget.accentColor,
+                decorationStyle: TextDecorationStyle.dotted,
+                decorationThickness: 1.8,
+              )
+            : null;
+        spans.add(TextSpan(text: word, style: savedStyle, recognizer: recognizer));
       } else if (other != null) {
         spans.add(TextSpan(text: other));
       }

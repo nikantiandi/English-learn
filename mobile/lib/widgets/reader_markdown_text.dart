@@ -5,6 +5,7 @@ import 'package:flutter/gestures.dart';
 // ignore: deprecated_member_use
 import 'package:flutter/material.dart';
 
+import '../models/models.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../theme/mobile_theme.dart';
 
@@ -75,7 +76,16 @@ class _InlineSeg {
   final TextStyle? style;
 }
 
-/// 段落级 Markdown 渲染组件：支持标题、引用、列表、粗体/斜体/代码、搜索高亮、跨文章生词虚线下划线与逐词点击查词。
+Color resolveAnnotationHighlightColor(String colorName, bool isDark) {
+  return switch (colorName.toLowerCase()) {
+    'green' => isDark ? const Color(0xFF2B4630) : const Color(0xFFD9F0D8),
+    'blue' => isDark ? const Color(0xFF233B54) : const Color(0xFFD6EAFC),
+    'pink' => isDark ? const Color(0xFF512A39) : const Color(0xFFFADBE6),
+    _ => isDark ? const Color(0xFF534821) : const Color(0xFFFCF0B5),
+  };
+}
+
+/// 段落级 Markdown 渲染组件：支持标题、引用、列表、粗体/斜体/代码、批注颜色高亮、搜索高亮、跨文章生词虚线下划线与逐词点击查词。
 class MobileReaderMarkdownText extends StatelessWidget {
   const MobileReaderMarkdownText({
     super.key,
@@ -85,6 +95,7 @@ class MobileReaderMarkdownText extends StatelessWidget {
     required this.lookupEnabled,
     this.savedLemmas = const {},
     this.highlightSavedWords = true,
+    this.annotations = const [],
     this.highlightQuery,
     this.activeMatchIndex,
     this.onWordTap,
@@ -96,6 +107,7 @@ class MobileReaderMarkdownText extends StatelessWidget {
   final bool lookupEnabled;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
+  final List<MobileReadingAnnotation> annotations;
   final String? highlightQuery;
   final int? activeMatchIndex;
   final void Function(String word)? onWordTap;
@@ -137,6 +149,7 @@ class MobileReaderMarkdownText extends StatelessWidget {
         lookupEnabled: lookupEnabled,
         savedLemmas: savedLemmas,
         highlightSavedWords: highlightSavedWords,
+        annotations: annotations,
         highlightQuery: highlightQuery,
         activeMatchIndex: localActive,
         onWordTap: onWordTap,
@@ -239,6 +252,7 @@ class _MobileInteractiveLine extends StatefulWidget {
     required this.lookupEnabled,
     required this.savedLemmas,
     required this.highlightSavedWords,
+    this.annotations = const [],
     this.highlightQuery,
     this.activeMatchIndex,
     this.onWordTap,
@@ -250,6 +264,7 @@ class _MobileInteractiveLine extends StatefulWidget {
   final bool lookupEnabled;
   final Set<String> savedLemmas;
   final bool highlightSavedWords;
+  final List<MobileReadingAnnotation> annotations;
   final String? highlightQuery;
   final int? activeMatchIndex;
   final void Function(String word)? onWordTap;
@@ -282,6 +297,7 @@ class _MobileInteractiveLineState extends State<_MobileInteractiveLine> {
         oldWidget.highlightSavedWords != widget.highlightSavedWords ||
         oldWidget.highlightQuery != widget.highlightQuery ||
         oldWidget.activeMatchIndex != widget.activeMatchIndex ||
+        !listEquals(oldWidget.annotations, widget.annotations) ||
         !setEquals(oldWidget.savedLemmas, widget.savedLemmas)) {
       _rebuildSpans();
     }
@@ -378,9 +394,57 @@ class _MobileInteractiveLineState extends State<_MobileInteractiveLine> {
     return false;
   }
 
+  List<_InlineSeg> _applyAnnotationHighlights(List<_InlineSeg> input) {
+    final activeAnns = widget.annotations
+        .where((a) => a.kind != 'bookmark' && a.selectedText.trim().isNotEmpty)
+        .toList();
+    if (activeAnns.isEmpty) return input;
+
+    var current = input;
+    for (final ann in activeAnns) {
+      final needle = ann.selectedText.trim();
+      if (needle.isEmpty) continue;
+      final bg = resolveAnnotationHighlightColor(ann.color, widget.colors.isDark);
+      final hlStyle = TextStyle(backgroundColor: bg);
+      final lowerNeedle = needle.toLowerCase();
+      final next = <_InlineSeg>[];
+      var matched = false;
+      for (final seg in current) {
+        if (matched) {
+          next.add(seg);
+          continue;
+        }
+        final idx = seg.text.toLowerCase().indexOf(lowerNeedle);
+        if (idx < 0) {
+          next.add(seg);
+          continue;
+        }
+        matched = true;
+        if (idx > 0) {
+          next.add(_InlineSeg(seg.text.substring(0, idx), seg.style));
+        }
+        next.add(
+          _InlineSeg(
+            seg.text.substring(idx, idx + needle.length),
+            seg.style?.merge(hlStyle) ?? hlStyle,
+          ),
+        );
+        if (idx + needle.length < seg.text.length) {
+          next.add(
+            _InlineSeg(seg.text.substring(idx + needle.length), seg.style),
+          );
+        }
+      }
+      current = next;
+    }
+    return current;
+  }
+
   void _rebuildSpans() {
     _disposeRecognizers();
-    final segments = _applySearchHighlight(_parseInlineSegments(widget.text));
+    final segments = _applySearchHighlight(
+      _applyAnnotationHighlights(_parseInlineSegments(widget.text)),
+    );
     final spans = <InlineSpan>[];
 
     for (final seg in segments) {

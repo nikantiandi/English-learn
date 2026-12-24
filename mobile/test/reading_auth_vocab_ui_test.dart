@@ -39,6 +39,10 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   Set<int> starredIndices = {};
   @override
   List<MobileSubtitleItem> subtitles = const [];
+  @override
+  Duration? sleepTimerRemaining;
+  @override
+  bool sleepAtEpisodeEnd = false;
 
   @override
   Future<void> jumpToSentence(int index, {bool autoPlay = true}) async {}
@@ -53,9 +57,17 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   @override
   Future<void> nextSentence() async {}
   @override
+  Future<void> pausePlayback() async {}
+  @override
   Future<void> previousSentence() async {}
   @override
+  Future<void> replayCurrentSentence() async {}
+  @override
   Future<void> seek(Duration position) async {}
+  @override
+  Future<void> seekRelative(Duration delta) async {}
+  @override
+  void setSleepTimer(Duration? duration, {bool stopAtEpisodeEnd = false}) {}
   @override
   Future<void> setSpeed(double speed) async {}
   @override
@@ -507,6 +519,309 @@ void main() {
     expect(find.text('本篇生词 (0)'), findsOneWidget);
 
     await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ReadingTab continueArticle picks most recently read article by progress updatedAt', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_read_cont_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-cont');
+      // Article A imported earlier, read MOST recently (10:00)
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'art-older',
+          title: 'Actually Recent Read',
+          content: 'Paragraph one for reading test.',
+          sourceType: 'manual',
+          wordCount: 5,
+          createdAt: '2026-12-20T01:00:00Z',
+          updatedAt: '2026-12-20T01:00:00Z',
+        ),
+      );
+      // Article B imported later (12-24), read EARLIER (08:00)
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'art-newer',
+          title: 'Newer Imported Older Read',
+          content: 'Paragraph two for reading test.',
+          sourceType: 'manual',
+          wordCount: 5,
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertProgress(
+        const MobileReadingProgress(
+          articleId: 'art-older',
+          paragraphIndex: 0,
+          percent: 0.45,
+          updatedAt: '2026-12-24T10:00:00Z',
+        ),
+      );
+      await store.upsertProgress(
+        const MobileReadingProgress(
+          articleId: 'art-newer',
+          paragraphIndex: 0,
+          percent: 0.2,
+          updatedAt: '2026-12-24T08:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ReadingTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('继续阅读'));
+    await tester.pumpAndSettle();
+    // Should open 'Actually Recent Read', NOT 'Newer Imported Older Read'
+    expect(find.text('Actually Recent Read'), findsAtLeastNWidgets(1));
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('VocabTab supports undo delete, standalone dictionary trigger, and flashcard mastery', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_vocab_p1_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-vp1');
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-undo',
+          sourceType: 'reading',
+          sourceTitle: 'Sleep Guide',
+          lemma: 'resilient',
+          definition: 'adj. 有韧性的',
+          sentence: 'Humans are remarkably resilient.',
+          sentenceTranslation: '人类具有惊人的韧性。',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: VocabTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('人类具有惊人的韧性。'), findsOneWidget);
+    expect(find.text('Sleep Guide'), findsOneWidget);
+    expect(find.byTooltip('查词典'), findsOneWidget);
+
+    // Delete word and tap 撤销 (Undo)
+    await tester.tap(find.byTooltip('删除生词'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('撤销'), findsOneWidget);
+    await tester.tap(find.text('撤销'));
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    );
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.text('resilient'), findsOneWidget);
+
+    // Flashcard mode hides search bar and offers mastery buttons after reveal
+    await tester.tap(find.text('闪卡'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
+    expect(find.byKey(const ValueKey('vocab_search_field')), findsNothing);
+    expect(find.text('打乱'), findsOneWidget);
+    await tester.tap(find.text('resilient'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('再练一次'), findsOneWidget);
+    expect(find.text('已掌握'), findsOneWidget);
+    await tester.tap(find.text('已掌握'));
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 200));
+    expect(find.text('已掌握 1'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ProfileTab shows local sync time and confirms before logout', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_prof_logout_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-logout');
+      await store.setSyncCursor('last_sync_at', '2026-12-24T04:30:00Z');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ProfileTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('立即双向同步'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+
+    // Never shows raw "UTC" suffix
+    expect(find.textContaining('UTC'), findsNothing);
+    expect(find.textContaining('上次同步：'), findsOneWidget);
+
+    // Tapping logout opens confirmation dialog rather than immediately logging out
+    await tester.scrollUntilVisible(
+      find.text('退出登录'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('退出登录'));
+    await tester.pumpAndSettle();
+    expect(find.textContaining('确定退出当前账号吗'), findsOneWidget);
+    await tester.tap(find.text('取消'));
+    await tester.pumpAndSettle();
+    expect(state.isAuthenticated, isTrue);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
+
+  testWidgets('ArticleReaderScreen tools sheet stays open after deleting one annotation', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    const article = MobileReadingArticle(
+      id: 'art-ann-stay',
+      title: 'Annotation Persistence Test',
+      content: 'First paragraph about deliberate practice.\n\nSecond paragraph about retention.',
+      sourceType: 'manual',
+      wordCount: 10,
+      createdAt: '2026-12-24T00:00:00Z',
+      updatedAt: '2026-12-24T00:00:00Z',
+    );
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_reader_stay_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-stay');
+      await store.upsertArticle(article);
+      await store.upsertAnnotation(
+        const MobileReadingAnnotation(
+          id: 'ann-1',
+          articleId: 'art-ann-stay',
+          paragraphIndex: 0,
+          kind: 'note',
+          selectedText: 'deliberate practice',
+          note: 'First note',
+          color: 'green',
+          createdAt: '2026-12-24T00:00:00Z',
+          updatedAt: '2026-12-24T00:00:00Z',
+        ),
+      );
+      await store.upsertAnnotation(
+        const MobileReadingAnnotation(
+          id: 'ann-2',
+          articleId: 'art-ann-stay',
+          paragraphIndex: 1,
+          kind: 'note',
+          selectedText: 'retention',
+          note: 'Second note',
+          color: 'blue',
+          createdAt: '2026-12-24T00:01:00Z',
+          updatedAt: '2026-12-24T00:01:00Z',
+        ),
+      );
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ArticleReaderScreen(article: article)),
+      ),
+    );
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byTooltip('本篇笔记与生词'));
+    await tester.pumpAndSettle();
+    expect(find.text('笔记与书签 (2)'), findsOneWidget);
+
+    await tester.tap(find.byTooltip('删除标注').first);
+    await tester.runAsync(
+      () => Future<void>.delayed(const Duration(milliseconds: 80)),
+    );
+    await tester.pumpAndSettle();
+
+    // Sheet remains open and reflects the updated count (1)
+    expect(find.text('笔记与书签 (1)'), findsOneWidget);
+    expect(find.text('First note'), findsNothing);
+    expect(find.text('Second note'), findsAtLeastNWidgets(1));
+
     await tester.runAsync(() async {
       await store.close();
       await tempDir.delete(recursive: true);

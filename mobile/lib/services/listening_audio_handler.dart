@@ -51,6 +51,8 @@ abstract class ListeningPlaybackController extends ChangeNotifier {
   double get speed;
   bool get singleSentenceLoop;
   Set<int> get starredIndices;
+  Duration? get sleepTimerRemaining;
+  bool get sleepAtEpisodeEnd;
 
   Future<void> loadEpisode({
     required MobileListeningEpisode episode,
@@ -61,12 +63,16 @@ abstract class ListeningPlaybackController extends ChangeNotifier {
   });
 
   Future<void> togglePlayPause();
+  Future<void> pausePlayback();
   Future<void> seek(Duration position);
+  Future<void> seekRelative(Duration delta);
+  Future<void> replayCurrentSentence();
   Future<void> jumpToSentence(int index, {bool autoPlay = true});
   Future<void> nextSentence();
   Future<void> previousSentence();
   Future<void> setSpeed(double speed);
   void toggleSingleLoop();
+  void setSleepTimer(Duration? duration, {bool stopAtEpisodeEnd = false});
   Future<void> toggleStar(int sentenceIndex);
   Future<void> stopAndClear();
 }
@@ -84,6 +90,7 @@ class ListeningAudioHandler extends BaseAudioHandler
   StreamSubscription<Duration?>? _durSub;
   StreamSubscription<PlayerState>? _stateSub;
   Timer? _persistTimer;
+  Timer? _sleepTimer;
 
   MobileListeningEpisode? _currentEpisode;
   List<MobileSubtitleItem> _subtitles = const [];
@@ -94,6 +101,10 @@ class ListeningAudioHandler extends BaseAudioHandler
   int _maxReachedIndex = 0;
   double _speed = 1.0;
   bool _singleSentenceLoop = false;
+  bool _rewindingSingleLoop = false;
+  bool _wasPlayingBeforeInterruption = false;
+  DateTime? _sleepDeadline;
+  bool _sleepAtEpisodeEnd = false;
   Set<int> _starredIndices = <int>{};
   int _listenedSeconds = 0;
   bool _completed = false;
@@ -118,6 +129,16 @@ class ListeningAudioHandler extends BaseAudioHandler
   bool get singleSentenceLoop => _singleSentenceLoop;
   @override
   Set<int> get starredIndices => Set<int>.unmodifiable(_starredIndices);
+  @override
+  Duration? get sleepTimerRemaining {
+    final deadline = _sleepDeadline;
+    if (deadline == null) return null;
+    final rem = deadline.difference(DateTime.now());
+    return rem.isNegative ? Duration.zero : rem;
+  }
+
+  @override
+  bool get sleepAtEpisodeEnd => _sleepAtEpisodeEnd;
 
   Future<void> _initSessionAndListeners() async {
     try {
@@ -126,11 +147,22 @@ class ListeningAudioHandler extends BaseAudioHandler
       session.interruptionEventStream.listen((event) {
         if (event.begin) {
           if (_player.playing) {
+            _wasPlayingBeforeInterruption = true;
             pause();
+          }
+        } else {
+          if (_wasPlayingBeforeInterruption &&
+              (event.type == AudioInterruptionType.pause ||
+                  event.type == AudioInterruptionType.duck)) {
+            _wasPlayingBeforeInterruption = false;
+            play();
+          } else {
+            _wasPlayingBeforeInterruption = false;
           }
         }
       });
       session.becomingNoisyEventStream.listen((_) {
+        _wasPlayingBeforeInterruption = false;
         if (_player.playing) {
           pause();
         }
@@ -162,13 +194,29 @@ class ListeningAudioHandler extends BaseAudioHandler
       }
       if (state.processingState == ProcessingState.completed) {
         _completed = true;
+        if (_sleepAtEpisodeEnd) {
+          _sleepAtEpisodeEnd = false;
+        }
         if (_subtitles.isNotEmpty) {
           _maxReachedIndex = _subtitles.length - 1;
         }
         _persistNow();
+        notifyListeners();
       }
     });
     _posSub = _player.positionStream.listen(_handlePositionUpdate);
+  }
+
+  Future<void> _rewindSingleLoopTo(Duration target) async {
+    if (_rewindingSingleLoop) return;
+    _rewindingSingleLoop = true;
+    try {
+      await _player.seek(target);
+      _position = target;
+    } finally {
+      _rewindingSingleLoop = false;
+    }
+    notifyListeners();
   }
 
   void _handlePositionUpdate(Duration pos) {
@@ -188,13 +236,16 @@ class ListeningAudioHandler extends BaseAudioHandler
 
     final sec = pos.inMilliseconds / 1000.0;
     if (_singleSentenceLoop &&
+        !_rewindingSingleLoop &&
         shouldRewindForSingleLoop(
           _subtitles,
           activeIndex: _activeSentenceIndex,
           currentSeconds: sec,
         )) {
       final target = _subtitles[_activeSentenceIndex];
-      _player.seek(Duration(milliseconds: (target.start * 1000).round()));
+      _rewindSingleLoopTo(
+        Duration(milliseconds: (target.start * 1000).round()),
+      );
       return;
     }
 
@@ -265,6 +316,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     _listenedSeconds = initialProgress?.listenedSeconds ?? 0;
     _completed = initialProgress?.completed ?? false;
     _duration = Duration(milliseconds: (episode.duration * 1000).round());
+    _rewindingSingleLoop = false;
 
     mediaItem.add(
       MediaItem(
@@ -287,6 +339,12 @@ class ListeningAudioHandler extends BaseAudioHandler
     if (initialMs > 0 && initialMs < _duration.inMilliseconds) {
       await _player.seek(Duration(milliseconds: initialMs));
       _position = Duration(milliseconds: initialMs);
+      if (_subtitles.isNotEmpty) {
+        _activeSentenceIndex = resolveActiveSubtitleIndex(
+          _subtitles,
+          initialMs / 1000.0,
+        );
+      }
     } else {
       _position = Duration.zero;
     }
@@ -301,6 +359,9 @@ class ListeningAudioHandler extends BaseAudioHandler
     await _player.pause();
     await _persistNow();
   }
+
+  @override
+  Future<void> pausePlayback() => pause();
 
   @override
   Future<void> stop() async {
@@ -322,10 +383,36 @@ class ListeningAudioHandler extends BaseAudioHandler
   Future<void> seek(Duration position) async {
     final clamped = position < Duration.zero
         ? Duration.zero
-        : (_duration > Duration.zero && position > _duration ? _duration : position);
+        : (_duration > Duration.zero && position > _duration
+            ? _duration
+            : position);
+    if (_subtitles.isNotEmpty) {
+      final idx = resolveActiveSubtitleIndex(
+        _subtitles,
+        clamped.inMilliseconds / 1000.0,
+      );
+      _activeSentenceIndex = idx;
+      if (idx > _maxReachedIndex) {
+        _maxReachedIndex = idx;
+      }
+    }
     await _player.seek(clamped);
     _position = clamped;
+    _schedulePersist();
     notifyListeners();
+  }
+
+  @override
+  Future<void> seekRelative(Duration delta) {
+    return seek(_position + delta);
+  }
+
+  @override
+  Future<void> replayCurrentSentence() {
+    if (_subtitles.isEmpty) {
+      return seekRelative(const Duration(seconds: -5));
+    }
+    return jumpToSentence(_activeSentenceIndex, autoPlay: true);
   }
 
   @override
@@ -345,7 +432,8 @@ class ListeningAudioHandler extends BaseAudioHandler
     final targetPos = Duration(
       milliseconds: (_subtitles[clamped].start * 1000).round(),
     );
-    await seek(targetPos);
+    await _player.seek(targetPos);
+    _position = targetPos;
     if (autoPlay && !_player.playing) {
       await play();
     }
@@ -373,6 +461,37 @@ class ListeningAudioHandler extends BaseAudioHandler
   }
 
   @override
+  void setSleepTimer(Duration? duration, {bool stopAtEpisodeEnd = false}) {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepDeadline = null;
+    _sleepAtEpisodeEnd = stopAtEpisodeEnd;
+
+    if (duration != null && duration > Duration.zero) {
+      _sleepDeadline = DateTime.now().add(duration);
+      _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
+        final deadline = _sleepDeadline;
+        if (deadline == null) {
+          timer.cancel();
+          return;
+        }
+        if (!DateTime.now().isBefore(deadline)) {
+          timer.cancel();
+          _sleepTimer = null;
+          _sleepDeadline = null;
+          if (_player.playing) {
+            pause();
+          }
+          notifyListeners();
+        } else {
+          notifyListeners();
+        }
+      });
+    }
+    notifyListeners();
+  }
+
+  @override
   Future<void> toggleStar(int sentenceIndex) async {
     if (_starredIndices.contains(sentenceIndex)) {
       _starredIndices.remove(sentenceIndex);
@@ -385,8 +504,16 @@ class ListeningAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> stopAndClear() async {
+    _sleepTimer?.cancel();
+    _sleepTimer = null;
+    _sleepDeadline = null;
+    _sleepAtEpisodeEnd = false;
+    _wasPlayingBeforeInterruption = false;
     await _persistNow();
     await _player.stop();
+    try {
+      await super.stop();
+    } catch (_) {}
     _currentEpisode = null;
     _subtitles = const [];
     _isPlaying = false;
@@ -431,6 +558,7 @@ class ListeningAudioHandler extends BaseAudioHandler
 
   Future<void> disposeHandler() async {
     _persistTimer?.cancel();
+    _sleepTimer?.cancel();
     await _eventSub?.cancel();
     await _posSub?.cancel();
     await _durSub?.cancel();

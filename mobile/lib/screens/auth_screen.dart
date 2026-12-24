@@ -124,6 +124,8 @@ class _AuthScreenState extends State<AuthScreen> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final palette = MobileAppPalette.of(context);
+    final authNotice =
+        context.select<MobileAppState, String?>((s) => s.authNotice);
 
     return Scaffold(
       body: SafeArea(
@@ -135,6 +137,49 @@ class _AuthScreenState extends State<AuthScreen> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
+                  if (authNotice != null && authNotice.isNotEmpty) ...[
+                    Container(
+                      margin: const EdgeInsets.only(bottom: 14),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: palette.highlight,
+                        borderRadius: BorderRadius.circular(12),
+                        border: Border.all(color: palette.highlightBorder),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            Icons.info_outline,
+                            size: 18,
+                            color: palette.starActive,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: Text(
+                              authNotice,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: palette.ink,
+                              ),
+                            ),
+                          ),
+                          IconButton(
+                            visualDensity: VisualDensity.compact,
+                            onPressed: () =>
+                                context.read<MobileAppState>().clearAuthNotice(),
+                            icon: Icon(
+                              Icons.close,
+                              size: 16,
+                              color: palette.muted,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                   Center(
                     child: ClipRRect(
                       borderRadius: BorderRadius.circular(18),

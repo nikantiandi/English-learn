@@ -10,15 +10,23 @@ class MobileTtsService {
   static const _channel = MethodChannel('com.englishlearn.mobile/tts');
 
   void Function(String utteranceId)? onDone;
-  void Function(String utteranceId)? onError;
+  void Function(String utteranceId, String? reason)? onError;
+  Future<void> Function()? onBeforeSpeak;
   int _seq = 0;
 
   Future<void> _handleCallback(MethodCall call) async {
-    final id = call.arguments as String? ?? '';
     if (call.method == 'onDone') {
+      final id = call.arguments as String? ?? '';
       onDone?.call(id);
     } else if (call.method == 'onError') {
-      onError?.call(id);
+      final args = call.arguments;
+      if (args is Map) {
+        final id = (args['utteranceId'] as String?) ?? '';
+        final reason = args['reason'] as String?;
+        onError?.call(id, reason);
+      } else {
+        onError?.call(args as String? ?? '', null);
+      }
     }
   }
 
@@ -29,14 +37,18 @@ class MobileTtsService {
   }) async {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return null;
+    try {
+      await onBeforeSpeak?.call();
+    } catch (_) {}
     final id = 'el_tts_${++_seq}';
     try {
-      await _channel.invokeMethod<bool>('speak', {
+      final ok = await _channel.invokeMethod<bool>('speak', {
         'text': cleaned,
         'rate': rate,
         'locale': uk ? 'en-GB' : 'en-US',
         'utteranceId': id,
       });
+      if (ok != true) return null;
       return id;
     } catch (e) {
       debugPrint('[MobileTtsService] speak unavailable: $e');

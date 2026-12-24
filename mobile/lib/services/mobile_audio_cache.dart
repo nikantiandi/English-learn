@@ -132,8 +132,8 @@ class MobileAudioCache {
   }
 
   Future<void> clearAll() async {
-    if (await _episodesDir.exists()) {
-      await _episodesDir.delete(recursive: true);
+    if (_episodesDir.existsSync()) {
+      _episodesDir.deleteSync(recursive: true);
     }
   }
 }

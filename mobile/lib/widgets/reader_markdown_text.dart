@@ -1,9 +1,6 @@
-// ignore: deprecated_member_use
 import 'package:flutter/foundation.dart';
-// ignore: deprecated_member_use
 import 'package:flutter/gestures.dart';
-// ignore: deprecated_member_use
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import '../models/models.dart';
 import '../services/mobile_offline_dictionary.dart';

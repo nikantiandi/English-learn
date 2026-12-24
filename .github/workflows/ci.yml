@@ -28,6 +28,18 @@ jobs:
       - name: Run Flutter tests
         run: flutter test
 
+      - name: Install mobile dependencies
+        working-directory: mobile
+        run: flutter pub get
+
+      - name: Analyze mobile
+        working-directory: mobile
+        run: flutter analyze
+
+      - name: Run mobile Flutter tests
+        working-directory: mobile
+        run: flutter test
+
       - uses: actions/setup-python@v5
         with:
           python-version: '3.13'

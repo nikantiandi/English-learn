@@ -641,7 +641,7 @@ void main() {
     await tester.tap(find.byTooltip('学习档案'));
     await tester.pumpAndSettle();
     expect(find.byKey(const ValueKey('profile-account-hero')), findsOneWidget);
-    expect(find.text('个人资料与身份'), findsOneWidget);
+    expect(find.text('多端云同步'), findsOneWidget);
   });
 
   testWidgets('最近精听下方可以搜索已生成的材料', (tester) async {
@@ -931,7 +931,6 @@ void main() {
 
     expect(state.view, AppView.profile);
     expect(find.byKey(const ValueKey('profile-account-hero')), findsOneWidget);
-    expect(find.text('个人资料与身份'), findsOneWidget);
     expect(find.text('多端云同步'), findsOneWidget);
     expect(find.text('本地账号'), findsAtLeastNWidgets(1));
     expect(find.text('最近精听'), findsNothing);

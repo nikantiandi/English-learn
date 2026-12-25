@@ -44,6 +44,7 @@ class _ProfileViewState extends State<ProfileView> {
   _ProfileTab _activeTab = _ProfileTab.account;
   bool _backingUp = false;
   bool _restoring = false;
+  bool _advancedSyncExpanded = false;
 
   AccountSyncController _resolveController(BuildContext context) {
     final provided =
@@ -335,7 +336,6 @@ class _ProfileViewState extends State<ProfileView> {
   Widget _buildPage(BuildContext context, AccountSyncController controller) {
     final app = context.read<AppState>();
     final episodes = context.select((AppState s) => s.episodes);
-    final libraryLoading = context.select((AppState s) => s.libraryLoading);
     final listening = context.select((AppState s) => s.listeningProgress);
     final checkedDays = context.select((AppState s) => s.checkedDays);
     final reading = context.watch<ReadingController?>();
@@ -376,7 +376,7 @@ class _ProfileViewState extends State<ProfileView> {
             padding: const EdgeInsets.fromLTRB(32, 16, 32, 32),
             child: Center(
               child: ConstrainedBox(
-                constraints: const BoxConstraints(maxWidth: 820),
+                constraints: const BoxConstraints(maxWidth: 740),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
@@ -434,7 +434,6 @@ class _ProfileViewState extends State<ProfileView> {
                       _ProfileTab.data => _buildDataTab(
                         app: app,
                         controller: controller,
-                        libraryLoading: libraryLoading,
                       ),
                     },
                   ],
@@ -462,9 +461,14 @@ class _ProfileViewState extends State<ProfileView> {
           AccountSyncState.error => ('同步异常', false, true),
         };
 
+    final joinLabel = _formatJoinDate(controller.profile.createdAt);
+    final deviceSummary = joinLabel.isEmpty
+        ? controller.deviceName
+        : '${controller.deviceName} · 加入于 $joinLabel';
+
     return Container(
       key: const ValueKey('profile-account-hero'),
-      padding: const EdgeInsets.all(22),
+      padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
         color: AppColors.panel,
         borderRadius: BorderRadius.circular(18),
@@ -483,30 +487,43 @@ class _ProfileViewState extends State<ProfileView> {
           final actions = Wrap(
             spacing: 8,
             runSpacing: 8,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
               AppButton(
                 key: const ValueKey('profile-edit-button'),
                 icon: Icons.edit_outlined,
                 label: '编辑资料',
+                size: AppButtonSize.compact,
                 variant: AppButtonVariant.secondary,
                 onPressed: () => _openEditProfile(controller),
               ),
-              if (controller.isLoggedIn)
+              if (controller.isLoggedIn) ...[
                 AppButton(
                   key: const ValueKey('profile-sync-now-button'),
                   icon: Icons.sync,
                   label: controller.syncing ? '同步中…' : '立即同步',
+                  size: AppButtonSize.compact,
                   variant: AppButtonVariant.primary,
                   loading: controller.syncing,
                   onPressed: controller.busy
                       ? null
                       : () => _triggerSyncNow(controller),
-                )
-              else
+                ),
+                AppButton(
+                  key: const ValueKey('profile-logout-button'),
+                  label: '退出登录',
+                  size: AppButtonSize.compact,
+                  variant: AppButtonVariant.ghost,
+                  onPressed: controller.busy
+                      ? null
+                      : () => _confirmLogout(controller),
+                ),
+              ] else
                 AppButton(
                   key: const ValueKey('profile-login-button'),
                   icon: Icons.login_outlined,
                   label: '登录云账号',
+                  size: AppButtonSize.compact,
                   variant: AppButtonVariant.primary,
                   onPressed: () => _openCloudAuth(controller),
                 ),
@@ -525,7 +542,7 @@ class _ProfileViewState extends State<ProfileView> {
                     Text(
                       controller.displayName,
                       style: TextStyle(
-                        fontSize: 21,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                         height: 1.2,
                         color: AppColors.ink,
@@ -538,16 +555,16 @@ class _ProfileViewState extends State<ProfileView> {
                     ),
                   ],
                 ),
-                const SizedBox(height: 6),
+                const SizedBox(height: 5),
                 Wrap(
-                  spacing: 10,
+                  spacing: 8,
                   runSpacing: 4,
                   crossAxisAlignment: WrapCrossAlignment.center,
                   children: [
                     Text(
                       controller.handleLabel,
                       style: TextStyle(
-                        fontSize: 13,
+                        fontSize: 12.5,
                         fontWeight: FontWeight.w500,
                         color: AppColors.inkSoft,
                       ),
@@ -556,7 +573,7 @@ class _ProfileViewState extends State<ProfileView> {
                     Text(
                       '累计打卡 $totalCheckedDays 天',
                       style: TextStyle(
-                        fontSize: 12.5,
+                        fontSize: 12,
                         color: AppColors.muted,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
@@ -566,7 +583,7 @@ class _ProfileViewState extends State<ProfileView> {
                       Text(
                         '连续 $streakDays 天',
                         style: TextStyle(
-                          fontSize: 12.5,
+                          fontSize: 12,
                           fontWeight: FontWeight.w600,
                           color: AppColors.greenDeep,
                           fontFeatures: const [FontFeature.tabularFigures()],
@@ -575,15 +592,25 @@ class _ProfileViewState extends State<ProfileView> {
                     ],
                   ],
                 ),
-                const SizedBox(height: 8),
+                const SizedBox(height: 6),
                 Text(
                   controller.profile.effectiveBio,
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    fontSize: 13,
-                    height: 1.5,
+                    fontSize: 12.5,
+                    height: 1.45,
                     color: AppColors.muted,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  deviceSummary,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: AppColors.muted.withValues(alpha: 0.85),
                   ),
                 ),
               ],
@@ -642,9 +669,6 @@ class _ProfileViewState extends State<ProfileView> {
   Widget _buildAccountTab(AccountSyncController controller) {
     final cloud = controller.cloud;
     final status = controller.cloudStatus;
-    final joinLabel = _formatJoinDate(controller.profile.createdAt);
-    final lastBackupAt = cloud.lastBackupAt ?? status?.backup?.uploadedAt;
-    final lastBackupSize = cloud.lastBackupSizeBytes ?? status?.backup?.sizeBytes;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -750,82 +774,13 @@ class _ProfileViewState extends State<ProfileView> {
           ),
           const SizedBox(height: 14),
         ],
-        SettingsGroupCard(
-          icon: Icons.badge_outlined,
-          title: '个人资料与身份',
-          subtitle: '昵称、头像与学习目标保存在本机并随备份保留',
-          children: [
-            SettingsItemRow(
-              title: '显示昵称与头像',
-              subtitle: controller.displayName,
-              trailing: AppButton(
-                label: '编辑资料',
-                size: AppButtonSize.compact,
-                onPressed: () => _openEditProfile(controller),
-              ),
-            ),
-            SettingsItemRow(
-              title: '学习目标',
-              subtitle: controller.profile.effectiveBio,
-              trailing: AppButton(
-                label: '修改目标',
-                size: AppButtonSize.compact,
-                variant: AppButtonVariant.ghost,
-                onPressed: () => _openEditProfile(controller),
-              ),
-            ),
-            SettingsItemRow(
-              title: '云端账号',
-              subtitle: controller.isLoggedIn
-                  ? '${cloud.displayName ?? cloud.username}（@${cloud.username}）'
-                  : '未登录，当前使用本机离线账号',
-              trailing: controller.isLoggedIn
-                  ? AppButton(
-                      key: const ValueKey('profile-logout-button'),
-                      icon: Icons.logout_outlined,
-                      label: '退出登录',
-                      size: AppButtonSize.compact,
-                      variant: AppButtonVariant.danger,
-                      onPressed: controller.busy
-                          ? null
-                          : () => _confirmLogout(controller),
-                    )
-                  : Wrap(
-                      spacing: 8,
-                      children: [
-                        AppButton(
-                          label: '注册账号',
-                          size: AppButtonSize.compact,
-                          variant: AppButtonVariant.secondary,
-                          onPressed: () => _openCloudAuth(
-                            controller,
-                            registerMode: true,
-                          ),
-                        ),
-                        AppButton(
-                          label: '登录',
-                          size: AppButtonSize.compact,
-                          variant: AppButtonVariant.primary,
-                          onPressed: () => _openCloudAuth(controller),
-                        ),
-                      ],
-                    ),
-            ),
-            SettingsItemRow(
-              title: '当前设备',
-              subtitle: joinLabel.isEmpty
-                  ? controller.deviceName
-                  : '${controller.deviceName} · 创建于 $joinLabel',
-              trailing: const StatusPill('桌面端', active: true),
-            ),
-          ],
-        ),
-        const SizedBox(height: 14),
         if (controller.isLoggedIn)
           SettingsGroupCard(
             icon: Icons.cloud_sync_outlined,
             title: '多端云同步',
-            subtitle: '在电脑端与安卓 App 之间自动双向合并阅读文章、积累本生词与精听进度',
+            subtitle: controller.syncing
+                ? '正在与云端合并阅读与精听进度…'
+                : '最近同步：${_formatSyncTime(controller.lastSyncedAt)}',
             trailing: StatusPill(
               controller.autoSyncEnabled ? '自动同步中' : '手动模式',
               active: controller.autoSyncEnabled,
@@ -833,27 +788,12 @@ class _ProfileViewState extends State<ProfileView> {
             children: [
               SettingsItemRow(
                 title: '自动后台同步',
-                subtitle: '开启后将在启动软件、切回窗口以及生词/阅读/精听进度变更后自动静默同步，不打断当前阅读。',
+                subtitle: '启动、切回窗口及数据变更时静默同步',
                 trailing: AppToggleSwitch(
                   key: const ValueKey('profile-auto-sync-toggle'),
                   value: controller.autoSyncEnabled,
                   semanticLabel: '自动后台同步开关',
                   onChanged: (next) => controller.setAutoSyncEnabled(next),
-                ),
-              ),
-              SettingsItemRow(
-                title: '最近双向同步',
-                subtitle: controller.syncing
-                    ? '正在与云端合并阅读与精听进度…'
-                    : _formatSyncTime(controller.lastSyncedAt),
-                trailing: AppButton(
-                  icon: Icons.sync,
-                  label: controller.syncing ? '正在同步…' : '立即同步',
-                  size: AppButtonSize.compact,
-                  loading: controller.syncing,
-                  onPressed: controller.busy
-                      ? null
-                      : () => _triggerSyncNow(controller),
                 ),
               ),
               SettingsItemRow(
@@ -883,57 +823,65 @@ class _ProfileViewState extends State<ProfileView> {
                   ],
                 ),
               ),
-              SettingsItemRow(
-                title: '云端全量快照',
-                subtitle: lastBackupAt == null
-                    ? '尚未上传过全量备份（含考研练习、错题本、打卡记录与偏好）'
-                    : '最近备份：${_formatSyncTime(lastBackupAt)}'
-                          '${lastBackupSize == null ? '' : '（${AccountSyncController.formatByteSize(lastBackupSize)}）'}',
-                trailing: Wrap(
-                  spacing: 8,
-                  runSpacing: 6,
-                  children: [
-                    AppButton(
-                      key: const ValueKey('profile-cloud-upload'),
-                      icon: Icons.cloud_upload_outlined,
-                      label: controller.uploadingBackup ? '上传中…' : '上传备份',
-                      size: AppButtonSize.compact,
-                      loading: controller.uploadingBackup,
-                      onPressed: controller.busy
-                          ? null
-                          : () => _uploadCloudBackup(controller),
-                    ),
-                    AppButton(
-                      key: const ValueKey('profile-cloud-restore'),
-                      icon: Icons.cloud_download_outlined,
-                      label: controller.restoringBackup ? '恢复中…' : '云端恢复',
-                      size: AppButtonSize.compact,
-                      loading: controller.restoringBackup,
-                      onPressed: controller.busy
-                          ? null
-                          : () => _restoreCloudBackup(controller),
-                    ),
-                  ],
+              InkWell(
+                key: const ValueKey('profile-advanced-sync-toggle'),
+                onTap: () => setState(
+                  () => _advancedSyncExpanded = !_advancedSyncExpanded,
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 11,
+                  ),
+                  child: Row(
+                    children: [
+                      Icon(
+                        _advancedSyncExpanded
+                            ? Icons.expand_less
+                            : Icons.expand_more,
+                        size: 16,
+                        color: AppColors.muted,
+                      ),
+                      const SizedBox(width: 6),
+                      Text(
+                        '高级选项',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w500,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                      const Spacer(),
+                      Text(
+                        '同步服务器地址',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          color: AppColors.muted.withValues(alpha: 0.8),
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              SettingsItemRow(
-                title: '同步服务器',
-                subtitle: cloud.serverUrl,
-                trailing: AppButton(
-                  key: const ValueKey('profile-copy-server-url'),
-                  icon: Icons.smartphone_outlined,
-                  label: '复制给手机端',
-                  size: AppButtonSize.compact,
-                  onPressed: () => _copyServerUrl(cloud.serverUrl),
+              if (_advancedSyncExpanded)
+                SettingsItemRow(
+                  title: '同步服务器',
+                  subtitle: cloud.serverUrl,
+                  trailing: AppButton(
+                    key: const ValueKey('profile-copy-server-url'),
+                    icon: Icons.smartphone_outlined,
+                    label: '复制给手机端',
+                    size: AppButtonSize.compact,
+                    onPressed: () => _copyServerUrl(cloud.serverUrl),
+                  ),
                 ),
-              ),
             ],
           )
         else
           SettingsGroupCard(
             icon: Icons.cloud_outlined,
             title: '多端云同步',
-            subtitle: '登录云端账号后，无需反复手动点击即可在电脑端与安卓 App 间自动同步',
+            subtitle: '登录云端账号后，可在电脑端与安卓 App 间自动同步',
             trailing: const StatusPill('未登录', active: false),
             children: [
               const _CloudBenefitRow(
@@ -1219,11 +1167,58 @@ class _ProfileViewState extends State<ProfileView> {
   Widget _buildDataTab({
     required AppState app,
     required AccountSyncController controller,
-    required bool libraryLoading,
   }) {
+    final cloud = controller.cloud;
+    final status = controller.cloudStatus;
+    final lastBackupAt = cloud.lastBackupAt ?? status?.backup?.uploadedAt;
+    final lastBackupSize = cloud.lastBackupSizeBytes ?? status?.backup?.sizeBytes;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        if (controller.isLoggedIn) ...[
+          SettingsGroupCard(
+            icon: Icons.cloud_done_outlined,
+            title: '云端全量快照',
+            subtitle: lastBackupAt == null
+                ? '尚未上传过全量备份（含考研练习、错题本、打卡记录与偏好）'
+                : '最近备份：${_formatSyncTime(lastBackupAt)}'
+                      '${lastBackupSize == null ? '' : '（${AccountSyncController.formatByteSize(lastBackupSize)}）'}',
+            children: [
+              SettingsItemRow(
+                title: '上传或恢复快照',
+                subtitle: '将本机全部学习数据备份到云端，或从云端快照恢复覆盖本机。',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  children: [
+                    AppButton(
+                      key: const ValueKey('profile-cloud-upload'),
+                      icon: Icons.cloud_upload_outlined,
+                      label: controller.uploadingBackup ? '上传中…' : '上传备份',
+                      size: AppButtonSize.compact,
+                      loading: controller.uploadingBackup,
+                      onPressed: controller.busy
+                          ? null
+                          : () => _uploadCloudBackup(controller),
+                    ),
+                    AppButton(
+                      key: const ValueKey('profile-cloud-restore'),
+                      icon: Icons.cloud_download_outlined,
+                      label: controller.restoringBackup ? '恢复中…' : '云端恢复',
+                      size: AppButtonSize.compact,
+                      loading: controller.restoringBackup,
+                      onPressed: controller.busy
+                          ? null
+                          : () => _restoreCloudBackup(controller),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+        ],
         SettingsGroupCard(
           icon: Icons.archive_outlined,
           title: '本地全量备份',
@@ -1284,24 +1279,6 @@ class _ProfileViewState extends State<ProfileView> {
                 label: '打开目录',
                 size: AppButtonSize.compact,
                 onPressed: () => openInExplorer(controller.dataDirectory),
-              ),
-            ),
-            SettingsItemRow(
-              title: 'Python 环境',
-              subtitle: app.config.hasPython
-                  ? '已检测到可用的本地 Python 转写环境'
-                  : '未找到本地 Python 环境，请前往「设置中心 → 生成环境」检查',
-              titleTrailing: StatusPill(
-                app.config.hasPython ? '已就绪' : '未找到',
-                active: app.config.hasPython,
-                danger: !app.config.hasPython,
-              ),
-              trailing: AppButton(
-                icon: Icons.refresh,
-                label: '刷新档案',
-                size: AppButtonSize.compact,
-                loading: libraryLoading,
-                onPressed: libraryLoading ? null : app.refreshLibrary,
               ),
             ),
           ],

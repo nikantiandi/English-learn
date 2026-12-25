@@ -2,9 +2,11 @@ import 'dart:async';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../data/daily_quotes.dart';
+import '../reading/services/reading_tts_service.dart';
 import '../services/check_in_store.dart';
 import '../theme.dart';
 import 'ui_primitives.dart';
@@ -76,19 +78,26 @@ DayPhase dayPhaseOf(DateTime time) {
 
 SkyPalette skyPaletteOf(DayPhase phase, {bool dark = false}) {
   if (dark) {
-    final topBase = Color.lerp(AppColors.panelTint, AppColors.accent, 0.14)!;
-    final midBase = Color.lerp(AppColors.panel, AppColors.panelTint, 0.55)!;
+    final (Color tint, Color orb, double cloudOpacity) = switch (phase) {
+      DayPhase.morning => (const Color(0xFF3E6F62), const Color(0xFFE7C673), 0.38),
+      DayPhase.noon => (const Color(0xFF6B653A), const Color(0xFFF0CF75), 0.32),
+      DayPhase.afternoon => (const Color(0xFF7B5438), const Color(0xFFEBA96C), 0.36),
+      DayPhase.evening => (const Color(0xFF5D4674), const Color(0xFFE6C9A6), 0.30),
+      DayPhase.night => (const Color(0xFF283A4E), const Color(0xFFE8DFC0), 0.22),
+    };
+    final topBase = Color.lerp(AppColors.panelTint, tint, 0.34)!;
+    final midBase = Color.lerp(AppColors.panel, tint, 0.14)!;
     final lowBase = AppColors.panel;
     return SkyPalette(
       top: topBase,
       mid: midBase,
       low: lowBase,
       title: AppColors.ink,
-      accent: AppColors.accent,
+      accent: Color.lerp(AppColors.accent, tint, 0.25)!,
       cloud: AppColors.ink.withValues(alpha: 0.08),
-      orb: AppColors.starActive,
+      orb: orb,
       star: AppColors.ink.withValues(alpha: 0.85),
-      cloudOpacity: 0.35,
+      cloudOpacity: cloudOpacity,
     );
   }
   return switch (phase) {
@@ -240,6 +249,8 @@ class HeroBanner extends StatefulWidget {
     required this.streak,
     required this.checkedToday,
     required this.onCheckIn,
+    this.showCheckInAction = true,
+    this.onShuffleQuote,
     this.todaySources = const <CheckInSource>{},
     this.nowOverride,
     this.mascotAsset = 'assets/brand/study_mascot.png',
@@ -250,6 +261,8 @@ class HeroBanner extends StatefulWidget {
   final int streak;
   final bool checkedToday;
   final VoidCallback onCheckIn;
+  final bool showCheckInAction;
+  final VoidCallback? onShuffleQuote;
   final Set<CheckInSource> todaySources;
 
   /// 测试用：固定时间，同时关掉分钟级时钟。
@@ -493,6 +506,12 @@ class _HeroBannerState extends State<HeroBanner>
                                       streak: widget.streak,
                                       checkedToday: widget.checkedToday,
                                       todaySources: widget.todaySources,
+                                      showCheckInAction:
+                                          widget.showCheckInAction,
+                                      highContrast:
+                                          !AppColors.isDark &&
+                                          (phase == DayPhase.night ||
+                                              phase == DayPhase.evening),
                                       onCheckIn: widget.onCheckIn,
                                     ),
                                   ],
@@ -503,7 +522,10 @@ class _HeroBannerState extends State<HeroBanner>
                           ),
                         ),
                         const SizedBox(height: 10),
-                        _QuotePanel(quote: widget.quote),
+                        _QuotePanel(
+                          quote: widget.quote,
+                          onShuffle: widget.onShuffleQuote,
+                        ),
                       ],
                     ),
                   ),
@@ -609,6 +631,8 @@ class _StatusRow extends StatelessWidget {
     required this.checkedToday,
     required this.todaySources,
     required this.onCheckIn,
+    this.showCheckInAction = true,
+    this.highContrast = false,
   });
 
   final int episodeCount;
@@ -616,6 +640,8 @@ class _StatusRow extends StatelessWidget {
   final bool checkedToday;
   final Set<CheckInSource> todaySources;
   final VoidCallback onCheckIn;
+  final bool showCheckInAction;
+  final bool highContrast;
 
   @override
   Widget build(BuildContext context) {
@@ -631,12 +657,43 @@ class _StatusRow extends StatelessWidget {
         _valueLabel('$episodeCount', ' 篇精听'),
         const _StatusSeparator(),
         _valueLabel('$streak', ' 天连续'),
-        const _StatusSeparator(),
-        _CheckInPill(
-          checkedToday: checkedToday,
-          tooltip: checkInTooltip,
-          onTap: onCheckIn,
-        ),
+        if (showCheckInAction) ...[
+          const _StatusSeparator(),
+          _CheckInPill(
+            checkedToday: checkedToday,
+            tooltip: checkInTooltip,
+            onTap: onCheckIn,
+          ),
+        ] else if (checkedToday) ...[
+          const _StatusSeparator(),
+          Tooltip(
+            message: checkInTooltip,
+            waitDuration: const Duration(milliseconds: 350),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 6,
+                  height: 6,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: AppColors.green,
+                  ),
+                ),
+                const SizedBox(width: 5),
+                Text(
+                  '今天已打卡',
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    height: 1.3,
+                    fontWeight: FontWeight.w600,
+                    color: highContrast ? AppColors.ink : AppColors.greenDeep,
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ],
       ],
     );
   }
@@ -659,7 +716,7 @@ class _StatusRow extends StatelessWidget {
       style: TextStyle(
         fontSize: 12.5,
         height: 1.3,
-        color: AppColors.inkSoft,
+        color: highContrast ? AppColors.ink : AppColors.inkSoft,
       ),
     );
   }
@@ -817,16 +874,75 @@ class _StatusSeparator extends StatelessWidget {
   }
 }
 
-class _QuotePanel extends StatelessWidget {
-  const _QuotePanel({required this.quote});
+class _QuotePanel extends StatefulWidget {
+  const _QuotePanel({required this.quote, this.onShuffle});
 
   final DailyQuote quote;
+  final VoidCallback? onShuffle;
+
+  @override
+  State<_QuotePanel> createState() => _QuotePanelState();
+}
+
+class _QuotePanelState extends State<_QuotePanel> {
+  bool _hideChinese = false;
+  bool _speaking = false;
+  bool _copied = false;
+  Timer? _copiedTimer;
+  SystemReadingTtsService? _tts;
+
+  @override
+  void didUpdateWidget(covariant _QuotePanel oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.quote.english != widget.quote.english && _speaking) {
+      unawaited(_stopSpeaking());
+    }
+  }
+
+  @override
+  void dispose() {
+    _copiedTimer?.cancel();
+    _tts?.dispose();
+    super.dispose();
+  }
+
+  Future<void> _toggleSpeak() async {
+    if (_speaking) {
+      await _stopSpeaking();
+      return;
+    }
+    _tts ??= SystemReadingTtsService();
+    setState(() => _speaking = true);
+    try {
+      await _tts!.speak(widget.quote.english, rate: 0.95);
+    } finally {
+      if (mounted) setState(() => _speaking = false);
+    }
+  }
+
+  Future<void> _stopSpeaking() async {
+    await _tts?.stop();
+    if (mounted) setState(() => _speaking = false);
+  }
+
+  Future<void> _copyQuote() async {
+    final text =
+        '“${widget.quote.english}”\n${widget.quote.chinese}\n— ${widget.quote.author} · ${widget.quote.source}';
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    setState(() => _copied = true);
+    _copiedTimer?.cancel();
+    _copiedTimer = Timer(const Duration(seconds: 2), () {
+      if (mounted) setState(() => _copied = false);
+    });
+  }
 
   @override
   Widget build(BuildContext context) {
+    final quote = widget.quote;
     return Container(
       width: double.infinity,
-      padding: const EdgeInsets.fromLTRB(18, 16, 18, 16),
+      padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       decoration: BoxDecoration(
         color: AppColors.isDark
             ? AppColors.panelTint.withValues(alpha: 0.78)
@@ -838,45 +954,127 @@ class _QuotePanel extends StatelessWidget {
               : Colors.white.withValues(alpha: 0.66),
         ),
       ),
-      child: SelectionArea(
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Text(
-              '“${quote.english}”',
-              key: const ValueKey('daily-quote-english'),
-              style: TextStyle(
-                fontFamily: 'Georgia',
-                fontSize: 21,
-                height: 1.5,
-                fontStyle: FontStyle.italic,
-                letterSpacing: 0.1,
-                color: AppColors.ink,
-              ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          SelectionArea(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  '“${quote.english}”',
+                  key: const ValueKey('daily-quote-english'),
+                  style: TextStyle(
+                    fontFamily: 'Georgia',
+                    fontSize: 21,
+                    height: 1.5,
+                    fontStyle: FontStyle.italic,
+                    letterSpacing: 0.1,
+                    color: AppColors.ink,
+                  ),
+                ),
+                const SizedBox(height: 10),
+                if (_hideChinese)
+                  GestureDetector(
+                    onTap: () => setState(() => _hideChinese = false),
+                    child: Container(
+                      key: const ValueKey('daily-quote-chinese-hidden'),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.panel.withValues(alpha: 0.65),
+                        borderRadius: BorderRadius.circular(6),
+                        border: Border.all(color: AppColors.border),
+                      ),
+                      child: Text(
+                        '中文已隐藏，点击显示翻译',
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: AppColors.muted,
+                        ),
+                      ),
+                    ),
+                  )
+                else
+                  Text(
+                    quote.chinese,
+                    key: const ValueKey('daily-quote-chinese'),
+                    style: TextStyle(
+                      fontSize: 13,
+                      height: 1.7,
+                      color: AppColors.inkSoft,
+                    ),
+                  ),
+              ],
             ),
-            const SizedBox(height: 10),
-            Text(
-              quote.chinese,
-              key: const ValueKey('daily-quote-chinese'),
-              style: TextStyle(
-                fontSize: 13,
-                height: 1.7,
-                color: AppColors.inkSoft,
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                child: SelectionArea(
+                  child: Text(
+                    '— ${quote.author} · ${quote.source}',
+                    key: const ValueKey('daily-quote-source'),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12,
+                      height: 1.6,
+                      color: AppColors.muted,
+                    ),
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              '— ${quote.author} · ${quote.source}',
-              key: const ValueKey('daily-quote-source'),
-              style: TextStyle(
-                fontSize: 12,
-                height: 1.6,
-                color: AppColors.muted,
+              const SizedBox(width: 8),
+              AppIconButton(
+                key: const ValueKey('daily-quote-speak'),
+                icon: _speaking
+                    ? Icons.stop_circle_outlined
+                    : Icons.volume_up_outlined,
+                size: 28,
+                iconSize: 15,
+                tooltip: _speaking ? '停止朗读' : '朗读金句',
+                color: _speaking ? AppColors.greenDeep : AppColors.inkSoft,
+                onPressed: _toggleSpeak,
               ),
-            ),
-          ],
-        ),
+              AppIconButton(
+                key: const ValueKey('daily-quote-toggle-zh'),
+                icon: _hideChinese
+                    ? Icons.visibility_outlined
+                    : Icons.translate_outlined,
+                size: 28,
+                iconSize: 15,
+                tooltip: _hideChinese ? '显示中文翻译' : '隐藏中文自测',
+                color: _hideChinese ? AppColors.greenDeep : AppColors.inkSoft,
+                onPressed: () => setState(() => _hideChinese = !_hideChinese),
+              ),
+              AppIconButton(
+                key: const ValueKey('daily-quote-copy'),
+                icon: _copied ? Icons.check : Icons.copy_rounded,
+                size: 28,
+                iconSize: 14,
+                tooltip: _copied ? '已复制' : '复制金句',
+                color: _copied ? AppColors.greenDeep : AppColors.inkSoft,
+                onPressed: _copyQuote,
+              ),
+              if (widget.onShuffle != null)
+                AppIconButton(
+                  key: const ValueKey('daily-quote-shuffle'),
+                  icon: Icons.shuffle_rounded,
+                  size: 28,
+                  iconSize: 15,
+                  tooltip: '换一句',
+                  color: AppColors.inkSoft,
+                  onPressed: widget.onShuffle,
+                ),
+            ],
+          ),
+        ],
       ),
     );
   }

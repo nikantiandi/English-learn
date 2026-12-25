@@ -862,6 +862,12 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _shortcutsBody() {
     const globalShortcuts = <(List<String>, String)>[
+      (['Ctrl', '1'], '切换到首页总览'),
+      (['Ctrl', '2'], '切换到听力精听'),
+      (['Ctrl', '3'], '切换到文本阅读'),
+      (['Ctrl', '4'], '切换到题目练习'),
+      (['Ctrl', 'K'], '打开全局快速跳转'),
+      (['Ctrl', 'B'], '收起 / 展开左侧边栏'),
       (['Ctrl', ','], '打开 / 关闭设置窗口'),
       (['Esc'], '关闭当前弹窗'),
     ];

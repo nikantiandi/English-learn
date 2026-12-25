@@ -17,13 +17,29 @@ class _StartupSplashState extends State<StartupSplash>
     with SingleTickerProviderStateMixin {
   late final AnimationController _loop;
 
+  bool _reduceMotion = false;
+
   @override
   void initState() {
     super.initState();
     _loop = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 2400),
-    )..repeat();
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final reduce = MediaQuery.maybeDisableAnimationsOf(context) ?? false;
+    if (reduce == _reduceMotion && (_loop.isAnimating || reduce)) return;
+    _reduceMotion = reduce;
+    if (reduce) {
+      _loop.stop();
+      _loop.value = 0.0;
+    } else if (!_loop.isAnimating) {
+      _loop.repeat();
+    }
   }
 
   @override
@@ -46,8 +62,10 @@ class _StartupSplashState extends State<StartupSplash>
         ),
         child: Center(
           child: TweenAnimationBuilder<double>(
-            tween: Tween(begin: 0, end: 1),
-            duration: const Duration(milliseconds: 450),
+            tween: Tween(begin: _reduceMotion ? 1.0 : 0.0, end: 1.0),
+            duration: _reduceMotion
+                ? Duration.zero
+                : const Duration(milliseconds: 450),
             curve: Curves.easeOutCubic,
             builder: (context, opacity, child) {
               return Opacity(opacity: opacity, child: child);

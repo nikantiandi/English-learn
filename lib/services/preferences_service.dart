@@ -12,6 +12,7 @@ class StudyPreferences {
     this.sentenceBySentence = false,
     this.autoFollow = true,
     this.themeStyle = AppThemeStyle.classic,
+    this.sidebarCollapsed = false,
   });
 
   final StudyMode mode;
@@ -19,6 +20,7 @@ class StudyPreferences {
   final bool sentenceBySentence;
   final bool autoFollow;
   final AppThemeStyle themeStyle;
+  final bool sidebarCollapsed;
 
   StudyPreferences copyWith({
     StudyMode? mode,
@@ -26,6 +28,7 @@ class StudyPreferences {
     bool? sentenceBySentence,
     bool? autoFollow,
     AppThemeStyle? themeStyle,
+    bool? sidebarCollapsed,
   }) {
     return StudyPreferences(
       mode: mode ?? this.mode,
@@ -33,6 +36,7 @@ class StudyPreferences {
       sentenceBySentence: sentenceBySentence ?? this.sentenceBySentence,
       autoFollow: autoFollow ?? this.autoFollow,
       themeStyle: themeStyle ?? this.themeStyle,
+      sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
     );
   }
 }
@@ -62,6 +66,7 @@ class PreferencesService {
           ? decoded['autoFollow'] as bool
           : true,
       themeStyle: _decodeThemeStyle(decoded['themeStyle']),
+      sidebarCollapsed: decoded['sidebarCollapsed'] == true,
     );
   }
 
@@ -72,6 +77,7 @@ class PreferencesService {
       'sentenceBySentence': preferences.sentenceBySentence,
       'autoFollow': preferences.autoFollow,
       'themeStyle': preferences.themeStyle.name,
+      'sidebarCollapsed': preferences.sidebarCollapsed,
     });
   }
 

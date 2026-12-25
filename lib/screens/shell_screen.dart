@@ -8,12 +8,14 @@ import 'package:window_manager/window_manager.dart';
 import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
+import '../services/file_drop_service.dart';
 import '../services/overlay_guard_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/lazy_page_stack.dart';
 import '../widgets/app_caption.dart';
 import '../widgets/overlay_warning_banner.dart';
+import '../widgets/quick_jump_dialog.dart';
 import '../widgets/sidebar.dart';
 import '../practice/presentation/practice_view.dart';
 import '../reading/presentation/reading_view.dart';
@@ -51,6 +53,7 @@ class _ShellScreenState extends State<ShellScreen> {
   List<DetectedGameOverlay> _detectedOverlays = const <DetectedGameOverlay>[];
   bool _overlayWarningDismissed = false;
   Timer? _overlayCheckTimer;
+  StreamSubscription<String>? _fileDropSub;
   bool _settingsDialogVisible = false;
   bool _closingSettingsDialog = false;
   NavigatorState? _settingsNavigator;
@@ -65,6 +68,10 @@ class _ShellScreenState extends State<ShellScreen> {
       allowFollowUp: true,
     );
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
+    _fileDropSub = FileDropService.instance.onMediaFileDropped.listen((path) {
+      if (!mounted) return;
+      _app?.acceptDroppedMediaFile(path);
+    });
     if (!widget.customChrome) return;
     try {
       final window = WindowManager.instance.getCurrent();
@@ -102,11 +109,36 @@ class _ShellScreenState extends State<ShellScreen> {
     if (ModalRoute.of(context)?.isCurrent != true) return false;
     final keyboard = HardwareKeyboard.instance;
     final primaryModifier = keyboard.isControlPressed || keyboard.isMetaPressed;
-    if (primaryModifier &&
-        !keyboard.isAltPressed &&
-        !keyboard.isShiftPressed &&
-        event.logicalKey == LogicalKeyboardKey.comma) {
+    if (!primaryModifier || keyboard.isAltPressed || keyboard.isShiftPressed) {
+      return false;
+    }
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.comma) {
       _app?.openSettings();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.digit1) {
+      _app?.openOverview();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.digit2) {
+      _app?.openHome();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.digit3) {
+      _app?.openReading();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.digit4) {
+      _app?.openPractice();
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyB) {
+      unawaited(_app?.toggleSidebarCollapsed());
+      return true;
+    }
+    if (key == LogicalKeyboardKey.keyK) {
+      unawaited(showQuickJumpDialog(context));
       return true;
     }
     return false;
@@ -203,6 +235,7 @@ class _ShellScreenState extends State<ShellScreen> {
   @override
   void dispose() {
     _overlayCheckTimer?.cancel();
+    unawaited(_fileDropSub?.cancel());
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _app?.removeListener(_handleAppChanged);
     final window = _window;

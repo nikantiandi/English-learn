@@ -93,7 +93,7 @@ class _HomeViewState extends State<HomeView> {
                           behavior: HitTestBehavior.opaque,
                           onTap: () {},
                           child: ColoredBox(
-                            color: AppColors.bg,
+                            color: AppColors.panel,
                             child: Center(
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
@@ -292,7 +292,7 @@ class _ImportTabBody extends StatelessWidget {
                   ),
                   const SizedBox(height: 8),
                   Text(
-                    '支持粘贴播客 RSS、B 站、YouTube、抖音及主流新闻视频链接（多集会在生成前自动询问分集），或点左下角「+」导入本地音视频。',
+                    '支持粘贴播客 RSS、B 站、YouTube、抖音及主流新闻视频链接（多集会在生成前自动询问分集），也可直接拖入本地音视频或点左下角「+」导入。',
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.7,

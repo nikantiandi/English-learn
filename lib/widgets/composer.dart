@@ -85,7 +85,7 @@ class ComposerArea extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () {},
                   child: ColoredBox(
-                    color: AppColors.bg,
+                    color: AppColors.panel,
                     child: const Center(child: TaskPanel()),
                   ),
                 ),
@@ -111,6 +111,7 @@ class _ComposerState extends State<_Composer> {
   final TextEditingController _controller = TextEditingController();
   final TextEditingController _pageController = TextEditingController();
   final FocusNode _urlFocusNode = FocusNode();
+  AppState? _app;
   bool _urlFocused = false;
   String? _lastAutoPage;
   XFile? _localFile;
@@ -121,6 +122,27 @@ class _ComposerState extends State<_Composer> {
     super.initState();
     _controller.addListener(_onTextChanged);
     _urlFocusNode.addListener(_onUrlFocusChanged);
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = Provider.of<AppState>(context, listen: false);
+    if (!identical(_app, app)) {
+      _app?.removeListener(_consumeDroppedMediaIfAny);
+      _app = app;
+      app.addListener(_consumeDroppedMediaIfAny);
+      _consumeDroppedMediaIfAny();
+    }
+  }
+
+  void _consumeDroppedMediaIfAny() {
+    final dropped = _app?.takePendingDroppedMediaPath();
+    if (dropped == null || !mounted) return;
+    _controller.clear();
+    _lastAutoPage = null;
+    _pageController.clear();
+    setState(() => _localFile = XFile(dropped, name: p.basename(dropped)));
   }
 
   void _onUrlFocusChanged() {
@@ -153,6 +175,7 @@ class _ComposerState extends State<_Composer> {
 
   @override
   void dispose() {
+    _app?.removeListener(_consumeDroppedMediaIfAny);
     _urlFocusNode
       ..removeListener(_onUrlFocusChanged)
       ..dispose();
@@ -441,22 +464,41 @@ class _ComposerState extends State<_Composer> {
                 ),
               ),
             ),
-          TextField(
-            key: const ValueKey('composer-url-field'),
-            focusNode: _urlFocusNode,
-            controller: _controller,
-            textInputAction: TextInputAction.done,
-            style: TextStyle(fontSize: 14.5, color: AppColors.ink),
-            decoration: InputDecoration(
-              border: InputBorder.none,
-              enabledBorder: InputBorder.none,
-              focusedBorder: InputBorder.none,
-              isDense: true,
-              contentPadding: const EdgeInsets.symmetric(vertical: 11),
-              hintText: local != null
-                  ? '已选择本地音视频，直接点「开始生成」，或输入链接替换…'
-                  : '粘贴视频链接 / 分享文案，或点左下角「+」选择本地音视频…',
-              hintStyle: TextStyle(fontSize: 14, color: AppColors.muted),
+          Focus(
+            skipTraversal: true,
+            onKeyEvent: (_, event) {
+              if (event is! KeyDownEvent) return KeyEventResult.ignored;
+              final kb = HardwareKeyboard.instance;
+              final primary = kb.isControlPressed || kb.isMetaPressed;
+              if (primary &&
+                  !kb.isAltPressed &&
+                  !kb.isShiftPressed &&
+                  (event.logicalKey == LogicalKeyboardKey.enter ||
+                      event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+                if (_canSend) {
+                  _send();
+                  return KeyEventResult.handled;
+                }
+              }
+              return KeyEventResult.ignored;
+            },
+            child: TextField(
+              key: const ValueKey('composer-url-field'),
+              focusNode: _urlFocusNode,
+              controller: _controller,
+              textInputAction: TextInputAction.done,
+              style: TextStyle(fontSize: 14.5, color: AppColors.ink),
+              decoration: InputDecoration(
+                border: InputBorder.none,
+                enabledBorder: InputBorder.none,
+                focusedBorder: InputBorder.none,
+                isDense: true,
+                contentPadding: const EdgeInsets.symmetric(vertical: 11),
+                hintText: local != null
+                    ? '已选择本地音视频，按 Ctrl+Enter 或点「开始生成」，或输入链接替换…'
+                    : '粘贴视频链接 / 分享文案，拖入本地音视频，或点左下角「+」选择…',
+                hintStyle: TextStyle(fontSize: 14, color: AppColors.muted),
+              ),
             ),
           ),
           const SizedBox(height: 2),
@@ -1581,7 +1623,7 @@ class _GenerateButton extends StatelessWidget {
       variant: AppButtonVariant.primary,
       size: AppButtonSize.regular,
       loading: loading,
-      tooltip: loading ? '正在检测分集…' : '开始生成',
+      tooltip: loading ? '正在检测分集…' : '开始生成 (Ctrl+Enter)',
       semanticLabel: loading ? '正在检测分集' : '开始生成',
       onPressed: enabled ? onTap : null,
     );

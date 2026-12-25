@@ -11,8 +11,8 @@ import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
-import 'brand_mark.dart';
 import 'dialogs.dart';
+import 'quick_jump_dialog.dart';
 import 'sidebar_widgets.dart';
 import 'ui_primitives.dart';
 
@@ -28,7 +28,6 @@ class _SidebarState extends State<Sidebar> {
   final TextEditingController _searchController = TextEditingController();
   final Set<String> _collapsedSeries = <String>{};
   int _collapsedVersion = 0;
-  bool _railCollapsed = false;
   bool _deleting = false;
   bool _profileFocused = false;
 
@@ -114,31 +113,45 @@ class _SidebarState extends State<Sidebar> {
           ({
             AppView view,
             bool settingsOpen,
+            bool sidebarCollapsed,
             List<Episode> episodes,
             bool loading,
             String? error,
             LibrarySortMode sortMode,
             Map<String, List<String>> episodeOrder,
+            TaskPhase phase,
+            int stepIndex,
+            String? taskTitle,
+            bool taskIsLocal,
           })
         >(
           (app) => (
             view: app.view,
             settingsOpen: app.settingsOpen,
+            sidebarCollapsed: app.preferences.sidebarCollapsed,
             episodes: app.episodes,
             loading: app.libraryLoading,
             error: app.libraryError,
             sortMode: app.libraryView.sortMode,
             episodeOrder: app.libraryView.episodeOrder,
+            phase: app.phase,
+            stepIndex: app.stepIndex,
+            taskTitle: app.taskTitle,
+            taskIsLocal: app.taskIsLocal,
           ),
         );
     final app = context.read<AppState>();
+    final disableAnimations =
+        MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final showLibrary =
         snapshot.view == AppView.home || snapshot.view == AppView.study;
     final isReading = snapshot.view == AppView.reading;
+    final showBackgroundTask =
+        snapshot.phase != TaskPhase.idle && snapshot.view != AppView.home;
     final query = showLibrary
         ? _searchController.text.trim().toLowerCase()
         : '';
-    if (showLibrary) {
+    if (showLibrary && !snapshot.sidebarCollapsed) {
       _ensureLibraryEntries(
         episodes: snapshot.episodes,
         sortMode: snapshot.sortMode,
@@ -158,192 +171,218 @@ class _SidebarState extends State<Sidebar> {
         : const <RecentEntry>[];
     final canReorder =
         snapshot.sortMode == LibrarySortMode.custom && query.isEmpty;
-    if (_railCollapsed) {
-      return _buildCollapsedRail(
-        context,
-        snapshot.view,
-        snapshot.settingsOpen,
-        app,
-      );
-    }
-    return SizedBox(
-      width: 268,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.stretch,
-          children: [
-            _brand(),
-            const SizedBox(height: 14),
-            NavTile(
-              key: const ValueKey('nav-overview'),
-              icon: Icons.space_dashboard_outlined,
-              label: '首页',
-              selected: snapshot.view == AppView.overview,
-              onTap: app.openOverview,
-            ),
-            const SizedBox(height: 14),
-            const SectionLabel('学习'),
-            const SizedBox(height: 5),
-            NavTile(
-              key: const ValueKey('nav-listening'),
-              icon: Icons.headphones_outlined,
-              label: '听力精听',
-              selected:
-                  snapshot.view == AppView.home ||
-                  snapshot.view == AppView.study,
-              onTap: app.openHome,
-            ),
-            const SizedBox(height: 2),
-            NavTile(
-              key: const ValueKey('nav-reading'),
-              icon: Icons.menu_book_outlined,
-              label: '文本阅读',
-              selected: snapshot.view == AppView.reading,
-              onTap: app.openReading,
-            ),
-            const SizedBox(height: 2),
-            NavTile(
-              key: const ValueKey('nav-practice'),
-              icon: Icons.quiz_outlined,
-              label: '题目练习',
-              selected: snapshot.view == AppView.practice,
-              onTap: app.openPractice,
-            ),
-            if (isReading) ...[
-              const SizedBox(height: 14),
-              Divider(height: 1, color: AppColors.border),
-              const SizedBox(height: 12),
-              const Expanded(child: RecentReadingSidebar()),
-            ] else if (showLibrary) ...[
-              const SizedBox(height: 14),
-              Divider(height: 1, color: AppColors.border),
-              const SizedBox(height: 12),
-              SectionLabel(
-                '最近精听',
-                trailing: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (snapshot.episodes.isNotEmpty) ...[
-                      LibrarySortButton(
-                        mode: snapshot.sortMode,
-                        onSelected: (mode) => app.setLibrarySortMode(mode),
-                      ),
-                      const SizedBox(width: 4),
-                    ],
-                    if (snapshot.loading || _deleting)
-                      const SizedBox(
-                        width: 12,
-                        height: 12,
-                        child: CircularProgressIndicator(strokeWidth: 1.5),
-                      )
-                    else if (snapshot.episodes.isNotEmpty)
-                      Text(
-                        query.isEmpty
-                            ? '${snapshot.episodes.length}'
-                            : '${filteredEpisodes.length}/${snapshot.episodes.length}',
-                        style: TextStyle(
-                          fontSize: 11,
-                          color: AppColors.muted,
-                          fontFeatures: [FontFeature.tabularFigures()],
-                        ),
-                      ),
-                  ],
-                ),
-              ),
-              const SizedBox(height: 8),
-              if (snapshot.episodes.isNotEmpty) ...[
-                LibrarySearchField(
-                  controller: _searchController,
-                  onChanged: (_) => setState(() {}),
-                  onClear: () {
-                    _searchController.clear();
-                    setState(() {});
-                  },
-                ),
-                const SizedBox(height: 6),
-              ],
-              Expanded(
-                child: snapshot.episodes.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
-                        child: Text(
-                          snapshot.error ??
-                              (snapshot.loading ? '正在扫描任务…' : '暂无任务'),
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.muted,
-                            height: 1.6,
-                          ),
-                        ),
-                      )
-                    : filteredEpisodes.isEmpty
-                    ? Padding(
-                        padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
-                        child: Text(
-                          '没有找到匹配的听力材料',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            color: AppColors.muted,
-                            height: 1.6,
-                          ),
-                        ),
-                      )
-                    : canReorder
-                        ? ReorderableListView.builder(
-                            scrollController: _scrollController,
-                                padding: EdgeInsets.zero,
-                                buildDefaultDragHandles: false,
-                                itemCount: recentEntries.length,
-                                proxyDecorator: (child, index, animation) {
-                                  return Material(
-                                    color: AppColors.panel,
-                                    elevation: 6,
-                                    borderRadius: BorderRadius.circular(8),
-                                    child: child,
-                                  );
-                                },
-                                onReorderItem: (oldIndex, newIndex) =>
-                                    _handleReorder(
-                                      entries: recentEntries,
-                                      groups: seriesGroups,
-                                      oldIndex: oldIndex,
-                                      newIndex: newIndex,
-                                      enabled: canReorder,
-                                      app: app,
-                                    ),
-                                itemBuilder: (context, index) =>
-                                    _buildRecentItem(
-                                      context: context,
-                                      index: index,
-                                      recentEntries: recentEntries,
-                                      episodesBySeries: episodesBySeries,
-                                      canReorder: true,
-                                      app: app,
-                                    ),
-                              )
-                            : ListView.builder(
-                                controller: _scrollController,
-                                padding: EdgeInsets.zero,
-                                itemCount: recentEntries.length,
-                                itemBuilder: (context, index) =>
-                                    _buildRecentItem(
-                                      context: context,
-                                      index: index,
-                                      recentEntries: recentEntries,
-                                      episodesBySeries: episodesBySeries,
-                                      canReorder: false,
-                                      app: app,
-                                    ),
+
+    return AnimatedContainer(
+      duration: disableAnimations
+          ? Duration.zero
+          : const Duration(milliseconds: 170),
+      curve: Curves.easeOutCubic,
+      width: snapshot.sidebarCollapsed ? 64 : 268,
+      child: ClipRect(
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            if (snapshot.sidebarCollapsed || constraints.maxWidth < 210) {
+              return _buildCollapsedRail(
+                context,
+                snapshot.view,
+                snapshot.settingsOpen,
+                app,
+                showBackgroundTask: showBackgroundTask,
+                phase: snapshot.phase,
+                stepIndex: snapshot.stepIndex,
+                taskIsLocal: snapshot.taskIsLocal,
+              );
+            }
+            return Padding(
+              padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _brand(context, app),
+                  const SizedBox(height: 12),
+                  NavTile(
+                    key: const ValueKey('nav-overview'),
+                    icon: Icons.space_dashboard_outlined,
+                    label: '首页',
+                    selected: snapshot.view == AppView.overview,
+                    onTap: app.openOverview,
+                  ),
+                  const SizedBox(height: 14),
+                  const SectionLabel('学习'),
+                  const SizedBox(height: 5),
+                  NavTile(
+                    key: const ValueKey('nav-listening'),
+                    icon: Icons.headphones_outlined,
+                    label: '听力精听',
+                    selected:
+                        snapshot.view == AppView.home ||
+                        snapshot.view == AppView.study,
+                    onTap: app.openHome,
+                  ),
+                  const SizedBox(height: 2),
+                  NavTile(
+                    key: const ValueKey('nav-reading'),
+                    icon: Icons.menu_book_outlined,
+                    label: '文本阅读',
+                    selected: snapshot.view == AppView.reading,
+                    onTap: app.openReading,
+                  ),
+                  const SizedBox(height: 2),
+                  NavTile(
+                    key: const ValueKey('nav-practice'),
+                    icon: Icons.quiz_outlined,
+                    label: '题目练习',
+                    selected: snapshot.view == AppView.practice,
+                    onTap: app.openPractice,
+                  ),
+                  if (isReading) ...[
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: AppColors.border),
+                    const SizedBox(height: 12),
+                    const Expanded(child: RecentReadingSidebar()),
+                  ] else if (showLibrary) ...[
+                    const SizedBox(height: 14),
+                    Divider(height: 1, color: AppColors.border),
+                    const SizedBox(height: 12),
+                    SectionLabel(
+                      '最近精听',
+                      trailing: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          if (snapshot.episodes.isNotEmpty) ...[
+                            LibrarySortButton(
+                              mode: snapshot.sortMode,
+                              onSelected: (mode) =>
+                                  app.setLibrarySortMode(mode),
+                            ),
+                            const SizedBox(width: 4),
+                          ],
+                          if (snapshot.loading || _deleting)
+                            const SizedBox(
+                              width: 12,
+                              height: 12,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 1.5,
                               ),
+                            )
+                          else if (snapshot.episodes.isNotEmpty)
+                            Text(
+                              query.isEmpty
+                                  ? '${snapshot.episodes.length}'
+                                  : '${filteredEpisodes.length}/${snapshot.episodes.length}',
+                              style: TextStyle(
+                                fontSize: 11,
+                                color: AppColors.muted,
+                                fontFeatures: [FontFeature.tabularFigures()],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    if (snapshot.episodes.isNotEmpty) ...[
+                      LibrarySearchField(
+                        controller: _searchController,
+                        onChanged: (_) => setState(() {}),
+                        onClear: () {
+                          _searchController.clear();
+                          setState(() {});
+                        },
+                      ),
+                      const SizedBox(height: 6),
+                    ],
+                    Expanded(
+                      child: snapshot.episodes.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 8, 8, 0),
+                              child: Text(
+                                snapshot.error ??
+                                    (snapshot.loading ? '正在扫描任务…' : '暂无任务'),
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.muted,
+                                  height: 1.6,
+                                ),
+                              ),
+                            )
+                          : filteredEpisodes.isEmpty
+                          ? Padding(
+                              padding: const EdgeInsets.fromLTRB(8, 10, 8, 0),
+                              child: Text(
+                                '没有找到匹配的听力材料',
+                                style: TextStyle(
+                                  fontSize: 12.5,
+                                  color: AppColors.muted,
+                                  height: 1.6,
+                                ),
+                              ),
+                            )
+                          : canReorder
+                          ? ReorderableListView.builder(
+                              scrollController: _scrollController,
+                              padding: EdgeInsets.zero,
+                              buildDefaultDragHandles: false,
+                              itemCount: recentEntries.length,
+                              proxyDecorator: (child, index, animation) {
+                                return Material(
+                                  color: AppColors.panel,
+                                  elevation: 6,
+                                  borderRadius: BorderRadius.circular(8),
+                                  child: child,
+                                );
+                              },
+                              onReorderItem: (oldIndex, newIndex) =>
+                                  _handleReorder(
+                                    entries: recentEntries,
+                                    groups: seriesGroups,
+                                    oldIndex: oldIndex,
+                                    newIndex: newIndex,
+                                    enabled: canReorder,
+                                    app: app,
+                                  ),
+                              itemBuilder: (context, index) => _buildRecentItem(
+                                context: context,
+                                index: index,
+                                recentEntries: recentEntries,
+                                episodesBySeries: episodesBySeries,
+                                canReorder: true,
+                                app: app,
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: _scrollController,
+                              padding: EdgeInsets.zero,
+                              itemCount: recentEntries.length,
+                              itemBuilder: (context, index) => _buildRecentItem(
+                                context: context,
+                                index: index,
+                                recentEntries: recentEntries,
+                                episodesBySeries: episodesBySeries,
+                                canReorder: false,
+                                app: app,
+                              ),
+                            ),
+                    ),
+                  ] else
+                    const Spacer(),
+                  if (showBackgroundTask) ...[
+                    const SizedBox(height: 8),
+                    _BackgroundTaskBanner(
+                      phase: snapshot.phase,
+                      stepIndex: snapshot.stepIndex,
+                      taskTitle: snapshot.taskTitle,
+                      taskIsLocal: snapshot.taskIsLocal,
+                      onTap: app.openHome,
+                    ),
+                  ],
+                  const SizedBox(height: 8),
+                  Divider(height: 1, color: AppColors.border),
+                  const SizedBox(height: 6),
+                  _footer(context, app),
+                ],
               ),
-            ] else
-              const Spacer(),
-            const SizedBox(height: 8),
-            Divider(height: 1, color: AppColors.border),
-            const SizedBox(height: 6),
-            _footer(context, app),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -353,89 +392,109 @@ class _SidebarState extends State<Sidebar> {
     BuildContext context,
     AppView view,
     bool settingsOpen,
-    AppState app,
-  ) {
+    AppState app, {
+    required bool showBackgroundTask,
+    required TaskPhase phase,
+    required int stepIndex,
+    required bool taskIsLocal,
+  }) {
     final profileSelected = view == AppView.profile;
-    return SizedBox(
-      width: 64,
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.center,
-          children: [
-            AppIconButton(
-              key: const ValueKey('sidebar-collapse-toggle'),
-              icon: Icons.chevron_right_rounded,
-              tooltip: '展开侧栏',
-              size: AppControlSizes.iconButton,
-              iconSize: 18,
-              color: AppColors.inkSoft,
-              onPressed: () => setState(() => _railCollapsed = false),
-            ),
-            const SizedBox(height: 10),
-            NavTile(
-              key: const ValueKey('nav-overview'),
-              icon: Icons.space_dashboard_outlined,
-              label: '首页',
-              compact: true,
-              selected: view == AppView.overview,
-              onTap: app.openOverview,
-            ),
-            const SizedBox(height: 8),
-            Divider(height: 1, color: AppColors.border),
-            const SizedBox(height: 8),
-            NavTile(
-              key: const ValueKey('nav-listening'),
-              icon: Icons.headphones_outlined,
-              label: '听力精听',
-              compact: true,
-              selected: view == AppView.home || view == AppView.study,
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.center,
+        children: [
+          AppIconButton(
+            key: const ValueKey('sidebar-collapse-toggle'),
+            icon: Icons.chevron_right_rounded,
+            tooltip: '展开侧栏',
+            size: AppControlSizes.iconButton,
+            iconSize: 18,
+            color: AppColors.inkSoft,
+            onPressed: () => app.setSidebarCollapsed(false),
+          ),
+          const SizedBox(height: 6),
+          AppIconButton(
+            key: const ValueKey('sidebar-quick-jump-button'),
+            icon: Icons.search,
+            tooltip: '快速跳转 (Ctrl+K)',
+            size: AppControlSizes.iconButton,
+            iconSize: 17,
+            color: AppColors.inkSoft,
+            onPressed: () => showQuickJumpDialog(context),
+          ),
+          const SizedBox(height: 8),
+          NavTile(
+            key: const ValueKey('nav-overview'),
+            icon: Icons.space_dashboard_outlined,
+            label: '首页',
+            compact: true,
+            selected: view == AppView.overview,
+            onTap: app.openOverview,
+          ),
+          const SizedBox(height: 8),
+          Divider(height: 1, color: AppColors.border),
+          const SizedBox(height: 8),
+          NavTile(
+            key: const ValueKey('nav-listening'),
+            icon: Icons.headphones_outlined,
+            label: '听力精听',
+            compact: true,
+            selected: view == AppView.home || view == AppView.study,
+            onTap: app.openHome,
+          ),
+          const SizedBox(height: 4),
+          NavTile(
+            key: const ValueKey('nav-reading'),
+            icon: Icons.menu_book_outlined,
+            label: '文本阅读',
+            compact: true,
+            selected: view == AppView.reading,
+            onTap: app.openReading,
+          ),
+          const SizedBox(height: 4),
+          NavTile(
+            key: const ValueKey('nav-practice'),
+            icon: Icons.quiz_outlined,
+            label: '题目练习',
+            compact: true,
+            selected: view == AppView.practice,
+            onTap: app.openPractice,
+          ),
+          const Spacer(),
+          if (showBackgroundTask) ...[
+            _CollapsedTaskIndicator(
+              phase: phase,
+              stepIndex: stepIndex,
+              taskIsLocal: taskIsLocal,
               onTap: app.openHome,
             ),
-            const SizedBox(height: 4),
-            NavTile(
-              key: const ValueKey('nav-reading'),
-              icon: Icons.menu_book_outlined,
-              label: '文本阅读',
-              compact: true,
-              selected: view == AppView.reading,
-              onTap: app.openReading,
-            ),
-            const SizedBox(height: 4),
-            NavTile(
-              key: const ValueKey('nav-practice'),
-              icon: Icons.quiz_outlined,
-              label: '题目练习',
-              compact: true,
-              selected: view == AppView.practice,
-              onTap: app.openPractice,
-            ),
-            const Spacer(),
-            Divider(height: 1, color: AppColors.border),
             const SizedBox(height: 8),
-            FooterIcon(
-              icon: Icons.person_outline,
-              tooltip: '学习档案',
-              selected: profileSelected,
-              onTap: app.openProfile,
-            ),
-            const SizedBox(height: 4),
-            FooterIcon(
-              icon: Icons.help_outline,
-              tooltip: '使用说明',
-              onTap: () => showHelpDialog(context),
-            ),
-            const SizedBox(height: 4),
-            FooterIcon(
-              key: const ValueKey('sidebar-settings-button'),
-              icon: Icons.settings_outlined,
-              tooltip: '设置中心',
-              shortcutKeys: const ['Ctrl', ','],
-              selected: settingsOpen,
-              onTap: app.openSettings,
-            ),
           ],
-        ),
+          Divider(height: 1, color: AppColors.border),
+          const SizedBox(height: 8),
+          FooterIcon(
+            icon: Icons.person_outline,
+            tooltip: '学习档案',
+            selected: profileSelected,
+            onTap: app.openProfile,
+          ),
+          const SizedBox(height: 4),
+          FooterIcon(
+            icon: Icons.help_outline,
+            tooltip: '使用说明',
+            onTap: () => showHelpDialog(context),
+          ),
+          const SizedBox(height: 4),
+          FooterIcon(
+            key: const ValueKey('sidebar-settings-button'),
+            icon: Icons.settings_outlined,
+            tooltip: '设置中心',
+            shortcutKeys: const ['Ctrl', ','],
+            selected: settingsOpen,
+            onTap: app.openSettings,
+          ),
+        ],
       ),
     );
   }
@@ -499,9 +558,8 @@ class _SidebarState extends State<Sidebar> {
           ),
           child: EpisodeProgressTile(
             episode: episode,
-            onMorePressed: canReorder
-                ? null
-                : (position) => _showEpisodeMenu(context, position, episode),
+            onMorePressed: (position) =>
+                _showEpisodeMenu(context, position, episode),
             trailing: canReorder
                 ? Tooltip(
                     message: '拖动调整顺序',
@@ -960,23 +1018,57 @@ class _SidebarState extends State<Sidebar> {
       );
   }
 
-  Widget _brand() {
+  Widget _brand(BuildContext context, AppState app) {
     return Row(
       children: [
-        const BrandMark(size: 30),
-        const SizedBox(width: 9),
         Expanded(
-          child: Text(
-            'English-learn',
-            maxLines: 1,
-            overflow: TextOverflow.ellipsis,
-            style: TextStyle(
-              fontSize: 14,
-              fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+          child: Semantics(
+            button: true,
+            label: '快速跳转，快捷键 Ctrl+K',
+            child: Tooltip(
+              message: '快速跳转 (Ctrl+K)',
+              waitDuration: const Duration(milliseconds: 350),
+              child: Material(
+                color: AppColors.panel.withValues(alpha: 0.78),
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                child: InkWell(
+                  key: const ValueKey('sidebar-quick-jump-button'),
+                  borderRadius: BorderRadius.circular(AppRadii.sm),
+                  splashFactory: NoSplash.splashFactory,
+                  hoverColor: AppColors.hover,
+                  onTap: () => showQuickJumpDialog(context),
+                  child: Container(
+                    height: 34,
+                    padding: const EdgeInsets.symmetric(horizontal: 10),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                      border: Border.all(color: AppColors.border),
+                    ),
+                    child: Row(
+                      children: [
+                        Icon(Icons.search, size: 14.5, color: AppColors.muted),
+                        const SizedBox(width: 7),
+                        Expanded(
+                          child: Text(
+                            '快速跳转…',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ),
+                        const AppKeyCap('Ctrl+K'),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
             ),
           ),
         ),
+        const SizedBox(width: 6),
         AppIconButton(
           key: const ValueKey('sidebar-collapse-toggle'),
           icon: Icons.chevron_left_rounded,
@@ -984,7 +1076,7 @@ class _SidebarState extends State<Sidebar> {
           size: AppControlSizes.iconButtonCompact,
           iconSize: 18,
           color: AppColors.muted,
-          onPressed: () => setState(() => _railCollapsed = true),
+          onPressed: () => app.setSidebarCollapsed(true),
         ),
       ],
     );
@@ -1043,30 +1135,32 @@ class _SidebarState extends State<Sidebar> {
                                   width: 24,
                                   height: 24,
                                   decoration: BoxDecoration(
-                                    color: AppColors.greenBorder,
+                                    color: profileSelected
+                                        ? AppColors.greenSoft
+                                        : AppColors.panelTint,
                                     shape: BoxShape.circle,
-                                    border: profileSelected
-                                        ? Border.all(
-                                            color: AppColors.greenDeep
-                                                .withValues(alpha: 0.45),
-                                          )
-                                        : null,
+                                    border: Border.all(
+                                      color: profileSelected
+                                          ? AppColors.greenDeep.withValues(
+                                              alpha: 0.45,
+                                            )
+                                          : AppColors.border,
+                                    ),
                                   ),
                                   alignment: Alignment.center,
-                                  child: Text(
-                                    'E',
-                                    style: TextStyle(
-                                      fontSize: 11.5,
-                                      fontWeight: FontWeight.w600,
-                                      color: AppColors.greenDeep,
-                                    ),
+                                  child: Icon(
+                                    Icons.person_outline,
+                                    size: 14,
+                                    color: profileSelected
+                                        ? AppColors.greenDeep
+                                        : AppColors.inkSoft,
                                   ),
                                 ),
                               ),
                               const SizedBox(width: 8),
                               Flexible(
                                 child: Text(
-                                  'English-learn',
+                                  '学习档案',
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1107,6 +1201,211 @@ class _SidebarState extends State<Sidebar> {
           onTap: app.openSettings,
         ),
       ],
+    );
+  }
+}
+
+class _BackgroundTaskBanner extends StatelessWidget {
+  const _BackgroundTaskBanner({
+    required this.phase,
+    required this.stepIndex,
+    required this.taskTitle,
+    required this.taskIsLocal,
+    required this.onTap,
+  });
+
+  final TaskPhase phase;
+  final int stepIndex;
+  final String? taskTitle;
+  final bool taskIsLocal;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = ['解析', taskIsLocal ? '提取' : '下载', '转写', '切句', '翻译'];
+    final clampedStep = stepIndex.clamp(0, steps.length - 1);
+    final (
+      Color bg,
+      Color border,
+      Color accent,
+      String status,
+      IconData icon,
+    ) = switch (phase) {
+      TaskPhase.running => (
+        AppColors.greenSoft,
+        AppColors.greenBorder,
+        AppColors.greenDeep,
+        '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}',
+        Icons.graphic_eq,
+      ),
+      TaskPhase.success => (
+        AppColors.greenSoft,
+        AppColors.greenBorder,
+        AppColors.greenDeep,
+        '精听生成完成 · 点击查看',
+        Icons.check_circle_outline,
+      ),
+      TaskPhase.failure => (
+        AppColors.dangerSoft,
+        AppColors.danger.withValues(alpha: 0.35),
+        AppColors.danger,
+        '精听生成失败 · 点击查看',
+        Icons.error_outline,
+      ),
+      TaskPhase.stopped => (
+        AppColors.panelTint,
+        AppColors.border,
+        AppColors.inkSoft,
+        '精听任务已停止 · 点击查看',
+        Icons.pause_circle_outline,
+      ),
+      TaskPhase.idle => (
+        AppColors.panelTint,
+        AppColors.border,
+        AppColors.muted,
+        '',
+        Icons.circle,
+      ),
+    };
+
+    return Semantics(
+      button: true,
+      label: '$status，点击返回精听生成进度',
+      child: Tooltip(
+        message: '返回查看精听生成进度',
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(AppRadii.sm),
+          child: InkWell(
+            key: const ValueKey('sidebar-background-task-banner'),
+            borderRadius: BorderRadius.circular(AppRadii.sm),
+            splashFactory: NoSplash.splashFactory,
+            onTap: onTap,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                border: Border.all(color: border),
+              ),
+              child: Row(
+                children: [
+                  if (phase == TaskPhase.running)
+                    SizedBox(
+                      width: 14,
+                      height: 14,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: accent,
+                      ),
+                    )
+                  else
+                    Icon(icon, size: 15, color: accent),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          status,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: accent,
+                          ),
+                        ),
+                        if (taskTitle != null && taskTitle!.isNotEmpty)
+                          Text(
+                            taskTitle!,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: AppColors.inkSoft,
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                  Icon(Icons.chevron_right, size: 14, color: accent),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _CollapsedTaskIndicator extends StatelessWidget {
+  const _CollapsedTaskIndicator({
+    required this.phase,
+    required this.stepIndex,
+    required this.taskIsLocal,
+    required this.onTap,
+  });
+
+  final TaskPhase phase;
+  final int stepIndex;
+  final bool taskIsLocal;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final steps = ['解析', taskIsLocal ? '提取' : '下载', '转写', '切句', '翻译'];
+    final clampedStep = stepIndex.clamp(0, steps.length - 1);
+    final tooltip = switch (phase) {
+      TaskPhase.running => '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}',
+      TaskPhase.success => '精听生成完成 · 点击查看',
+      TaskPhase.failure => '精听生成失败 · 点击查看',
+      TaskPhase.stopped => '精听任务已停止 · 点击查看',
+      TaskPhase.idle => '',
+    };
+    final accent = phase == TaskPhase.failure
+        ? AppColors.danger
+        : AppColors.greenDeep;
+    final bg = phase == TaskPhase.failure
+        ? AppColors.dangerSoft
+        : AppColors.greenSoft;
+
+    return Tooltip(
+      message: tooltip,
+      child: Material(
+        color: bg,
+        borderRadius: BorderRadius.circular(9),
+        child: InkWell(
+          key: const ValueKey('sidebar-background-task-banner'),
+          borderRadius: BorderRadius.circular(9),
+          onTap: onTap,
+          child: SizedBox(
+            width: 38,
+            height: 36,
+            child: Center(
+              child: phase == TaskPhase.running
+                  ? SizedBox(
+                      width: 15,
+                      height: 15,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 1.8,
+                        color: accent,
+                      ),
+                    )
+                  : Icon(
+                      phase == TaskPhase.failure
+                          ? Icons.error_outline
+                          : phase == TaskPhase.success
+                          ? Icons.check_circle_outline
+                          : Icons.pause_circle_outline,
+                      size: 16,
+                      color: accent,
+                    ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

@@ -17,7 +17,7 @@ Future<void> showHelpDialog(BuildContext context) {
           side: BorderSide(color: AppColors.border),
         ),
         child: ConstrainedBox(
-          constraints: const BoxConstraints(maxWidth: 520, maxHeight: 620),
+          constraints: const BoxConstraints(maxWidth: 560, maxHeight: 660),
           child: SingleChildScrollView(
             padding: const EdgeInsets.fromLTRB(22, 18, 22, 16),
             child: Column(
@@ -27,15 +27,15 @@ Future<void> showHelpDialog(BuildContext context) {
                 Row(
                   children: [
                     Icon(
-                      Icons.headphones,
-                      size: 17,
+                      Icons.auto_stories_outlined,
+                      size: 18,
                       color: AppColors.greenDeep,
                     ),
-                    const SizedBox(width: 7),
+                    const SizedBox(width: 8),
                     Semantics(
                       header: true,
                       child: Text(
-                        '怎么用',
+                        '使用说明',
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w600,
@@ -55,23 +55,30 @@ Future<void> showHelpDialog(BuildContext context) {
                   ],
                 ),
                 const SizedBox(height: 14),
-                for (final (index, text) in const [
+                for (final (index, title, text) in const [
                   (
                     1,
-                    '在底部粘贴抖音、YouTube、B 站或主流新闻视频链接（支持整段分享文案），或点左下角「+」导入本地音视频，然后点「开始生成」。',
+                    '听力精听',
+                    '支持播客发现、粘贴 B 站 / YouTube / 抖音 / RSS 链接，或直接拖入/选择本地音视频生成双语精听材料；访问海外站点可在「设置 → 下载与网络」配置代理与 Cookie。',
                   ),
                   (
                     2,
-                    '访问 YouTube 或抖音等需要网络代理/Cookie 的站点时，可在左下角「设置 → 下载与网络」中配置代理与浏览器 Cookie / cookies.txt。',
+                    '文本阅读与积累本',
+                    '支持外刊推荐、网址抓取、文档（TXT/MD/EPUB/PDF）与粘贴导入；阅读中可查词、生成 AI 逐段翻译与导读，生词与笔记自动汇总到「积累本」。',
                   ),
-                  (3, '完成后点「打开精听」，或在左侧「最近精听」选择任意一集。'),
+                  (
+                    3,
+                    '题目练习',
+                    '内置考研英语历年真题，支持套卷计时、专项突破、错题本复习与 AI 解析评分，退出时自动保存答题进度。',
+                  ),
                   (
                     4,
-                    '精听页支持 0.5–1.5 倍速、断点续听、难句收藏（★）、盲听先看英文再看中文；点击句子播完本句暂停，开启「逐句停顿」可按空格逐句推进。',
+                    '打卡与数据同步',
+                    '每日精听满 10 分钟、完成文本阅读或提交 1 次练习均会自动打卡；在左下角「学习档案」中可导出本地全量备份或启用云同步。',
                   ),
                 ])
                   Padding(
-                    padding: const EdgeInsets.only(bottom: 9),
+                    padding: const EdgeInsets.only(bottom: 10),
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.start,
                       children: [
@@ -93,12 +100,23 @@ Future<void> showHelpDialog(BuildContext context) {
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 9),
                         Expanded(
-                          child: Text(
-                            text,
+                          child: Text.rich(
+                            TextSpan(
+                              children: [
+                                TextSpan(
+                                  text: '$title：',
+                                  style: TextStyle(
+                                    fontWeight: FontWeight.w600,
+                                    color: AppColors.ink,
+                                  ),
+                                ),
+                                TextSpan(text: text),
+                              ],
+                            ),
                             style: TextStyle(
-                              fontSize: 13,
+                              fontSize: 12.8,
                               height: 1.6,
                               color: AppColors.inkSoft,
                             ),
@@ -107,113 +125,42 @@ Future<void> showHelpDialog(BuildContext context) {
                       ],
                     ),
                   ),
-                const SizedBox(height: 2),
+                const SizedBox(height: 4),
                 Text(
-                  '默认模式和速度可以在左下角齿轮的「设置」里调整。',
+                  '全局快捷键',
                   style: TextStyle(
                     fontSize: 12,
-                    height: 1.6,
-                    color: AppColors.muted,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSoft,
                   ),
                 ),
-                const SizedBox(height: 12),
-                Container(
-                  padding: const EdgeInsets.all(10),
-                  decoration: BoxDecoration(
-                    color: AppColors.logBg,
-                    borderRadius: BorderRadius.circular(10),
-                    border: Border.all(color: AppColors.cardBorder),
+                const SizedBox(height: 6),
+                _ShortcutBox(
+                  items: const [
+                    (['Ctrl', '1–4'], '切换首页 / 精听 / 阅读 / 练习'),
+                    (['Ctrl', 'K'], '快速跳转'),
+                    (['Ctrl', 'B'], '收起 / 展开侧栏'),
+                    (['Ctrl', ','], '设置中心'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '精听页快捷键',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: AppColors.inkSoft,
                   ),
-                  child: Wrap(
-                    spacing: 14,
-                    runSpacing: 8,
-                    children: [
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const AppKeyCap('空格'),
-                          const SizedBox(width: 6),
-                          Text(
-                            '播放 / 暂停',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkSoft,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const AppKeyCap('↑'),
-                          const SizedBox(width: 4),
-                          const AppKeyCap('↓'),
-                          const SizedBox(width: 6),
-                          Text(
-                            '上 / 下一句',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkSoft,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const AppKeyCap('←'),
-                          const SizedBox(width: 4),
-                          const AppKeyCap('→'),
-                          const SizedBox(width: 6),
-                          Text(
-                            '快退 / 快进 5 秒',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkSoft,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const AppKeyCap('R'),
-                          const SizedBox(width: 4),
-                          const AppKeyCap('L'),
-                          const SizedBox(width: 4),
-                          const AppKeyCap('V'),
-                          const SizedBox(width: 4),
-                          const AppKeyCap('S'),
-                          const SizedBox(width: 6),
-                          Text(
-                            '重播 / 循环 / 显隐 / 难句',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkSoft,
-                            ),
-                          ),
-                        ],
-                      ),
-                      Row(
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          const AppKeyCap('['),
-                          const SizedBox(width: 4),
-                          const AppKeyCap(']'),
-                          const SizedBox(width: 4),
-                          const AppKeyCap('1/2/3'),
-                          const SizedBox(width: 6),
-                          Text(
-                            '倍速 / 模式',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: AppColors.inkSoft,
-                            ),
-                          ),
-                        ],
-                      ),
-                    ],
-                  ),
+                ),
+                const SizedBox(height: 6),
+                _ShortcutBox(
+                  items: const [
+                    (['空格'], '播放 / 暂停'),
+                    (['↑', '↓'], '上 / 下一句'),
+                    (['←', '→'], '快退 / 快进 5 秒'),
+                    (['R', 'L', 'V', 'S'], '重播 / 循环 / 显隐 / 难句'),
+                    (['[', ']', '1/2/3'], '倍速 / 模式'),
+                  ],
                 ),
                 const SizedBox(height: 12),
                 Align(
@@ -231,4 +178,44 @@ Future<void> showHelpDialog(BuildContext context) {
       );
     },
   );
+}
+
+class _ShortcutBox extends StatelessWidget {
+  const _ShortcutBox({required this.items});
+
+  final List<(List<String>, String)> items;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      width: double.infinity,
+      padding: const EdgeInsets.all(10),
+      decoration: BoxDecoration(
+        color: AppColors.logBg,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: AppColors.cardBorder),
+      ),
+      child: Wrap(
+        spacing: 14,
+        runSpacing: 8,
+        children: [
+          for (final (keys, desc) in items)
+            Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (var i = 0; i < keys.length; i++) ...[
+                  if (i > 0) const SizedBox(width: 4),
+                  AppKeyCap(keys[i]),
+                ],
+                const SizedBox(width: 6),
+                Text(
+                  desc,
+                  style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                ),
+              ],
+            ),
+        ],
+      ),
+    );
+  }
 }

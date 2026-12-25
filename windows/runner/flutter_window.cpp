@@ -1,9 +1,13 @@
 #include "flutter_window.h"
 
 #include <commctrl.h>
+#include <flutter/standard_method_codec.h>
+#include <shellapi.h>
 
 #include <optional>
+#include <string>
 #include <utility>
+#include <vector>
 
 #include "flutter/generated_plugin_registrant.h"
 
@@ -63,6 +67,12 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger());
   overlay_detector_ = std::make_unique<OverlayDetector>(
       flutter_controller_->engine()->messenger());
+  file_drop_channel_ =
+      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
+          flutter_controller_->engine()->messenger(),
+          "bilisub_studio/file_drop",
+          &flutter::StandardMethodCodec::GetInstance());
+  ::DragAcceptFiles(GetHandle(), TRUE);
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   ::SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
                       BlockAccessibilityProbe, 1, 0);
@@ -80,6 +90,8 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  ::DragAcceptFiles(GetHandle(), FALSE);
+  file_drop_channel_.reset();
   overlay_detector_.reset();
   pronouncer_.reset();
   if (flutter_controller_) {
@@ -128,6 +140,36 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   }
 
   switch (message) {
+    case WM_DROPFILES: {
+      HDROP hdrop = reinterpret_cast<HDROP>(wparam);
+      const UINT count = ::DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
+      flutter::EncodableList paths;
+      paths.reserve(count);
+      for (UINT i = 0; i < count; ++i) {
+        const UINT length = ::DragQueryFileW(hdrop, i, nullptr, 0);
+        if (length == 0) continue;
+        std::wstring wide_path(length + 1, L'\0');
+        ::DragQueryFileW(hdrop, i, wide_path.data(), length + 1);
+        wide_path.resize(length);
+        const int utf8_len = ::WideCharToMultiByte(
+            CP_UTF8, 0, wide_path.data(), static_cast<int>(wide_path.size()),
+            nullptr, 0, nullptr, nullptr);
+        if (utf8_len > 0) {
+          std::string utf8_path(utf8_len, '\0');
+          ::WideCharToMultiByte(
+              CP_UTF8, 0, wide_path.data(), static_cast<int>(wide_path.size()),
+              utf8_path.data(), utf8_len, nullptr, nullptr);
+          paths.emplace_back(std::move(utf8_path));
+        }
+      }
+      ::DragFinish(hdrop);
+      if (file_drop_channel_ && !paths.empty()) {
+        file_drop_channel_->InvokeMethod(
+            "onFilesDropped",
+            std::make_unique<flutter::EncodableValue>(std::move(paths)));
+      }
+      return 0;
+    }
     case WM_FONTCHANGE:
       flutter_controller_->engine()->ReloadSystemFonts();
       break;

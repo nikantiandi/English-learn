@@ -2,7 +2,9 @@
 #define RUNNER_FLUTTER_WINDOW_H_
 
 #include <flutter/dart_project.h>
+#include <flutter/encodable_value.h>
 #include <flutter/flutter_view_controller.h>
+#include <flutter/method_channel.h>
 
 #include <functional>
 #include <memory>
@@ -38,6 +40,10 @@ class FlutterWindow : public Win32Window {
 
   // Read-only runtime detector for injected game overlay DLLs (GamePP, RTSS...).
   std::unique_ptr<OverlayDetector> overlay_detector_;
+
+  // Native WM_DROPFILES bridge to deliver local media files dropped onto the window.
+  std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
+      file_drop_channel_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

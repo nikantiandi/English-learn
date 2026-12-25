@@ -12,29 +12,36 @@ class TopStrip extends StatelessWidget {
     this.icon = Icons.headphones,
     this.label = '英语精听 · 本地工作台',
     this.showActions = true,
+    this.trailing,
   });
 
   final IconData icon;
   final String label;
   final bool showActions;
+  final Widget? trailing;
 
   @override
   Widget build(BuildContext context) {
     final app = context.read<AppState>();
+    final libraryLoading = showActions
+        ? context.select<AppState, bool>((state) => state.libraryLoading)
+        : false;
     return Container(
-      height: 56,
+      height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
         border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final useSymmetricSpacer = showActions && constraints.maxWidth >= 520;
+          final hasRight = showActions || trailing != null;
+          final useSymmetricSpacer =
+              showActions && trailing == null && constraints.maxWidth >= 520;
           final pill = Semantics(
             header: true,
             label: label,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 7),
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
                 color: AppColors.panelTint,
                 borderRadius: BorderRadius.circular(20),
@@ -78,13 +85,16 @@ class TopStrip extends StatelessWidget {
               if (useSymmetricSpacer) const SizedBox(width: 80),
               Expanded(
                 child: Align(
-                  alignment: useSymmetricSpacer
+                  alignment: useSymmetricSpacer || !hasRight
                       ? Alignment.center
                       : Alignment.centerLeft,
                   child: pill,
                 ),
               ),
-              if (showActions) ...[
+              if (trailing != null) ...[
+                const SizedBox(width: AppSpacing.sm),
+                trailing!,
+              ] else if (showActions) ...[
                 const SizedBox(width: AppSpacing.sm),
                 SizedBox(
                   width: 80,
@@ -97,10 +107,15 @@ class TopStrip extends StatelessWidget {
                         onTap: () => openInExplorer(app.config.outputDir),
                       ),
                       const SizedBox(width: 4),
-                      _StripIcon(
+                      AppIconButton(
                         icon: Icons.refresh,
                         tooltip: '刷新最近任务',
-                        onTap: app.refreshLibrary,
+                        semanticLabel: '刷新最近任务',
+                        size: 36,
+                        iconSize: 16.5,
+                        color: AppColors.inkSoft,
+                        loading: libraryLoading,
+                        onPressed: libraryLoading ? null : app.refreshLibrary,
                       ),
                     ],
                   ),

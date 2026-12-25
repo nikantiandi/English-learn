@@ -145,6 +145,7 @@ class AppState extends ChangeNotifier {
   AppView _studyReturnView = AppView.home;
   Episode? activeEpisode;
   ({String dirPath, int sentenceIndex})? _pendingStudyJump;
+  String? _pendingDroppedMediaPath;
   bool settingsOpen = false;
   SettingsSection settingsSection = SettingsSection.general;
   bool _pendingAiProviderEditor = false;
@@ -1159,6 +1160,23 @@ class AppState extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// 接收从窗口拖入的本地音视频路径并切到听力工作台。
+  void acceptDroppedMediaFile(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    _pendingDroppedMediaPath = trimmed;
+    view = AppView.home;
+    notifyListeners();
+  }
+
+  String? get pendingDroppedMediaPath => _pendingDroppedMediaPath;
+
+  String? takePendingDroppedMediaPath() {
+    final next = _pendingDroppedMediaPath;
+    _pendingDroppedMediaPath = null;
+    return next;
+  }
+
   void openReading() {
     view = AppView.reading;
     notifyListeners();
@@ -1254,8 +1272,21 @@ class AppState extends ChangeNotifier {
     await _persistPreferences();
   }
 
+  Future<void> setSidebarCollapsed(bool value) async {
+    if (preferences.sidebarCollapsed == value) return;
+    preferences = preferences.copyWith(sidebarCollapsed: value);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
+  Future<void> toggleSidebarCollapsed() =>
+      setSidebarCollapsed(!preferences.sidebarCollapsed);
+
   Future<void> resetPreferences() async {
-    preferences = StudyPreferences(themeStyle: preferences.themeStyle);
+    preferences = StudyPreferences(
+      themeStyle: preferences.themeStyle,
+      sidebarCollapsed: preferences.sidebarCollapsed,
+    );
     notifyListeners();
     await _persistPreferences();
   }

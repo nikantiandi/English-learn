@@ -8,6 +8,7 @@ import '../models.dart';
 import '../reading/application/reading_controller.dart';
 import '../reading/domain/models.dart';
 import '../services/check_in_store.dart';
+import '../services/listening_progress_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import 'ui_primitives.dart';
@@ -25,11 +26,13 @@ typedef _StatsSnapshot = ({
   bool loading,
   String? error,
   int todayListenedSeconds,
+  Map<String, int> dailyListeningSeconds,
 });
 
 class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
   late DateTime _today;
   late DateTime _visibleMonth;
+  DateTime? _selectedDay;
   Timer? _midnightTimer;
   List<Episode>? _cachedEpisodes;
   Map<int, int> _cachedGenerationCounts = const <int, int>{};
@@ -94,6 +97,17 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
   void _changeMonth(int delta) {
     setState(() {
       _visibleMonth = DateTime(_visibleMonth.year, _visibleMonth.month + delta);
+      _selectedDay = null;
+    });
+  }
+
+  void _toggleSelectedDay(DateTime day) {
+    setState(() {
+      if (_selectedDay == day) {
+        _selectedDay = null;
+      } else {
+        _selectedDay = day;
+      }
     });
   }
 
@@ -109,9 +123,13 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
         todayListenedSeconds: state.listeningProgress.todayListenedSeconds(
           _today,
         ),
+        dailyListeningSeconds: state.listeningProgress.dailySeconds,
       ),
     );
-    final reading = context.watch<ReadingController?>();
+    final readingTrend = context
+        .select<ReadingController?, List<ReadingDailyStats>?>(
+          (c) => c?.readingTrend,
+        );
     final checkInRecords = data.checkInRecords;
     final checkedDays = checkInRecords.keys.toSet();
     final checkedToday = checkedDays.contains(_today);
@@ -129,163 +147,227 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
     final streak = _currentStreak(checkedDays, _today);
     final generationCounts = _generationCountsCached(data.episodes);
     final cells = _monthCells(_visibleMonth);
+    final weekCount = cells.length ~/ 7;
+
+    Widget buildCalendarColumn() {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          LayoutBuilder(
+            builder: (context, constraints) {
+              final titleGroup = Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Semantics(
+                    header: true,
+                    child: Text(
+                      '学习记录',
+                      style: TextStyle(
+                        fontSize: 14,
+                        fontWeight: FontWeight.w600,
+                        color: AppColors.ink,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _summaryLabel(
+                      isCurrentMonth,
+                      monthCheckIns,
+                      streak,
+                      checkedDays.isEmpty,
+                    ),
+                    maxLines: 1,
+                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    overflow: TextOverflow.ellipsis,
+                  ),
+                ],
+              );
+              final controls = <Widget>[
+                if (!isCurrentMonth)
+                  AppButton(
+                    key: const ValueKey('calendar-back-today'),
+                    label: '本月',
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
+                    foregroundColor: AppColors.greenDeep,
+                    onPressed: () {
+                      setState(() {
+                        _visibleMonth = DateTime(_today.year, _today.month);
+                        _selectedDay = null;
+                      });
+                    },
+                  ),
+                _MonthStepper(
+                  month: _visibleMonth,
+                  onPrevious: () => _changeMonth(-1),
+                  onNext: () => _changeMonth(1),
+                ),
+                _CheckInButton(
+                  loading: data.loading,
+                  checked: checkedToday,
+                  todaySources: todaySources,
+                  onPressed: () => unawaited(app.checkInToday()),
+                ),
+              ];
+
+              if (constraints.maxWidth >= 460) {
+                return Row(
+                  children: [
+                    Expanded(child: titleGroup),
+                    const SizedBox(width: 10),
+                    for (var i = 0; i < controls.length; i++) ...[
+                      if (i > 0)
+                        SizedBox(width: !isCurrentMonth && i == 1 ? 4 : 8),
+                      controls[i],
+                    ],
+                  ],
+                );
+              }
+              return Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  titleGroup,
+                  const SizedBox(height: 10),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: controls,
+                  ),
+                ],
+              );
+            },
+          ),
+          const SizedBox(height: 11),
+          const _WeekdayHeader(),
+          const SizedBox(height: 3),
+          for (var week = 0; week < weekCount; week++)
+            Row(
+              children: [
+                for (var day = 0; day < 7; day++)
+                  Expanded(
+                    child: _CalendarDay(
+                      date: cells[week * 7 + day],
+                      today: _today,
+                      selected:
+                          _selectedDay != null &&
+                          cells[week * 7 + day] == _selectedDay,
+                      checkInRecords: checkInRecords,
+                      generationCounts: generationCounts,
+                      onSelect: _toggleSelectedDay,
+                    ),
+                  ),
+              ],
+            ),
+          if (_selectedDay != null) ...[
+            const SizedBox(height: 8),
+            _SelectedDayDetailStrip(
+              date: _selectedDay!,
+              sources: checkInRecords[_selectedDay!],
+              generationCount: generationCounts[_dayKey(_selectedDay!)] ?? 0,
+              listenedSeconds:
+                  data.dailyListeningSeconds[listeningDayKey(_selectedDay!)] ??
+                  0,
+              onClose: () => setState(() => _selectedDay = null),
+            ),
+          ],
+          const SizedBox(height: 8),
+          _AutoCheckInStatusStrip(
+            checkedToday: checkedToday,
+            todaySources: todaySources,
+            todayListenedSeconds: data.todayListenedSeconds,
+          ),
+          const SizedBox(height: 7),
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  _footerSummary(
+                    data.episodes.length,
+                    data.todayListenedSeconds,
+                  ),
+                  maxLines: 1,
+                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  overflow: TextOverflow.ellipsis,
+                ),
+              ),
+              const SizedBox(width: 8),
+              const _LegendMark(filled: true, label: '已打卡'),
+              const SizedBox(width: 12),
+              const _LegendDot(label: '有精听生成'),
+            ],
+          ),
+          if (data.error != null) ...[
+            const SizedBox(height: 6),
+            Text(
+              data.error!,
+              style: TextStyle(fontSize: 12, color: AppColors.danger),
+            ),
+          ],
+        ],
+      );
+    }
 
     return RepaintBoundary(
       child: Container(
         key: const ValueKey('learning-record-card'),
         width: double.infinity,
-        padding: const EdgeInsets.fromLTRB(24, 15, 24, 15),
+        padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
         decoration: BoxDecoration(
           color: AppColors.panel,
           borderRadius: BorderRadius.circular(14),
           border: Border.all(color: AppColors.cardBorder),
         ),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            LayoutBuilder(
-              builder: (context, constraints) {
-                final titleGroup = Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Semantics(
-                      header: true,
-                      child: Text(
-                        '学习记录',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final twoColumn =
+                constraints.maxWidth >= 820 && readingTrend != null;
+            if (twoColumn) {
+              return Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Expanded(flex: 6, child: buildCalendarColumn()),
+                  const SizedBox(width: 20),
+                  Expanded(
+                    flex: 5,
+                    child: Container(
+                      padding: const EdgeInsets.only(left: 20),
+                      decoration: BoxDecoration(
+                        border: Border(
+                          left: BorderSide(color: AppColors.cardBorder),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    Text(
-                      _summaryLabel(
-                        isCurrentMonth,
-                        monthCheckIns,
-                        streak,
-                        checkedDays.isEmpty,
-                      ),
-                      maxLines: 1,
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
-                      overflow: TextOverflow.ellipsis,
-                    ),
-                  ],
-                );
-                final controls = <Widget>[
-                  if (!isCurrentMonth)
-                    AppButton(
-                      key: const ValueKey('calendar-back-today'),
-                      label: '本月',
-                      variant: AppButtonVariant.ghost,
-                      size: AppButtonSize.compact,
-                      foregroundColor: AppColors.greenDeep,
-                      onPressed: () {
-                        setState(() {
-                          _visibleMonth = DateTime(_today.year, _today.month);
-                        });
-                      },
-                    ),
-                  _MonthStepper(
-                    month: _visibleMonth,
-                    onPrevious: () => _changeMonth(-1),
-                    onNext: () => _changeMonth(1),
-                  ),
-                  _CheckInButton(
-                    loading: data.loading,
-                    checked: checkedToday,
-                    todaySources: todaySources,
-                    onPressed: () => unawaited(app.checkInToday()),
-                  ),
-                ];
-
-                if (constraints.maxWidth >= 500) {
-                  return Row(
-                    children: [
-                      Expanded(child: titleGroup),
-                      const SizedBox(width: 10),
-                      for (var i = 0; i < controls.length; i++) ...[
-                        if (i > 0)
-                          SizedBox(
-                            width: !isCurrentMonth && i == 1 ? 4 : 8,
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          _ListeningTrendSection(
+                            dailySeconds: data.dailyListeningSeconds,
+                            today: _today,
                           ),
-                        controls[i],
-                      ],
-                    ],
-                  );
-                }
-                return Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    titleGroup,
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 6,
-                      crossAxisAlignment: WrapCrossAlignment.center,
-                      children: controls,
-                    ),
-                  ],
-                );
-              },
-            ),
-            const SizedBox(height: 11),
-            const _WeekdayHeader(),
-            const SizedBox(height: 3),
-            for (var week = 0; week < 6; week++)
-              Row(
-                children: [
-                  for (var day = 0; day < 7; day++)
-                    Expanded(
-                      child: _CalendarDay(
-                        date: cells[week * 7 + day],
-                        today: _today,
-                        checkInRecords: checkInRecords,
-                        generationCounts: generationCounts,
+                          _ReadingTrendSection(
+                            allDays: readingTrend,
+                            today: _today,
+                            compactTop: true,
+                          ),
+                        ],
                       ),
                     ),
-                ],
-              ),
-            const SizedBox(height: 8),
-            _AutoCheckInStatusStrip(
-              checkedToday: checkedToday,
-              todaySources: todaySources,
-              todayListenedSeconds: data.todayListenedSeconds,
-            ),
-            const SizedBox(height: 7),
-            Row(
-              children: [
-                Expanded(
-                  child: Text(
-                    _footerSummary(
-                      data.episodes.length,
-                      data.todayListenedSeconds,
-                    ),
-                    maxLines: 1,
-                    style: TextStyle(
-                      fontSize: 12,
-                      color: AppColors.muted,
-                    ),
-                    overflow: TextOverflow.ellipsis,
                   ),
-                ),
-                const SizedBox(width: 8),
-                const _LegendMark(filled: true, label: '已打卡'),
-                const SizedBox(width: 12),
-                const _LegendDot(label: '有精听生成'),
+                ],
+              );
+            }
+            return Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                buildCalendarColumn(),
+                if (readingTrend != null)
+                  _ReadingTrendSection(allDays: readingTrend, today: _today),
               ],
-            ),
-            if (data.error != null) ...[
-              const SizedBox(height: 6),
-              Text(
-                data.error!,
-                style: TextStyle(fontSize: 12, color: AppColors.danger),
-              ),
-            ],
-            if (reading != null)
-              _ReadingTrendSection(controller: reading, today: _today),
-          ],
+            );
+          },
         ),
       ),
     );
@@ -346,25 +428,185 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
     final first = DateTime(month.year, month.month, 1);
     final leading = first.weekday - 1;
     final daysInMonth = DateTime(month.year, month.month + 1, 0).day;
+    final totalCells = ((leading + daysInMonth + 6) ~/ 7) * 7;
     final cells = <DateTime?>[
       for (var i = 0; i < leading; i++) null,
       for (var day = 1; day <= daysInMonth; day++)
         DateTime(month.year, month.month, day),
     ];
-    while (cells.length < 42) {
+    while (cells.length < totalCells) {
       cells.add(null);
     }
     return cells;
   }
 }
 
+class _ListeningTrendSection extends StatefulWidget {
+  const _ListeningTrendSection({
+    required this.dailySeconds,
+    required this.today,
+  });
+
+  final Map<String, int> dailySeconds;
+  final DateTime today;
+
+  @override
+  State<_ListeningTrendSection> createState() => _ListeningTrendSectionState();
+}
+
+class _ListeningTrendSectionState extends State<_ListeningTrendSection> {
+  int _range = 7;
+
+  String _formatDate(DateTime date) =>
+      '${date.month.toString().padLeft(2, '0')}/${date.day.toString().padLeft(2, '0')}';
+
+  String _formatDuration(int seconds) {
+    final minutes = seconds ~/ 60;
+    return minutes > 0 ? '$minutes 分钟' : '$seconds 秒';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final days = List<({DateTime date, int seconds})>.generate(_range, (index) {
+      final target = DateTime(
+        widget.today.year,
+        widget.today.month,
+        widget.today.day - (_range - 1 - index),
+      );
+      return (
+        date: target,
+        seconds: widget.dailySeconds[listeningDayKey(target)] ?? 0,
+      );
+    });
+    final todaySeconds = days.last.seconds;
+    final totalSeconds = days.fold<int>(0, (sum, day) => sum + day.seconds);
+    final maxSeconds = days.fold<int>(
+      0,
+      (sum, day) => math.max(sum, day.seconds),
+    );
+
+    return Column(
+      key: const ValueKey('listening-trend-card'),
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Row(
+          children: [
+            Semantics(
+              header: true,
+              child: Text(
+                '精听趋势',
+                style: TextStyle(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+            ),
+            const Spacer(),
+            AppChoiceChip(
+              key: const ValueKey('listening-trend-7'),
+              label: '近 7 天',
+              compact: true,
+              selected: _range == 7,
+              onTap: () => setState(() => _range = 7),
+            ),
+            const SizedBox(width: 6),
+            AppChoiceChip(
+              key: const ValueKey('listening-trend-30'),
+              label: '近 30 天',
+              compact: true,
+              selected: _range == 30,
+              onTap: () => setState(() => _range = 30),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        Wrap(
+          spacing: 16,
+          runSpacing: 4,
+          children: [
+            Text(
+              '今日 ${_formatDuration(todaySeconds)}',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.inkSoft,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+            Text(
+              '近 $_range 天 ${_formatDuration(totalSeconds)}',
+              style: TextStyle(
+                fontSize: 12,
+                color: AppColors.inkSoft,
+                fontFeatures: [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 8),
+        SizedBox(
+          height: 54,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            children: [
+              for (final day in days)
+                Expanded(
+                  child: Tooltip(
+                    message:
+                        '${_formatDate(day.date)} · 精听 ${_formatDuration(day.seconds)}',
+                    child: Padding(
+                      padding: const EdgeInsets.symmetric(horizontal: 1),
+                      child: Align(
+                        alignment: Alignment.bottomCenter,
+                        child: Container(
+                          height: maxSeconds <= 0
+                              ? 2
+                              : math.max(2.0, day.seconds / maxSeconds * 50),
+                          decoration: BoxDecoration(
+                            color: AppColors.accent,
+                            borderRadius: const BorderRadius.vertical(
+                              top: Radius.circular(2),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 3),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text(
+              _formatDate(days.first.date),
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+            Text(
+              _formatDate(days.last.date),
+              style: TextStyle(fontSize: 11, color: AppColors.muted),
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}
+
 enum _ReadingTrendMetric { minutes, words }
 
 class _ReadingTrendSection extends StatefulWidget {
-  const _ReadingTrendSection({required this.controller, required this.today});
+  const _ReadingTrendSection({
+    required this.allDays,
+    required this.today,
+    this.compactTop = false,
+  });
 
-  final ReadingController controller;
+  final List<ReadingDailyStats> allDays;
   final DateTime today;
+  final bool compactTop;
 
   @override
   State<_ReadingTrendSection> createState() => _ReadingTrendSectionState();
@@ -384,7 +626,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
 
   @override
   Widget build(BuildContext context) {
-    final allDays = widget.controller.readingTrend;
+    final allDays = widget.allDays;
     final days = List<ReadingDailyStats>.generate(_range, (index) {
       final target = DateTime(
         widget.today.year,
@@ -422,8 +664,8 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
 
     return Container(
       key: const ValueKey('reading-trend-card'),
-      margin: const EdgeInsets.only(top: 14),
-      padding: const EdgeInsets.only(top: 13),
+      margin: EdgeInsets.only(top: widget.compactTop ? 12 : 14),
+      padding: EdgeInsets.only(top: widget.compactTop ? 12 : 13),
       decoration: BoxDecoration(
         border: Border(top: BorderSide(color: AppColors.cardBorder)),
       ),
@@ -789,14 +1031,18 @@ class _CalendarDay extends StatelessWidget {
   const _CalendarDay({
     required this.date,
     required this.today,
+    required this.selected,
     required this.checkInRecords,
     required this.generationCounts,
+    required this.onSelect,
   });
 
   final DateTime? date;
   final DateTime today;
+  final bool selected;
   final Map<DateTime, Set<CheckInSource>> checkInRecords;
   final Map<int, int> generationCounts;
+  final ValueChanged<DateTime> onSelect;
 
   @override
   Widget build(BuildContext context) {
@@ -821,7 +1067,7 @@ class _CalendarDay extends StatelessWidget {
         : isToday
         ? AppColors.greenSoft
         : isFuture
-        ? AppColors.panelTint
+        ? AppColors.panelTint.withValues(alpha: 0.45)
         : AppColors.panelTint;
     final foregroundColor = checked
         ? AppColors.onAccent
@@ -840,49 +1086,127 @@ class _CalendarDay extends StatelessWidget {
     return Tooltip(
       message: tooltip,
       waitDuration: const Duration(milliseconds: 350),
-      child: Container(
-        key: ValueKey(
-          'calendar-day-${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}',
-        ),
-        height: 30,
-        margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
-        decoration: BoxDecoration(
-          color: backgroundColor,
-          borderRadius: BorderRadius.circular(7),
-          border: isToday
-              ? Border.all(
-                  color: checked ? AppColors.onAccent : AppColors.greenDeep,
-                  width: 1.2,
-                )
-              : null,
-        ),
-        child: Stack(
-          alignment: Alignment.center,
-          children: [
-            Text(
-              '${value.day}',
-              style: TextStyle(
-                fontSize: 11.5,
-                fontWeight: checked || isToday
-                    ? FontWeight.w600
-                    : FontWeight.w400,
-                color: foregroundColor,
-              ),
+      child: GestureDetector(
+        onTap: isFuture ? null : () => onSelect(value),
+        child: MouseRegion(
+          cursor: isFuture
+              ? SystemMouseCursors.basic
+              : SystemMouseCursors.click,
+          child: Container(
+            key: ValueKey(
+              'calendar-day-${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}',
             ),
-            if (generationCount > 0)
-              Positioned(
-                bottom: 4,
-                child: Container(
-                  width: 4,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: checked ? AppColors.onAccent : AppColors.green,
-                    shape: BoxShape.circle,
+            height: 30,
+            margin: const EdgeInsets.symmetric(horizontal: 2, vertical: 1),
+            decoration: BoxDecoration(
+              color: backgroundColor,
+              borderRadius: BorderRadius.circular(7),
+              border: selected
+                  ? Border.all(color: AppColors.focusRing, width: 1.6)
+                  : isToday
+                  ? Border.all(
+                      color: checked ? AppColors.onAccent : AppColors.greenDeep,
+                      width: 1.2,
+                    )
+                  : null,
+            ),
+            child: Stack(
+              alignment: Alignment.center,
+              children: [
+                Text(
+                  '${value.day}',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: checked || isToday
+                        ? FontWeight.w600
+                        : FontWeight.w400,
+                    color: foregroundColor,
                   ),
                 ),
-              ),
-          ],
+                if (generationCount > 0)
+                  Positioned(
+                    bottom: 4,
+                    child: Container(
+                      width: 4,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: checked ? AppColors.onAccent : AppColors.green,
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
+      ),
+    );
+  }
+}
+
+class _SelectedDayDetailStrip extends StatelessWidget {
+  const _SelectedDayDetailStrip({
+    required this.date,
+    required this.sources,
+    required this.generationCount,
+    required this.listenedSeconds,
+    required this.onClose,
+  });
+
+  final DateTime date;
+  final Set<CheckInSource>? sources;
+  final int generationCount;
+  final int listenedSeconds;
+  final VoidCallback onClose;
+
+  @override
+  Widget build(BuildContext context) {
+    final dateLabel =
+        '${date.year}-${date.month.toString().padLeft(2, '0')}-${date.day.toString().padLeft(2, '0')}';
+    final parts = <String>[dateLabel];
+    if (sources != null) {
+      final summary = formatCheckInSources(sources!);
+      parts.add(summary.isEmpty ? '已打卡' : '已打卡（$summary）');
+    } else {
+      parts.add('未打卡');
+    }
+    if (listenedSeconds > 0) {
+      final minutes = listenedSeconds ~/ 60;
+      parts.add(minutes > 0 ? '精听 $minutes 分钟' : '精听 $listenedSeconds 秒');
+    }
+    if (generationCount > 0) {
+      parts.add('生成 $generationCount 篇');
+    }
+
+    return Container(
+      key: const ValueKey('calendar-selected-day-detail'),
+      padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
+      decoration: BoxDecoration(
+        color: AppColors.panelTint,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: AppColors.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.event_note_outlined, size: 13.5, color: AppColors.inkSoft),
+          const SizedBox(width: 6),
+          Expanded(
+            child: Text(
+              parts.join(' · '),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            ),
+          ),
+          AppIconButton(
+            icon: Icons.close,
+            size: 24,
+            iconSize: 13,
+            tooltip: '关闭日期详情',
+            color: AppColors.muted,
+            onPressed: onClose,
+          ),
+        ],
       ),
     );
   }

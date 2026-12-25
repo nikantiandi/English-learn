@@ -586,7 +586,6 @@ class _EpisodeTileState extends State<EpisodeTile> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final showMore =
-        widget.trailing == null &&
         widget.onMorePressed != null &&
         (_hovered || _focused || _moreFocused);
     return Semantics(
@@ -688,10 +687,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                         ],
                       ),
                     ),
-                    if (widget.trailing != null) ...[
-                      const SizedBox(width: 2),
-                      widget.trailing!,
-                    ] else if (showMore) ...[
+                    if (showMore) ...[
                       const SizedBox(width: 2),
                       Focus(
                         skipTraversal: true,
@@ -703,7 +699,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                         child: Builder(
                           builder: (buttonContext) => AppIconButton(
                             icon: Icons.more_horiz,
-                            size: 30,
+                            size: 28,
                             iconSize: 15,
                             tooltip: '更多操作',
                             semanticLabel: '更多操作',
@@ -712,6 +708,10 @@ class _EpisodeTileState extends State<EpisodeTile> {
                           ),
                         ),
                       ),
+                    ],
+                    if (widget.trailing != null) ...[
+                      const SizedBox(width: 2),
+                      widget.trailing!,
                     ],
                   ],
                 ),

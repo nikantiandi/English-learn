@@ -1317,8 +1317,11 @@ void main() {
         (widget) =>
             widget is Image &&
             widget.image is AssetImage &&
-            (widget.image as AssetImage).assetName ==
-                'assets/brand/study_mascot.png',
+            const {
+              'assets/brand/study_mascot.png',
+              'assets/brand/study_mascot_night.png',
+              'assets/brand/study_mascot_cheer.png',
+            }.contains((widget.image as AssetImage).assetName),
       ),
       findsOneWidget,
     );

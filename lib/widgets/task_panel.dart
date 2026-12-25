@@ -11,6 +11,7 @@ import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'mascot_art.dart';
 import 'ui_primitives.dart';
 
 final RegExp _querySecretPattern = RegExp(
@@ -441,12 +442,24 @@ class _TaskPanelState extends State<TaskPanel> {
     );
   }
 
+  String _runningCompanionHint(AppState app) {
+    return switch (app.stepIndex) {
+      0 => '正在解析来源，稍等一下喵…',
+      1 => app.taskIsLocal ? '正在提取本地音轨，马上开始转写…' : '正在拉取音视频，先喝口水…',
+      2 => '正在转写字幕，首次运行会先下载 Whisper 模型，请耐心等待…',
+      3 => '正在切分句子与时间轴，很快就好…',
+      _ => '正在润色双语字幕，马上就能精听啦…',
+    };
+  }
+
   Widget _footer(BuildContext context, AppState app) {
     final content = switch (app.phase) {
       TaskPhase.running => Padding(
-        padding: const EdgeInsets.symmetric(vertical: 6),
+        padding: const EdgeInsets.symmetric(vertical: 4),
         child: Row(
           children: [
+            const MascotCatSticker(size: 30, showHalo: false),
+            const SizedBox(width: 8),
             SizedBox(
               width: 12,
               height: 12,
@@ -458,7 +471,7 @@ class _TaskPanelState extends State<TaskPanel> {
             const SizedBox(width: 8),
             Expanded(
               child: Text(
-                '首次运行需要下载 Whisper 模型，请耐心等待',
+                _runningCompanionHint(app),
                 style: TextStyle(fontSize: 12, color: AppColors.muted),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,

@@ -9,6 +9,7 @@ import '../domain/context_meaning.dart';
 import '../domain/models.dart';
 import '../services/reading_markdown_exporter.dart';
 import '../../theme.dart';
+import '../../widgets/mascot_art.dart';
 import '../../widgets/ui_primitives.dart';
 
 enum _NotebookSort { recent, occurrence }
@@ -557,8 +558,8 @@ class _EntryList extends StatelessWidget {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.bookmark_border, size: 42, color: AppColors.muted),
-            const SizedBox(height: 12),
+            const MascotCatSticker(size: 74),
+            const SizedBox(height: 8),
             Text(
               emptyTitle,
               style: TextStyle(

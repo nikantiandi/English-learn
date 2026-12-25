@@ -81,8 +81,7 @@ flutter:
   uses-material-design: true
 
   assets:
-    - assets/brand/app_mark.png
-    - assets/brand/study_mascot.png
+    - assets/brand/
     - assets/podcasts/
     - assets/practice/kaoyan/manifest.json
     - assets/practice/kaoyan/papers/

@@ -10,6 +10,7 @@ import '../data/reading_backup.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../../theme.dart';
+import '../../widgets/mascot_art.dart';
 import '../../widgets/ui_primitives.dart';
 import 'widgets/article_action_dialogs.dart';
 
@@ -1513,12 +1514,8 @@ class _EmptyState extends StatelessWidget {
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(
-            Icons.menu_book_outlined,
-            size: 42,
-            color: AppColors.muted,
-          ),
-          const SizedBox(height: 12),
+          const MascotCatSticker(size: 80),
+          const SizedBox(height: 8),
           Text(
             hasArticles ? '没有符合条件的文章' : '还没有阅读文章',
             style: TextStyle(

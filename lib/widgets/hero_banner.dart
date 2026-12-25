@@ -9,7 +9,10 @@ import '../data/daily_quotes.dart';
 import '../reading/services/reading_tts_service.dart';
 import '../services/check_in_store.dart';
 import '../theme.dart';
+import 'mascot_art.dart';
 import 'ui_primitives.dart';
+
+export 'mascot_art.dart' show MascotAssets, MascotPose;
 
 /// 一天里的五个时段。天空配色、问候语和插画氛围都跟着它走。
 enum DayPhase { morning, noon, afternoon, evening, night }
@@ -265,7 +268,10 @@ List<String> mascotLinesFor({
       '喵～猫也想听这一段。',
       '呼噜呼噜，一起慢慢读。',
       '小猫盯着书页发呆中。',
-      if (phase == DayPhase.night) '喵，夜深啦该盖被子了。',
+      if (phase == DayPhase.night) ...const [
+        '喵，夜深啦该盖被子了。',
+        '呼噜……小猫已经蜷着睡着啦。',
+      ],
       if (checkedToday) '喵！今天打卡真棒。',
     ];
   }
@@ -329,6 +335,18 @@ List<String> mascotLinesFor({
     ],
   });
   return lines;
+}
+
+/// 根据时段、打卡状态与短时庆祝态决定吉祥物当前立绘姿态。
+MascotPose mascotPoseFor({
+  required DayPhase phase,
+  required bool checkedToday,
+  bool celebrating = false,
+}) {
+  if (celebrating) return MascotPose.cheer;
+  if (phase == DayPhase.night) return MascotPose.night;
+  if (checkedToday) return MascotPose.cheer;
+  return MascotPose.normal;
 }
 
 /// 根据时段和深浅模式为吉祥物叠一层克制的环境色温与明度滤镜，消除贴图感。
@@ -406,6 +424,7 @@ class _HeroBannerState extends State<HeroBanner>
   late DateTime _now;
   Timer? _clock;
   Timer? _bubbleTimer;
+  Timer? _celebrateTimer;
   Timer? _motionTimer;
   final Stopwatch _motionClock = Stopwatch();
   String? _bubble;
@@ -415,6 +434,8 @@ class _HeroBannerState extends State<HeroBanner>
   MascotTapZone? _lastTapZone;
   int _rapidTapCount = 0;
   int _bounceTick = 0;
+  bool _celebrating = false;
+  bool _precached = false;
   bool _motion = false;
   bool _motionReady = false;
 
@@ -452,6 +473,7 @@ class _HeroBannerState extends State<HeroBanner>
   void didUpdateWidget(covariant HeroBanner oldWidget) {
     super.didUpdateWidget(oldWidget);
     if (!oldWidget.checkedToday && widget.checkedToday) {
+      _triggerCelebration();
       _presentBubble('今天打卡完成，辛苦啦！', zone: MascotTapZone.girl);
     }
   }
@@ -459,6 +481,13 @@ class _HeroBannerState extends State<HeroBanner>
   @override
   void didChangeDependencies() {
     super.didChangeDependencies();
+    if (!_precached) {
+      _precached = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        unawaited(precacheMascotAssets(context));
+      });
+    }
     final reduceMotion =
         MediaQuery.maybeOf(context)?.disableAnimations ?? false;
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
@@ -517,6 +546,7 @@ class _HeroBannerState extends State<HeroBanner>
     WidgetsBinding.instance.removeObserver(this);
     _clock?.cancel();
     _bubbleTimer?.cancel();
+    _celebrateTimer?.cancel();
     _motionTimer?.cancel();
     _motionClock.stop();
     _clouds.dispose();
@@ -525,6 +555,15 @@ class _HeroBannerState extends State<HeroBanner>
     _breath.dispose();
     _entrance.dispose();
     super.dispose();
+  }
+
+  void _triggerCelebration() {
+    setState(() => _celebrating = true);
+    _celebrateTimer?.cancel();
+    _celebrateTimer = Timer(const Duration(milliseconds: 4200), () {
+      if (!mounted) return;
+      setState(() => _celebrating = false);
+    });
   }
 
   void _presentBubble(String text, {required MascotTapZone zone}) {
@@ -570,6 +609,7 @@ class _HeroBannerState extends State<HeroBanner>
   void _handleCheckIn() {
     widget.onCheckIn();
     if (!widget.checkedToday) {
+      _triggerCelebration();
       _presentBubble('今天打卡完成，辛苦啦！', zone: MascotTapZone.girl);
     }
   }
@@ -606,6 +646,14 @@ class _HeroBannerState extends State<HeroBanner>
     final greeting = greetingOf(phase, _now);
     final subtitle = _subtitle(greeting);
     final mascotFilter = mascotColorFilterFor(phase, dark: AppColors.isDark);
+    final mascotPose = mascotPoseFor(
+      phase: phase,
+      checkedToday: widget.checkedToday,
+      celebrating: _celebrating,
+    );
+    final resolvedMascotAsset = widget.mascotAsset == MascotAssets.normal
+        ? MascotAssets.assetFor(mascotPose)
+        : widget.mascotAsset;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -725,7 +773,7 @@ class _HeroBannerState extends State<HeroBanner>
                                 else ...[
                                   const SizedBox(width: 12),
                                   _CompactMascotBadge(
-                                    asset: widget.mascotAsset,
+                                    asset: resolvedMascotAsset,
                                     colorFilter: mascotFilter,
                                     motion: _motion,
                                     bounceTick: _bounceTick,
@@ -760,7 +808,7 @@ class _HeroBannerState extends State<HeroBanner>
                   height: mascotHeight,
                   child: RepaintBoundary(
                     child: _Mascot(
-                      asset: widget.mascotAsset,
+                      asset: resolvedMascotAsset,
                       breath: _breath,
                       motion: _motion,
                       colorFilter: mascotFilter,
@@ -1406,19 +1454,28 @@ class _MascotState extends State<_Mascot> with SingleTickerProviderStateMixin {
     if (size.width <= 0 || size.height <= 0) return MascotTapZone.girl;
     final nx = localPosition.dx / size.width;
     final ny = localPosition.dy / size.height;
-    // 左下角小白猫区域。
-    if (nx <= 0.37 && ny >= 0.68) return MascotTapZone.cat;
+    // 左下角小白猫区域（兼容站坐与蜷缩打盹两种姿态）。
+    if (nx <= 0.40 && ny >= 0.68) return MascotTapZone.cat;
     return MascotTapZone.girl;
   }
 
   @override
   Widget build(BuildContext context) {
-    final artwork = Image.asset(
-      widget.asset,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      isAntiAlias: true,
-      excludeFromSemantics: true,
+    final artwork = AnimatedSwitcher(
+      duration: widget.motion
+          ? const Duration(milliseconds: 220)
+          : Duration.zero,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: Image.asset(
+        widget.asset,
+        key: ValueKey(widget.asset),
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        isAntiAlias: true,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+      ),
     );
     final shadedArtwork = widget.colorFilter == null
         ? artwork
@@ -1595,12 +1652,21 @@ class _CompactMascotBadgeState extends State<_CompactMascotBadge>
 
   @override
   Widget build(BuildContext context) {
-    final artwork = Image.asset(
-      widget.asset,
-      fit: BoxFit.contain,
-      filterQuality: FilterQuality.medium,
-      isAntiAlias: true,
-      excludeFromSemantics: true,
+    final artwork = AnimatedSwitcher(
+      duration: widget.motion
+          ? const Duration(milliseconds: 220)
+          : Duration.zero,
+      switchInCurve: Curves.easeOut,
+      switchOutCurve: Curves.easeIn,
+      child: Image.asset(
+        widget.asset,
+        key: ValueKey(widget.asset),
+        fit: BoxFit.contain,
+        filterQuality: FilterQuality.medium,
+        isAntiAlias: true,
+        gaplessPlayback: true,
+        excludeFromSemantics: true,
+      ),
     );
     final shadedArtwork = widget.colorFilter == null
         ? artwork

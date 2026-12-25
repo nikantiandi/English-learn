@@ -8,6 +8,7 @@ import '../../reading/domain/models.dart' show ReadingSourceType;
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/mascot_art.dart';
 import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import '../domain/attempt_state.dart';
@@ -630,6 +631,12 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
     final subjScore = attempt.subjectiveScore ?? 0.0;
     final total = objScore + subjScore;
     final totalMax = attempt.objectiveMaxScore + attempt.subjectiveMaxScore;
+    final hasObjective = attempt.objectiveMaxScore > 0;
+    final objRatio = hasObjective ? objScore / attempt.objectiveMaxScore : 0.0;
+    final isPerfectObjective =
+        attempt.totalObjectiveCount > 0 &&
+        attempt.correctObjectiveCount == attempt.totalObjectiveCount;
+    final showPraiseBadge = hasObjective && objRatio >= 0.85;
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
@@ -641,10 +648,38 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         crossAxisAlignment: WrapCrossAlignment.center,
         children: [
           Wrap(
-            spacing: 16,
+            spacing: 14,
             runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
             children: [
-              if (attempt.objectiveMaxScore > 0)
+              if (showPraiseBadge)
+                Container(
+                  key: const ValueKey('practice-review-praise-badge'),
+                  padding: const EdgeInsets.fromLTRB(5, 2, 9, 2),
+                  decoration: BoxDecoration(
+                    color: AppColors.panel.withValues(alpha: 0.78),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: AppColors.green.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      const MascotCatSticker(size: 22, showHalo: false),
+                      const SizedBox(width: 5),
+                      Text(
+                        isPerfectObjective ? '全对！' : '状态很稳',
+                        style: TextStyle(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: AppColors.greenDeep,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              if (hasObjective)
                 Text(
                   '客观题 ${objScore.toStringAsFixed(1)} / ${attempt.objectiveMaxScore.toStringAsFixed(0)}（对 ${attempt.correctObjectiveCount}/${attempt.totalObjectiveCount}）',
                   style: TextStyle(

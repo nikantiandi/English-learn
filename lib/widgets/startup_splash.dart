@@ -3,7 +3,7 @@ import 'dart:math' as math;
 import 'package:material_ui/material_ui.dart';
 
 import '../theme.dart';
-import 'hero_illustration.dart';
+import 'mascot_art.dart';
 
 /// 启动时覆盖内容区的轻量品牌动画。
 class StartupSplash extends StatefulWidget {
@@ -104,9 +104,9 @@ class _StartupSplashState extends State<StartupSplash>
                           ),
                           Transform.translate(
                             offset: Offset(0, float),
-                            child: Transform.scale(
-                              scale: 0.92,
-                              child: const HeroIllustration(),
+                            child: const MascotCatSticker(
+                              size: 108,
+                              showHalo: false,
                             ),
                           ),
                         ],

@@ -1,11 +1,11 @@
 import 'package:bilisub_studio/theme.dart';
-import 'package:bilisub_studio/widgets/hero_illustration.dart';
+import 'package:bilisub_studio/widgets/mascot_art.dart';
 import 'package:bilisub_studio/widgets/startup_splash.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
 void main() {
-  testWidgets('启动页展示品牌、加载提示与书本插画', (tester) async {
+  testWidgets('启动页展示品牌、加载提示与吉祥物小白猫贴纸', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1024, 680));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -19,7 +19,7 @@ void main() {
 
     expect(find.text('English-learn'), findsOneWidget);
     expect(find.text('正在准备今天的学习空间'), findsOneWidget);
-    expect(find.byType(HeroIllustration), findsOneWidget);
+    expect(find.byType(MascotCatSticker), findsOneWidget);
 
     await tester.pump(const Duration(milliseconds: 600));
     expect(tester.takeException(), isNull);

@@ -1,6 +1,7 @@
 import 'package:bilisub_studio/data/daily_quotes.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/widgets/hero_banner.dart';
+import 'package:bilisub_studio/widgets/mascot_art.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
 
@@ -360,5 +361,126 @@ void main() {
     );
 
     await tester.pumpWidget(const SizedBox());
+  });
+
+  group('吉祥物多姿态切换与小白猫贴纸', () {
+    test('mascotPoseFor 按时段、打卡与庆祝状态返回对应姿态', () {
+      expect(
+        mascotPoseFor(phase: DayPhase.morning, checkedToday: false),
+        MascotPose.normal,
+      );
+      expect(
+        mascotPoseFor(phase: DayPhase.morning, checkedToday: true),
+        MascotPose.cheer,
+      );
+      expect(
+        mascotPoseFor(phase: DayPhase.night, checkedToday: false),
+        MascotPose.night,
+      );
+      expect(
+        mascotPoseFor(phase: DayPhase.night, checkedToday: true),
+        MascotPose.night,
+      );
+      expect(
+        mascotPoseFor(
+          phase: DayPhase.night,
+          checkedToday: true,
+          celebrating: true,
+        ),
+        MascotPose.cheer,
+      );
+    });
+
+    testWidgets('深夜显示夜间立绘，白天点击打卡切换到庆祝立绘', (tester) async {
+      Finder assetImageFinder(String asset) => find.byWidgetPredicate(
+        (widget) =>
+            widget is Image &&
+            widget.image is AssetImage &&
+            (widget.image as AssetImage).assetName == asset,
+      );
+
+      // 深夜态
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: SizedBox(
+                width: 820,
+                child: HeroBanner(
+                  quote: const DailyQuote(
+                    english: 'Good night.',
+                    chinese: '晚安。',
+                    author: 'Test',
+                    source: 'Unit',
+                  ),
+                  episodeCount: 1,
+                  streak: 2,
+                  checkedToday: false,
+                  onCheckIn: () {},
+                  nowOverride: DateTime(2026, 11, 20, 23, 30),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 950));
+      expect(assetImageFinder(MascotAssets.night), findsOneWidget);
+
+      // 白天未打卡 -> 默认立绘，点击打卡后立即切至庆祝立绘
+      var checked = false;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: StatefulBuilder(
+              builder: (context, setState) => Center(
+                child: SizedBox(
+                  width: 820,
+                  child: HeroBanner(
+                    quote: const DailyQuote(
+                      english: 'Good morning.',
+                      chinese: '早安。',
+                      author: 'Test',
+                      source: 'Unit',
+                    ),
+                    episodeCount: 1,
+                    streak: 2,
+                    checkedToday: checked,
+                    onCheckIn: () => setState(() => checked = true),
+                    nowOverride: DateTime(2026, 11, 20, 9, 0),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump(const Duration(milliseconds: 950));
+      expect(assetImageFinder(MascotAssets.normal), findsOneWidget);
+
+      await tester.tap(find.text('点我打卡'));
+      await tester.pump(const Duration(milliseconds: 300));
+      expect(assetImageFinder(MascotAssets.cheer), findsOneWidget);
+
+      await tester.pumpWidget(const SizedBox());
+    });
+
+    testWidgets('MascotCatSticker 在有光晕和无光晕模式下都能正常渲染', (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: Scaffold(
+            body: Row(
+              children: [
+                MascotCatSticker(size: 72),
+                MascotCatSticker(size: 32, showHalo: false),
+              ],
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(find.byType(MascotCatSticker), findsNWidgets(2));
+      expect(find.byType(Image), findsNWidgets(2));
+    });
   });
 }

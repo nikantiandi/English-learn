@@ -3,6 +3,7 @@ import 'package:provider/provider.dart';
 
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/mascot_art.dart';
 import '../../widgets/ui_primitives.dart';
 import '../application/practice_controller.dart';
 import '../domain/models.dart';
@@ -129,12 +130,8 @@ class _WrongBookTabState extends State<WrongBookTab> {
                   ),
                   child: Column(
                     children: [
-                      Icon(
-                        Icons.check_circle_outline,
-                        size: 36,
-                        color: AppColors.green,
-                      ),
-                      const SizedBox(height: 10),
+                      const MascotCatSticker(size: 76),
+                      const SizedBox(height: 8),
                       Text(
                         '当前筛选下暂无错题',
                         style: TextStyle(

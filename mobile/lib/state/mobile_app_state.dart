@@ -689,23 +689,33 @@ class MobileAppState extends ChangeNotifier {
 
   Future<void> reloadLocalData() async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     _episodes = await st.listEpisodes();
+    if (!st.db.isOpen) return;
     _episodeProgress = await st.getAllEpisodeProgressMap();
+    if (!st.db.isOpen) return;
     _articles = await st.listArticles();
+    if (!st.db.isOpen) return;
     _readingProgress = await st.getAllProgressMap();
+    if (!st.db.isOpen) return;
     _annotationCounts = await st.getAnnotationCountsByArticle();
+    if (!st.db.isOpen) return;
     _savedWords = await st.listSavedWords();
     _savedWordLemmas = {
       for (final w in _savedWords)
         if (w.lemma.trim().isNotEmpty) w.lemma.trim().toLowerCase(),
     };
+    if (!st.db.isOpen) return;
     _vocabReviewStates = await st.getAllVocabReviewStates();
+    if (!st.db.isOpen) return;
     _lastSyncAt = await st.getSyncCursor('last_sync_at');
+    if (!st.db.isOpen) return;
     _pendingSyncCount = await st.countPendingDirtyItems();
+    if (!st.db.isOpen) return;
     if (_accountStatus == null) {
       final cachedStatusRaw =
           await st.getSyncCursor('cached_account_status_json');
+      if (!st.db.isOpen) return;
       if (cachedStatusRaw != null && cachedStatusRaw.isNotEmpty) {
         try {
           final decoded = jsonDecode(cachedStatusRaw);
@@ -1149,7 +1159,7 @@ class MobileAppState extends ChangeNotifier {
     String? color,
   }) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final updated = MobileReadingAnnotation(
       id: existing.id,
@@ -1166,20 +1176,25 @@ class MobileAppState extends ChangeNotifier {
       updatedAt: nowIso,
     );
     await st.upsertAnnotation(updated);
+    if (!st.db.isOpen) return;
     _pendingSyncCount = await st.countPendingDirtyItems();
+    if (!st.db.isOpen) return;
     notifyListeners();
     syncNow().catchError((_) => null);
   }
 
   Future<void> deleteAnnotation(String annotationId) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     await st.softDeleteAnnotation(
       annotationId,
       DateTime.now().toUtc().toIso8601String(),
     );
+    if (!st.db.isOpen) return;
     _annotationCounts = await st.getAnnotationCountsByArticle();
+    if (!st.db.isOpen) return;
     _pendingSyncCount = await st.countPendingDirtyItems();
+    if (!st.db.isOpen) return;
     notifyListeners();
     syncNow().catchError((_) => null);
   }
@@ -1284,22 +1299,24 @@ class MobileAppState extends ChangeNotifier {
 
   Future<void> updateSavedWordNote(MobileSavedWord word, String newNote) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await st.upsertSavedWord(
       word.copyWith(note: newNote.trim(), updatedAt: nowIso),
     );
+    if (!st.db.isOpen) return;
     await reloadLocalData();
     syncNow().catchError((_) => null);
   }
 
   Future<void> deleteSavedWord(String wordId) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     await st.softDeleteSavedWord(
       wordId,
       DateTime.now().toUtc().toIso8601String(),
     );
+    if (!st.db.isOpen) return;
     await reloadLocalData();
     syncNow().catchError((_) => null);
   }
@@ -1325,7 +1342,7 @@ class MobileAppState extends ChangeNotifier {
 
   Future<void> restoreSavedWord(MobileSavedWord word) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await st.upsertSavedWord(
       MobileSavedWord(
@@ -1348,6 +1365,7 @@ class MobileAppState extends ChangeNotifier {
         deletedAt: null,
       ),
     );
+    if (!st.db.isOpen) return;
     await reloadLocalData();
     syncNow().catchError((_) => null);
   }

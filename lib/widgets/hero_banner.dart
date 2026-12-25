@@ -240,6 +240,130 @@ int checkInStreak(Set<DateTime> days, DateTime now) {
   return streak;
 }
 
+/// 吉祥物点击分区：女孩主体或左下角小白猫。
+enum MascotTapZone { girl, cat }
+
+/// 根据点击区域、时段与当日学习状态生成上下文相关台词。
+List<String> mascotLinesFor({
+  required MascotTapZone zone,
+  required DayPhase phase,
+  required int episodeCount,
+  required int streak,
+  required bool checkedToday,
+  required Set<CheckInSource> todaySources,
+  int rapidTapCount = 1,
+}) {
+  if (zone == MascotTapZone.cat) {
+    if (rapidTapCount >= 4) {
+      return const [
+        '喵呜！摸头够啦～',
+        '呼噜呼噜……再摸要睡着了。',
+        '小猫翻肚皮抗议啦。',
+      ];
+    }
+    return [
+      '喵～猫也想听这一段。',
+      '呼噜呼噜，一起慢慢读。',
+      '小猫盯着书页发呆中。',
+      if (phase == DayPhase.night) '喵，夜深啦该盖被子了。',
+      if (checkedToday) '喵！今天打卡真棒。',
+    ];
+  }
+
+  if (rapidTapCount >= 4) {
+    return const [
+      '别一直戳我啦，快去听一句～',
+      '书都要被你晃掉啦。',
+      '再戳我就要考你刚才那句咯。',
+    ];
+  }
+
+  final lines = <String>[];
+  if (episodeCount == 0) {
+    lines.addAll(const [
+      '书架还是空的，先导入一篇精听吧。',
+      '准备好了吗？加一段音频开听。',
+    ]);
+  } else if (!checkedToday) {
+    lines.addAll(const [
+      '今天还没打卡，先听一小段热热身？',
+      '就差今天的打卡啦，慢慢来。',
+    ]);
+  } else {
+    if (streak >= 7) {
+      lines.add('已经连续 $streak 天啦，节奏真稳！');
+    } else if (streak >= 3) {
+      lines.add('连续打卡 $streak 天了，继续保持呀。');
+    }
+    if (todaySources.contains(CheckInSource.listening)) {
+      lines.add('今天精听完成啦，耳朵状态不错。');
+    }
+    if (todaySources.contains(CheckInSource.reading)) {
+      lines.add('今天读完文章了，语感又攒了一点。');
+    }
+    if (todaySources.contains(CheckInSource.practice)) {
+      lines.add('练完题记得歇会儿，复盘更重要。');
+    }
+  }
+
+  lines.addAll(switch (phase) {
+    DayPhase.morning => const [
+      '早安，泡杯茶一起读一句？',
+      '早上耳朵最清醒，先听三分钟。',
+    ],
+    DayPhase.noon => const [
+      '午休前听两句，刚好提提神。',
+      '吃饱了吗？来段轻松的吧。',
+    ],
+    DayPhase.afternoon => const [
+      '下午容易犯困，把速度放慢一点听。',
+      '喝口水，我们继续翻页。',
+    ],
+    DayPhase.evening => const [
+      '晚上安静，最适合精听啦。',
+      '台灯打开，慢慢听这一段。',
+    ],
+    DayPhase.night => const [
+      '夜深了，听完这句就早点睡。',
+      '别熬太晚，明天再接着学。',
+    ],
+  });
+  return lines;
+}
+
+/// 根据时段和深浅模式为吉祥物叠一层克制的环境色温与明度滤镜，消除贴图感。
+ColorFilter? mascotColorFilterFor(DayPhase phase, {required bool dark}) {
+  if (!dark && phase == DayPhase.morning) return null;
+
+  final (double brightness, Color tint, double strength) = dark
+      ? switch (phase) {
+          DayPhase.morning => (0.90, const Color(0xFF4B7668), 0.10),
+          DayPhase.noon => (0.90, const Color(0xFF8C7E4A), 0.10),
+          DayPhase.afternoon => (0.89, const Color(0xFF9C6D4A), 0.11),
+          DayPhase.evening => (0.88, const Color(0xFF7B5E8D), 0.12),
+          DayPhase.night => (0.85, const Color(0xFF3E556B), 0.15),
+        }
+      : switch (phase) {
+          DayPhase.morning => (1.0, const Color(0xFFFFFFFF), 0.0),
+          DayPhase.noon => (1.0, const Color(0xFFFFE599), 0.04),
+          DayPhase.afternoon => (0.99, const Color(0xFFF2B679), 0.07),
+          DayPhase.evening => (0.96, const Color(0xFFC79CC8), 0.10),
+          DayPhase.night => (0.90, const Color(0xFF526A62), 0.14),
+        };
+
+  if (brightness == 1.0 && strength == 0.0) return null;
+  final scale = brightness * (1 - strength);
+  final rOffset = (tint.r * 255.0) * strength;
+  final gOffset = (tint.g * 255.0) * strength;
+  final bOffset = (tint.b * 255.0) * strength;
+  return ColorFilter.matrix(<double>[
+    scale, 0, 0, 0, rOffset,
+    0, scale, 0, 0, gOffset,
+    0, 0, scale, 0, bOffset,
+    0, 0, 0, 1, 0,
+  ]);
+}
+
 /// 总览页顶部的问候横幅：时段天空 + 问候 + 学习状态 + 吉祥物 + 每日一句。
 class HeroBanner extends StatefulWidget {
   const HeroBanner({
@@ -285,13 +409,19 @@ class _HeroBannerState extends State<HeroBanner>
   Timer? _motionTimer;
   final Stopwatch _motionClock = Stopwatch();
   String? _bubble;
+  MascotTapZone _bubbleZone = MascotTapZone.girl;
+  String? _lastBubbleText;
+  DateTime? _lastTapAt;
+  MascotTapZone? _lastTapZone;
+  int _rapidTapCount = 0;
+  int _bounceTick = 0;
   bool _motion = false;
   bool _motionReady = false;
 
   final ValueNotifier<double> _clouds = ValueNotifier<double>(0.0);
   final ValueNotifier<double> _twinkle = ValueNotifier<double>(0.0);
   final ValueNotifier<int> _skyTick = ValueNotifier<int>(0);
-  final ValueNotifier<double> _float = ValueNotifier<double>(0.0);
+  final ValueNotifier<double> _breath = ValueNotifier<double>(0.0);
   late final AnimationController _entrance = AnimationController(
     vsync: this,
     duration: const Duration(milliseconds: 900),
@@ -319,6 +449,14 @@ class _HeroBannerState extends State<HeroBanner>
   }
 
   @override
+  void didUpdateWidget(covariant HeroBanner oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!oldWidget.checkedToday && widget.checkedToday) {
+      _presentBubble('今天打卡完成，辛苦啦！', zone: MascotTapZone.girl);
+    }
+  }
+
+  @override
   void didChangeDependencies() {
     super.didChangeDependencies();
     final reduceMotion =
@@ -337,7 +475,7 @@ class _HeroBannerState extends State<HeroBanner>
     _clouds.value = 0.34;
     _twinkle.value = 0.5;
     _skyTick.value += 1;
-    _float.value = 0.5;
+    _breath.value = 0.0;
     _entrance.value = 1;
   }
 
@@ -364,8 +502,7 @@ class _HeroBannerState extends State<HeroBanner>
       _clouds.value = (seconds / 96) % 1.0;
       _twinkle.value = (seconds / 3.4) % 1.0;
       _skyTick.value += 1;
-      final floatPhase = (seconds / 4.6) % 2.0;
-      _float.value = floatPhase <= 1.0 ? floatPhase : 2.0 - floatPhase;
+      _breath.value = (seconds / 4.4) % 1.0;
     });
   }
 
@@ -385,19 +522,75 @@ class _HeroBannerState extends State<HeroBanner>
     _clouds.dispose();
     _twinkle.dispose();
     _skyTick.dispose();
-    _float.dispose();
+    _breath.dispose();
     _entrance.dispose();
     super.dispose();
   }
 
-  void _showBubble() {
-    const quips = ['一起读一句？', '我在听。', '翻页吧。', '猫也想听。', '今天也慢慢来。'];
-    setState(() => _bubble = quips[_random.nextInt(quips.length)]);
+  void _presentBubble(String text, {required MascotTapZone zone}) {
+    setState(() {
+      _bubble = text;
+      _bubbleZone = zone;
+      _lastBubbleText = text;
+      _bounceTick += 1;
+    });
     _bubbleTimer?.cancel();
-    _bubbleTimer = Timer(const Duration(milliseconds: 3200), () {
+    _bubbleTimer = Timer(const Duration(milliseconds: 3400), () {
       if (!mounted) return;
       setState(() => _bubble = null);
     });
+  }
+
+  void _handleMascotTap(MascotTapZone zone) {
+    final now = DateTime.now();
+    final sameStreak =
+        _lastTapAt != null &&
+        _lastTapZone == zone &&
+        now.difference(_lastTapAt!) <= const Duration(seconds: 6);
+    _rapidTapCount = sameStreak ? _rapidTapCount + 1 : 1;
+    _lastTapAt = now;
+    _lastTapZone = zone;
+
+    final pool = mascotLinesFor(
+      zone: zone,
+      phase: dayPhaseOf(_now),
+      episodeCount: widget.episodeCount,
+      streak: widget.streak,
+      checkedToday: widget.checkedToday,
+      todaySources: widget.todaySources,
+      rapidTapCount: _rapidTapCount,
+    );
+    final candidates = pool.length > 1 && _lastBubbleText != null
+        ? pool.where((line) => line != _lastBubbleText).toList(growable: false)
+        : pool;
+    final picked = candidates[_random.nextInt(candidates.length)];
+    _presentBubble(picked, zone: zone);
+  }
+
+  void _handleCheckIn() {
+    widget.onCheckIn();
+    if (!widget.checkedToday) {
+      _presentBubble('今天打卡完成，辛苦啦！', zone: MascotTapZone.girl);
+    }
+  }
+
+  void _handleShuffleQuote() {
+    final onShuffle = widget.onShuffleQuote;
+    if (onShuffle == null) return;
+    onShuffle();
+    const lines = ['翻到新的一页啦。', '看看这句合不合心意。'];
+    _presentBubble(
+      lines[_random.nextInt(lines.length)],
+      zone: MascotTapZone.girl,
+    );
+  }
+
+  void _handleSpeakQuoteStarted() {
+    const lines = ['我也一起听。', '跟着节奏默读一遍？'];
+    _presentBubble(
+      lines[_random.nextInt(lines.length)],
+      zone: MascotTapZone.girl,
+    );
   }
 
   String _subtitle(Greeting greeting) {
@@ -412,143 +605,174 @@ class _HeroBannerState extends State<HeroBanner>
     final palette = skyPaletteOf(phase, dark: AppColors.isDark);
     final greeting = greetingOf(phase, _now);
     final subtitle = _subtitle(greeting);
+    final mascotFilter = mascotColorFilterFor(phase, dark: AppColors.isDark);
 
     return LayoutBuilder(
       builder: (context, constraints) {
         final wide = constraints.maxWidth >= 640;
         final compactWide = wide && constraints.maxWidth < 720;
-        final mascotHeight = wide ? (compactWide ? 240.0 : 286.0) : 0.0;
+        final mascotHeight = wide ? (compactWide ? 236.0 : 278.0) : 0.0;
         final mascotWidth = mascotHeight * _mascotAspect;
-        final topMinHeight = wide ? (compactWide ? 178.0 : 210.0) : 0.0;
+        // 破框高度 + 点击弹跳预留空间，避免头顶被外层滚动容器裁切。
+        final mascotOverflow = wide ? (compactWide ? 24.0 : 28.0) : 0.0;
+        final headClearance = wide ? mascotOverflow + 8.0 : 0.0;
+        // 让脚底与小白猫精准落在下方金句卡片上边缘（微微压边 2px）。
+        final topMinHeight = wide ? (compactWide ? 174.0 : 212.0) : 0.0;
 
-        return Stack(
-          clipBehavior: Clip.none,
-          children: [
-            Container(
-              key: const ValueKey('daily-quote-card'),
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.cardBorder),
-                boxShadow: const [
-                  BoxShadow(
-                    color: Color(0x0D000000),
-                    blurRadius: 26,
-                    offset: Offset(0, 9),
-                  ),
-                ],
-              ),
-              clipBehavior: Clip.antiAlias,
-              child: Stack(
-                children: [
-                  // 静态天空单独成层，云的漂移和星星闪烁不会连带重绘渐变和光晕。
-                  Positioned.fill(
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _SkyBackdropPainter(
-                          palette: palette,
-                          hour: _now.hour,
-                          minute: _now.minute,
-                        ),
-                      ),
+        return Padding(
+          padding: EdgeInsets.only(top: headClearance),
+          child: Stack(
+            clipBehavior: Clip.none,
+            children: [
+              Container(
+                key: const ValueKey('daily-quote-card'),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(color: AppColors.cardBorder),
+                  boxShadow: const [
+                    BoxShadow(
+                      color: Color(0x0D000000),
+                      blurRadius: 26,
+                      offset: Offset(0, 9),
                     ),
-                  ),
-                  Positioned.fill(
-                    child: RepaintBoundary(
-                      child: CustomPaint(
-                        painter: _SkyMotionPainter(
-                          palette: palette,
-                          phase: phase,
-                          cloudShift: _clouds,
-                          twinkle: _twinkle,
-                          repaintTick: _skyTick,
-                          motion: _motion,
-                        ),
-                      ),
-                    ),
-                  ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(26, 26, 26, 22),
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        ConstrainedBox(
-                          constraints: BoxConstraints(minHeight: topMinHeight),
-                          child: Row(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    _AnimatedTitle(
-                                      text: greeting.title,
-                                      controller: _entrance,
-                                      color: palette.title,
-                                    ),
-                                    const SizedBox(height: 12),
-                                    Text(
-                                      subtitle,
-                                      style: TextStyle(
-                                        fontSize: 14,
-                                        height: 1.6,
-                                        color:
-                                            phase == DayPhase.night ||
-                                                phase == DayPhase.evening
-                                            ? AppColors.ink
-                                            : AppColors.inkSoft,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 18),
-                                    _StatusRow(
-                                      episodeCount: widget.episodeCount,
-                                      streak: widget.streak,
-                                      checkedToday: widget.checkedToday,
-                                      todaySources: widget.todaySources,
-                                      showCheckInAction:
-                                          widget.showCheckInAction,
-                                      highContrast:
-                                          !AppColors.isDark &&
-                                          (phase == DayPhase.night ||
-                                              phase == DayPhase.evening),
-                                      onCheckIn: widget.onCheckIn,
-                                    ),
-                                  ],
-                                ),
-                              ),
-                              if (wide) SizedBox(width: mascotWidth + 18),
-                            ],
+                  ],
+                ),
+                clipBehavior: Clip.antiAlias,
+                child: Stack(
+                  children: [
+                    // 静态天空单独成层，云的漂移和星星闪烁不会连带重绘渐变和光晕。
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _SkyBackdropPainter(
+                            palette: palette,
+                            hour: _now.hour,
+                            minute: _now.minute,
                           ),
                         ),
-                        const SizedBox(height: 10),
-                        _QuotePanel(
-                          quote: widget.quote,
-                          onShuffle: widget.onShuffleQuote,
-                        ),
-                      ],
+                      ),
                     ),
-                  ),
-                ],
-              ),
-            ),
-            if (wide)
-              Positioned(
-                top: compactWide ? -30 : -42,
-                right: 22,
-                width: mascotWidth,
-                height: mascotHeight,
-                child: RepaintBoundary(
-                  child: _Mascot(
-                    asset: widget.mascotAsset,
-                    float: _float,
-                    motion: _motion,
-                    bubble: _bubble,
-                    onTap: _showBubble,
-                  ),
+                    Positioned.fill(
+                      child: RepaintBoundary(
+                        child: CustomPaint(
+                          painter: _SkyMotionPainter(
+                            palette: palette,
+                            phase: phase,
+                            cloudShift: _clouds,
+                            twinkle: _twinkle,
+                            repaintTick: _skyTick,
+                            motion: _motion,
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(26, 26, 26, 22),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          ConstrainedBox(
+                            constraints: BoxConstraints(
+                              minHeight: topMinHeight,
+                            ),
+                            child: Row(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      _AnimatedTitle(
+                                        text: greeting.title,
+                                        controller: _entrance,
+                                        color: palette.title,
+                                      ),
+                                      const SizedBox(height: 12),
+                                      Text(
+                                        subtitle,
+                                        style: TextStyle(
+                                          fontSize: 14,
+                                          height: 1.6,
+                                          color:
+                                              phase == DayPhase.night ||
+                                                  phase == DayPhase.evening
+                                              ? AppColors.ink
+                                              : AppColors.inkSoft,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 18),
+                                      _StatusRow(
+                                        episodeCount: widget.episodeCount,
+                                        streak: widget.streak,
+                                        checkedToday: widget.checkedToday,
+                                        todaySources: widget.todaySources,
+                                        showCheckInAction:
+                                            widget.showCheckInAction,
+                                        highContrast:
+                                            !AppColors.isDark &&
+                                            (phase == DayPhase.night ||
+                                                phase == DayPhase.evening),
+                                        onCheckIn: _handleCheckIn,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (wide)
+                                  SizedBox(width: mascotWidth + 18)
+                                else ...[
+                                  const SizedBox(width: 12),
+                                  _CompactMascotBadge(
+                                    asset: widget.mascotAsset,
+                                    colorFilter: mascotFilter,
+                                    motion: _motion,
+                                    bounceTick: _bounceTick,
+                                    bubble: _bubble,
+                                    onTap: () => _handleMascotTap(
+                                      MascotTapZone.girl,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          _QuotePanel(
+                            quote: widget.quote,
+                            onShuffle: widget.onShuffleQuote == null
+                                ? null
+                                : _handleShuffleQuote,
+                            onSpeakStarted: _handleSpeakQuoteStarted,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
                 ),
               ),
-          ],
+              if (wide)
+                Positioned(
+                  top: -mascotOverflow,
+                  right: 22,
+                  width: mascotWidth,
+                  height: mascotHeight,
+                  child: RepaintBoundary(
+                    child: _Mascot(
+                      asset: widget.mascotAsset,
+                      breath: _breath,
+                      motion: _motion,
+                      colorFilter: mascotFilter,
+                      bounceTick: _bounceTick,
+                      bubble: _bubble,
+                      bubbleZone: _bubbleZone,
+                      onTapZone: _handleMascotTap,
+                    ),
+                  ),
+                ),
+            ],
+          ),
         );
       },
     );
@@ -875,10 +1099,15 @@ class _StatusSeparator extends StatelessWidget {
 }
 
 class _QuotePanel extends StatefulWidget {
-  const _QuotePanel({required this.quote, this.onShuffle});
+  const _QuotePanel({
+    required this.quote,
+    this.onShuffle,
+    this.onSpeakStarted,
+  });
 
   final DailyQuote quote;
   final VoidCallback? onShuffle;
+  final VoidCallback? onSpeakStarted;
 
   @override
   State<_QuotePanel> createState() => _QuotePanelState();
@@ -913,6 +1142,7 @@ class _QuotePanelState extends State<_QuotePanel> {
     }
     _tts ??= SystemReadingTtsService();
     setState(() => _speaking = true);
+    widget.onSpeakStarted?.call();
     try {
       await _tts!.speak(widget.quote.english, rate: 0.95);
     } finally {
@@ -1080,93 +1310,437 @@ class _QuotePanelState extends State<_QuotePanel> {
   }
 }
 
-class _Mascot extends StatelessWidget {
+class _Mascot extends StatefulWidget {
   const _Mascot({
     required this.asset,
-    required this.float,
+    required this.breath,
     required this.motion,
+    required this.colorFilter,
+    required this.bounceTick,
     required this.bubble,
-    required this.onTap,
+    required this.bubbleZone,
+    required this.onTapZone,
   });
 
   final String asset;
-  final ValueNotifier<double> float;
+  final ValueNotifier<double> breath;
   final bool motion;
+  final ColorFilter? colorFilter;
+  final int bounceTick;
   final String? bubble;
-  final VoidCallback onTap;
+  final MascotTapZone bubbleZone;
+  final ValueChanged<MascotTapZone> onTapZone;
+
+  @override
+  State<_Mascot> createState() => _MascotState();
+}
+
+class _MascotState extends State<_Mascot> with SingleTickerProviderStateMixin {
+  bool _hovered = false;
+  late final AnimationController _hop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 460),
+  );
+
+  @override
+  void didUpdateWidget(covariant _Mascot oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.bounceTick != oldWidget.bounceTick && widget.motion) {
+      _hop.forward(from: 0);
+    } else if (!widget.motion && _hop.isAnimating) {
+      _hop.stop();
+      _hop.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _hop.dispose();
+    super.dispose();
+  }
+
+  ({double lift, double scaleX, double scaleY, double tilt}) _hopPose(
+    double t,
+  ) {
+    if (t <= 0 || t >= 1) {
+      return (lift: 0.0, scaleX: 1.0, scaleY: 1.0, tilt: 0.0);
+    }
+    final tiltSign = widget.bubbleZone == MascotTapZone.cat ? -1.0 : 1.0;
+    if (t < 0.16) {
+      final p = Curves.easeOut.transform(t / 0.16);
+      return (
+        lift: 0.0,
+        scaleX: ui.lerpDouble(1.0, 1.035, p)!,
+        scaleY: ui.lerpDouble(1.0, 0.945, p)!,
+        tilt: 0.0,
+      );
+    }
+    if (t < 0.48) {
+      final p = Curves.easeOutCubic.transform((t - 0.16) / 0.32);
+      return (
+        lift: ui.lerpDouble(0.0, 7.5, p)!,
+        scaleX: ui.lerpDouble(1.035, 0.975, p)!,
+        scaleY: ui.lerpDouble(0.945, 1.035, p)!,
+        tilt: tiltSign * ui.lerpDouble(0.0, 0.015, p)!,
+      );
+    }
+    if (t < 0.78) {
+      final p = Curves.easeInCubic.transform((t - 0.48) / 0.30);
+      return (
+        lift: ui.lerpDouble(7.5, 0.0, p)!,
+        scaleX: ui.lerpDouble(0.975, 1.022, p)!,
+        scaleY: ui.lerpDouble(1.035, 0.968, p)!,
+        tilt: tiltSign * ui.lerpDouble(0.015, -0.006, p)!,
+      );
+    }
+    final p = Curves.easeOutCubic.transform((t - 0.78) / 0.22);
+    return (
+      lift: 0.0,
+      scaleX: ui.lerpDouble(1.022, 1.0, p)!,
+      scaleY: ui.lerpDouble(0.968, 1.0, p)!,
+      tilt: tiltSign * ui.lerpDouble(-0.006, 0.0, p)!,
+    );
+  }
+
+  MascotTapZone _zoneFor(Offset localPosition, Size size) {
+    if (size.width <= 0 || size.height <= 0) return MascotTapZone.girl;
+    final nx = localPosition.dx / size.width;
+    final ny = localPosition.dy / size.height;
+    // 左下角小白猫区域。
+    if (nx <= 0.37 && ny >= 0.68) return MascotTapZone.cat;
+    return MascotTapZone.girl;
+  }
 
   @override
   Widget build(BuildContext context) {
+    final artwork = Image.asset(
+      widget.asset,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      isAntiAlias: true,
+      excludeFromSemantics: true,
+    );
+    final shadedArtwork = widget.colorFilter == null
+        ? artwork
+        : ColorFiltered(colorFilter: widget.colorFilter!, child: artwork);
+
     return LayoutBuilder(
       builder: (context, constraints) {
+        final size = constraints.biggest;
         return Stack(
           clipBehavior: Clip.none,
           children: [
+            // 脚底与小白猫下方的柔和接触影，随弹跳轻缩放。
+            Positioned(
+              left: 0,
+              right: 0,
+              bottom: -2,
+              height: 14,
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _hop,
+                  builder: (context, _) {
+                    final pose = _hopPose(widget.motion ? _hop.value : 0.0);
+                    final factor = (1.0 - pose.lift / 18.0).clamp(0.55, 1.0);
+                    return CustomPaint(
+                      painter: _MascotShadowPainter(
+                        scale: factor,
+                        dark: AppColors.isDark,
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
             Positioned.fill(
               child: Semantics(
                 button: true,
                 label: '学习吉祥物，点击查看今日小鼓励',
-                child: Material(
-                  type: MaterialType.transparency,
-                  child: InkWell(
-                    borderRadius: BorderRadius.circular(18),
-                    hoverColor: Colors.transparent,
-                    splashColor: Colors.transparent,
-                    highlightColor: Colors.transparent,
-                    onTap: onTap,
-                    child: AnimatedBuilder(
-                      animation: float,
-                      builder: (context, child) {
-                        final value = float.value;
-                        final lift =
-                            motion ? math.sin(value * math.pi) * 4 : 0.0;
-                        final angle = motion ? (value - 0.5) * 0.02 : 0.0;
-                        return Transform(
-                          alignment: Alignment.bottomCenter,
-                          transform: Matrix4.translationValues(0, -lift, 0)
-                            ..rotateZ(angle),
-                          child: child,
-                        );
-                      },
-                      child: Image.asset(
-                        asset,
-                        fit: BoxFit.contain,
-                        filterQuality: FilterQuality.medium,
-                        isAntiAlias: true,
-                        excludeFromSemantics: true,
+                child: MouseRegion(
+                  cursor: SystemMouseCursors.click,
+                  onEnter: (_) {
+                    if (!_hovered) setState(() => _hovered = true);
+                  },
+                  onExit: (_) {
+                    if (_hovered) setState(() => _hovered = false);
+                  },
+                  child: FocusableActionDetector(
+                    shortcuts: const <ShortcutActivator, Intent>{
+                      SingleActivator(LogicalKeyboardKey.enter):
+                          ActivateIntent(),
+                      SingleActivator(LogicalKeyboardKey.space):
+                          ActivateIntent(),
+                    },
+                    actions: <Type, Action<Intent>>{
+                      ActivateIntent: CallbackAction<ActivateIntent>(
+                        onInvoke: (_) {
+                          widget.onTapZone(MascotTapZone.girl);
+                          return null;
+                        },
+                      ),
+                    },
+                    child: GestureDetector(
+                      key: const ValueKey('hero-mascot-tap'),
+                      behavior: HitTestBehavior.translucent,
+                      onTapUp: (details) => widget.onTapZone(
+                        _zoneFor(details.localPosition, size),
+                      ),
+                      child: AnimatedScale(
+                        scale: (_hovered && widget.motion) ? 1.022 : 1.0,
+                        alignment: Alignment.bottomCenter,
+                        duration: widget.motion
+                            ? const Duration(milliseconds: 180)
+                            : Duration.zero,
+                        curve: Curves.easeOutCubic,
+                        child: AnimatedBuilder(
+                          animation: Listenable.merge([widget.breath, _hop]),
+                          builder: (context, child) {
+                            final wave = widget.motion
+                                ? 0.5 -
+                                      0.5 *
+                                          math.cos(
+                                            widget.breath.value * math.pi * 2,
+                                          )
+                                : 0.0;
+                            final breathScaleY = 1.0 + wave * 0.011;
+                            final breathScaleX = 1.0 - wave * 0.004;
+                            final pose = _hopPose(
+                              widget.motion ? _hop.value : 0.0,
+                            );
+                            final matrix = Matrix4.identity()
+                              ..translateByDouble(0.0, -pose.lift, 0.0, 1.0)
+                              ..rotateZ(pose.tilt)
+                              ..scaleByDouble(
+                                breathScaleX * pose.scaleX,
+                                breathScaleY * pose.scaleY,
+                                1.0,
+                                1.0,
+                              );
+                            return Transform(
+                              alignment: Alignment.bottomCenter,
+                              transform: matrix,
+                              child: child,
+                            );
+                          },
+                          child: shadedArtwork,
+                        ),
                       ),
                     ),
                   ),
                 ),
               ),
             ),
-            if (bubble != null)
-              Positioned(
-                // 按右边缘贴住人物，避免不同文案长度导致气泡忽远忽近。
-                right: constraints.maxWidth + 8,
-                top: 34,
-                child: Semantics(
-                  liveRegion: true,
+            Positioned(
+              right: constraints.maxWidth + 6,
+              top: widget.bubbleZone == MascotTapZone.cat ? null : 28,
+              bottom: widget.bubbleZone == MascotTapZone.cat ? 52 : null,
+              child: _MascotBubble(
+                text: widget.bubble,
+                motion: widget.motion,
+              ),
+            ),
+          ],
+        );
+      },
+    );
+  }
+}
+
+/// 窄屏降级：在问候行右侧保留吉祥物上半身头像徽章，可点击互动。
+class _CompactMascotBadge extends StatefulWidget {
+  const _CompactMascotBadge({
+    required this.asset,
+    required this.colorFilter,
+    required this.motion,
+    required this.bounceTick,
+    required this.bubble,
+    required this.onTap,
+  });
+
+  final String asset;
+  final ColorFilter? colorFilter;
+  final bool motion;
+  final int bounceTick;
+  final String? bubble;
+  final VoidCallback onTap;
+
+  @override
+  State<_CompactMascotBadge> createState() => _CompactMascotBadgeState();
+}
+
+class _CompactMascotBadgeState extends State<_CompactMascotBadge>
+    with SingleTickerProviderStateMixin {
+  bool _hovered = false;
+  late final AnimationController _hop = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 360),
+  );
+
+  @override
+  void didUpdateWidget(covariant _CompactMascotBadge oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (widget.bounceTick != oldWidget.bounceTick && widget.motion) {
+      _hop.forward(from: 0);
+    } else if (!widget.motion && _hop.isAnimating) {
+      _hop.stop();
+      _hop.value = 0;
+    }
+  }
+
+  @override
+  void dispose() {
+    _hop.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final artwork = Image.asset(
+      widget.asset,
+      fit: BoxFit.contain,
+      filterQuality: FilterQuality.medium,
+      isAntiAlias: true,
+      excludeFromSemantics: true,
+    );
+    final shadedArtwork = widget.colorFilter == null
+        ? artwork
+        : ColorFiltered(colorFilter: widget.colorFilter!, child: artwork);
+
+    return Stack(
+      clipBehavior: Clip.none,
+      children: [
+        Semantics(
+          button: true,
+          label: '学习吉祥物，点击查看今日小鼓励',
+          child: MouseRegion(
+            cursor: SystemMouseCursors.click,
+            onEnter: (_) {
+              if (!_hovered) setState(() => _hovered = true);
+            },
+            onExit: (_) {
+              if (_hovered) setState(() => _hovered = false);
+            },
+            child: GestureDetector(
+              key: const ValueKey('hero-mascot-compact'),
+              onTap: widget.onTap,
+              child: AnimatedBuilder(
+                animation: _hop,
+                builder: (context, child) {
+                  final lift = widget.motion
+                      ? math.sin(_hop.value * math.pi) * 4.0
+                      : 0.0;
+                  return Transform.translate(
+                    offset: Offset(0, -lift),
+                    child: child,
+                  );
+                },
+                child: AnimatedScale(
+                  scale: (_hovered && widget.motion) ? 1.04 : 1.0,
+                  duration: widget.motion
+                      ? const Duration(milliseconds: 160)
+                      : Duration.zero,
+                  curve: Curves.easeOutCubic,
                   child: Container(
-                    constraints: const BoxConstraints(maxWidth: 158),
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
+                    width: 58,
+                    height: 58,
                     decoration: BoxDecoration(
-                      color: AppColors.panelTint,
-                      borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.cardBorder),
+                      color: AppColors.panel.withValues(
+                        alpha: AppColors.isDark ? 0.65 : 0.58,
+                      ),
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(
+                        color: AppColors.isDark
+                            ? AppColors.border
+                            : Colors.white.withValues(alpha: 0.72),
+                      ),
                       boxShadow: const [
                         BoxShadow(
-                          color: Color(0x14000000),
+                          color: Color(0x12000000),
                           blurRadius: 10,
-                          offset: Offset(0, 4),
+                          offset: Offset(0, 3),
                         ),
                       ],
                     ),
+                    clipBehavior: Clip.antiAlias,
+                    child: Stack(
+                      children: [
+                        Positioned(
+                          top: -1,
+                          left: -13,
+                          width: 84,
+                          height: 137,
+                          child: shadedArtwork,
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        Positioned(
+          right: 66,
+          top: 8,
+          child: _MascotBubble(
+            text: widget.bubble,
+            motion: widget.motion,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _MascotBubble extends StatelessWidget {
+  const _MascotBubble({required this.text, required this.motion});
+
+  final String? text;
+  final bool motion;
+
+  @override
+  Widget build(BuildContext context) {
+    final duration = motion
+        ? const Duration(milliseconds: 220)
+        : Duration.zero;
+    final reverseDuration = motion
+        ? const Duration(milliseconds: 140)
+        : Duration.zero;
+
+    return AnimatedSwitcher(
+      duration: duration,
+      reverseDuration: reverseDuration,
+      switchInCurve: Curves.easeOutBack,
+      switchOutCurve: Curves.easeIn,
+      transitionBuilder: (child, animation) {
+        if (!motion) return child;
+        final scale = Tween<double>(begin: 0.88, end: 1.0).animate(animation);
+        return FadeTransition(
+          opacity: animation,
+          child: ScaleTransition(
+            scale: scale,
+            alignment: Alignment.centerRight,
+            child: child,
+          ),
+        );
+      },
+      child: text == null
+          ? const SizedBox.shrink(key: ValueKey('mascot-bubble-empty'))
+          : Semantics(
+              key: ValueKey('mascot-bubble-$text'),
+              liveRegion: true,
+              child: CustomPaint(
+                painter: _SpeechBubblePainter(
+                  fill: AppColors.panelTint,
+                  border: AppColors.cardBorder,
+                  shadowColor: const Color(0x16000000),
+                ),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(11, 8, 17, 8),
+                  child: ConstrainedBox(
+                    constraints: const BoxConstraints(maxWidth: 164),
                     child: Text(
-                      bubble!,
+                      text!,
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.4,
@@ -1176,10 +1750,113 @@ class _Mascot extends StatelessWidget {
                   ),
                 ),
               ),
-          ],
-        );
-      },
+            ),
     );
+  }
+}
+
+class _SpeechBubblePainter extends CustomPainter {
+  const _SpeechBubblePainter({
+    required this.fill,
+    required this.border,
+    required this.shadowColor,
+  });
+
+  final Color fill;
+  final Color border;
+  final Color shadowColor;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    const tailW = 6.0;
+    const tailHalfH = 5.0;
+    const r = 10.0;
+    final bodyW = (size.width - tailW).clamp(r * 2, size.width);
+    final h = size.height;
+    final tailY = (h * 0.5).clamp(r + tailHalfH, h - r - tailHalfH);
+
+    final path = Path()
+      ..moveTo(r, 0)
+      ..lineTo(bodyW - r, 0)
+      ..quadraticBezierTo(bodyW, 0, bodyW, r)
+      ..lineTo(bodyW, tailY - tailHalfH)
+      ..lineTo(bodyW + tailW, tailY)
+      ..lineTo(bodyW, tailY + tailHalfH)
+      ..lineTo(bodyW, h - r)
+      ..quadraticBezierTo(bodyW, h, bodyW - r, h)
+      ..lineTo(r, h)
+      ..quadraticBezierTo(0, h, 0, h - r)
+      ..lineTo(0, r)
+      ..quadraticBezierTo(0, 0, r, 0)
+      ..close();
+
+    canvas.save();
+    canvas.translate(0, 3);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = shadowColor
+        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 5),
+    );
+    canvas.restore();
+
+    canvas.drawPath(path, Paint()..color = fill);
+    canvas.drawPath(
+      path,
+      Paint()
+        ..color = border
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _SpeechBubblePainter oldDelegate) {
+    return oldDelegate.fill != fill ||
+        oldDelegate.border != border ||
+        oldDelegate.shadowColor != shadowColor;
+  }
+}
+
+class _MascotShadowPainter extends CustomPainter {
+  const _MascotShadowPainter({required this.scale, required this.dark});
+
+  final double scale;
+  final bool dark;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final baseAlpha = (dark ? 0.34 : 0.16) * scale;
+    final shadowColor = dark ? Colors.black : const Color(0xFF42543B);
+
+    void drawOval(double cx, double rx, double ry) {
+      final rect = Rect.fromCenter(
+        center: Offset(size.width * cx, size.height * 0.55),
+        width: size.width * rx * scale,
+        height: size.height * ry * scale,
+      );
+      canvas.drawOval(
+        rect,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              shadowColor.withValues(alpha: baseAlpha),
+              shadowColor.withValues(alpha: baseAlpha * 0.35),
+              shadowColor.withValues(alpha: 0),
+            ],
+            stops: const [0.0, 0.55, 1.0],
+          ).createShader(rect),
+      );
+    }
+
+    // 女孩双脚投影 + 左下角小白猫投影。
+    drawOval(0.62, 0.44, 0.85);
+    drawOval(0.20, 0.28, 0.72);
+  }
+
+  @override
+  bool shouldRepaint(covariant _MascotShadowPainter oldDelegate) {
+    return oldDelegate.scale != scale || oldDelegate.dark != dark;
   }
 }
 

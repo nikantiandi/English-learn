@@ -35,11 +35,8 @@ class OverviewView extends StatelessWidget {
           child: LayoutBuilder(
             builder: (context, constraints) {
               final wide = constraints.maxWidth >= 980;
-              final topPadding = constraints.maxWidth >= 784
-                  ? 38.0
-                  : constraints.maxWidth >= 704
-                  ? 28.0
-                  : 16.0;
+              // HeroBanner 内部已为吉祥物破框预留顶部空间，外层保持均匀留白即可。
+              const topPadding = 16.0;
               final horizontalPadding = wide ? 36.0 : 28.0;
               final verticalPadding = topPadding + 28.0;
               final minHeight = (constraints.maxHeight - verticalPadding)

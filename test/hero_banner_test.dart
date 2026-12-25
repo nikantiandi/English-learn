@@ -1,4 +1,5 @@
 import 'package:bilisub_studio/data/daily_quotes.dart';
+import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/widgets/hero_banner.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
@@ -133,6 +134,230 @@ void main() {
     expect(find.text('早上好'), findsNothing); // 标题逐字拆开渲染
     expect(find.text('早'), findsOneWidget);
     expect(find.text('今天已打卡'), findsOneWidget);
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  group('吉祥物台词与环境色温', () {
+    test('mascotLinesFor 按点击分区、学习状态和连点彩蛋返回台词', () {
+      final emptyLines = mascotLinesFor(
+        zone: MascotTapZone.girl,
+        phase: DayPhase.morning,
+        episodeCount: 0,
+        streak: 0,
+        checkedToday: false,
+        todaySources: const <CheckInSource>{},
+      );
+      expect(emptyLines, anyElement(contains('书架还是空的')));
+
+      final streakLines = mascotLinesFor(
+        zone: MascotTapZone.girl,
+        phase: DayPhase.evening,
+        episodeCount: 5,
+        streak: 9,
+        checkedToday: true,
+        todaySources: const {CheckInSource.listening, CheckInSource.reading},
+      );
+      expect(streakLines, anyElement(contains('连续 9 天')));
+      expect(streakLines, anyElement(contains('精听完成')));
+      expect(streakLines, anyElement(contains('读完文章')));
+
+      final girlEasterEgg = mascotLinesFor(
+        zone: MascotTapZone.girl,
+        phase: DayPhase.morning,
+        episodeCount: 1,
+        streak: 1,
+        checkedToday: true,
+        todaySources: const <CheckInSource>{},
+        rapidTapCount: 4,
+      );
+      expect(girlEasterEgg, anyElement(contains('戳')));
+
+      final catLines = mascotLinesFor(
+        zone: MascotTapZone.cat,
+        phase: DayPhase.night,
+        episodeCount: 1,
+        streak: 1,
+        checkedToday: true,
+        todaySources: const <CheckInSource>{},
+      );
+      expect(catLines, anyElement(contains('喵')));
+      expect(catLines, anyElement(contains('夜深')));
+
+      final catEasterEgg = mascotLinesFor(
+        zone: MascotTapZone.cat,
+        phase: DayPhase.morning,
+        episodeCount: 1,
+        streak: 1,
+        checkedToday: true,
+        todaySources: const <CheckInSource>{},
+        rapidTapCount: 4,
+      );
+      expect(catEasterEgg, anyElement(contains('摸头')));
+    });
+
+    test('mascotColorFilterFor 清晨浅色保持原画，夜间与深色模式施加环境融合滤镜', () {
+      expect(mascotColorFilterFor(DayPhase.morning, dark: false), isNull);
+      expect(mascotColorFilterFor(DayPhase.evening, dark: false), isNotNull);
+      expect(mascotColorFilterFor(DayPhase.night, dark: false), isNotNull);
+      expect(mascotColorFilterFor(DayPhase.morning, dark: true), isNotNull);
+      expect(mascotColorFilterFor(DayPhase.night, dark: true), isNotNull);
+    });
+  });
+
+  testWidgets('吉祥物头顶不越出 HeroBanner 自身边界，且落脚在金句卡片上边缘', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Align(
+            alignment: Alignment.topCenter,
+            child: SizedBox(
+              width: 820,
+              child: HeroBanner(
+                quote: const DailyQuote(
+                  english: 'Hope is the thing with feathers.',
+                  chinese: '希望是长着羽毛的东西。',
+                  author: 'Emily Dickinson',
+                  source: 'Poem 254',
+                ),
+                episodeCount: 2,
+                streak: 4,
+                checkedToday: true,
+                onCheckIn: () {},
+                nowOverride: DateTime(2026, 11, 20, 8, 30),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 950));
+
+    final bannerRect = tester.getRect(find.byType(HeroBanner));
+    final mascotRect = tester.getRect(
+      find.byKey(const ValueKey('hero-mascot-tap')),
+    );
+    final quoteEnglishRect = tester.getRect(
+      find.byKey(const ValueKey('daily-quote-english')),
+    );
+
+    // 顶部留有安全余量（>= 8px 供弹跳），不会被外层滚动容器裁切。
+    expect(mascotRect.top, greaterThanOrEqualTo(bannerRect.top + 7.5));
+    // 吉祥物脚底落在金句面板上边缘附近（位于英文金句文本上方 10~24px 处）。
+    expect(quoteEnglishRect.top - mascotRect.bottom, inInclusiveRange(10, 24));
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('点击女孩、小猫分区及换一句均触发对应互动气泡', (tester) async {
+    var shuffled = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 820,
+              child: HeroBanner(
+                quote: const DailyQuote(
+                  english: 'Practice makes progress.',
+                  chinese: '练习带来进步。',
+                  author: 'Test',
+                  source: 'Unit',
+                ),
+                episodeCount: 1,
+                streak: 4,
+                checkedToday: true,
+                onCheckIn: () {},
+                onShuffleQuote: () => shuffled += 1,
+                nowOverride: DateTime(2026, 11, 20, 9, 0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 950));
+
+    final mascotFinder = find.byKey(const ValueKey('hero-mascot-tap'));
+    final rect = tester.getRect(mascotFinder);
+
+    // 点击左下角小白猫区域。
+    await tester.tapAt(
+      Offset(rect.left + rect.width * 0.2, rect.top + rect.height * 0.85),
+    );
+    await tester.pump(const Duration(milliseconds: 260));
+    final catPool = mascotLinesFor(
+      zone: MascotTapZone.cat,
+      phase: DayPhase.morning,
+      episodeCount: 1,
+      streak: 4,
+      checkedToday: true,
+      todaySources: const <CheckInSource>{},
+    );
+    expect(
+      catPool.any((line) => find.text(line).evaluate().isNotEmpty),
+      isTrue,
+    );
+
+    // 点击换一句触发回调与吉祥物联动台词。
+    await tester.tap(find.byKey(const ValueKey('daily-quote-shuffle')));
+    await tester.pump(const Duration(milliseconds: 260));
+    expect(shuffled, 1);
+    expect(
+      find.text('翻到新的一页啦。').evaluate().isNotEmpty ||
+          find.text('看看这句合不合心意。').evaluate().isNotEmpty,
+      isTrue,
+    );
+
+    await tester.pumpWidget(const SizedBox());
+  });
+
+  testWidgets('窄屏降级为右上角吉祥物头像徽章并可点击互动', (tester) async {
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          body: Center(
+            child: SizedBox(
+              width: 520,
+              child: HeroBanner(
+                quote: const DailyQuote(
+                  english: 'Keep going.',
+                  chinese: '继续前行。',
+                  author: 'Test',
+                  source: 'Unit',
+                ),
+                episodeCount: 1,
+                streak: 1,
+                checkedToday: false,
+                onCheckIn: () {},
+                nowOverride: DateTime(2026, 11, 20, 9, 0),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pump(const Duration(milliseconds: 950));
+
+    expect(find.byKey(const ValueKey('hero-mascot-tap')), findsNothing);
+    final compact = find.byKey(const ValueKey('hero-mascot-compact'));
+    expect(compact, findsOneWidget);
+    expect(find.byType(Image), findsOneWidget);
+
+    await tester.tap(compact);
+    await tester.pump(const Duration(milliseconds: 260));
+    final girlPool = mascotLinesFor(
+      zone: MascotTapZone.girl,
+      phase: DayPhase.morning,
+      episodeCount: 1,
+      streak: 1,
+      checkedToday: false,
+      todaySources: const <CheckInSource>{},
+    );
+    expect(
+      girlPool.any((line) => find.text(line).evaluate().isNotEmpty),
+      isTrue,
+    );
 
     await tester.pumpWidget(const SizedBox());
   });

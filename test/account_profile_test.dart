@@ -517,11 +517,54 @@ void main() {
       expect(controller.autoSyncEnabled, isFalse);
       expect(find.text('@alice · 手动同步'), findsOneWidget);
 
-      // Switch to Stats tab and Data tab
+      // Switch to Stats tab and exercise usage stats panel
       await tester.tap(find.byKey(const ValueKey('profile-tab-stats')));
       await tester.pumpAndSettle();
       expect(find.text('累计打卡'), findsOneWidget);
+      expect(find.byKey(const ValueKey('usage-stats-panel')), findsOneWidget);
+      expect(find.text('学习统计'), findsOneWidget);
       expect(find.text('听力精听'), findsAtLeastNWidgets(1));
+      expect(find.text('学习总时长 · 按日'), findsOneWidget);
+
+      // Switch module to 听力精听 -> action button & footer update
+      await tester.tap(
+        find.byKey(const ValueKey('usage-stats-module-listening')),
+      );
+      await tester.pumpAndSettle();
+      expect(
+        find.byKey(const ValueKey('usage-stats-action-button')),
+        findsOneWidget,
+      );
+      expect(find.text('精听材料 1 篇'), findsOneWidget);
+      expect(find.text('覆盖系列 1 个'), findsOneWidget);
+
+      // Switch KPI metric tab to 材料更新
+      await tester.tap(
+        find.byKey(const ValueKey('usage-stats-kpi-listen-materials')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('材料更新 · 按日'), findsOneWidget);
+
+      // Switch time range to 近 30 天
+      await tester.tap(
+        find.byKey(const ValueKey('usage-stats-range-button')),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.byKey(const ValueKey('usage-stats-range-30')));
+      await tester.pumpAndSettle();
+      expect(find.text('近 30 天'), findsAtLeastNWidgets(1));
+
+      // Collapse and re-expand chart
+      await tester.tap(
+        find.byKey(const ValueKey('usage-stats-chart-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('材料更新 · 按日'), findsNothing);
+      await tester.tap(
+        find.byKey(const ValueKey('usage-stats-chart-toggle')),
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('材料更新 · 按日'), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('profile-tab-data')));
       await tester.pumpAndSettle();

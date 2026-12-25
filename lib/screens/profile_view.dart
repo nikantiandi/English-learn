@@ -6,19 +6,21 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
-import '../practice/domain/models.dart';
 import '../reading/application/reading_controller.dart';
 import '../services/account_sync_controller.dart';
 import '../services/app_backup_service.dart';
 import '../services/check_in_store.dart';
 import '../services/desktop_sync_coordinator.dart';
+import '../services/listening_progress_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
 import '../widgets/account_avatar.dart';
 import '../widgets/account_dialogs.dart';
+import '../widgets/learning_usage_stats_panel.dart';
 import '../widgets/settings_card.dart';
 import '../widgets/top_strip.dart';
 import '../widgets/ui_primitives.dart';
@@ -337,7 +339,8 @@ class _ProfileViewState extends State<ProfileView> {
     final app = context.read<AppState>();
     final episodes = context.select((AppState s) => s.episodes);
     final listening = context.select((AppState s) => s.listeningProgress);
-    final checkedDays = context.select((AppState s) => s.checkedDays);
+    final checkInRecords = context.select((AppState s) => s.checkInRecords);
+    final checkedDays = checkInRecords.keys.toSet();
     final reading = context.watch<ReadingController?>();
     final practice = context.watch<PracticeController?>();
 
@@ -425,6 +428,7 @@ class _ProfileViewState extends State<ProfileView> {
                         app: app,
                         episodes: episodes,
                         listening: listening,
+                        checkInRecords: checkInRecords,
                         checkedDaysCount: checkedDays.length,
                         streakDays: streakDays,
                         todayChecked: todayChecked,
@@ -931,30 +935,17 @@ class _ProfileViewState extends State<ProfileView> {
 
   Widget _buildStatsTab({
     required AppState app,
-    required List<dynamic> episodes,
-    required dynamic listening,
+    required List<Episode> episodes,
+    required ListeningProgressData listening,
+    required Map<DateTime, Set<CheckInSource>> checkInRecords,
     required int checkedDaysCount,
     required int streakDays,
     required bool todayChecked,
     required ReadingController? reading,
     required PracticeController? practice,
   }) {
-    final totalMinutes = (listening.totalListenedSeconds as int) ~/ 60;
-    final todayMinutes = (listening.todayListenedSeconds() as int) ~/ 60;
-    final seriesCount = app.episodes.map((e) => e.series).toSet().length;
-    DateTime? latest;
-    for (final episode in app.episodes) {
-      if (latest == null || episode.updatedAt.isAfter(latest)) {
-        latest = episode.updatedAt;
-      }
-    }
-
-    final readingArticleCount = reading?.articles.length ?? 0;
-    final readingCompletedCount =
-        reading?.articles
-            .where((item) => item.progress?.completedAt != null)
-            .length ??
-        0;
+    final totalMinutes = listening.totalListenedSeconds ~/ 60;
+    final todayMinutes = listening.todayListenedSeconds() ~/ 60;
     final reading30Minutes =
         (reading?.readingTrend.fold<int>(
               0,
@@ -967,29 +958,6 @@ class _ProfileViewState extends State<ProfileView> {
         0;
     final savedWordCount = reading?.savedWords.length ?? 0;
     final annotationCount = reading?.savedAnnotations.length ?? 0;
-
-    final submittedAttempts =
-        practice?.attemptHistory
-            .where((a) => a.status == AttemptStatus.submitted)
-            .length ??
-        0;
-    final activeWrongCount =
-        practice?.wrongEntries
-            .where((e) => e.status == WrongEntryStatus.active)
-            .length ??
-        0;
-    final totalObj =
-        practice?.sectionStats.fold<int>(
-          0,
-          (sum, s) => sum + s.totalAnswered,
-        ) ??
-        0;
-    final correctObj =
-        practice?.sectionStats.fold<int>(0, (sum, s) => sum + s.correctCount) ??
-        0;
-    final accuracyLabel = totalObj == 0
-        ? '—'
-        : '${(correctObj * 100 / totalObj).round()}%';
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1038,128 +1006,22 @@ class _ProfileViewState extends State<ProfileView> {
           ],
         ),
         const SizedBox(height: 18),
-        _SectionHeading(
-          icon: Icons.headphones_outlined,
-          title: '听力精听',
-          actionLabel: '前往精听',
-          onAction: app.openHome,
+        LearningUsageStatsPanel(
+          episodes: episodes,
+          listening: listening,
+          checkInRecords: checkInRecords,
+          reading: reading,
+          practice: practice,
+          onOpenListening: app.openHome,
+          onOpenNotebook: reading == null
+              ? null
+              : () {
+                  reading.closeArticle();
+                  reading.requestTab(3);
+                  app.openReading();
+                },
+          onOpenPractice: practice == null ? null : app.openPractice,
         ),
-        const SizedBox(height: 8),
-        _StatGrid(
-          tiles: [
-            _StatTile(
-              icon: Icons.headphones_outlined,
-              label: '精听材料',
-              value: '${app.episodes.length}',
-              unit: '篇',
-            ),
-            _StatTile(
-              icon: Icons.folder_outlined,
-              label: '覆盖系列',
-              value: '$seriesCount',
-              unit: '个',
-            ),
-            _StatTile(
-              icon: Icons.schedule,
-              label: '最近更新',
-              value: latest == null ? '—' : formatDateLabel(latest),
-            ),
-            _StatTile(
-              icon: Icons.task_alt_outlined,
-              label: '已听完',
-              value: '${listening.completedEpisodeCount}',
-              unit: '篇',
-            ),
-            _StatTile(
-              icon: Icons.star_border_rounded,
-              label: '难句收藏',
-              value: '${listening.totalStarredCount}',
-              unit: '句',
-            ),
-            _StatTile(
-              icon: Icons.today_outlined,
-              label: '今日精听',
-              value: '$todayMinutes',
-              unit: '分钟',
-              subtitle: '累计 $totalMinutes 分钟',
-            ),
-          ],
-        ),
-        if (reading != null) ...[
-          const SizedBox(height: 18),
-          _SectionHeading(
-            icon: Icons.menu_book_outlined,
-            title: '文本阅读',
-            actionKey: const ValueKey('profile-open-notebook'),
-            actionLabel: '查看积累本',
-            onAction: () {
-              reading.closeArticle();
-              reading.requestTab(3);
-              app.openReading();
-            },
-          ),
-          const SizedBox(height: 8),
-          _StatGrid(
-            tiles: [
-              _StatTile(
-                icon: Icons.menu_book_outlined,
-                label: '阅读文章',
-                value: '$readingArticleCount',
-                unit: '篇',
-                subtitle: '已读完 $readingCompletedCount 篇',
-              ),
-              _StatTile(
-                icon: Icons.auto_stories_outlined,
-                label: '近 30 天阅读',
-                value: '$reading30Minutes',
-                unit: '分钟',
-                subtitle: '累计 $reading30Words 词',
-              ),
-              _StatTile(
-                icon: Icons.bookmark_border_rounded,
-                label: '积累本生词',
-                value: '$savedWordCount',
-                unit: '词',
-                subtitle: '短语与笔记 $annotationCount 条',
-              ),
-            ],
-          ),
-        ],
-        if (practice != null) ...[
-          const SizedBox(height: 18),
-          _SectionHeading(
-            icon: Icons.quiz_outlined,
-            title: '题目练习',
-            actionLabel: '前往练习',
-            onAction: app.openPractice,
-          ),
-          const SizedBox(height: 8),
-          _StatGrid(
-            tiles: [
-              _StatTile(
-                icon: Icons.assignment_turned_in_outlined,
-                label: '考研练习',
-                value: '$submittedAttempts',
-                unit: '次',
-                subtitle: '已完成提交',
-              ),
-              _StatTile(
-                icon: Icons.error_outline,
-                label: '待复习错题',
-                value: '$activeWrongCount',
-                unit: '题',
-              ),
-              _StatTile(
-                icon: Icons.insights_outlined,
-                label: '客观题正确率',
-                value: accuracyLabel,
-                subtitle: totalObj == 0
-                    ? '尚未提交客观题'
-                    : '$correctObj / $totalObj 题',
-              ),
-            ],
-          ),
-        ],
       ],
     );
   }
@@ -1411,53 +1273,6 @@ class _CloudBenefitRow extends StatelessWidget {
               ],
             ),
           ),
-        ],
-      ),
-    );
-  }
-}
-
-class _SectionHeading extends StatelessWidget {
-  const _SectionHeading({
-    required this.icon,
-    required this.title,
-    this.actionLabel,
-    this.actionKey,
-    this.onAction,
-  });
-
-  final IconData icon;
-  final String title;
-  final String? actionLabel;
-  final Key? actionKey;
-  final VoidCallback? onAction;
-
-  @override
-  Widget build(BuildContext context) {
-    return Semantics(
-      header: true,
-      child: Row(
-        children: [
-          Icon(icon, size: 15, color: AppColors.greenDeep),
-          const SizedBox(width: 6),
-          Text(
-            title,
-            style: TextStyle(
-              fontSize: 13,
-              fontWeight: FontWeight.w600,
-              color: AppColors.inkSoft,
-            ),
-          ),
-          const Spacer(),
-          if (actionLabel != null && onAction != null)
-            AppButton(
-              key: actionKey,
-              label: actionLabel!,
-              trailingIcon: Icons.arrow_forward_rounded,
-              variant: AppButtonVariant.ghost,
-              size: AppButtonSize.compact,
-              onPressed: onAction,
-            ),
         ],
       ),
     );

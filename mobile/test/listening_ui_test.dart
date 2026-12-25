@@ -833,7 +833,9 @@ void main() {
 
     await tester.tap(find.text('Open Slow Episode'));
     await tester.pump();
-    for (var i = 0; i < 15 && !cloud.downloadStarted.isCompleted; i++) {
+    final deadline = DateTime.now().add(const Duration(seconds: 5));
+    while (!cloud.downloadStarted.isCompleted &&
+        DateTime.now().isBefore(deadline)) {
       await tester.runAsync(
         () => Future<void>.delayed(const Duration(milliseconds: 20)),
       );

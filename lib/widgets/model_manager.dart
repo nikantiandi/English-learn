@@ -623,7 +623,6 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     if (_isNew) ...[
-                      const SizedBox(height: 16),
                       const _FieldLabel('快速填充'),
                       const SizedBox(height: 7),
                       Wrap(
@@ -640,15 +639,15 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                             ),
                         ],
                       ),
+                      const SizedBox(height: 16),
                     ],
-                    const SizedBox(height: 16),
                     const _FieldLabel('服务名称'),
                     const SizedBox(height: 6),
                     _field(
                       fieldKey: const ValueKey('provider-name-field'),
                       controller: _name,
                       hint: '例如 DeepSeek',
-                      onChanged: _clearError,
+                      onChanged: _handleIdentityFieldChanged,
                     ),
                     const SizedBox(height: 13),
                     const _FieldLabel('接口地址'),
@@ -657,7 +656,7 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
                       fieldKey: const ValueKey('provider-base-field'),
                       controller: _baseUrl,
                       hint: 'https://api.deepseek.com',
-                      onChanged: _clearError,
+                      onChanged: _handleIdentityFieldChanged,
                     ),
                     const SizedBox(height: 4),
                     Text(
@@ -915,6 +914,14 @@ class _ProviderEditorDialogState extends State<_ProviderEditorDialog> {
       _name.text = preset.name;
       _baseUrl.text = preset.baseUrl;
       _model.text = preset.model;
+      _error = null;
+      _probeMessage = null;
+      _probeOk = true;
+    });
+  }
+
+  void _handleIdentityFieldChanged() {
+    setState(() {
       _error = null;
       _probeMessage = null;
       _probeOk = true;

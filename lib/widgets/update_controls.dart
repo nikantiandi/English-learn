@@ -122,7 +122,7 @@ class _UpdateControlsState extends State<UpdateControls> {
         final subtitle =
             _controller.message ??
             (_controller.versionLoaded
-                ? '当前版本 v${_controller.currentVersion} · 本地优先，无账号'
+                ? '当前版本 v${_controller.currentVersion} · 本地优先，支持可选云同步'
                 : '正在读取应用版本…');
         final subtitleColor = _controller.message != null
             ? (_controller.messageIsError
@@ -136,9 +136,18 @@ class _UpdateControlsState extends State<UpdateControls> {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: AppColors.panelTint,
-            borderRadius: BorderRadius.circular(14),
+            color: AppColors.panel,
+            borderRadius: BorderRadius.circular(AppRadii.card),
             border: Border.all(color: AppColors.cardBorder),
+            boxShadow: AppColors.isDark
+                ? null
+                : const [
+                    BoxShadow(
+                      color: Color(0x06000000),
+                      blurRadius: 10,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,

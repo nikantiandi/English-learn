@@ -1234,6 +1234,7 @@ class AppSearchField extends StatefulWidget {
     this.enabled = true,
     this.autofocus = false,
     this.clearTooltip = '清除搜索',
+    this.clearButtonKey,
     this.semanticLabel,
     this.height = AppControlSizes.button,
     this.backgroundColor,
@@ -1252,6 +1253,7 @@ class AppSearchField extends StatefulWidget {
   final bool enabled;
   final bool autofocus;
   final String clearTooltip;
+  final Key? clearButtonKey;
   final String? semanticLabel;
   final double height;
   final Color? backgroundColor;
@@ -1427,6 +1429,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
                 Padding(
                   padding: const EdgeInsets.only(right: 2),
                   child: AppIconButton(
+                    key: widget.clearButtonKey,
                     icon: Icons.close_rounded,
                     size: 32,
                     iconSize: 15,
@@ -1469,6 +1472,7 @@ class AppDropdownTrigger extends StatefulWidget {
     this.trailingIcon = Icons.keyboard_arrow_down_rounded,
     this.active = false,
     this.compact = false,
+    this.expand = false,
     this.enabled = true,
     this.maxWidth,
     this.tooltip,
@@ -1485,6 +1489,7 @@ class AppDropdownTrigger extends StatefulWidget {
   final IconData? trailingIcon;
   final bool active;
   final bool compact;
+  final bool expand;
   final bool enabled;
   final double? maxWidth;
   final String? tooltip;
@@ -1572,29 +1577,45 @@ class _AppDropdownTriggerState extends State<AppDropdownTrigger> {
         ),
       ),
       child: Row(
-        mainAxisSize: MainAxisSize.min,
+        mainAxisSize: widget.expand ? MainAxisSize.max : MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
           if (widget.icon != null) ...[
             Icon(widget.icon, size: 15, color: fg),
             const SizedBox(width: 6),
           ],
-          Flexible(
-            child: Text(
-              widget.label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                fontFamily: AppTypography.fontFamily,
-                fontSize: fontSize,
-                fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
-                height: 1.2,
-                color: fg,
+          if (widget.expand)
+            Expanded(
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
+                  fontSize: fontSize,
+                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                  height: 1.2,
+                  color: fg,
+                ),
+              ),
+            )
+          else
+            Flexible(
+              child: Text(
+                widget.label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontFamily: AppTypography.fontFamily,
+                  fontSize: fontSize,
+                  fontWeight: widget.active ? FontWeight.w600 : FontWeight.w500,
+                  height: 1.2,
+                  color: fg,
+                ),
               ),
             ),
-          ),
           if (widget.trailingIcon != null) ...[
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
             Icon(widget.trailingIcon, size: 16, color: fg),
           ],
         ],

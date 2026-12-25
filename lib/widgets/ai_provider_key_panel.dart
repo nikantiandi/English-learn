@@ -265,51 +265,66 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 6,
+            crossAxisAlignment: WrapCrossAlignment.center,
+            alignment: WrapAlignment.spaceBetween,
             children: [
-              Icon(Icons.key_outlined, size: 14, color: AppColors.inkSoft),
-              const SizedBox(width: 7),
-              const SettingsFieldLabel('API Key'),
-              const SizedBox(width: 8),
-              _KeyStatePill(hasKey: _hasKey, isLocal: provider.isLocal),
-              const Spacer(),
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(Icons.key_outlined, size: 14, color: AppColors.inkSoft),
+                  const SizedBox(width: 7),
+                  const SettingsFieldLabel('API Key'),
+                  const SizedBox(width: 8),
+                  _KeyStatePill(hasKey: _hasKey, isLocal: provider.isLocal),
+                ],
+              ),
               if (_hasKey && !_editing)
-                AppButton(
-                  key: const ValueKey('ai-key-replace'),
-                  label: '更换',
-                  variant: AppButtonVariant.ghost,
-                  size: AppButtonSize.compact,
-                  foregroundColor: AppColors.greenDeep,
-                  onPressed: _busy
-                      ? null
-                      : () => setState(() {
-                          _editing = true;
-                          _reveal = false;
-                          _message = null;
-                        }),
-                ),
-              if (_hasKey && !_editing)
-                AppButton(
-                  key: const ValueKey('ai-key-clear'),
-                  label: '清除',
-                  variant: AppButtonVariant.ghost,
-                  size: AppButtonSize.compact,
-                  foregroundColor: AppColors.danger,
-                  onPressed: _busy ? null : _clear,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    AppButton(
+                      key: const ValueKey('ai-key-replace'),
+                      label: '更换',
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
+                      foregroundColor: AppColors.greenDeep,
+                      onPressed: _busy
+                          ? null
+                          : () => setState(() {
+                              _editing = true;
+                              _reveal = false;
+                              _message = null;
+                            }),
+                    ),
+                    const SizedBox(width: 2),
+                    AppButton(
+                      key: const ValueKey('ai-key-clear'),
+                      label: '清除',
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
+                      foregroundColor: AppColors.danger,
+                      onPressed: _busy ? null : _clear,
+                    ),
+                  ],
                 ),
             ],
           ),
-          const SizedBox(height: 8),
+          const SizedBox(height: 10),
           if (showInput) _inputArea() else _savedKeyRow(),
           if (showInput) ...[
-            const SizedBox(height: 5),
+            const SizedBox(height: 6),
             Text(
               '只写入 Windows 安全存储，不进入 config.json；保存后不会回显。',
               style: settingsCaptionStyle,
             ),
           ],
           const SizedBox(height: 10),
-          Row(
+          Wrap(
+            spacing: 8,
+            runSpacing: 8,
             children: [
               _SmallAction(
                 key: const ValueKey('ai-probe-button'),
@@ -318,7 +333,6 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                 loading: _testing,
                 onTap: _busy ? null : _test,
               ),
-              const SizedBox(width: 8),
               _SmallAction(
                 key: const ValueKey('ai-models-button'),
                 icon: Icons.format_list_bulleted,
@@ -329,39 +343,67 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
             ],
           ),
           if (_message != null) ...[
-            const SizedBox(height: 8),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                if (_testing || _loadingModels)
-                  SizedBox(
-                    width: 12,
-                    height: 12,
-                    child: CircularProgressIndicator(
-                      strokeWidth: 1.6,
-                      color: AppColors.greenDeep,
-                    ),
-                  )
-                else
-                  Icon(
-                    _messageOk
-                        ? Icons.check_circle_outline
-                        : Icons.error_outline,
-                    size: 14,
-                    color: _messageOk ? AppColors.greenDeep : AppColors.danger,
-                  ),
-                const SizedBox(width: 6),
-                Expanded(
-                  child: Text(
-                    _message!,
-                    style: TextStyle(
-                      fontSize: 12,
-                      height: 1.5,
-                      color: _messageOk ? AppColors.muted : AppColors.danger,
-                    ),
-                  ),
+            const SizedBox(height: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
+              decoration: BoxDecoration(
+                color: (_testing || _loadingModels)
+                    ? AppColors.panel
+                    : (_messageOk ? AppColors.greenSoft : AppColors.dangerSoft),
+                borderRadius: BorderRadius.circular(AppRadii.sm),
+                border: Border.all(
+                  color: (_testing || _loadingModels)
+                      ? AppColors.cardBorder
+                      : (_messageOk
+                            ? AppColors.greenBorder
+                            : AppColors.dangerBorder),
                 ),
-              ],
+              ),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (_testing || _loadingModels)
+                    Padding(
+                      padding: const EdgeInsets.only(top: 2),
+                      child: SizedBox(
+                        width: 12,
+                        height: 12,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 1.6,
+                          color: AppColors.greenDeep,
+                        ),
+                      ),
+                    )
+                  else
+                    Padding(
+                      padding: const EdgeInsets.only(top: 1.5),
+                      child: Icon(
+                        _messageOk
+                            ? Icons.check_circle_outline
+                            : Icons.error_outline,
+                        size: 14,
+                        color: _messageOk
+                            ? AppColors.greenDeep
+                            : AppColors.danger,
+                      ),
+                    ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      _message!,
+                      style: TextStyle(
+                        fontSize: 12,
+                        height: 1.5,
+                        color: (_testing || _loadingModels)
+                            ? AppColors.inkSoft
+                            : (_messageOk
+                                  ? AppColors.greenDeep
+                                  : AppColors.danger),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
             ),
           ],
         ],
@@ -556,56 +598,14 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
 
   Future<void> _clear() async {
     if (_busy) return;
-    final confirmed = await showDialog<bool>(
-      context: context,
-      barrierColor: AppColors.dialogBarrier,
-      builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.panel,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppRadii.dialog),
-          side: BorderSide(color: AppColors.border),
-        ),
-        title: Text(
-          '清除 API Key？',
-          style: TextStyle(
-            fontSize: 15.5,
-            fontWeight: FontWeight.w600,
-            color: AppColors.ink,
-          ),
-        ),
-        content: Text(
-          '清除后，调用「${widget.provider.name}」前需要重新填写密钥。',
-          style: TextStyle(
-            fontSize: 13,
-            height: 1.6,
-            color: AppColors.inkSoft,
-          ),
-        ),
-        actions: [
-          AppButton(
-            label: '取消',
-            variant: AppButtonVariant.ghost,
-            size: AppButtonSize.compact,
-            onPressed: () => Navigator.of(dialogContext).pop(false),
-          ),
-          TactilePress(
-            child: FilledButton(
-              onPressed: () => Navigator.of(dialogContext).pop(true),
-              style: FilledButton.styleFrom(
-                backgroundColor: AppColors.danger,
-                foregroundColor: AppColors.onDanger,
-                minimumSize: const Size(0, AppControlSizes.buttonCompact),
-                padding: const EdgeInsets.symmetric(horizontal: 14),
-                textStyle: const TextStyle(
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              child: const Text('清除'),
-            ),
-          ),
-        ],
-      ),
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '清除 API Key？',
+      message: '清除后，调用「${widget.provider.name}」前需要重新填写密钥。',
+      confirmLabel: '清除',
+      cancelLabel: '取消',
+      danger: true,
+      icon: Icons.key_off_outlined,
     );
     if (confirmed != true || !mounted) return;
     setState(() {

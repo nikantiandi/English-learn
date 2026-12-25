@@ -635,4 +635,135 @@ void main() {
     expect(find.text('关于本机工作台'), findsOneWidget);
     expect(find.text('打开使用说明'), findsOneWidget);
   });
+
+  testWidgets('设置弹窗切换暗色主题时外框立即同步更新，且支持 Ctrl+F 聚焦搜索框', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 820));
+    addTearDown(() {
+      AppColors.apply(AppThemeStyle.classic);
+      return tester.binding.setSurfaceSize(null);
+    });
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        Builder(
+          builder: (context) => Center(
+            child: FilledButton(
+              key: const ValueKey('open-settings-theme-btn'),
+              onPressed: () => showSettingsDialog(context),
+              child: const Text('打开设置'),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.byKey(const ValueKey('open-settings-theme-btn')));
+    await tester.pumpAndSettle();
+
+    // 切到界面风格并切换至石墨暗色，验证弹窗外框 Material 背景与边框已同步到暗色色板
+    await tester.tap(find.byKey(const ValueKey('settings-nav-appearance')));
+    await tester.pumpAndSettle();
+    await tester.tap(find.byKey(const ValueKey('theme-style-graphiteDark')));
+    await tester.pumpAndSettle();
+
+    final modalMaterial = tester.widget<Material>(
+      find
+          .descendant(
+            of: find.byKey(const ValueKey('settings-modal-window')),
+            matching: find.byType(Material),
+          )
+          .first,
+    );
+    expect(modalMaterial.color, AppPalette.graphiteDark.panel);
+
+    // 按 Ctrl+F 聚焦搜索框
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+    await tester.sendKeyDownEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.keyF);
+    await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+    await tester.pumpAndSettle();
+
+    final editable = tester.widget<EditableText>(
+      find.descendant(
+        of: find.byKey(const ValueKey('settings-search-field')),
+        matching: find.byType(EditableText),
+      ),
+    );
+    expect(editable.focusNode.hasFocus, isTrue);
+  });
+
+  testWidgets('快捷键页区分组合键(+)与并列键(/)，听力默认重置与练习缓存清空均有反馈和保护', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+    final practice = PracticeController(
+      db: PracticeDatabase(NativeDatabase.memory()),
+      assets: _MemoryPracticeAssets(),
+      aiService: _MemoryPracticeAi(),
+      pdfLauncher: _MemoryPdfLauncher(),
+      clock: FixedPracticeClock(DateTime.utc(2026, 12, 1, 9)),
+    );
+    await practice.init();
+    await practice.updateSettings(
+      practice.settings.copyWith(sourcePdfDir: r'D:\__nonexistent_pdf_dir__'),
+    );
+    addTearDown(practice.dispose);
+
+    await tester.pumpWidget(
+      _wrap(
+        state,
+        const SettingsView(initialSection: SettingsSection.shortcuts),
+        practice: practice,
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    // 全局组合键使用 +，精听并列单键使用 /
+    expect(find.text('+'), findsWidgets);
+    expect(find.text('/'), findsWidgets);
+
+    // 听力精听：初始状态为默认，禁用恢复默认按钮；修改偏好后可恢复并弹提示
+    await tester.tap(find.byKey(const ValueKey('settings-nav-listening')));
+    await tester.pumpAndSettle();
+    var resetBtn = tester.widget<AppButton>(
+      find.byKey(const ValueKey('listening-reset-prefs')),
+    );
+    expect(resetBtn.onPressed, isNull);
+
+    await tester.tap(find.text('1.25×'));
+    await tester.pumpAndSettle();
+    resetBtn = tester.widget<AppButton>(
+      find.byKey(const ValueKey('listening-reset-prefs')),
+    );
+    expect(resetBtn.onPressed, isNotNull);
+    await tester.tap(find.byKey(const ValueKey('listening-reset-prefs')));
+    await tester.pumpAndSettle();
+    expect(state.preferences.speed, 1.0);
+    expect(find.text('已恢复默认听力精听偏好。'), findsOneWidget);
+
+    // 题目练习：可清除已配置的 PDF 目录，清空 AI 缓存前弹出确认框
+    await tester.tap(find.byKey(const ValueKey('settings-nav-practice')));
+    await tester.pumpAndSettle();
+    expect(find.byKey(const ValueKey('practice-clear-pdf-dir')), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('practice-clear-pdf-dir')));
+    await tester.pumpAndSettle();
+    expect(practice.settings.sourcePdfDir, isEmpty);
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('practice-clear-ai-cache')),
+    );
+    await tester.tap(find.byKey(const ValueKey('practice-clear-ai-cache')));
+    await tester.pumpAndSettle();
+    expect(find.text('清空本地 AI 解析缓存？'), findsOneWidget);
+    await tester.tap(find.text('清空缓存'));
+    await tester.pumpAndSettle();
+    expect(find.text('已清空本地 AI 讲题与批改缓存。'), findsOneWidget);
+  });
 }

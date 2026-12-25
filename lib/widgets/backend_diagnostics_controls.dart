@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
@@ -8,6 +9,7 @@ import '../services/backend_service.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'settings_card.dart';
+import 'ui_primitives.dart';
 
 class BackendDiagnosticsControls extends StatefulWidget {
   const BackendDiagnosticsControls({
@@ -82,120 +84,277 @@ class _BackendDiagnosticsControlsState
     }
   }
 
+  Future<void> _copyPath(String label, String path) async {
+    await Clipboard.setData(ClipboardData(text: path));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text('已复制$label：$path'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
+  Widget _buildHealthPill(BackendCheckResult? result) {
+    if (_loading || result == null) {
+      return const StatusPill('检查中…', active: false);
+    }
+    if (result.issues.isEmpty) {
+      return const StatusPill('环境就绪', active: true);
+    }
+    return StatusPill(
+      '发现 ${result.issues.length} 项异常',
+      active: false,
+      danger: true,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final result = _result;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        SettingsInfoRow(
-          'BiliSub 目录',
-          widget.config.bilisubRoot,
-          danger: result != null && !result.rootExists,
-        ),
-        SettingsInfoRow(
-          'Python 环境',
-          result == null
-              ? '检查中…'
-              : !result.pythonExists
-              ? '未找到'
-              : !result.pythonHealthy
-              ? '启动异常'
-              : (result.pythonVersion ?? '已找到'),
-          danger:
-              result != null && (!result.pythonExists || !result.pythonHealthy),
-          trailing: result == null
-              ? null
-              : StatusPill(
-                  result.pythonExists && result.pythonHealthy ? '就绪' : '异常',
-                  active: result.pythonExists && result.pythonHealthy,
-                  danger: !result.pythonExists || !result.pythonHealthy,
-                ),
-        ),
-        SettingsInfoRow(
-          '入口文件',
-          result == null ? '检查中…' : (result.mainExists ? '已找到' : '未找到'),
-          danger: result != null && !result.mainExists,
-          trailing: result == null
-              ? null
-              : StatusPill(
-                  result.mainExists ? '正常' : '缺失',
-                  active: result.mainExists,
-                  danger: !result.mainExists,
-                ),
-        ),
-        SettingsInfoRow(
-          '配置文件',
-          result == null ? '检查中…' : (result.configExists ? '已找到' : '未找到'),
-          danger: result != null && !result.configExists,
-          trailing: result == null
-              ? null
-              : StatusPill(
-                  result.configExists ? '正常' : '缺失',
-                  active: result.configExists,
-                  danger: !result.configExists,
-                ),
-        ),
-        SettingsInfoRow(
-          '输出目录',
-          result == null ? '检查中…' : (result.outputExists ? '已找到' : '将在首次生成时创建'),
-          danger: false,
-        ),
-        if (result != null && result.issues.isNotEmpty) ...[
-          const SizedBox(height: 4),
-          for (final issue in result.issues)
-            Padding(
-              padding: const EdgeInsets.only(bottom: 6),
-              child: Text(
-                '${issue.title}：${issue.detail}',
-                style: TextStyle(
-                  fontSize: 12,
-                  height: 1.5,
-                  color: AppColors.danger,
-                ),
+        SettingsGroupCard(
+          icon: Icons.graphic_eq,
+          title: 'BiliSub 后端诊断',
+          subtitle: '转写与下载管线运行依赖；更换后端路径后需重启应用生效',
+          trailing: _buildHealthPill(result),
+          children: [
+            SettingsItemRow(
+              title: 'BiliSub 目录',
+              subtitle: widget.config.bilisubRoot,
+              stacked: true,
+              trailing: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (result != null)
+                    StatusPill(
+                      result.rootExists ? '已找到' : '目录缺失',
+                      active: result.rootExists,
+                      danger: !result.rootExists,
+                    ),
+                  AppButton(
+                    icon: Icons.copy_outlined,
+                    label: '复制路径',
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
+                    onPressed: () =>
+                        _copyPath('BiliSub 目录', widget.config.bilisubRoot),
+                  ),
+                ],
               ),
             ),
-        ],
-        if (_message != null) ...[
-          const SizedBox(height: 4),
-          Text(
-            _message!,
-            style: TextStyle(
-              fontSize: 12,
-              height: 1.5,
-              color: _messageIsError ? AppColors.danger : AppColors.greenDeep,
+            SettingsItemRow(
+              title: 'Python 环境',
+              subtitle: result == null
+                  ? '检查中…'
+                  : !result.pythonExists
+                  ? '未找到可执行文件'
+                  : !result.pythonHealthy
+                  ? '启动异常'
+                  : (result.pythonVersion ?? '已找到可用解释器'),
+              trailing: result == null
+                  ? const StatusPill('检查中…', active: false)
+                  : StatusPill(
+                      result.pythonExists && result.pythonHealthy
+                          ? '就绪'
+                          : '异常',
+                      active: result.pythonExists && result.pythonHealthy,
+                      danger: !result.pythonExists || !result.pythonHealthy,
+                    ),
             ),
-          ),
-          const SizedBox(height: 8),
-        ],
-        if (_loading) ...[
-          Text(
-            '正在检查后端环境…',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
-          ),
-          const SizedBox(height: 8),
-        ],
-        Wrap(
-          spacing: 8,
-          runSpacing: 8,
-          children: [
-            SoftActionButton(
-              icon: Icons.refresh,
-              label: '重新检查',
-              compact: true,
-              onTap: _loading ? null : _check,
+            SettingsItemRow(
+              title: '入口文件',
+              subtitle: result == null
+                  ? '检查中…'
+                  : (result.mainExists ? '已找到主入口脚本' : '未找到主入口脚本'),
+              trailing: result == null
+                  ? const StatusPill('检查中…', active: false)
+                  : StatusPill(
+                      result.mainExists ? '正常' : '缺失',
+                      active: result.mainExists,
+                      danger: !result.mainExists,
+                    ),
             ),
-            SoftActionButton(
-              icon: Icons.folder_open,
-              label: '选择后端目录',
-              compact: true,
-              onTap: _loading ? null : _selectDirectory,
+            SettingsItemRow(
+              title: '配置文件',
+              subtitle: result == null
+                  ? '检查中…'
+                  : (result.configExists ? '已找到 config.json' : '未找到 config.json'),
+              trailing: result == null
+                  ? const StatusPill('检查中…', active: false)
+                  : StatusPill(
+                      result.configExists ? '正常' : '缺失',
+                      active: result.configExists,
+                      danger: !result.configExists,
+                    ),
             ),
-            SoftActionButton(
-              icon: Icons.open_in_new,
-              label: '打开后端目录',
-              compact: true,
-              onTap: () => openInExplorer(widget.config.bilisubRoot),
+            SettingsItemRow(
+              title: '输出目录',
+              subtitle: widget.config.outputDir,
+              stacked: true,
+              trailing: Wrap(
+                spacing: 8,
+                runSpacing: 8,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (result != null)
+                    StatusPill(
+                      result.outputExists ? '已找到' : '首次生成时创建',
+                      active: result.outputExists,
+                    ),
+                  AppButton(
+                    icon: Icons.copy_outlined,
+                    label: '复制路径',
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
+                    onPressed: () =>
+                        _copyPath('输出目录', widget.config.outputDir),
+                  ),
+                ],
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.all(AppSpacing.lg),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  if (result != null && result.issues.isNotEmpty) ...[
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      decoration: BoxDecoration(
+                        color: AppColors.dangerSoft,
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                        border: Border.all(color: AppColors.dangerBorder),
+                      ),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          for (var i = 0; i < result.issues.length; i++)
+                            Padding(
+                              padding: EdgeInsets.only(
+                                bottom: i == result.issues.length - 1 ? 0 : 6,
+                              ),
+                              child: Row(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Padding(
+                                    padding: const EdgeInsets.only(top: 1.5),
+                                    child: Icon(
+                                      Icons.error_outline,
+                                      size: 14,
+                                      color: AppColors.danger,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 7),
+                                  Expanded(
+                                    child: Text(
+                                      '${result.issues[i].title}：${result.issues[i].detail}',
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        height: 1.5,
+                                        color: AppColors.danger,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  if (_message != null) ...[
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 11,
+                        vertical: 8,
+                      ),
+                      decoration: BoxDecoration(
+                        color: _messageIsError
+                            ? AppColors.dangerSoft
+                            : AppColors.greenSoft,
+                        borderRadius: BorderRadius.circular(AppRadii.sm),
+                        border: Border.all(
+                          color: _messageIsError
+                              ? AppColors.dangerBorder
+                              : AppColors.greenBorder,
+                        ),
+                      ),
+                      child: Row(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Padding(
+                            padding: const EdgeInsets.only(top: 1.5),
+                            child: Icon(
+                              _messageIsError
+                                  ? Icons.error_outline
+                                  : Icons.check_circle_outline,
+                              size: 14,
+                              color: _messageIsError
+                                  ? AppColors.danger
+                                  : AppColors.greenDeep,
+                            ),
+                          ),
+                          const SizedBox(width: 7),
+                          Expanded(
+                            child: Text(
+                              _message!,
+                              style: TextStyle(
+                                fontSize: 12,
+                                height: 1.5,
+                                color: _messageIsError
+                                    ? AppColors.danger
+                                    : AppColors.greenDeep,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      SoftActionButton(
+                        icon: Icons.refresh,
+                        label: _loading ? '检查中…' : '重新检查',
+                        compact: true,
+                        loading: _loading,
+                        onTap: _loading ? null : _check,
+                      ),
+                      SoftActionButton(
+                        icon: Icons.folder_open,
+                        label: '选择后端目录',
+                        compact: true,
+                        onTap: _loading ? null : _selectDirectory,
+                      ),
+                      SoftActionButton(
+                        icon: Icons.open_in_new,
+                        label: '打开后端目录',
+                        compact: true,
+                        onTap: () => openInExplorer(widget.config.bilisubRoot),
+                      ),
+                      SoftActionButton(
+                        icon: Icons.folder_special_outlined,
+                        label: '打开输出目录',
+                        compact: true,
+                        onTap: result?.outputExists == true
+                            ? () => openInExplorer(widget.config.outputDir)
+                            : null,
+                      ),
+                    ],
+                  ),
+                ],
+              ),
             ),
           ],
         ),

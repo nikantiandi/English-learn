@@ -198,6 +198,56 @@ class _FakeExtractingDictionary extends MobileOfflineDictionary {
   }
 }
 
+Future<void> _tapAndWaitForNotify(
+  WidgetTester tester,
+  Finder finder,
+  Listenable notifier,
+  bool Function() predicate, {
+  Duration timeout = const Duration(seconds: 5),
+  Duration step = const Duration(milliseconds: 20),
+}) async {
+  var notified = false;
+  void onNotify() => notified = true;
+  notifier.addListener(onNotify);
+  try {
+    await tester.tap(finder);
+    final deadline = DateTime.now().add(timeout);
+    while (!(notified && predicate())) {
+      if (DateTime.now().isAfter(deadline)) {
+        throw TestFailure('Timed out waiting for condition after $timeout');
+      }
+      await tester.runAsync(() => Future<void>.delayed(step));
+      await tester.pump();
+    }
+  } finally {
+    notifier.removeListener(onNotify);
+  }
+}
+
+Future<void> _pumpUntil(
+  WidgetTester tester,
+  bool Function() predicate, {
+  Listenable? afterNotify,
+  Duration timeout = const Duration(seconds: 5),
+  Duration step = const Duration(milliseconds: 20),
+}) async {
+  var notified = afterNotify == null;
+  void onNotify() => notified = true;
+  afterNotify?.addListener(onNotify);
+  try {
+    final deadline = DateTime.now().add(timeout);
+    while (!(notified && predicate())) {
+      if (DateTime.now().isAfter(deadline)) {
+        throw TestFailure('Timed out waiting for condition after $timeout');
+      }
+      await tester.runAsync(() => Future<void>.delayed(step));
+      await tester.pump();
+    }
+  } finally {
+    afterNotify?.removeListener(onNotify);
+  }
+}
+
 void main() {
   setUpAll(() {
     sqfliteFfiInit();
@@ -291,8 +341,12 @@ void main() {
 
     expect(find.text('Fetched Remote Article'), findsOneWidget);
 
-    await tester.tap(find.text('保存并开始阅读'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('保存并开始阅读'),
+      state,
+      () => state.articles.any((a) => a.title == 'Fetched Remote Article'),
+    );
     await tester.pumpAndSettle();
 
     expect(state.articles.any((a) => a.title == 'Fetched Remote Article'), isTrue);
@@ -353,8 +407,12 @@ void main() {
     await tester.pumpAndSettle();
 
     // Mark article completed
-    await tester.tap(find.text('标记已读'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('标记已读'),
+      state,
+      () => state.readingProgress['art-read-1']?.isCompleted == true,
+    );
     await tester.pumpAndSettle();
 
     expect(state.readingProgress['art-read-1']?.isCompleted, isTrue);
@@ -481,9 +539,12 @@ void main() {
     await tester.pumpAndSettle();
     await tester.tap(find.text('清理音频缓存'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('确认清理'));
-    await tester.pumpAndSettle();
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 100)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('确认清理'),
+      state,
+      () => state.audioCacheBytes == 0,
+    );
     await tester.pumpAndSettle();
 
     expect(state.audioCacheBytes, 0);
@@ -604,26 +665,47 @@ void main() {
     await tester.tap(find.byTooltip('文章目录'));
     await tester.pumpAndSettle();
     expect(find.text('文章目录 (2)'), findsOneWidget);
-    await tester.tap(find.text('Brain Cycles').last);
-    await tester.pumpAndSettle();
+    // Track state notifications so any fire-and-forget updateReadingProgress
+    // triggered by the TOC scroll jump finishes before store.close().
+    var stateNotified = false;
+    void onStateNotify() => stateNotified = true;
+    state.addListener(onStateNotify);
+    try {
+      await tester.tap(find.text('Brain Cycles').last);
+      await tester.pumpAndSettle();
 
-    // In-article search highlights and reports count
-    await tester.tap(find.byTooltip('搜索本篇'));
-    await tester.pumpAndSettle();
-    await tester.enterText(
-      find.byKey(const ValueKey('reader_search_field')),
-      'knowledge',
-    );
-    await tester.pumpAndSettle();
-    expect(find.text('1/1'), findsOneWidget);
+      // In-article search highlights and reports count
+      await tester.tap(find.byTooltip('搜索本篇'));
+      await tester.pumpAndSettle();
+      await tester.enterText(
+        find.byKey(const ValueKey('reader_search_field')),
+        'knowledge',
+      );
+      await tester.pumpAndSettle();
+      expect(find.text('1/1'), findsOneWidget);
 
-    // Open notes/words/AI tools sheet
-    await tester.tap(find.byTooltip('本篇笔记与生词'));
-    await tester.pumpAndSettle();
-    expect(find.text('笔记与书签 (0)'), findsOneWidget);
-    expect(find.text('本篇生词 (0)'), findsOneWidget);
+      // Open notes/words/AI tools sheet
+      await tester.tap(find.byTooltip('本篇笔记与生词'));
+      await tester.pumpAndSettle();
+      expect(find.text('笔记与书签 (0)'), findsOneWidget);
+      expect(find.text('本篇生词 (0)'), findsOneWidget);
 
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 50)));
+      // If the TOC jump triggered a progress write, wait for it to finish
+      // before closing the database so countPendingDirtyItems won't race.
+      if (state.readingProgress['art-rich-1'] != null || stateNotified) {
+        await _pumpUntil(
+          tester,
+          () => stateNotified && state.readingProgress['art-rich-1'] != null,
+        );
+      } else {
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 50)),
+        );
+      }
+    } finally {
+      state.removeListener(onStateNotify);
+    }
+
     await tester.runAsync(() async {
       await store.close();
       await tempDir.delete(recursive: true);
@@ -751,18 +833,20 @@ void main() {
     expect(find.byTooltip('查词典'), findsOneWidget);
 
     // Delete word and tap 撤销 (Undo)
-    await tester.tap(find.byTooltip('删除生词'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    await _tapAndWaitForNotify(
+      tester,
+      find.byTooltip('删除生词'),
+      state,
+      () => find.text('撤销').evaluate().isNotEmpty,
     );
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('撤销'), findsOneWidget);
-    await tester.tap(find.text('撤销'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('撤销'),
+      state,
+      () => find.text('resilient').evaluate().isNotEmpty,
     );
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('resilient'), findsOneWidget);
 
@@ -907,18 +991,25 @@ void main() {
         child: const MaterialApp(home: ArticleReaderScreen(article: article)),
       ),
     );
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 60)),
+    await _pumpUntil(
+      tester,
+      () => find.byTooltip('本篇笔记与生词').evaluate().isNotEmpty,
     );
     await tester.pumpAndSettle();
 
     await tester.tap(find.byTooltip('本篇笔记与生词'));
+    await _pumpUntil(
+      tester,
+      () => find.text('笔记与书签 (2)').evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
     expect(find.text('笔记与书签 (2)'), findsOneWidget);
 
-    await tester.tap(find.byTooltip('删除标注').first);
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 80)),
+    await _tapAndWaitForNotify(
+      tester,
+      find.byTooltip('删除标注').first,
+      state,
+      () => find.text('笔记与书签 (1)').evaluate().isNotEmpty,
     );
     await tester.pumpAndSettle();
 
@@ -1296,10 +1387,11 @@ void main() {
         child: const MaterialApp(home: ArticleReaderScreen(article: article)),
       ),
     );
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 60)));
-    await tester.pumpAndSettle();
-
     await tester.tap(find.byTooltip('本篇笔记与生词'));
+    await _pumpUntil(
+      tester,
+      () => find.text('AI 精读 (4)').evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('AI 精读 (4)'), findsOneWidget);
@@ -1890,8 +1982,14 @@ void main() {
     // Reveal and mark mastered -> persists to SQLite SRS and shows round completion card
     await tester.tap(find.text('ephemeral'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('已掌握'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('已掌握'),
+      state,
+      () =>
+          state.vocabReviewStates['w-manual-1']?.repetitions == 1 &&
+          find.text('本轮复习完成').evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
 
     expect(find.text('本轮复习完成'), findsOneWidget);
@@ -2030,8 +2128,12 @@ void main() {
       find.byKey(const ValueKey('lookup_note_field')),
       '记忆词根 re + sil',
     );
-    await tester.tap(find.text('加入生词本'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('加入生词本'),
+      state,
+      () => state.savedWords.length == 1,
+    );
     await tester.pumpAndSettle();
 
     expect(state.savedWords.length, 1);
@@ -2043,15 +2145,25 @@ void main() {
       find.byKey(const ValueKey('lookup_note_field')),
       '更新后的笔记',
     );
-    await tester.tap(find.text('更新生词'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('更新生词'),
+      state,
+      () =>
+          state.savedWords.length == 1 &&
+          state.savedWords.first.note == '更新后的笔记',
+    );
     await tester.pumpAndSettle();
     expect(state.savedWords.length, 1);
     expect(state.savedWords.first.note, '更新后的笔记');
 
     // Unsave removes the saved word cleanly
-    await tester.tap(find.byTooltip('移出生词本'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.byTooltip('移出生词本'),
+      state,
+      () => state.savedWords.isEmpty,
+    );
     await tester.pumpAndSettle();
     expect(state.savedWords, isEmpty);
 
@@ -2276,20 +2388,24 @@ void main() {
     // Card quick menu deletes article with Undo SnackBar
     await tester.tap(find.byTooltip('文章操作').first);
     await tester.pumpAndSettle();
-    await tester.tap(find.text('删除文章'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('删除文章'),
+      state,
+      () =>
+          !state.articles.any((a) => a.id == 'art-tr-1') &&
+          find.text('撤销').evaluate().isNotEmpty,
     );
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(state.articles.any((a) => a.id == 'art-tr-1'), isFalse);
     expect(find.text('撤销'), findsOneWidget);
 
-    await tester.tap(find.text('撤销'));
-    await tester.runAsync(
-      () => Future<void>.delayed(const Duration(milliseconds: 120)),
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('撤销'),
+      state,
+      () => state.articles.any((a) => a.id == 'art-tr-1'),
     );
-    await tester.pump();
     await tester.pump(const Duration(milliseconds: 300));
     expect(state.articles.any((a) => a.id == 'art-tr-1'), isTrue);
 
@@ -2347,8 +2463,12 @@ void main() {
 
     // Tapping '已读完' toggles article back to unread
     expect(state.readingProgress['art-toggle-1']?.isCompleted, isTrue);
-    await tester.tap(find.text('已读完'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('已读完'),
+      state,
+      () => state.readingProgress['art-toggle-1']?.isCompleted == false,
+    );
     await tester.pumpAndSettle();
     expect(state.readingProgress['art-toggle-1']?.isCompleted, isFalse);
     expect(find.text('标记已读'), findsOneWidget);
@@ -2362,8 +2482,15 @@ void main() {
       find.byKey(const ValueKey('edit_article_title_field')),
       'Revised Title',
     );
-    await tester.tap(find.text('保存修改'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('保存修改'),
+      state,
+      () =>
+          state.articles.firstWhere((a) => a.id == 'art-toggle-1').title ==
+              'Revised Title' &&
+          find.text('Revised Title').evaluate().isNotEmpty,
+    );
     await tester.pumpAndSettle();
     expect(find.text('Revised Title'), findsAtLeastNWidgets(1));
     expect(
@@ -2461,8 +2588,14 @@ void main() {
     await tester.pumpAndSettle();
 
     // Save imported file -> persists with sourceType='file'
-    await tester.tap(find.text('保存并开始阅读'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('保存并开始阅读'),
+      state,
+      () => state.articles.any(
+        (a) => a.title == 'habit_loop' && a.sourceType == 'file',
+      ),
+    );
     await tester.pumpAndSettle();
     expect(
       state.articles.any(

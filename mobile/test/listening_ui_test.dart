@@ -16,6 +16,32 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:provider/provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
 
+Future<void> _tapAndWaitForNotify(
+  WidgetTester tester,
+  Finder finder,
+  Listenable notifier,
+  bool Function() predicate, {
+  Duration timeout = const Duration(seconds: 5),
+  Duration step = const Duration(milliseconds: 20),
+}) async {
+  var notified = false;
+  void onNotify() => notified = true;
+  notifier.addListener(onNotify);
+  try {
+    await tester.tap(finder);
+    final deadline = DateTime.now().add(timeout);
+    while (!(notified && predicate())) {
+      if (DateTime.now().isAfter(deadline)) {
+        throw TestFailure('Timed out waiting for condition after $timeout');
+      }
+      await tester.runAsync(() => Future<void>.delayed(step));
+      await tester.pump();
+    }
+  } finally {
+    notifier.removeListener(onNotify);
+  }
+}
+
 class FakePlaybackController extends ChangeNotifier
     implements ListeningPlaybackController {
   @override
@@ -990,8 +1016,17 @@ void main() {
     // Convert episode transcript to reading article
     await tester.tap(find.byTooltip('更多操作'));
     await tester.pumpAndSettle();
-    await tester.tap(find.text('转为精读文章'));
-    await tester.runAsync(() => Future<void>.delayed(const Duration(milliseconds: 80)));
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('转为精读文章'),
+      state,
+      () => state.articles.any(
+        (a) =>
+            a.title == ep.title &&
+            a.sourceType == 'transcript' &&
+            a.content.contains('Neural synapses grow stronger.'),
+      ),
+    );
     await tester.pumpAndSettle();
     expect(
       state.articles.any(

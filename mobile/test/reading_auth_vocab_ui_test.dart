@@ -690,16 +690,15 @@ void main() {
       expect(find.text('笔记与书签 (0)'), findsOneWidget);
       expect(find.text('本篇生词 (0)'), findsOneWidget);
 
-      // If the TOC jump triggered a progress write, wait for it to finish
-      // before closing the database so countPendingDirtyItems won't race.
-      if (state.readingProgress['art-rich-1'] != null || stateNotified) {
+      // Wait for the TOC-triggered progress write to finish before closing
+      // the database so neither upsertProgress nor countPendingDirtyItems races.
+      final scrolled = tester
+          .stateList<ScrollableState>(find.byType(Scrollable))
+          .any((s) => s.position.pixels > 0);
+      if (scrolled || state.readingProgress['art-rich-1'] != null || stateNotified) {
         await _pumpUntil(
           tester,
           () => stateNotified && state.readingProgress['art-rich-1'] != null,
-        );
-      } else {
-        await tester.runAsync(
-          () => Future<void>.delayed(const Duration(milliseconds: 50)),
         );
       }
     } finally {
@@ -861,8 +860,12 @@ void main() {
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('再练一次'), findsOneWidget);
     expect(find.text('已掌握'), findsOneWidget);
-    await tester.tap(find.text('已掌握'));
-    await tester.pump();
+    await _tapAndWaitForNotify(
+      tester,
+      find.text('已掌握'),
+      state,
+      () => state.vocabReviewStates.containsKey('w-undo'),
+    );
     await tester.pump(const Duration(milliseconds: 200));
     expect(find.text('已掌握 1'), findsOneWidget);
 

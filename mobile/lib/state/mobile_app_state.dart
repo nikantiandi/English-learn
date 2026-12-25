@@ -1088,6 +1088,7 @@ class MobileAppState extends ChangeNotifier {
     if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final existing = await st.getProgress(articleId);
+    if (!st.db.isOpen) return;
     final completedAt = clearCompleted
         ? null
         : (markCompleted
@@ -1106,6 +1107,7 @@ class MobileAppState extends ChangeNotifier {
       completedAt: completedAt,
     );
     await st.upsertProgress(prog);
+    if (!st.db.isOpen) return;
     _readingProgress = {..._readingProgress, articleId: prog};
     _pendingSyncCount = await st.countPendingDirtyItems();
     notifyListeners();

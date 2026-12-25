@@ -1,9 +1,14 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/account_avatar.dart';
+import '../widgets/daily_companion_card.dart';
+import '../widgets/edit_profile_dialog.dart';
+import '../widgets/settings_primitives.dart';
 
 String _formatBytes(int bytes) {
   if (bytes <= 0) return '0 B';
@@ -45,6 +50,24 @@ class _ProfileTabState extends State<ProfileTab> {
   bool _checkingServer = false;
   String? _serverCheckSummary;
   bool? _serverCheckOk;
+
+  Future<void> _openEditProfile() async {
+    final saved = await showMobileEditProfileSheet(context);
+    if (saved == true && mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('个人资料已更新')),
+      );
+    }
+  }
+
+  Future<void> _copyServerUrl(String url) async {
+    if (url.trim().isEmpty) return;
+    await Clipboard.setData(ClipboardData(text: url.trim()));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('已复制服务器地址：$url')),
+    );
+  }
 
   Future<void> _checkServerConnectivity() async {
     if (_checkingServer) return;
@@ -214,9 +237,47 @@ class _ProfileTabState extends State<ProfileTab> {
             ? palette.starActive
             : palette.green;
 
+    final (String syncPillLabel, bool syncPillActive, bool syncPillDanger) =
+        switch (state.syncState) {
+          MobileAccountSyncState.syncing => ('正在同步…', true, false),
+          MobileAccountSyncState.synced => ('已开启自动同步', true, false),
+          MobileAccountSyncState.paused => ('自动同步已暂停', false, false),
+          MobileAccountSyncState.error => ('同步异常', false, true),
+        };
+
     return Scaffold(
       appBar: AppBar(
         title: const Text('我的'),
+        actions: [
+          IconButton(
+            tooltip: state.isSyncing ? '正在同步…' : '立即同步云端',
+            onPressed: state.isSyncing
+                ? null
+                : () async {
+                    try {
+                      await state.syncNow(forceFullReading: true);
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(content: Text('云端双向同步完成')),
+                        );
+                      }
+                    } catch (e) {
+                      if (context.mounted) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(content: Text('$e')),
+                        );
+                      }
+                    }
+                  },
+            icon: state.isSyncing
+                ? const SizedBox(
+                    width: 18,
+                    height: 18,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : Icon(Icons.sync, color: palette.inkSoft),
+          ),
+        ],
         bottom: PreferredSize(
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, color: palette.cardBorder),
@@ -225,76 +286,103 @@ class _ProfileTabState extends State<ProfileTab> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 28),
         children: [
+          // 1. 账号中心 Hero 卡片（对齐电脑端 ProfileView）
           Card(
+            key: const ValueKey('mobile_profile_hero_card'),
             child: Padding(
               padding: const EdgeInsets.all(16),
-              child: Row(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  CircleAvatar(
-                    radius: 26,
-                    backgroundColor: palette.accent,
-                    child: Text(
-                      (user?.displayName.isNotEmpty == true
-                              ? user!.displayName[0]
-                              : 'U')
-                          .toUpperCase(),
-                      style: TextStyle(
-                        color: palette.onAccent,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
+                  Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MobileAccountAvatar(
+                        displayName: state.displayName,
+                        colorIndex: state.profile.safeColorIndex,
+                        imagePath: state.profile.avatarImagePath,
+                        size: 58,
+                        borderRadius: 17,
+                        editable: true,
+                        onTap: _openEditProfile,
                       ),
-                    ),
+                      const SizedBox(width: 14),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: [
+                                Text(
+                                  state.displayName,
+                                  style: TextStyle(
+                                    fontSize: 17.5,
+                                    fontWeight: FontWeight.w700,
+                                    color: palette.ink,
+                                  ),
+                                ),
+                                if (user?.isAdmin == true)
+                                  const MobileStatusPill('管理员', active: true),
+                                MobileStatusPill(
+                                  syncPillLabel,
+                                  active: syncPillActive,
+                                  danger: syncPillDanger,
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              '@${user?.username ?? ''}',
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                                color: palette.inkSoft,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              state.profile.effectiveBio,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 12.2,
+                                color: palette.muted,
+                                height: 1.35,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
                   ),
-                  const SizedBox(width: 14),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          user?.displayName ?? '未登录',
-                          style: TextStyle(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w700,
-                            color: palette.ink,
-                          ),
-                        ),
-                        Text(
-                          '@${user?.username ?? ''}',
-                          style: TextStyle(fontSize: 12.5, color: palette.muted),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          state.serverUrl,
-                          style: TextStyle(fontSize: 11.5, color: palette.muted),
-                        ),
-                      ],
-                    ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      OutlinedButton.icon(
+                        key: const ValueKey('mobile_profile_edit_button'),
+                        onPressed: _openEditProfile,
+                        icon: const Icon(Icons.edit_outlined, size: 16),
+                        label: const Text('编辑资料'),
+                      ),
+                      OutlinedButton.icon(
+                        onPressed: () => _copyServerUrl(state.serverUrl),
+                        icon: const Icon(Icons.copy_rounded, size: 15),
+                        label: const Text('复制服务器'),
+                      ),
+                    ],
                   ),
-                  if (user?.isAdmin == true)
-                    Container(
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
-                      ),
-                      decoration: BoxDecoration(
-                        color: palette.greenSoft,
-                        borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: palette.greenBorder),
-                      ),
-                      child: Text(
-                        '管理员',
-                        style: TextStyle(
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
-                          color: palette.greenDeep,
-                        ),
-                      ),
-                    ),
                 ],
               ),
             ),
           ),
           const SizedBox(height: 12),
+
+          // 2. 学习档案统计
           Row(
             children: [
               _StatBox(label: '精听剧集', value: '${state.episodes.length}'),
@@ -323,308 +411,427 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
             ],
           ),
-          const SizedBox(height: 16),
-          // 与电脑端完全一致的 4 套界面风格选择器
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(14),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        Icons.palette_outlined,
-                        size: 18,
-                        color: palette.greenDeep,
+          const SizedBox(height: 14),
+
+          // 4. 界面风格（对齐电脑端 96cdce7 设置中心分组卡片）
+          MobileSettingsGroupCard(
+            icon: Icons.palette_outlined,
+            title: '界面风格（与电脑端一致）',
+            subtitle: '共提供 4 套亮色与暗色方案，点击立即生效',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 4, 14, 14),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    SwitchListTile(
+                      contentPadding: EdgeInsets.zero,
+                      dense: true,
+                      title: const Text('跟随系统深浅色'),
+                      subtitle: Text(
+                        state.followSystemTheme
+                            ? '点击下方色块可分别指定日间与夜间配色（日间：${state.preferredLightTheme.label} · 夜间：${state.preferredDarkTheme.label}）'
+                            : '浅色：${state.preferredLightTheme.label} · 深色：${state.preferredDarkTheme.label}',
+                        style: TextStyle(fontSize: 12, color: palette.muted),
                       ),
-                      const SizedBox(width: 8),
-                      Text(
-                        '界面风格（与电脑端一致）',
-                        style: TextStyle(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w700,
-                          color: palette.ink,
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 10),
-                  SwitchListTile(
-                    contentPadding: EdgeInsets.zero,
-                    dense: true,
-                    title: const Text('跟随系统深浅色'),
-                    subtitle: Text(
-                      state.followSystemTheme
-                          ? '点击下方色块可分别指定日间与夜间配色（日间：${state.preferredLightTheme.label} · 夜间：${state.preferredDarkTheme.label}）'
-                          : '浅色：${state.preferredLightTheme.label} · 深色：${state.preferredDarkTheme.label}',
-                      style: TextStyle(fontSize: 12, color: palette.muted),
+                      value: state.followSystemTheme,
+                      onChanged: (v) => state.setFollowSystemTheme(v),
                     ),
-                    value: state.followSystemTheme,
-                    onChanged: (v) => state.setFollowSystemTheme(v),
-                  ),
-                  const SizedBox(height: 6),
-                  LayoutBuilder(
-                    builder: (context, constraints) {
-                      final cols = constraints.maxWidth >= 260 ? 2 : 1;
-                      final tileWidth = cols == 2
-                          ? (constraints.maxWidth - 8) / 2
-                          : constraints.maxWidth;
-                      return Wrap(
-                        spacing: 8,
-                        runSpacing: 8,
-                        children: [
-                          for (final style in MobileAppThemeStyle.values)
-                            SizedBox(
-                              width: tileWidth,
-                              child: _ThemeSwatchTile(
-                                style: style,
-                                selected: state.followSystemTheme
-                                    ? (style == state.preferredLightTheme ||
-                                        style == state.preferredDarkTheme)
-                                    : state.themeStyle == style,
-                                roleBadge: state.followSystemTheme
-                                    ? (style == state.preferredLightTheme
-                                        ? '日间'
-                                        : style == state.preferredDarkTheme
-                                            ? '夜间'
-                                            : null)
-                                    : null,
-                                onTap: () => state.setThemeStyle(style),
+                    const SizedBox(height: 6),
+                    LayoutBuilder(
+                      builder: (context, constraints) {
+                        final cols = constraints.maxWidth >= 260 ? 2 : 1;
+                        final tileWidth = cols == 2
+                            ? (constraints.maxWidth - 8) / 2
+                            : constraints.maxWidth;
+                        return Wrap(
+                          spacing: 8,
+                          runSpacing: 8,
+                          children: [
+                            for (final style in MobileAppThemeStyle.values)
+                              SizedBox(
+                                width: tileWidth,
+                                child: _ThemeSwatchTile(
+                                  style: style,
+                                  selected: state.followSystemTheme
+                                      ? (style == state.preferredLightTheme ||
+                                          style == state.preferredDarkTheme)
+                                      : state.themeStyle == style,
+                                  roleBadge: state.followSystemTheme
+                                      ? (style == state.preferredLightTheme
+                                          ? '日间'
+                                          : style == state.preferredDarkTheme
+                                              ? '夜间'
+                                              : null)
+                                      : null,
+                                  onTap: () => state.setThemeStyle(style),
+                                ),
                               ),
-                            ),
-                        ],
-                      );
-                    },
-                  ),
-                ],
+                          ],
+                        );
+                      },
+                    ),
+                  ],
+                ),
               ),
-            ),
+            ],
           ),
           const SizedBox(height: 14),
-          Card(
-            child: Column(
-              children: [
+
+          // 4. 每日陪伴卡（多姿态吉祥物 + 随昼夜天色渐变 + 每日金句与打卡）
+          const DailyCompanionCard(),
+          const SizedBox(height: 14),
+
+          // 5. 听力与朗读偏好（对齐电脑端 96cdce7「听力精听」分组）
+          MobileSettingsGroupCard(
+            icon: Icons.headphones_outlined,
+            title: '听力与朗读偏好',
+            subtitle: '设置打开精听与词典朗读时的默认状态',
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 10),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '默认字幕模式',
+                      style: TextStyle(
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final (code, label) in const [
+                          ('bilingual', '中英对照'),
+                          ('englishOnly', '仅英文'),
+                          ('blind', '盲听模式'),
+                        ])
+                          ChoiceChip(
+                            selected: state.listeningDisplayMode == code,
+                            label: Text(label),
+                            onSelected: (_) =>
+                                state.setListeningDisplayMode(code),
+                          ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '默认播放倍速',
+                      style: TextStyle(
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final speed in const [0.75, 1.0, 1.25, 1.5, 2.0])
+                          ChoiceChip(
+                            selected:
+                                (state.listeningSpeed - speed).abs() < 0.01,
+                            label: Text('${speed}x'),
+                            onSelected: (_) => state.setListeningSpeed(speed),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                dense: true,
+                title: const Text('精听字幕点击查词'),
+                subtitle: Text(
+                  '关闭后点击字幕仅跳转播放位置',
+                  style: TextStyle(fontSize: 12, color: palette.muted),
+                ),
+                value: state.listeningLookupEnabled,
+                onChanged: (v) => state.setListeningLookupEnabled(v),
+              ),
+              const Divider(height: 1),
+              Padding(
+                padding: const EdgeInsets.fromLTRB(14, 10, 14, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '单词与例句朗读语速',
+                      style: TextStyle(
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        for (final rate in const [0.75, 1.0, 1.25])
+                          ChoiceChip(
+                            selected: (state.ttsRate - rate).abs() < 0.01,
+                            label: Text('${rate}x'),
+                            onSelected: (_) => state.setTtsRate(rate),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // 6. 多端云同步（对齐电脑端 ca8e737 自动后台同步开关与状态）
+          MobileSettingsGroupCard(
+            icon: Icons.cloud_sync_outlined,
+            title: '多端云同步',
+            subtitle: '在安卓 App 与 Windows 电脑端间双向合并学习记录',
+            trailing: MobileStatusPill(
+              state.autoSyncEnabled ? '自动同步中' : '手动模式',
+              active: state.autoSyncEnabled,
+            ),
+            children: [
+              SwitchListTile(
+                key: const ValueKey('mobile_auto_sync_toggle'),
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                dense: true,
+                title: const Text('自动后台同步'),
+                subtitle: Text(
+                  '开启后将在启动、前后台切换与学习记录变更时自动静默同步',
+                  style: TextStyle(fontSize: 12, color: palette.muted),
+                ),
+                value: state.autoSyncEnabled,
+                onChanged: (v) => state.setAutoSyncEnabled(v),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  state.syncError != null ? Icons.sync_problem : Icons.sync,
+                  color: state.syncError != null
+                      ? palette.danger
+                      : palette.greenDeep,
+                ),
+                title: Wrap(
+                  spacing: 8,
+                  runSpacing: 4,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    const Text('立即双向同步'),
+                    if (pendingCount > 0)
+                      MobileStatusPill(
+                        '待上传 $pendingCount 项',
+                        warning: true,
+                      ),
+                  ],
+                ),
+                subtitle: Text(
+                  state.syncError != null
+                      ? state.syncError!
+                      : _formatLocalSyncTime(state.lastSyncAt),
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: state.syncError != null
+                      ? TextStyle(color: palette.danger)
+                      : null,
+                ),
+                trailing: state.isSyncing
+                    ? const SizedBox(
+                        width: 20,
+                        height: 20,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(Icons.chevron_right, color: palette.muted),
+                onTap: state.isSyncing
+                    ? null
+                    : () async {
+                        try {
+                          await state.syncNow(forceFullReading: true);
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              const SnackBar(content: Text('云端双向同步完成')),
+                            );
+                          }
+                        } catch (e) {
+                          if (context.mounted) {
+                            ScaffoldMessenger.of(context).showSnackBar(
+                              SnackBar(content: Text('$e')),
+                            );
+                          }
+                        }
+                      },
+              ),
+              if (status != null) ...[
+                const Divider(height: 1),
                 ListTile(
-                  leading: Icon(
-                    state.syncError != null ? Icons.sync_problem : Icons.sync,
-                    color: state.syncError != null
-                        ? palette.danger
-                        : palette.greenDeep,
-                  ),
-                  title: Wrap(
-                    spacing: 8,
-                    runSpacing: 4,
-                    crossAxisAlignment: WrapCrossAlignment.center,
+                  leading: Icon(Icons.cloud_outlined, color: quotaColor),
+                  title: Row(
                     children: [
-                      const Text('立即双向同步'),
-                      if (pendingCount > 0)
-                        Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 1.5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: palette.highlight,
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(color: palette.highlightBorder),
-                          ),
-                          child: Text(
-                            '待上传 $pendingCount 项',
-                            style: TextStyle(
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                              color: palette.starActive,
-                            ),
-                          ),
+                      const Expanded(child: Text('云端空间配额')),
+                      const SizedBox(width: 8),
+                      Text(
+                        '${(quotaFraction * 100).round()}%',
+                        style: TextStyle(
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                          fontFeatures: const [FontFeature.tabularFigures()],
+                          color: quotaColor,
                         ),
+                      ),
                     ],
                   ),
-                  subtitle: Text(
-                    state.syncError != null
-                        ? state.syncError!
-                        : _formatLocalSyncTime(state.lastSyncAt),
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: state.syncError != null
-                        ? TextStyle(color: palette.danger)
-                        : null,
-                  ),
-                  trailing: state.isSyncing
-                      ? const SizedBox(
-                          width: 20,
-                          height: 20,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(Icons.chevron_right, color: palette.muted),
-                  onTap: state.isSyncing
-                      ? null
-                      : () async {
-                          try {
-                            await state.syncNow(forceFullReading: true);
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                const SnackBar(content: Text('云端双向同步完成')),
-                              );
-                            }
-                          } catch (e) {
-                            if (context.mounted) {
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(content: Text('$e')),
-                              );
-                            }
-                          }
-                        },
-                ),
-                if (status != null) ...[
-                  const Divider(height: 1),
-                  ListTile(
-                    leading: Icon(Icons.cloud_outlined, color: quotaColor),
-                    title: Row(
-                      children: [
-                        const Text('云端空间配额'),
-                        const Spacer(),
-                        Text(
-                          '${(quotaFraction * 100).round()}%',
-                          style: TextStyle(
-                            fontSize: 12,
-                            fontWeight: FontWeight.w700,
-                            color: quotaColor,
-                          ),
+                  subtitle: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const SizedBox(height: 4),
+                      Text(
+                        '${_formatBytes(status.storageUsageBytes)} / ${_formatBytes(status.storageQuotaBytes)}',
+                        style: const TextStyle(
+                          fontFeatures: [FontFeature.tabularFigures()],
                         ),
-                      ],
-                    ),
-                    subtitle: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        const SizedBox(height: 4),
-                        Text(
-                          '${_formatBytes(status.storageUsageBytes)} / ${_formatBytes(status.storageQuotaBytes)}',
-                        ),
-                        const SizedBox(height: 6),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(4),
-                          child: LinearProgressIndicator(
-                            value: quotaFraction,
-                            minHeight: 5,
-                            color: quotaColor,
-                            backgroundColor: palette.panelTint,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(
-                    Icons.network_check_outlined,
-                    color: _serverCheckOk == false
-                        ? palette.danger
-                        : palette.greenDeep,
-                  ),
-                  title: const Text('服务器连通性检测'),
-                  subtitle: Text(
-                    _serverCheckSummary ?? '点击检测当前云端服务器状态与延迟',
-                    style: _serverCheckOk == false
-                        ? TextStyle(color: palette.danger)
-                        : null,
-                  ),
-                  trailing: _checkingServer
-                      ? const SizedBox(
-                          width: 18,
-                          height: 18,
-                          child: CircularProgressIndicator(strokeWidth: 2),
-                        )
-                      : Icon(
-                          _serverCheckOk == true
-                              ? Icons.check_circle_outline
-                              : Icons.chevron_right,
-                          size: 20,
-                          color: _serverCheckOk == true
-                              ? palette.greenDeep
-                              : palette.muted,
-                        ),
-                  onTap: _checkingServer ? null : _checkServerConnectivity,
-                ),
-                const Divider(height: 1),
-                ValueListenableBuilder<DictionaryInitState>(
-                  valueListenable: state.dictionary.statusListenable,
-                  builder: (context, dictStatus, _) {
-                    final subtitle = switch (dictStatus) {
-                      DictionaryInitState.ready => '已就绪 · 支持离线查词与词形还原',
-                      DictionaryInitState.extracting => '首次启动解压中，请稍候…',
-                      DictionaryInitState.failed => '初始化失败，点击重试',
-                      DictionaryInitState.idle => '点击预热内置离线词典',
-                    };
-                    return ListTile(
-                      leading: Icon(
-                        Icons.menu_book_outlined,
-                        color: dictStatus == DictionaryInitState.failed
-                            ? palette.danger
-                            : palette.greenDeep,
                       ),
-                      title: const Text('离线英汉词典'),
-                      subtitle: Text(
-                        subtitle,
-                        style: dictStatus == DictionaryInitState.failed
-                            ? TextStyle(color: palette.danger)
-                            : null,
+                      const SizedBox(height: 6),
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(4),
+                        child: LinearProgressIndicator(
+                          value: quotaFraction,
+                          minHeight: 5,
+                          color: quotaColor,
+                          backgroundColor: palette.panelTint,
+                        ),
                       ),
-                      trailing: dictStatus == DictionaryInitState.extracting
-                          ? const SizedBox(
-                              width: 18,
-                              height: 18,
-                              child: CircularProgressIndicator(strokeWidth: 2),
-                            )
-                          : Icon(
-                              dictStatus == DictionaryInitState.ready
-                                  ? Icons.check_circle_outline
-                                  : Icons.refresh,
-                              size: 20,
-                              color: dictStatus == DictionaryInitState.ready
-                                  ? palette.greenDeep
-                                  : palette.muted,
-                            ),
-                      onTap: dictStatus == DictionaryInitState.ready ||
-                              dictStatus == DictionaryInitState.extracting
-                          ? null
-                          : () {
-                              state.dictionary.ensureReady().catchError((_) {});
-                            },
-                    );
-                  },
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(
-                    Icons.cleaning_services_outlined,
-                    color: palette.inkSoft,
+                    ],
                   ),
-                  title: const Text('清理音频缓存'),
-                  subtitle: Text('当前占用 ${_formatBytes(state.audioCacheBytes)}'),
-                  trailing: Icon(Icons.chevron_right, color: palette.muted),
-                  onTap: () => _confirmClearCache(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading:
-                      Icon(Icons.password_outlined, color: palette.inkSoft),
-                  title: const Text('修改密码'),
-                  trailing: Icon(Icons.chevron_right, color: palette.muted),
-                  onTap: () => _showChangePasswordDialog(context),
-                ),
-                const Divider(height: 1),
-                ListTile(
-                  leading: Icon(Icons.logout, color: palette.danger),
-                  title: Text(
-                    '退出登录',
-                    style: TextStyle(color: palette.danger),
-                  ),
-                  onTap: () => _confirmLogout(context),
                 ),
               ],
-            ),
+            ],
+          ),
+          const SizedBox(height: 14),
+
+          // 7. 工具、诊断与账户安全
+          MobileSettingsGroupCard(
+            icon: Icons.tune_outlined,
+            title: '工具与账户',
+            subtitle: state.serverUrl,
+            children: [
+              ListTile(
+                leading: Icon(
+                  Icons.network_check_outlined,
+                  color: _serverCheckOk == false
+                      ? palette.danger
+                      : palette.greenDeep,
+                ),
+                title: const Text('服务器连通性检测'),
+                subtitle: Text(
+                  _serverCheckSummary ?? '点击检测当前云端服务器状态与延迟',
+                  style: _serverCheckOk == false
+                      ? TextStyle(color: palette.danger)
+                      : null,
+                ),
+                trailing: _checkingServer
+                    ? const SizedBox(
+                        width: 18,
+                        height: 18,
+                        child: CircularProgressIndicator(strokeWidth: 2),
+                      )
+                    : Icon(
+                        _serverCheckOk == true
+                            ? Icons.check_circle_outline
+                            : Icons.chevron_right,
+                        size: 20,
+                        color: _serverCheckOk == true
+                            ? palette.greenDeep
+                            : palette.muted,
+                      ),
+                onTap: _checkingServer ? null : _checkServerConnectivity,
+              ),
+              const Divider(height: 1),
+              ValueListenableBuilder<DictionaryInitState>(
+                valueListenable: state.dictionary.statusListenable,
+                builder: (context, dictStatus, _) {
+                  final subtitle = switch (dictStatus) {
+                    DictionaryInitState.ready => '已就绪 · 支持离线查词与词形还原',
+                    DictionaryInitState.extracting => '首次启动解压中，请稍候…',
+                    DictionaryInitState.failed => '初始化失败，点击重试',
+                    DictionaryInitState.idle => '点击预热内置离线词典',
+                  };
+                  return ListTile(
+                    leading: Icon(
+                      Icons.menu_book_outlined,
+                      color: dictStatus == DictionaryInitState.failed
+                          ? palette.danger
+                          : palette.greenDeep,
+                    ),
+                    title: const Text('离线英汉词典'),
+                    subtitle: Text(
+                      subtitle,
+                      style: dictStatus == DictionaryInitState.failed
+                          ? TextStyle(color: palette.danger)
+                          : null,
+                    ),
+                    trailing: dictStatus == DictionaryInitState.extracting
+                        ? const SizedBox(
+                            width: 18,
+                            height: 18,
+                            child: CircularProgressIndicator(strokeWidth: 2),
+                          )
+                        : Icon(
+                            dictStatus == DictionaryInitState.ready
+                                ? Icons.check_circle_outline
+                                : Icons.refresh,
+                            size: 20,
+                            color: dictStatus == DictionaryInitState.ready
+                                ? palette.greenDeep
+                                : palette.muted,
+                          ),
+                    onTap: dictStatus == DictionaryInitState.ready ||
+                            dictStatus == DictionaryInitState.extracting
+                        ? null
+                        : () {
+                            state.dictionary.ensureReady().catchError((_) {});
+                          },
+                  );
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(
+                  Icons.cleaning_services_outlined,
+                  color: palette.inkSoft,
+                ),
+                title: const Text('清理音频缓存'),
+                subtitle: Text('当前占用 ${_formatBytes(state.audioCacheBytes)}'),
+                trailing: Icon(Icons.chevron_right, color: palette.muted),
+                onTap: () => _confirmClearCache(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.password_outlined, color: palette.inkSoft),
+                title: const Text('修改密码'),
+                trailing: Icon(Icons.chevron_right, color: palette.muted),
+                onTap: () => _showChangePasswordDialog(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.logout, color: palette.danger),
+                title: Text(
+                  '退出登录',
+                  style: TextStyle(color: palette.danger),
+                ),
+                onTap: () => _confirmLogout(context),
+              ),
+            ],
           ),
           const SizedBox(height: 14),
           Center(
@@ -660,7 +867,7 @@ class _ThemeSwatchTile extends StatelessWidget {
       borderRadius: BorderRadius.circular(12),
       onTap: onTap,
       child: ConstrainedBox(
-        constraints: const BoxConstraints(minHeight: 52),
+        constraints: const BoxConstraints(minHeight: 58),
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
           decoration: BoxDecoration(
@@ -674,17 +881,17 @@ class _ThemeSwatchTile extends StatelessWidget {
           child: Row(
             children: [
               Container(
-                width: 24,
-                height: 24,
+                width: 26,
+                height: 26,
                 decoration: BoxDecoration(
                   color: p.bg,
-                  borderRadius: BorderRadius.circular(7),
+                  borderRadius: BorderRadius.circular(8),
                   border: Border.all(color: p.borderStrong),
                 ),
                 child: Center(
                   child: Container(
-                    width: 10,
-                    height: 10,
+                    width: 11,
+                    height: 11,
                     decoration: BoxDecoration(
                       color: p.green,
                       shape: BoxShape.circle,
@@ -705,7 +912,7 @@ class _ThemeSwatchTile extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight:
-                            selected ? FontWeight.w700 : FontWeight.w500,
+                            selected ? FontWeight.w700 : FontWeight.w600,
                         color: selected ? current.greenDeep : current.ink,
                       ),
                     ),
@@ -742,7 +949,7 @@ class _StatBox extends StatelessWidget {
     final palette = MobileAppPalette.of(context);
     return Expanded(
       child: Container(
-        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 13),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 12),
         decoration: BoxDecoration(
           color: palette.panel,
           borderRadius: BorderRadius.circular(14),
@@ -757,6 +964,7 @@ class _StatBox extends StatelessWidget {
               style: TextStyle(
                 fontSize: 18,
                 fontWeight: FontWeight.w700,
+                fontFeatures: const [FontFeature.tabularFigures()],
                 color: palette.greenDeep,
               ),
             ),

@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 import '../models/models.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/mascot_art.dart';
 import '../widgets/reader_annotation_dialogs.dart';
 import '../widgets/sync_error_banner.dart';
 import 'article_reader_screen.dart';
@@ -500,13 +501,9 @@ class _ReadingTabState extends State<ReadingTab> {
                   ? ListView(
                       padding: const EdgeInsets.all(24),
                       children: [
-                        const SizedBox(height: 50),
-                        Icon(
-                          Icons.menu_book_outlined,
-                          size: 52,
-                          color: palette.muted,
-                        ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 36),
+                        const Center(child: MascotCatSticker(size: 80)),
+                        const SizedBox(height: 8),
                         Text(
                           '还没有匹配的文章',
                           textAlign: TextAlign.center,

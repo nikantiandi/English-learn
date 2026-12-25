@@ -24,6 +24,8 @@ import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
 import java.io.BufferedReader
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStreamReader
 import java.util.Locale
 
@@ -35,6 +37,7 @@ class MainActivity : AudioServiceActivity() {
         private const val SYSTEM_CHANNEL = "com.englishlearn.mobile/system"
         private const val REQ_POST_NOTIFICATIONS = 1001
         private const val REQ_PICK_TEXT_FILE = 1002
+        private const val REQ_PICK_IMAGE_FILE = 1003
     }
 
     private var tts: TextToSpeech? = null
@@ -47,6 +50,7 @@ class MainActivity : AudioServiceActivity() {
     private var pendingSpeakUtteranceId: String? = null
     private var activeFinalUtteranceId: String? = null
     private var pendingFilePickResult: MethodChannel.Result? = null
+    private var pendingImagePickResult: MethodChannel.Result? = null
 
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
@@ -206,6 +210,24 @@ class MainActivity : AudioServiceActivity() {
                             result.error("PICK_FAILED", "无法打开系统文件选择器：${e.message}", null)
                         }
                     }
+                    "pickImageFile" -> {
+                        if (pendingImagePickResult != null) {
+                            result.error("BUSY", "图片选择窗口已打开", null)
+                            return@setMethodCallHandler
+                        }
+                        pendingImagePickResult = result
+                        val pickIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                            addCategory(Intent.CATEGORY_OPENABLE)
+                            type = "image/*"
+                        }
+                        try {
+                            @Suppress("DEPRECATION")
+                            startActivityForResult(pickIntent, REQ_PICK_IMAGE_FILE)
+                        } catch (e: Throwable) {
+                            pendingImagePickResult = null
+                            result.error("PICK_FAILED", "无法打开系统相册：${e.message}", null)
+                        }
+                    }
                     else -> result.notImplemented()
                 }
             }
@@ -277,6 +299,56 @@ class MainActivity : AudioServiceActivity() {
                 res.success(mapOf("name" to displayName, "content" to content))
             } catch (e: Throwable) {
                 res.error("READ_FAILED", "读取本地文本文件失败：${e.message}", null)
+            }
+            return
+        }
+        if (requestCode == REQ_PICK_IMAGE_FILE) {
+            val res = pendingImagePickResult
+            pendingImagePickResult = null
+            if (res == null) return
+            if (resultCode != Activity.RESULT_OK || data?.data == null) {
+                res.success(null)
+                return
+            }
+            val uri: Uri = data.data!!
+            try {
+                var displayName = "avatar.jpg"
+                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+                    if (cursor.moveToFirst()) {
+                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+                        if (idx >= 0) {
+                            val name = cursor.getString(idx)
+                            if (!name.isNullOrBlank()) displayName = name
+                        }
+                    }
+                }
+                val rawExt = displayName.substringAfterLast('.', "jpg").lowercase()
+                val safeExt = if (rawExt in setOf("png", "jpg", "jpeg", "webp", "bmp", "gif")) ".$rawExt" else ".jpg"
+                val outFile = File(cacheDir, "picked_avatar_${System.currentTimeMillis()}$safeExt")
+                contentResolver.openInputStream(uri)?.use { input ->
+                    FileOutputStream(outFile).use { output ->
+                        val maxBytes = 12L * 1024L * 1024L
+                        val buf = ByteArray(16 * 1024)
+                        var total = 0L
+                        while (true) {
+                            val read = input.read(buf)
+                            if (read <= 0) break
+                            total += read
+                            if (total > maxBytes) {
+                                outFile.delete()
+                                res.error("TOO_LARGE", "头像图片不能超过 12 MB", null)
+                                return
+                            }
+                            output.write(buf, 0, read)
+                        }
+                    }
+                } ?: run {
+                    res.error("READ_FAILED", "无法读取所选图片文件", null)
+                    return
+                }
+                res.success(outFile.absolutePath)
+            } catch (e: Throwable) {
+                res.error("READ_FAILED", "读取图片失败：${e.message}", null)
             }
             return
         }

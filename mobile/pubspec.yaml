@@ -34,3 +34,7 @@ flutter:
   assets:
     - assets/dictionary/offline_dict.sqlite.bin
     - assets/brand/app_mark.png
+    - assets/brand/mascot_cat_sticker.png
+    - assets/brand/study_mascot.png
+    - assets/brand/study_mascot_cheer.png
+    - assets/brand/study_mascot_night.png

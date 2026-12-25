@@ -9,6 +9,7 @@ import '../models/models.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/mascot_art.dart';
 import '../widgets/sync_error_banner.dart';
 import '../widgets/word_lookup_sheet.dart';
 import 'article_reader_screen.dart';
@@ -456,6 +457,8 @@ class _VocabTabState extends State<VocabTab> {
                       child: Column(
                         mainAxisSize: MainAxisSize.min,
                         children: [
+                          const MascotCatSticker(size: 74),
+                          const SizedBox(height: 8),
                           Text(
                             _flashcardMode && _onlyDueFlashcards
                                 ? '当前筛选下待复习生词已全部完成！'
@@ -941,21 +944,11 @@ class _VocabTabState extends State<VocabTab> {
                     child: Column(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Container(
-                          width: 56,
-                          height: 56,
-                          decoration: BoxDecoration(
-                            color: palette.greenSoft,
-                            shape: BoxShape.circle,
-                            border: Border.all(color: palette.greenBorder),
-                          ),
-                          child: Icon(
-                            Icons.task_alt,
-                            size: 30,
-                            color: palette.greenDeep,
-                          ),
+                        const MascotPoseArt(
+                          pose: MascotPose.cheer,
+                          height: 108,
                         ),
-                        const SizedBox(height: 14),
+                        const SizedBox(height: 12),
                         Text(
                           '本轮复习完成',
                           style: TextStyle(

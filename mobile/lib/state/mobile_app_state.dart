@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
@@ -8,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 import 'package:uuid/uuid.dart';
 
 import '../data/mobile_local_store.dart';
+import '../data/mobile_profile_store.dart';
 import '../models/models.dart';
 import '../services/listening_audio_handler.dart';
 import '../services/mobile_audio_cache.dart';
@@ -18,6 +20,13 @@ import '../services/mobile_sync_coordinator.dart';
 import '../services/mobile_tts_service.dart';
 import '../services/mobile_url_article_fetcher.dart';
 import '../theme/mobile_theme.dart';
+
+enum MobileAccountSyncState {
+  syncing,
+  synced,
+  paused,
+  error,
+}
 
 typedef LocalTextFilePickResult = ({String name, String content});
 
@@ -43,6 +52,7 @@ class MobileAppState extends ChangeNotifier {
     this.dbBaseDirOverride,
     this.cellularCheckOverride,
     this.filePickerOverride,
+    this.imagePickerOverride,
   }) : tts = tts ?? MobileTtsService() {
     _lastPlaybackEpisodeId = playback.currentEpisode?.id;
     playback.addListener(_onPlaybackChanged);
@@ -64,6 +74,8 @@ class MobileAppState extends ChangeNotifier {
     AuthSession? session,
     Future<bool> Function()? cellularCheckOverride,
     Future<LocalTextFilePickResult?> Function()? filePickerOverride,
+    Future<String?> Function()? imagePickerOverride,
+    String? dbBaseDirOverride,
   }) {
     final state = MobileAppState(
       cloudClient: cloudClient,
@@ -73,8 +85,10 @@ class MobileAppState extends ChangeNotifier {
       playback: playback,
       tts: tts,
       audioCacheOverride: audioCache,
+      dbBaseDirOverride: dbBaseDirOverride,
       cellularCheckOverride: cellularCheckOverride,
       filePickerOverride: filePickerOverride,
+      imagePickerOverride: imagePickerOverride,
     );
     state._store = store;
     state._audioCache = audioCache;
@@ -93,6 +107,13 @@ class MobileAppState extends ChangeNotifier {
             createdAt: '2026-12-24T00:00:00Z',
           ),
         );
+    if (dbBaseDirOverride != null) {
+      state._prefsFilePath = p.join(dbBaseDirOverride, 'mobile_ui_prefs.json');
+      state._profileStore = MobileUserProfileStore(
+        baseDir: dbBaseDirOverride,
+        userId: state._session!.user.id,
+      );
+    }
     state._initialized = true;
     return state;
   }
@@ -107,6 +128,7 @@ class MobileAppState extends ChangeNotifier {
   final String? dbBaseDirOverride;
   final Future<bool> Function()? cellularCheckOverride;
   final Future<LocalTextFilePickResult?> Function()? filePickerOverride;
+  final Future<String?> Function()? imagePickerOverride;
 
   static const _systemChannel = MethodChannel('com.englishlearn.mobile/system');
   static const _shareChannel = MethodChannel('com.englishlearn.mobile/share');
@@ -132,6 +154,12 @@ class MobileAppState extends ChangeNotifier {
   String? _lastSyncAt;
   String? _syncError;
   String? _authNotice;
+
+  bool _autoSyncEnabled = true;
+  Timer? _periodicSyncTimer;
+  MobileUserProfileStore? _profileStore;
+  MobileUserProfile _profile = const MobileUserProfile();
+  Set<String> _checkedDayKeys = const {};
 
   MobileAppThemeStyle _themeStyle = MobileAppThemeStyle.classic;
   bool _followSystemTheme = false;
@@ -170,6 +198,53 @@ class MobileAppState extends ChangeNotifier {
   String? get lastSyncAt => _lastSyncAt;
   String? get syncError => _syncError;
   String? get authNotice => _authNotice;
+
+  bool get autoSyncEnabled => _autoSyncEnabled;
+  MobileUserProfile get profile => _profile;
+  String get displayName {
+    if (_profile.hasCustomNickname) {
+      return _profile.nickname.trim();
+    }
+    final remoteName = user?.displayName.trim();
+    if (remoteName != null && remoteName.isNotEmpty) return remoteName;
+    final remoteUser = user?.username.trim();
+    if (remoteUser != null && remoteUser.isNotEmpty) return remoteUser;
+    return MobileUserProfile.defaultNickname;
+  }
+  MobileAccountSyncState get syncState {
+    if (_isSyncing) return MobileAccountSyncState.syncing;
+    if (_syncError != null && _syncError!.trim().isNotEmpty) {
+      return MobileAccountSyncState.error;
+    }
+    if (!_autoSyncEnabled) return MobileAccountSyncState.paused;
+    return MobileAccountSyncState.synced;
+  }
+
+  static String _dayKey(DateTime dt) {
+    final local = dt.toLocal();
+    return '${local.year.toString().padLeft(4, '0')}-'
+        '${local.month.toString().padLeft(2, '0')}-'
+        '${local.day.toString().padLeft(2, '0')}';
+  }
+
+  bool get isCheckedInToday => _checkedDayKeys.contains(_dayKey(DateTime.now()));
+  int get totalCheckedDays => _checkedDayKeys.length;
+  int get currentStreakDays {
+    if (_checkedDayKeys.isEmpty) return 0;
+    final now = DateTime.now();
+    final today = DateTime(now.year, now.month, now.day);
+    final yesterday = today.subtract(const Duration(days: 1));
+    DateTime? cursor = _checkedDayKeys.contains(_dayKey(today))
+        ? today
+        : (_checkedDayKeys.contains(_dayKey(yesterday)) ? yesterday : null);
+    if (cursor == null) return 0;
+    var streak = 0;
+    while (_checkedDayKeys.contains(_dayKey(cursor!))) {
+      streak++;
+      cursor = cursor.subtract(const Duration(days: 1));
+    }
+    return streak;
+  }
 
   MobileAppThemeStyle get themeStyle => _themeStyle;
   bool get followSystemTheme => _followSystemTheme;
@@ -260,6 +335,15 @@ class MobileAppState extends ChangeNotifier {
     final name = (raw['name'] as String?)?.trim() ?? 'imported.txt';
     final content = (raw['content'] as String?) ?? '';
     return (name: name, content: content);
+  }
+
+  Future<String?> pickLocalImageFile() async {
+    final override = imagePickerOverride;
+    if (override != null) return override();
+    if (!Platform.isAndroid) return null;
+    final path = await _systemChannel.invokeMethod<String>('pickImageFile');
+    if (path == null || path.trim().isEmpty) return null;
+    return path.trim();
   }
 
   Future<void> _bindShareChannel() async {
@@ -437,6 +521,16 @@ class MobileAppState extends ChangeNotifier {
       if (savedTtsRate != null && savedTtsRate >= 0.5 && savedTtsRate <= 2.0) {
         _ttsRate = savedTtsRate;
       }
+      if (map['autoSyncEnabled'] is bool) {
+        _autoSyncEnabled = map['autoSyncEnabled'] as bool;
+      }
+      final rawCheckedDays = map['checkedDayKeys'];
+      if (rawCheckedDays is List) {
+        _checkedDayKeys = {
+          for (final item in rawCheckedDays)
+            if (item is String && item.trim().isNotEmpty) item.trim(),
+        };
+      }
       final rawHistory = map['recentLookupWords'];
       if (rawHistory is List) {
         _recentLookupWords = [
@@ -464,6 +558,8 @@ class MobileAppState extends ChangeNotifier {
           'listeningDisplayMode': _listeningDisplayMode,
           'listeningLookupEnabled': _listeningLookupEnabled,
           'ttsRate': _ttsRate,
+          'autoSyncEnabled': _autoSyncEnabled,
+          'checkedDayKeys': _checkedDayKeys.toList()..sort(),
           'recentLookupWords': _recentLookupWords,
         }),
         flush: true,
@@ -552,6 +648,78 @@ class MobileAppState extends ChangeNotifier {
     await _saveLocalPreferences();
   }
 
+  Future<void> setAutoSyncEnabled(bool enabled) async {
+    if (_autoSyncEnabled == enabled) return;
+    _autoSyncEnabled = enabled;
+    _configurePeriodicSyncTimer();
+    notifyListeners();
+    await _saveLocalPreferences();
+    if (enabled && isAuthenticated) {
+      scheduleAutoSync(minInterval: Duration.zero);
+    }
+  }
+
+  void _configurePeriodicSyncTimer() {
+    _periodicSyncTimer?.cancel();
+    _periodicSyncTimer = null;
+    if (!_autoSyncEnabled ||
+        !isAuthenticated ||
+        Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    _periodicSyncTimer = Timer.periodic(const Duration(minutes: 5), (_) {
+      if (_autoSyncEnabled && isAuthenticated && !_isSyncing) {
+        syncNow().catchError((_) => null);
+      }
+    });
+  }
+
+  Future<void> checkInToday() async {
+    final key = _dayKey(DateTime.now());
+    if (_checkedDayKeys.contains(key)) return;
+    _checkedDayKeys = {..._checkedDayKeys, key};
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> updateProfile({
+    required String nickname,
+    required String bio,
+    required int avatarColorIndex,
+    String? newAvatarSourcePath,
+    bool clearAvatarImage = false,
+  }) async {
+    final store = _profileStore;
+    var avatarPath = _profile.avatarImagePath;
+    if (clearAvatarImage) {
+      if (avatarPath != null && store != null) {
+        await store.deleteManagedAvatar(avatarPath);
+      }
+      avatarPath = null;
+    } else if (newAvatarSourcePath != null &&
+        newAvatarSourcePath.trim().isNotEmpty &&
+        newAvatarSourcePath != avatarPath) {
+      if (store != null) {
+        avatarPath = await store.importAvatarImage(
+          newAvatarSourcePath,
+          previousManagedPath: avatarPath,
+        );
+      } else {
+        avatarPath = newAvatarSourcePath;
+      }
+    }
+    final next = _profile.copyWith(
+      nickname: nickname.trim(),
+      bio: bio.trim(),
+      avatarColorIndex: avatarColorIndex,
+      avatarImagePath: avatarPath,
+      clearAvatarImage: clearAvatarImage,
+      createdAt: _profile.createdAt ?? DateTime.now().toUtc(),
+    );
+    _profile = store != null ? await store.save(next) : next;
+    notifyListeners();
+  }
+
   Future<void> clearLookupHistory() async {
     if (_recentLookupWords.isEmpty) return;
     _recentLookupWords = const [];
@@ -601,13 +769,19 @@ class MobileAppState extends ChangeNotifier {
     final baseDir = dbBaseDirOverride ??
         (await getApplicationDocumentsDirectory()).path;
     _store = await MobileLocalStore.openForUser(baseDir, session.user.id);
+    _profileStore = MobileUserProfileStore(
+      baseDir: baseDir,
+      userId: session.user.id,
+    );
+    _profile = await _profileStore!.load();
     _session = session;
     _serverUrl = session.serverUrl;
     _authNotice = null;
     _syncError = null;
     await reloadLocalData();
+    _configurePeriodicSyncTimer();
     notifyListeners();
-    if (triggerSync) {
+    if (triggerSync && _autoSyncEnabled) {
       // Non-blocking initial sync so offline launch stays instant
       syncNow().catchError((_) => null);
     }
@@ -653,7 +827,11 @@ class MobileAppState extends ChangeNotifier {
     await playback.stopAndClear();
     await authStore.clearSession();
     await _store?.close();
+    _periodicSyncTimer?.cancel();
+    _periodicSyncTimer = null;
     _store = null;
+    _profileStore = null;
+    _profile = const MobileUserProfile();
     _session = null;
     _accountStatus = null;
     _episodes = const [];
@@ -758,7 +936,7 @@ class MobileAppState extends ChangeNotifier {
   }
 
   void scheduleAutoSync({Duration minInterval = const Duration(seconds: 12)}) {
-    if (!isAuthenticated) return;
+    if (!isAuthenticated || !_autoSyncEnabled) return;
     final now = DateTime.now();
     if (_lastAutoSyncAt != null &&
         now.difference(_lastAutoSyncAt!) < minInterval) {
@@ -1398,6 +1576,8 @@ class MobileAppState extends ChangeNotifier {
 
   @override
   void dispose() {
+    _periodicSyncTimer?.cancel();
+    _periodicSyncTimer = null;
     if (_shareChannelBound) {
       _shareChannel.setMethodCallHandler(null);
       _shareChannelBound = false;

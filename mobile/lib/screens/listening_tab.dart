@@ -7,6 +7,7 @@ import '../models/models.dart';
 import '../services/mobile_cloud_client.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
+import '../widgets/mascot_art.dart';
 import '../widgets/cellular_download_guard.dart';
 import '../widgets/sync_error_banner.dart';
 import 'listening_player_screen.dart';
@@ -585,13 +586,9 @@ class _ListeningTabState extends State<ListeningTab> {
                   ? ListView(
                       padding: const EdgeInsets.all(24),
                       children: [
-                        const SizedBox(height: 60),
-                        Icon(
-                          Icons.headphones_outlined,
-                          size: 52,
-                          color: palette.muted,
-                        ),
-                        const SizedBox(height: 16),
+                        const SizedBox(height: 44),
+                        const Center(child: MascotCatSticker(size: 80)),
+                        const SizedBox(height: 10),
                         Text(
                           episodes.isEmpty ? '暂无精听剧集' : '没有匹配的精听剧集',
                           textAlign: TextAlign.center,

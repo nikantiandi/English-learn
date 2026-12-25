@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:audio_service/audio_service.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -11,6 +13,7 @@ import 'services/mobile_offline_dictionary.dart';
 import 'services/mobile_url_article_fetcher.dart';
 import 'state/mobile_app_state.dart';
 import 'theme/mobile_theme.dart';
+import 'widgets/mascot_art.dart';
 
 void main() {
   WidgetsFlutterBinding.ensureInitialized();
@@ -100,15 +103,52 @@ class _MobileBootstrapAppState extends State<MobileBootstrapApp> {
   }
 }
 
-class _MobileSplashScreen extends StatelessWidget {
+class _MobileSplashScreen extends StatefulWidget {
   const _MobileSplashScreen({this.error, this.onRetry});
 
   final String? error;
   final VoidCallback? onRetry;
 
   @override
+  State<_MobileSplashScreen> createState() => _MobileSplashScreenState();
+}
+
+class _MobileSplashScreenState extends State<_MobileSplashScreen>
+    with SingleTickerProviderStateMixin {
+  late final AnimationController _floatCtrl;
+
+  @override
+  void initState() {
+    super.initState();
+    _floatCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 2200),
+    );
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final disableAnim = MediaQuery.disableAnimationsOf(context) ||
+        Platform.environment.containsKey('FLUTTER_TEST');
+    if (disableAnim) {
+      _floatCtrl.stop();
+      _floatCtrl.value = 0;
+    } else if (!_floatCtrl.isAnimating) {
+      _floatCtrl.repeat(reverse: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _floatCtrl.dispose();
+    super.dispose();
+  }
+
+  @override
   Widget build(BuildContext context) {
     final palette = MobileAppPalette.of(context);
+    final disableAnim = MediaQuery.disableAnimationsOf(context);
     return Scaffold(
       body: SafeArea(
         child: Center(
@@ -117,27 +157,21 @@ class _MobileSplashScreen extends StatelessWidget {
             child: Column(
               mainAxisSize: MainAxisSize.min,
               children: [
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(20),
-                  child: Image.asset(
-                    'assets/brand/app_mark.png',
-                    width: 76,
-                    height: 76,
-                    errorBuilder: (_, _, _) => CircleAvatar(
-                      radius: 38,
-                      backgroundColor: palette.accent,
-                      child: Text(
-                        'EL',
-                        style: TextStyle(
-                          fontSize: 24,
-                          fontWeight: FontWeight.w700,
-                          color: palette.onAccent,
-                        ),
-                      ),
-                    ),
+                AnimatedBuilder(
+                  animation: _floatCtrl,
+                  builder: (context, child) {
+                    final dy = disableAnim ? 0.0 : -5.0 * _floatCtrl.value;
+                    return Transform.translate(
+                      offset: Offset(0, dy),
+                      child: child,
+                    );
+                  },
+                  child: const MascotCatSticker(
+                    size: 100,
+                    showHalo: true,
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Text(
                   'English Learn',
                   style: TextStyle(
@@ -148,15 +182,15 @@ class _MobileSplashScreen extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(height: 18),
-                if (error != null) ...[
+                if (widget.error != null) ...[
                   Text(
-                    '启动初始化失败：$error',
+                    '启动初始化失败：${widget.error}',
                     textAlign: TextAlign.center,
                     style: TextStyle(color: palette.danger, fontSize: 13),
                   ),
                   const SizedBox(height: 12),
                   FilledButton.icon(
-                    onPressed: onRetry,
+                    onPressed: widget.onRetry,
                     icon: const Icon(Icons.refresh, size: 18),
                     label: const Text('重试启动'),
                   ),

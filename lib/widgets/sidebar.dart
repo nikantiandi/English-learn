@@ -195,18 +195,24 @@ class _SidebarState extends State<Sidebar> {
               );
             }
             return Padding(
-              padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
-                  _brand(context, app),
-                  const SizedBox(height: 6),
-                  NavTile(
-                    key: const ValueKey('nav-overview'),
-                    icon: Icons.space_dashboard_outlined,
-                    label: '首页',
-                    selected: snapshot.view == AppView.overview,
-                    onTap: app.openOverview,
+                  Row(
+                    children: [
+                      Expanded(
+                        child: NavTile(
+                          key: const ValueKey('nav-overview'),
+                          icon: Icons.space_dashboard_outlined,
+                          label: '首页',
+                          selected: snapshot.view == AppView.overview,
+                          onTap: app.openOverview,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      _collapseButton(app),
+                    ],
                   ),
                   const SizedBox(height: 14),
                   const SectionLabel('学习'),
@@ -401,7 +407,7 @@ class _SidebarState extends State<Sidebar> {
   }) {
     final profileSelected = view == AppView.profile;
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 12, 8, 8),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
@@ -1004,18 +1010,15 @@ class _SidebarState extends State<Sidebar> {
       );
   }
 
-  Widget _brand(BuildContext context, AppState app) {
-    return Align(
-      alignment: Alignment.centerRight,
-      child: AppIconButton(
-        key: const ValueKey('sidebar-collapse-toggle'),
-        icon: Icons.chevron_left_rounded,
-        tooltip: '收起侧栏',
-        size: AppControlSizes.iconButtonCompact,
-        iconSize: 18,
-        color: AppColors.muted,
-        onPressed: () => app.setSidebarCollapsed(true),
-      ),
+  Widget _collapseButton(AppState app) {
+    return AppIconButton(
+      key: const ValueKey('sidebar-collapse-toggle'),
+      icon: Icons.chevron_left_rounded,
+      tooltip: '收起侧栏',
+      size: AppControlSizes.iconButtonCompact,
+      iconSize: 18,
+      color: AppColors.muted,
+      onPressed: () => app.setSidebarCollapsed(true),
     );
   }
 

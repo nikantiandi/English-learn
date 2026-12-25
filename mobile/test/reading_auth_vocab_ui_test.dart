@@ -2144,6 +2144,16 @@ void main() {
     expect(state.savedWords.first.note, '记忆词根 re + sil');
 
     // Editing note & saving again updates existing row instead of duplicating
+    final unsaveFinder = find.byTooltip('移出生词本');
+    final unsaveButtonFinder =
+        find.ancestor(of: unsaveFinder, matching: find.byType(IconButton));
+    await _pumpUntil(
+      tester,
+      () =>
+          unsaveButtonFinder.evaluate().isNotEmpty &&
+          tester.widget<IconButton>(unsaveButtonFinder).onPressed != null,
+    );
+
     await tester.enterText(
       find.byKey(const ValueKey('lookup_note_field')),
       '更新后的笔记',
@@ -2160,10 +2170,19 @@ void main() {
     expect(state.savedWords.length, 1);
     expect(state.savedWords.first.note, '更新后的笔记');
 
+    // Wait for WordLookupSheet._saveToVocab() to clear _saving and re-enable
+    // the unsave IconButton after state.saveWord() finishes notifying.
+    await _pumpUntil(
+      tester,
+      () =>
+          unsaveButtonFinder.evaluate().isNotEmpty &&
+          tester.widget<IconButton>(unsaveButtonFinder).onPressed != null,
+    );
+
     // Unsave removes the saved word cleanly
     await _tapAndWaitForNotify(
       tester,
-      find.byTooltip('移出生词本'),
+      unsaveFinder,
       state,
       () => state.savedWords.isEmpty,
     );

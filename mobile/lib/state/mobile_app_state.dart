@@ -690,46 +690,69 @@ class MobileAppState extends ChangeNotifier {
   Future<void> reloadLocalData() async {
     final st = _store;
     if (st == null || !st.db.isOpen) return;
-    _episodes = await st.listEpisodes();
-    if (!st.db.isOpen) return;
-    _episodeProgress = await st.getAllEpisodeProgressMap();
-    if (!st.db.isOpen) return;
-    _articles = await st.listArticles();
-    if (!st.db.isOpen) return;
-    _readingProgress = await st.getAllProgressMap();
-    if (!st.db.isOpen) return;
-    _annotationCounts = await st.getAnnotationCountsByArticle();
-    if (!st.db.isOpen) return;
-    _savedWords = await st.listSavedWords();
-    _savedWordLemmas = {
-      for (final w in _savedWords)
+    final episodes = await st.listEpisodes();
+    if (_store != st || !st.db.isOpen) return;
+    final episodeProgress = await st.getAllEpisodeProgressMap();
+    if (_store != st || !st.db.isOpen) return;
+    final articles = await st.listArticles();
+    if (_store != st || !st.db.isOpen) return;
+    final readingProgress = await st.getAllProgressMap();
+    if (_store != st || !st.db.isOpen) return;
+    final annotationCounts = await st.getAnnotationCountsByArticle();
+    if (_store != st || !st.db.isOpen) return;
+    final savedWords = await st.listSavedWords();
+    final savedWordLemmas = {
+      for (final w in savedWords)
         if (w.lemma.trim().isNotEmpty) w.lemma.trim().toLowerCase(),
     };
-    if (!st.db.isOpen) return;
-    _vocabReviewStates = await st.getAllVocabReviewStates();
-    if (!st.db.isOpen) return;
-    _lastSyncAt = await st.getSyncCursor('last_sync_at');
-    if (!st.db.isOpen) return;
-    _pendingSyncCount = await st.countPendingDirtyItems();
-    if (!st.db.isOpen) return;
+    if (_store != st || !st.db.isOpen) return;
+    final vocabReviewStates = await st.getAllVocabReviewStates();
+    if (_store != st || !st.db.isOpen) return;
+    final lastSyncAt = await st.getSyncCursor('last_sync_at');
+    if (_store != st || !st.db.isOpen) return;
+    final pendingSyncCount = await st.countPendingDirtyItems();
+    if (_store != st || !st.db.isOpen) return;
+    CloudAccountStatus? cachedAccountStatus;
     if (_accountStatus == null) {
       final cachedStatusRaw =
           await st.getSyncCursor('cached_account_status_json');
-      if (!st.db.isOpen) return;
+      if (_store != st || !st.db.isOpen) return;
       if (cachedStatusRaw != null && cachedStatusRaw.isNotEmpty) {
         try {
           final decoded = jsonDecode(cachedStatusRaw);
           if (decoded is Map) {
-            _accountStatus = CloudAccountStatus.fromJson(
+            cachedAccountStatus = CloudAccountStatus.fromJson(
               Map<String, dynamic>.from(decoded),
             );
           }
         } catch (_) {}
       }
     }
+    int? audioCacheBytes;
+    Set<String>? cachedEpisodeIds;
     if (_audioCache != null) {
-      _audioCacheBytes = await _audioCache!.totalCacheBytes();
-      _cachedEpisodeIds = await _audioCache!.computeCachedEpisodeIds(_episodes);
+      audioCacheBytes = await _audioCache!.totalCacheBytes();
+      cachedEpisodeIds = await _audioCache!.computeCachedEpisodeIds(episodes);
+    }
+    if (_store != st || !st.db.isOpen) return;
+    // Commit all reloaded snapshots atomically so listeners never observe
+    // partially refreshed state (e.g., new articles before pending queries finish).
+    _episodes = episodes;
+    _episodeProgress = episodeProgress;
+    _articles = articles;
+    _readingProgress = readingProgress;
+    _annotationCounts = annotationCounts;
+    _savedWords = savedWords;
+    _savedWordLemmas = savedWordLemmas;
+    _vocabReviewStates = vocabReviewStates;
+    _lastSyncAt = lastSyncAt;
+    _pendingSyncCount = pendingSyncCount;
+    if (_accountStatus == null && cachedAccountStatus != null) {
+      _accountStatus = cachedAccountStatus;
+    }
+    if (audioCacheBytes != null && cachedEpisodeIds != null) {
+      _audioCacheBytes = audioCacheBytes;
+      _cachedEpisodeIds = cachedEpisodeIds;
     }
     notifyListeners();
   }
@@ -1013,9 +1036,10 @@ class MobileAppState extends ChangeNotifier {
 
   Future<void> deleteArticle(String articleId) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await st.softDeleteArticle(articleId, nowIso);
+    if (!st.db.isOpen) return;
     await reloadLocalData();
     syncNow().catchError((_) => null);
   }
@@ -1061,7 +1085,7 @@ class MobileAppState extends ChangeNotifier {
 
   Future<void> restoreArticle(MobileReadingArticle article) async {
     final st = _store;
-    if (st == null) return;
+    if (st == null || !st.db.isOpen) return;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     await st.upsertArticle(
       MobileReadingArticle(
@@ -1083,6 +1107,7 @@ class MobileAppState extends ChangeNotifier {
         deletedAt: null,
       ),
     );
+    if (!st.db.isOpen) return;
     await reloadLocalData();
     syncNow().catchError((_) => null);
   }
@@ -1292,6 +1317,7 @@ class MobileAppState extends ChangeNotifier {
             updatedAt: nowIso,
           );
     await st.upsertSavedWord(word);
+    if (!st.db.isOpen) return word;
     await reloadLocalData();
     syncNow().catchError((_) => null);
     return word;

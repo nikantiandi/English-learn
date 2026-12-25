@@ -2740,4 +2740,40 @@ void main() {
       await tempDir.delete(recursive: true);
     });
   });
+
+  testWidgets('ReadingTab omits import FAB and directs users to desktop import', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_read_no_fab_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-no-fab');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: ReadingTab()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.byType(FloatingActionButton), findsNothing);
+    expect(find.text('导入文章'), findsNothing);
+    expect(find.text('请在电脑端导入文章后，下拉同步最新书架。'), findsOneWidget);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
 }

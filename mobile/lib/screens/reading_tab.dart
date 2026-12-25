@@ -10,7 +10,6 @@ import '../theme/mobile_theme.dart';
 import '../widgets/reader_annotation_dialogs.dart';
 import '../widgets/sync_error_banner.dart';
 import 'article_reader_screen.dart';
-import 'import_article_sheet.dart';
 
 enum _ReadingStatusFilter {
   all('全部'),
@@ -161,23 +160,6 @@ class _ReadingTabState extends State<ReadingTab> {
     };
   }
 
-  Future<void> _openImportSheet() async {
-    final created = await showModalBottomSheet<MobileReadingArticle>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => const ImportArticleSheet(),
-    );
-    if (created != null && mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ArticleReaderScreen(article: created),
-        ),
-      );
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final state = context.watch<MobileAppState>();
@@ -319,11 +301,6 @@ class _ReadingTabState extends State<ReadingTab> {
           preferredSize: const Size.fromHeight(1),
           child: Divider(height: 1, color: palette.cardBorder),
         ),
-      ),
-      floatingActionButton: FloatingActionButton.extended(
-        onPressed: _openImportSheet,
-        icon: const Icon(Icons.add),
-        label: const Text('导入文章'),
       ),
       body: Column(
         children: [
@@ -540,7 +517,7 @@ class _ReadingTabState extends State<ReadingTab> {
                         ),
                         const SizedBox(height: 8),
                         Text(
-                          '点击右下角「导入文章」粘贴英文文本或网址，或下拉同步电脑端书架。',
+                          '请在电脑端导入文章后，下拉同步最新书架。',
                           textAlign: TextAlign.center,
                           style: TextStyle(color: palette.muted, height: 1.45),
                         ),
@@ -562,7 +539,7 @@ class _ReadingTabState extends State<ReadingTab> {
                       ],
                     )
                   : ListView.separated(
-                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 92),
+                      padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
                       itemCount: filtered.length,
                       separatorBuilder: (_, _) => const SizedBox(height: 10),
                       itemBuilder: (context, index) {

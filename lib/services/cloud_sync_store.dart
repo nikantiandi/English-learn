@@ -33,6 +33,7 @@ class CloudSyncSettings {
     this.username,
     this.displayName,
     this.boundUserId,
+    this.autoSyncEnabled = true,
     this.lastReadingSyncAt,
     this.lastListeningSyncAt,
     this.lastBackupAt,
@@ -46,6 +47,7 @@ class CloudSyncSettings {
   final String? username;
   final String? displayName;
   final String? boundUserId;
+  final bool autoSyncEnabled;
   final DateTime? lastReadingSyncAt;
   final DateTime? lastListeningSyncAt;
   final DateTime? lastBackupAt;
@@ -66,6 +68,7 @@ class CloudSyncSettings {
     String? username,
     String? displayName,
     String? boundUserId,
+    bool? autoSyncEnabled,
     DateTime? lastReadingSyncAt,
     DateTime? lastListeningSyncAt,
     DateTime? lastBackupAt,
@@ -81,6 +84,7 @@ class CloudSyncSettings {
       username: clearAccount ? null : (username ?? this.username),
       displayName: clearAccount ? null : (displayName ?? this.displayName),
       boundUserId: boundUserId ?? this.boundUserId,
+      autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
       lastReadingSyncAt: lastReadingSyncAt ?? this.lastReadingSyncAt,
       lastListeningSyncAt: lastListeningSyncAt ?? this.lastListeningSyncAt,
       lastBackupAt: clearBackupMeta
@@ -138,6 +142,9 @@ class CloudSyncStore {
       username: _nonEmpty(raw['username']),
       displayName: _nonEmpty(raw['displayName']),
       boundUserId: _nonEmpty(raw['boundUserId']),
+      autoSyncEnabled: raw['autoSyncEnabled'] is bool
+          ? raw['autoSyncEnabled'] as bool
+          : true,
       lastReadingSyncAt: _parseDate(raw['lastReadingSyncAt']),
       lastListeningSyncAt: _parseDate(raw['lastListeningSyncAt']),
       lastBackupAt: _parseDate(raw['lastBackupAt']),
@@ -229,6 +236,13 @@ class CloudSyncStore {
     return next;
   }
 
+  Future<CloudSyncSettings> setAutoSyncEnabled(bool enabled) async {
+    final current = await load();
+    final next = current.copyWith(autoSyncEnabled: enabled);
+    await _persist(next);
+    return next;
+  }
+
   Future<CloudSyncSettings> recordBackupSuccess({
     required DateTime syncedAt,
     required String sha256,
@@ -252,6 +266,7 @@ class CloudSyncStore {
       if (settings.username != null) 'username': settings.username,
       if (settings.displayName != null) 'displayName': settings.displayName,
       if (settings.boundUserId != null) 'boundUserId': settings.boundUserId,
+      'autoSyncEnabled': settings.autoSyncEnabled,
       if (settings.lastReadingSyncAt != null)
         'lastReadingSyncAt': settings.lastReadingSyncAt!.toUtc().toIso8601String(),
       if (settings.lastListeningSyncAt != null)

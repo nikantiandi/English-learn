@@ -32,12 +32,14 @@ class DesktopSyncResult {
     required this.savedWordCount,
     required this.syncedEpisodes,
     required this.syncedAt,
+    this.readingUpdated = false,
   });
 
   final int articleCount;
   final int savedWordCount;
   final int syncedEpisodes;
   final DateTime syncedAt;
+  final bool readingUpdated;
 }
 
 class _TombstoneTracker {
@@ -193,6 +195,7 @@ class DesktopSyncCoordinator {
     final tombstones = _tombstonesFor(currentUserId);
     var articleCount = 0;
     var savedWordCount = 0;
+    var readingUpdated = false;
 
     // 1. Bidirectional Reading Sync
     if (exportReading != null && importReading != null) {
@@ -296,18 +299,27 @@ class DesktopSyncCoordinator {
         nowIso,
       );
 
-      final mergedDoc = ReadingBackupDocument.fromRows(
-        articles: mergedArticles,
-        progress: mergedProgress,
-        annotations: mergedAnnotations,
-        savedWords: mergedWords,
-        dailyStats: localDailyStats,
-        aiCache: mergedAiCache,
-        settings: localSettings,
-        customFeeds: localFeeds,
-        exportedAt: nowUtc,
-      );
-      await importReading(mergedDoc.encode());
+      readingUpdated =
+          !_sameRows(localArticles, mergedArticles, 'id') ||
+          !_sameRows(localProgress, mergedProgress, 'articleId') ||
+          !_sameRows(localAnnotations, mergedAnnotations, 'id') ||
+          !_sameRows(localSavedWords, mergedWords, 'id') ||
+          !_sameRows(localAiCache, mergedAiCache, 'key');
+
+      if (readingUpdated) {
+        final mergedDoc = ReadingBackupDocument.fromRows(
+          articles: mergedArticles,
+          progress: mergedProgress,
+          annotations: mergedAnnotations,
+          savedWords: mergedWords,
+          dailyStats: localDailyStats,
+          aiCache: mergedAiCache,
+          settings: localSettings,
+          customFeeds: localFeeds,
+          exportedAt: nowUtc,
+        );
+        await importReading(mergedDoc.encode());
+      }
 
       await tombstones.save(
         wordIds: {
@@ -383,6 +395,7 @@ class DesktopSyncCoordinator {
       savedWordCount: savedWordCount,
       syncedEpisodes: syncedEpisodes,
       syncedAt: nowUtc,
+      readingUpdated: readingUpdated,
     );
   }
 
@@ -408,6 +421,32 @@ class DesktopSyncCoordinator {
       localListening: localListening,
       onUpdateListeningProgress: onUpdateListeningProgress,
     );
+  }
+
+  bool _sameRows(
+    List<Map<String, dynamic>> a,
+    List<Map<String, dynamic>> b,
+    String keyField,
+  ) {
+    if (a.length != b.length) return false;
+    final mapA = <String, String>{};
+    for (final row in a) {
+      final k = '${row[keyField] ?? ''}';
+      mapA[k] = _canonicalJson(row);
+    }
+    for (final row in b) {
+      final k = '${row[keyField] ?? ''}';
+      if (mapA[k] != _canonicalJson(row)) return false;
+    }
+    return true;
+  }
+
+  String _canonicalJson(Map<String, dynamic> row) {
+    final keys = row.keys.toList()..sort();
+    final ordered = <String, Object?>{
+      for (final k in keys) k: row[k],
+    };
+    return jsonEncode(ordered);
   }
 
   List<Map<String, dynamic>> _asMapList(Object? raw) {

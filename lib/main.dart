@@ -20,6 +20,7 @@ import 'reading/application/reading_controller.dart';
 import 'reading/data/database.dart';
 import 'reading/services/reading_ai_service.dart';
 import 'screens/shell_screen.dart';
+import 'services/account_sync_controller.dart';
 import 'services/ai_model_store.dart';
 import 'services/app_http_client.dart';
 import 'services/app_logger.dart';
@@ -259,6 +260,19 @@ class _BiliSubAppState extends State<BiliSubApp> {
             onReadingCheckIn: (_) =>
                 context.read<AppState>().recordCheckIn(CheckInSource.reading),
           )..init(),
+        ),
+        ChangeNotifierProvider<AccountSyncController>(
+          create: (context) {
+            final controller = AccountSyncController();
+            controller.attachDataSources(
+              appState: context.read<AppState>(),
+              reading: context.read<ReadingController>(),
+              practice: context.read<PracticeController>(),
+              podcast: context.read<PodcastController>(),
+            );
+            unawaited(controller.init());
+            return controller;
+          },
         ),
         Provider<WordLookupService>(
           create: (context) {

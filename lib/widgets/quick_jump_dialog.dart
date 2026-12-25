@@ -140,9 +140,9 @@ class _QuickJumpDialogState extends State<_QuickJumpDialog> {
         id: 'nav-profile',
         group: '页面与操作',
         icon: Icons.person_outline,
-        title: '学习档案',
-        subtitle: '本地学习统计、备份恢复与云同步',
-        keywords: '学习档案 统计 备份 同步 profile sync',
+        title: '个人账号与学习档案',
+        subtitle: '账号资料、自动云同步、学习统计与全量备份',
+        keywords: '个人账号 账号 学习档案 统计 备份 同步 profile account sync',
         onSelect: app.openProfile,
       ),
       _QuickJumpItem(

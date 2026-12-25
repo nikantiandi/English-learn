@@ -37,6 +37,7 @@ class AppBackupService {
     'listening_progress.json',
     'check_ins.json',
     'preferences.json',
+    'profile.json',
     'library_view.json',
     'task_history.json',
     'podcast_subscriptions.json',

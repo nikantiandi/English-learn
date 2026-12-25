@@ -7,10 +7,12 @@ import 'package:provider/provider.dart';
 import '../library_sorting.dart';
 import '../reading/presentation/recent_reading_sidebar.dart';
 import '../models.dart';
+import '../services/account_sync_controller.dart';
 import '../services/app_logger.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
+import 'account_avatar.dart';
 import 'dialogs.dart';
 import 'quick_jump_dialog.dart';
 import 'sidebar_widgets.dart';
@@ -473,12 +475,7 @@ class _SidebarState extends State<Sidebar> {
           ],
           Divider(height: 1, color: AppColors.border),
           const SizedBox(height: 8),
-          FooterIcon(
-            icon: Icons.person_outline,
-            tooltip: '学习档案',
-            selected: profileSelected,
-            onTap: app.openProfile,
-          ),
+          _collapsedAccountButton(context, app, profileSelected),
           const SizedBox(height: 4),
           FooterIcon(
             icon: Icons.help_outline,
@@ -1082,15 +1079,99 @@ class _SidebarState extends State<Sidebar> {
     );
   }
 
+  Color? _accountStatusDot(AccountSyncController? account) {
+    if (account == null) return null;
+    return switch (account.syncState) {
+      AccountSyncState.synced || AccountSyncState.syncing => AppColors.green,
+      AccountSyncState.needsConfirm => AppColors.starActive,
+      AccountSyncState.error => AppColors.danger,
+      AccountSyncState.localOnly || AccountSyncState.paused => null,
+    };
+  }
+
+  Widget _collapsedAccountButton(
+    BuildContext context,
+    AppState app,
+    bool selected,
+  ) {
+    final account = context.watch<AccountSyncController?>();
+    if (account == null) {
+      return FooterIcon(
+        key: const ValueKey('sidebar-profile-button'),
+        icon: Icons.person_outline,
+        tooltip: '学习档案',
+        selected: selected,
+        onTap: app.openProfile,
+      );
+    }
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: '学习档案 · ${account.displayName}',
+      child: Tooltip(
+        message: '学习档案',
+        child: Material(
+          color: selected ? AppColors.navActive : Colors.transparent,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            key: const ValueKey('sidebar-profile-button'),
+            borderRadius: BorderRadius.circular(10),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: AppColors.hover,
+            onTap: app.openProfile,
+            child: SizedBox(
+              width: 38,
+              height: 36,
+              child: Center(
+                child: AccountAvatar(
+                  displayName: account.displayName,
+                  colorIndex: account.profile.safeColorIndex,
+                  imagePath: account.profile.avatarImagePath,
+                  size: 26,
+                  borderRadius: 8,
+                  statusDotColor: _accountStatusDot(account),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   Widget _footer(BuildContext context, AppState app) {
     final profileSelected = app.view == AppView.profile;
+    final account = context.watch<AccountSyncController?>();
+    final displayName = account?.displayName ?? '学习档案';
+    final (String? subtitle, Color subtitleColor) = account == null
+        ? (null, AppColors.muted)
+        : switch (account.syncState) {
+            AccountSyncState.syncing => ('正在同步…', AppColors.greenDeep),
+            AccountSyncState.synced => (
+              '${account.handleLabel} · 已同步',
+              AppColors.muted,
+            ),
+            AccountSyncState.paused => (
+              '${account.handleLabel} · 手动同步',
+              AppColors.muted,
+            ),
+            AccountSyncState.needsConfirm => (
+              '${account.handleLabel} · 待确认',
+              AppColors.starActive,
+            ),
+            AccountSyncState.error => (
+              '${account.handleLabel} · 同步异常',
+              AppColors.danger,
+            ),
+            AccountSyncState.localOnly => ('本地账号', AppColors.muted),
+          };
     return Row(
       children: [
         Expanded(
           child: Semantics(
             button: true,
             selected: profileSelected,
-            label: '学习档案',
+            label: '学习档案 · $displayName',
             child: Tooltip(
               message: '学习档案',
               child: TactilePress(
@@ -1101,6 +1182,7 @@ class _SidebarState extends State<Sidebar> {
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadii.sm),
                   child: InkWell(
+                    key: const ValueKey('sidebar-profile-button'),
                     borderRadius: BorderRadius.circular(AppRadii.sm),
                     splashFactory: NoSplash.splashFactory,
                     hoverColor: AppColors.hover,
@@ -1122,56 +1204,88 @@ class _SidebarState extends State<Sidebar> {
                             : null,
                       ),
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(minHeight: 36),
+                        constraints: const BoxConstraints(minHeight: 40),
                         child: Padding(
                           padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 6,
+                            horizontal: 7,
+                            vertical: 5,
                           ),
                           child: Row(
                             children: [
                               ExcludeSemantics(
-                                child: Container(
-                                  width: 24,
-                                  height: 24,
-                                  decoration: BoxDecoration(
-                                    color: profileSelected
-                                        ? AppColors.greenSoft
-                                        : AppColors.panelTint,
-                                    shape: BoxShape.circle,
-                                    border: Border.all(
-                                      color: profileSelected
-                                          ? AppColors.greenDeep.withValues(
-                                              alpha: 0.45,
-                                            )
-                                          : AppColors.border,
-                                    ),
-                                  ),
-                                  alignment: Alignment.center,
-                                  child: Icon(
-                                    Icons.person_outline,
-                                    size: 14,
-                                    color: profileSelected
-                                        ? AppColors.greenDeep
-                                        : AppColors.inkSoft,
-                                  ),
-                                ),
+                                child: account != null
+                                    ? AccountAvatar(
+                                        displayName: displayName,
+                                        colorIndex:
+                                            account.profile.safeColorIndex,
+                                        imagePath:
+                                            account.profile.avatarImagePath,
+                                        size: 28,
+                                        borderRadius: 9,
+                                        statusDotColor:
+                                            _accountStatusDot(account),
+                                      )
+                                    : Container(
+                                        width: 26,
+                                        height: 26,
+                                        decoration: BoxDecoration(
+                                          color: profileSelected
+                                              ? AppColors.greenSoft
+                                              : AppColors.panelTint,
+                                          borderRadius:
+                                              BorderRadius.circular(8),
+                                          border: Border.all(
+                                            color: profileSelected
+                                                ? AppColors.greenDeep
+                                                      .withValues(alpha: 0.45)
+                                                : AppColors.border,
+                                          ),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Icon(
+                                          Icons.person_outline,
+                                          size: 14.5,
+                                          color: profileSelected
+                                              ? AppColors.greenDeep
+                                              : AppColors.inkSoft,
+                                        ),
+                                      ),
                               ),
-                              const SizedBox(width: 8),
-                              Flexible(
-                                child: Text(
-                                  '学习档案',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    color: profileSelected
-                                        ? AppColors.ink
-                                        : AppColors.inkSoft,
-                                    fontWeight: profileSelected
-                                        ? FontWeight.w600
-                                        : FontWeight.w400,
-                                  ),
+                              const SizedBox(width: 9),
+                              Expanded(
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      displayName,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 12.5,
+                                        height: 1.2,
+                                        color: profileSelected
+                                            ? AppColors.ink
+                                            : AppColors.inkSoft,
+                                        fontWeight: profileSelected
+                                            ? FontWeight.w600
+                                            : FontWeight.w500,
+                                      ),
+                                    ),
+                                    if (subtitle != null) ...[
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 10.5,
+                                          height: 1.2,
+                                          color: subtitleColor,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
                                 ),
                               ),
                             ],

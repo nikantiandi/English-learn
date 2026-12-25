@@ -8,6 +8,7 @@ import 'package:window_manager/window_manager.dart';
 import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
+import '../services/account_sync_controller.dart';
 import '../services/file_drop_service.dart';
 import '../services/overlay_guard_service.dart';
 import '../state/app_state.dart';
@@ -83,6 +84,7 @@ class _ShellScreenState extends State<ShellScreen> {
             silent: true,
             minInterval: const Duration(seconds: 5),
           );
+          context.read<AccountSyncController?>()?.onWindowFocused();
         }
       });
     } catch (_) {

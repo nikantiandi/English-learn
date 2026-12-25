@@ -270,6 +270,13 @@ class ReadingController extends ChangeNotifier {
     await refreshAiCacheStats();
   }
 
+  int _syncRevision = 0;
+  int get syncRevision => _syncRevision;
+
+  void _markSyncDirty() {
+    _syncRevision++;
+  }
+
   Future<String> exportAllData() => _repository.exportAllData();
 
   Future<void> importAllData(String raw) async {
@@ -285,6 +292,37 @@ class ReadingController extends ChangeNotifier {
       refreshReadingTrend(),
       refreshAiCacheStats(),
     ]);
+  }
+
+  /// 非破坏性应用云端双向同步结果：不关闭当前阅读中的文章，原地刷新正文、标注与生词。
+  Future<void> applySyncedData(String raw) async {
+    final openId = activeArticle?.id;
+    await _repository.importAllData(raw);
+    _feedCoordinator.clearCache();
+    settings = await _repository.loadSettings();
+    todayReadingStats = await _repository.getDailyStats(_clock());
+    _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
+    await Future.wait([
+      refresh(),
+      loadDeletedArticles(),
+      refreshReadingTrend(),
+      refreshAiCacheStats(),
+    ]);
+    if (openId != null && !_disposed) {
+      final refreshed = await _repository.getArticle(openId);
+      if (_disposed) return;
+      if (refreshed == null) {
+        closeArticle();
+      } else {
+        activeArticle = refreshed;
+        activeProgress = await _repository.getProgress(openId);
+        activeAnnotations = await _repository.listAnnotations(openId);
+        activeSavedWords = await _repository.listSavedWords(openId);
+        if (!_disposed) {
+          notifyListeners();
+        }
+      }
+    }
   }
 
   Future<void> openDataDirectory() async {
@@ -696,6 +734,7 @@ class ReadingController extends ChangeNotifier {
       updatedAt: now,
     );
     await _repository.insertArticle(article);
+    _markSyncDirty();
     await refreshArticles();
     return article;
   }
@@ -949,6 +988,7 @@ class ReadingController extends ChangeNotifier {
       activeSavedWords = await _repository.listSavedWords(id);
       activeProgress = await _repository.getProgress(id);
     }
+    _markSyncDirty();
     await refreshArticles();
   }
 
@@ -1019,11 +1059,13 @@ class ReadingController extends ChangeNotifier {
     await _repository.deleteArticle(id);
     if (activeArticle?.id == id) closeArticle();
     deletedArticles = await _repository.listDeletedArticles();
+    _markSyncDirty();
     await refresh(loadCustomFeeds: false);
   }
 
   Future<void> restoreArticle(String id) async {
     await _repository.restoreArticle(id);
+    _markSyncDirty();
     await Future.wait([refresh(loadCustomFeeds: false), loadDeletedArticles()]);
   }
 
@@ -1038,6 +1080,7 @@ class ReadingController extends ChangeNotifier {
     await _repository.deleteArticles(articleIds);
     if (articleIds.contains(activeArticle?.id)) closeArticle();
     deletedArticles = await _repository.listDeletedArticles();
+    _markSyncDirty();
     await refresh(loadCustomFeeds: false);
   }
 
@@ -1045,6 +1088,7 @@ class ReadingController extends ChangeNotifier {
     final articleIds = ids.toSet().toList(growable: false);
     if (articleIds.isEmpty) return;
     await _repository.restoreArticles(articleIds);
+    _markSyncDirty();
     await Future.wait([refresh(loadCustomFeeds: false), loadDeletedArticles()]);
   }
 
@@ -1107,6 +1151,7 @@ class ReadingController extends ChangeNotifier {
       next.sort((a, b) => b.lastReadAt.compareTo(a.lastReadAt));
       articles = List<ArticleListItem>.unmodifiable(next);
     }
+    _markSyncDirty();
     notifyListeners();
   }
 
@@ -1357,6 +1402,7 @@ class ReadingController extends ChangeNotifier {
         createdAt: DateTime.now(),
       ),
     );
+    _markSyncDirty();
     await refreshSavedWords();
     return saved;
   }
@@ -1394,6 +1440,7 @@ class ReadingController extends ChangeNotifier {
   }
 
   Future<void> _reloadActiveArticle() async {
+    _markSyncDirty();
     final article = activeArticle;
     if (article != null) {
       activeAnnotations = await _repository.listAnnotations(article.id);

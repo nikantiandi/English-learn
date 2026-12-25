@@ -640,7 +640,8 @@ void main() {
 
     await tester.tap(find.byTooltip('学习档案'));
     await tester.pumpAndSettle();
-    expect(find.text('本地学习档案'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-account-hero')), findsOneWidget);
+    expect(find.text('个人资料与身份'), findsOneWidget);
   });
 
   testWidgets('最近精听下方可以搜索已生成的材料', (tester) async {
@@ -917,7 +918,7 @@ void main() {
     expect(find.text('学习记录'), findsOneWidget);
   });
 
-  testWidgets('学习档案展示本机数据与无账号说明', (tester) async {
+  testWidgets('个人账号页展示账号信息、云同步、学习统计与数据备份分区', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -929,12 +930,16 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(state.view, AppView.profile);
-    expect(find.text('本地学习档案'), findsOneWidget);
-    expect(find.text('数据与存储'), findsOneWidget);
-    expect(find.text('账户与同步'), findsOneWidget);
-    expect(find.text('本地模式'), findsOneWidget);
-    expect(find.text('云同步'), findsOneWidget);
+    expect(find.byKey(const ValueKey('profile-account-hero')), findsOneWidget);
+    expect(find.text('个人资料与身份'), findsOneWidget);
+    expect(find.text('多端云同步'), findsOneWidget);
+    expect(find.text('本地账号'), findsAtLeastNWidgets(1));
     expect(find.text('最近精听'), findsNothing);
+
+    await tester.tap(find.byKey(const ValueKey('profile-tab-data')));
+    await tester.pumpAndSettle();
+    expect(find.text('数据与存储'), findsOneWidget);
+    expect(find.text('本地全量备份'), findsOneWidget);
   });
 
   testWidgets('设置中心修改并持久化默认学习偏好', (tester) async {
@@ -1341,7 +1346,9 @@ void main() {
 
     await tester.tap(find.byTooltip('学习档案'));
     await tester.pumpAndSettle();
-    expect(find.text('1250'), findsOneWidget);
+    await tester.tap(find.byKey(const ValueKey('profile-tab-stats')));
+    await tester.pumpAndSettle();
+    expect(find.text('1250'), findsAtLeastNWidgets(1));
     expect(find.text('今日 45 分钟'), findsOneWidget);
   });
 }

@@ -99,6 +99,8 @@ class AppState extends ChangeNotifier {
   AppThemeStyle get themeStyle => preferences.themeStyle;
   LibraryViewPreferences libraryView = const LibraryViewPreferences();
   ListeningProgressData listeningProgress = const ListeningProgressData();
+  int _listeningSyncRevision = 0;
+  int get listeningSyncRevision => _listeningSyncRevision;
   Future<void> _progressSaveChain = Future<void>.value();
   List<TaskHistoryEntry> taskHistory = const [];
   Future<void> _taskHistorySaveChain = Future<void>.value();
@@ -441,6 +443,7 @@ class AppState extends ChangeNotifier {
     EpisodeProgress progress, {
     int addListenedSeconds = 0,
     DateTime? now,
+    bool fromSync = false,
   }) async {
     final normalized = p.normalize(dirPath);
     final existing = listeningProgress.forEpisode(normalized);
@@ -473,6 +476,9 @@ class AppState extends ChangeNotifier {
       episodes: Map<String, EpisodeProgress>.unmodifiable(nextEpisodes),
       dailySeconds: Map<String, int>.unmodifiable(nextDaily),
     );
+    if (!fromSync) {
+      _listeningSyncRevision++;
+    }
     notifyListeners();
     await _persistListeningProgress();
     if (listeningProgress.todayListenedSeconds(effectiveNow) >=

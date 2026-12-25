@@ -8,7 +8,7 @@ import '../theme.dart';
 import 'account_avatar.dart';
 import 'ui_primitives.dart';
 
-/// 打开「编辑个人资料」弹窗（修改昵称、学习目标/签名、预设头像颜色或上传本地图片）。
+/// 打开「编辑个人资料」弹窗（修改昵称、个性签名、预设头像颜色或上传本地图片）。
 Future<bool?> showEditProfileDialog(
   BuildContext context,
   AccountSyncController controller,
@@ -46,12 +46,6 @@ class _EditProfileDialog extends StatefulWidget {
 }
 
 class _EditProfileDialogState extends State<_EditProfileDialog> {
-  static const List<String> _goalPresets = <String>[
-    '备战考研英语 · 每日真题与精读',
-    '每日精听 15 分钟 · 坚持打卡',
-    '外刊阅读与积累本复盘',
-  ];
-
   late final TextEditingController _nicknameController;
   late final TextEditingController _bioController;
   late int _selectedColorIndex;
@@ -167,7 +161,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                           ),
                           const SizedBox(height: 3),
                           Text(
-                            '设置头像、昵称与学习目标，会显示在账号页与左下角侧栏。',
+                            '设置头像、昵称与个性签名，会显示在账号页与左下角侧栏。',
                             style: TextStyle(
                               fontSize: 12.5,
                               color: AppColors.muted,
@@ -278,6 +272,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                   controller: _nicknameController,
                   enabled: !_saving,
                   maxLength: 24,
+                  style: TextStyle(fontSize: 13, color: AppColors.ink),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
                   decoration: const InputDecoration(
@@ -292,29 +287,13 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                   controller: _bioController,
                   enabled: !_saving,
                   maxLength: 60,
+                  style: TextStyle(fontSize: 13, color: AppColors.ink),
                   onSubmitted: (_) => _save(),
                   decoration: const InputDecoration(
-                    labelText: '学习目标 / 个人签名',
-                    hintText: '写一句提醒自己的学习目标',
+                    labelText: '个性签名',
+                    hintText: '写一句个性签名',
                     counterText: '',
                   ),
-                ),
-                const SizedBox(height: 8),
-                Wrap(
-                  spacing: 6,
-                  runSpacing: 6,
-                  children: [
-                    for (final preset in _goalPresets)
-                      AppChoiceChip(
-                        label: preset,
-                        selected: _bioController.text.trim() == preset,
-                        onTap: _saving
-                            ? null
-                            : () => setState(() {
-                                _bioController.text = preset;
-                              }),
-                      ),
-                  ],
                 ),
                 if (_error != null) ...[
                   const SizedBox(height: 12),

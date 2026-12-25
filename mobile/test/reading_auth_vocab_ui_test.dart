@@ -2776,4 +2776,52 @@ void main() {
       await tempDir.delete(recursive: true);
     });
   });
+
+  testWidgets('MobileShellScreen isolates tabs with RepaintBoundary and TickerMode', (tester) async {
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_shell_iso_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-iso');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _StubPlayback(),
+      );
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: const MaterialApp(home: MobileShellScreen()),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final stack = tester.widget<IndexedStack>(find.byType(IndexedStack));
+    expect(stack.children, hasLength(4));
+    for (var i = 0; i < stack.children.length; i++) {
+      expect(stack.children[i], isA<RepaintBoundary>());
+      final tm = (stack.children[i] as RepaintBoundary).child as TickerMode;
+      expect(tm.enabled, i == 0);
+    }
+
+    await tester.tap(find.text('我的'));
+    await tester.pumpAndSettle();
+
+    final stackAfter = tester.widget<IndexedStack>(find.byType(IndexedStack));
+    for (var i = 0; i < stackAfter.children.length; i++) {
+      final tm = (stackAfter.children[i] as RepaintBoundary).child as TickerMode;
+      expect(tm.enabled, i == 3);
+    }
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
 }

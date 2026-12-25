@@ -179,7 +179,18 @@ class _MobileShellScreenState extends State<MobileShellScreen>
       canPop: false,
       onPopInvokedWithResult: _handlePopInvoked,
       child: Scaffold(
-        body: IndexedStack(index: _tabIndex, children: _pages),
+        body: IndexedStack(
+          index: _tabIndex,
+          children: [
+            for (var i = 0; i < _pages.length; i++)
+              RepaintBoundary(
+                child: TickerMode(
+                  enabled: i == _tabIndex,
+                  child: _pages[i],
+                ),
+              ),
+          ],
+        ),
         bottomNavigationBar: Column(
           mainAxisSize: MainAxisSize.min,
           children: [

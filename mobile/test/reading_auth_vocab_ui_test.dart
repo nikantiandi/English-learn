@@ -2843,4 +2843,127 @@ void main() {
       await tempDir.delete(recursive: true);
     });
   });
+
+  testWidgets('showWordLookupSheet caps initial height, keeps phonetics on one row, and supports expand/collapse and drag dismiss', (tester) async {
+    tester.view.physicalSize = const Size(412, 915);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(() {
+      tester.view.resetPhysicalSize();
+      tester.view.resetDevicePixelRatio();
+    });
+
+    late Directory tempDir;
+    late MobileLocalStore store;
+    late MobileAppState state;
+    final fakeDict = _FakeExtractingDictionary(
+      Completer<MobileDictionaryEntry?>()..complete(null),
+      entriesByWord: const {
+        'like': MobileDictionaryEntry(
+          lemma: 'like',
+          definition:
+              'adj. 相似的，同样的\nvt. 喜欢，愿意，想\nvi. 喜欢，希望\nn. 爱好，同样的人(或物)\nprep. 象，如同\nadv. 可能',
+          pronunciationUs: '/laɪk/',
+          englishDefinition: 'similar to; having the same qualities as',
+          examTags: ['中考', '高考'],
+          isOxford3000: true,
+          collinsStars: 5,
+          wordForms: ['复数 likes', '三单 likes', '过去式/分词 liked', '现在分词 liking'],
+          examples: [
+            MobileDictionaryExample(
+              en: 'I like listening to music while cooking dinner.',
+              zh: '我喜欢做晚饭时听音乐。',
+            ),
+            MobileDictionaryExample(
+              en: 'She looks like her mother in many ways.',
+              zh: '她在很多方面都很像她母亲。',
+            ),
+            MobileDictionaryExample(
+              en: 'What is the weather like today?',
+              zh: '今天天气怎么样？',
+            ),
+          ],
+        ),
+      },
+    )..markReady();
+
+    await tester.runAsync(() async {
+      tempDir = await Directory.systemTemp.createTemp('el_lookup_height_');
+      store = await MobileLocalStore.openForUser(tempDir.path, 'u-ht');
+      state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: fakeDict,
+        playback: _StubPlayback(),
+      );
+      await state.reloadLocalData();
+    });
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<MobileAppState>.value(
+        value: state,
+        child: MaterialApp(
+          theme: buildMobileAppTheme(),
+          home: Scaffold(
+            body: Builder(
+              builder: (context) => Center(
+                child: ElevatedButton(
+                  onPressed: () => showWordLookupSheet(
+                    context: context,
+                    word: 'like',
+                    sourceType: 'reading',
+                    sentence:
+                        'Sleep may look like an absence of activity, but the brain remains highly productive while we rest.',
+                  ),
+                  child: const Text('查词'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.tap(find.text('查词'));
+    await tester.pumpAndSettle();
+
+    final sheetContainer = find.byKey(const ValueKey('word_lookup_sheet_container'));
+    final initialHeight = tester.getSize(sheetContainer).height;
+    // Initial height should be capped around 54% of 915px (~494px), leaving reading context visible.
+    expect(initialHeight, lessThanOrEqualTo(915 * 0.56));
+    expect(initialHeight, greaterThan(300));
+
+    // Phonetic and both US/UK pills should stay on the same horizontal row.
+    final phoneticCenterY = tester.getCenter(find.text('/laɪk/')).dy;
+    final usCenterY = tester.getCenter(find.text('美音')).dy;
+    final ukCenterY = tester.getCenter(find.text('英音')).dy;
+    expect((phoneticCenterY - usCenterY).abs(), lessThan(4.0));
+    expect((usCenterY - ukCenterY).abs(), lessThan(4.0));
+
+    // Tapping drag handle expands the sheet significantly.
+    final handle = find.byKey(const ValueKey('word_lookup_drag_handle'));
+    await tester.tap(handle);
+    await tester.pumpAndSettle();
+    final expandedHeight = tester.getSize(sheetContainer).height;
+    expect(expandedHeight, greaterThan(initialHeight + 120));
+
+    // Tapping drag handle again collapses back to compact height.
+    await tester.tap(handle);
+    await tester.pumpAndSettle();
+    expect(
+      tester.getSize(sheetContainer).height,
+      closeTo(initialHeight, 2.0),
+    );
+
+    // Dragging down from compact dismisses the sheet.
+    await tester.drag(handle, const Offset(0, 160));
+    await tester.pumpAndSettle();
+    expect(find.byType(WordLookupSheet), findsNothing);
+
+    await tester.runAsync(() async {
+      await store.close();
+      await tempDir.delete(recursive: true);
+    });
+  });
 }

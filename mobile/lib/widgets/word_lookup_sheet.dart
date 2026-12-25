@@ -1,3 +1,5 @@
+import 'dart:math' as math;
+
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -24,7 +26,7 @@ Future<void> showWordLookupSheet({
     context: context,
     isScrollControlled: true,
     useSafeArea: true,
-    showDragHandle: true,
+    showDragHandle: false,
     builder: (_) => WordLookupSheet(
       rawWord: word,
       sourceType: sourceType,
@@ -35,6 +37,7 @@ Future<void> showWordLookupSheet({
       sourceTitle: sourceTitle,
       paragraphIndex: paragraphIndex,
       existingSavedWord: existingSavedWord,
+      isModalSheet: true,
     ),
   );
 }
@@ -51,6 +54,7 @@ class WordLookupSheet extends StatefulWidget {
     this.sourceTitle = '',
     this.paragraphIndex = 0,
     this.existingSavedWord,
+    this.isModalSheet = false,
   });
 
   final String rawWord;
@@ -62,6 +66,10 @@ class WordLookupSheet extends StatefulWidget {
   final String sourceTitle;
   final int paragraphIndex;
   final MobileSavedWord? existingSavedWord;
+
+  /// True when presented via [showWordLookupSheet] so the sheet caps its
+  /// initial height and supports dragging or tapping the handle to expand.
+  final bool isModalSheet;
 
   @override
   State<WordLookupSheet> createState() => _WordLookupSheetState();
@@ -92,17 +100,26 @@ class _LookupFrame {
 }
 
 class _WordLookupSheetState extends State<WordLookupSheet> {
+  static const double _compactHeightFraction = 0.54;
+  static const double _expandedHeightFraction = 0.92;
+  static const double _dismissDragThreshold = 80.0;
+
   final List<_LookupFrame> _history = [];
   late _LookupFrame _current;
 
   final _contextMeaningCtrl = TextEditingController();
   final _noteCtrl = TextEditingController();
+  final _scrollCtrl = ScrollController();
+  final _sheetKey = GlobalKey();
 
   MobileDictionaryEntry? _entry;
   MobileSavedWord? _matchedSaved;
   bool _loading = true;
   bool _saving = false;
   bool _showEnglishDef = false;
+  bool _expanded = false;
+  double? _dragHeight;
+  double _dismissDragOffset = 0.0;
   String? _error;
 
   @override
@@ -126,6 +143,7 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
   void dispose() {
     _contextMeaningCtrl.dispose();
     _noteCtrl.dispose();
+    _scrollCtrl.dispose();
     super.dispose();
   }
 
@@ -192,12 +210,18 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
       sourceTitle: '例句链式查词',
       paragraphIndex: 0,
     );
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.jumpTo(0);
+    }
     _lookup();
   }
 
   void _popHistory() {
     if (_history.isEmpty) return;
     _current = _history.removeLast();
+    if (_scrollCtrl.hasClients) {
+      _scrollCtrl.jumpTo(0);
+    }
     _lookup();
   }
 
@@ -302,246 +326,461 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
         .toList();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final theme = Theme.of(context);
-    final palette = MobileAppPalette.of(context);
-    final state = context.watch<MobileAppState>();
-    final displayWord = _resolvedLemma(_entry);
-    final hasThisContextSaved = _matchedSaved != null;
-    final hasAnyLemmaSaved =
-        hasThisContextSaved ||
-        state.savedWordLemmas.contains(displayWord.trim().toLowerCase());
+  void _handleHeaderDragUpdate(
+    DragUpdateDetails details, {
+    required double defaultMaxHeight,
+    required double expandedMaxHeight,
+  }) {
+    final dy = details.delta.dy;
+    setState(() {
+      if (_dismissDragOffset > 0) {
+        _dismissDragOffset = math.max(0.0, _dismissDragOffset + dy);
+        return;
+      }
+      final renderedHeight =
+          _sheetKey.currentContext?.size?.height ??
+          (_expanded ? expandedMaxHeight : defaultMaxHeight);
+      final base = _dragHeight ?? math.min(renderedHeight, expandedMaxHeight);
+      final next = base - dy;
+      if (next < defaultMaxHeight && !_expanded) {
+        _dismissDragOffset = math.max(0.0, _dismissDragOffset + dy);
+        _dragHeight = null;
+      } else {
+        _dragHeight = next.clamp(defaultMaxHeight, expandedMaxHeight);
+      }
+    });
+  }
 
-    return Padding(
-      padding: EdgeInsets.only(
-        left: 20,
-        right: 20,
-        bottom: MediaQuery.of(context).viewInsets.bottom + 24,
+  void _handleHeaderDragEnd(
+    DragEndDetails details, {
+    required double defaultMaxHeight,
+    required double expandedMaxHeight,
+  }) {
+    final velocity = details.primaryVelocity ?? 0.0;
+    if (_dismissDragOffset > 0) {
+      if (velocity > 450 || _dismissDragOffset > _dismissDragThreshold) {
+        Navigator.of(context).maybePop();
+        return;
+      }
+      setState(() => _dismissDragOffset = 0.0);
+      return;
+    }
+    if (_dragHeight == null) return;
+    final bool nextExpanded;
+    if (velocity < -350) {
+      nextExpanded = true;
+    } else if (velocity > 350) {
+      nextExpanded = false;
+    } else {
+      nextExpanded = _dragHeight! > (defaultMaxHeight + expandedMaxHeight) / 2;
+    }
+    setState(() {
+      _expanded = nextExpanded;
+      _dragHeight = null;
+    });
+  }
+
+  void _handleHeaderDragCancel() {
+    if (_dragHeight != null || _dismissDragOffset != 0.0) {
+      setState(() {
+        _dragHeight = null;
+        _dismissDragOffset = 0.0;
+      });
+    }
+  }
+
+  Widget _buildDragHandle(
+    MobileAppPalette palette, {
+    required double defaultMaxHeight,
+    required double expandedMaxHeight,
+  }) {
+    return GestureDetector(
+      key: const ValueKey('word_lookup_drag_handle'),
+      behavior: HitTestBehavior.opaque,
+      onTap: () => setState(() => _expanded = !_expanded),
+      onVerticalDragUpdate: (d) => _handleHeaderDragUpdate(
+        d,
+        defaultMaxHeight: defaultMaxHeight,
+        expandedMaxHeight: expandedMaxHeight,
       ),
-      child: _loading
-          ? ValueListenableBuilder<DictionaryInitState>(
-              valueListenable: state.dictionary.statusListenable,
-              builder: (context, dictStatus, _) {
-                final hint = dictStatus == DictionaryInitState.extracting
-                    ? '首次启动正在解压离线词典（约需 1-3 秒）…'
-                    : '正在查询离线词典…';
-                return SizedBox(
-                  height: 150,
-                  child: Center(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        const CircularProgressIndicator(),
-                        const SizedBox(height: 12),
-                        Text(
-                          hint,
-                          textAlign: TextAlign.center,
-                          style: TextStyle(
-                            fontSize: 13,
-                            color: palette.muted,
-                          ),
-                        ),
-                      ],
+      onVerticalDragEnd: (d) => _handleHeaderDragEnd(
+        d,
+        defaultMaxHeight: defaultMaxHeight,
+        expandedMaxHeight: expandedMaxHeight,
+      ),
+      onVerticalDragCancel: _handleHeaderDragCancel,
+      child: Semantics(
+        button: true,
+        label: _expanded ? '收起词典弹窗' : '展开词典弹窗',
+        child: SizedBox(
+          width: double.infinity,
+          height: 24,
+          child: Center(
+            child: Container(
+              width: 36,
+              height: 4,
+              decoration: BoxDecoration(
+                color: palette.borderStrong,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildHeader({
+    required ThemeData theme,
+    required MobileAppPalette palette,
+    required MobileAppState state,
+    required String displayWord,
+    required bool hasThisContextSaved,
+    required bool hasAnyLemmaSaved,
+  }) {
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(20, 0, 12, 0),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          if (_history.isNotEmpty)
+            Padding(
+              padding: const EdgeInsets.only(bottom: 4, right: 8),
+              child: ActionChip(
+                avatar: Icon(
+                  Icons.arrow_back,
+                  size: 16,
+                  color: palette.greenDeep,
+                ),
+                label: Text('返回 ${_history.last.rawWord}'),
+                onPressed: _popHistory,
+              ),
+            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Expanded(
+                child: Text(
+                  displayWord,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                    color: palette.ink,
+                    height: 1.15,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 4),
+              IconButton(
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
+                tooltip: '复制释义',
+                onPressed: _copyDefinition,
+                icon: Icon(
+                  Icons.copy_outlined,
+                  size: 20,
+                  color: palette.inkSoft,
+                ),
+              ),
+              if (hasThisContextSaved)
+                IconButton(
+                  constraints: const BoxConstraints(
+                    minWidth: 48,
+                    minHeight: 48,
+                  ),
+                  tooltip: '移出生词本',
+                  onPressed: _saving ? null : _unsaveWord,
+                  icon: Icon(
+                    Icons.bookmark_remove_outlined,
+                    size: 22,
+                    color: palette.danger,
+                  ),
+                ),
+              Padding(
+                padding: const EdgeInsets.only(right: 4),
+                child: FilledButton.icon(
+                  onPressed: _saving ? null : _saveToVocab,
+                  style: FilledButton.styleFrom(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 10,
+                    ),
+                    visualDensity: VisualDensity.compact,
+                  ),
+                  icon: Icon(
+                    hasThisContextSaved
+                        ? Icons.save_outlined
+                        : hasAnyLemmaSaved
+                            ? Icons.bookmark_added_outlined
+                            : Icons.bookmark_add,
+                    size: 17,
+                  ),
+                  label: Text(
+                    hasThisContextSaved
+                        ? '更新生词'
+                        : hasAnyLemmaSaved
+                            ? '再存语境'
+                            : '加入生词本',
+                  ),
+                ),
+              ),
+            ],
+          ),
+          Padding(
+            padding: const EdgeInsets.only(right: 8),
+            child: Wrap(
+              spacing: 4,
+              runSpacing: 0,
+              crossAxisAlignment: WrapCrossAlignment.center,
+              children: [
+                if (_entry != null && _entry!.displayPhonetic.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 6),
+                    child: Text(
+                      _entry!.displayPhonetic,
+                      style: theme.textTheme.bodyMedium?.copyWith(
+                        color: palette.greenDeep,
+                        fontWeight: FontWeight.w500,
+                      ),
                     ),
                   ),
-                );
-              },
-            )
-          : SingleChildScrollView(
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  if (_history.isNotEmpty) ...[
-                    Padding(
-                      padding: const EdgeInsets.only(bottom: 8),
-                      child: ActionChip(
-                        avatar: Icon(
-                          Icons.arrow_back,
-                          size: 16,
-                          color: palette.greenDeep,
-                        ),
-                        label: Text('返回 ${_history.last.rawWord}'),
-                        onPressed: _popHistory,
+                _SpeakPillButton(
+                  label: '美音',
+                  palette: palette,
+                  onTap: () => state.tts.speakWord(displayWord, uk: false),
+                ),
+                _SpeakPillButton(
+                  label: '英音',
+                  palette: palette,
+                  onTap: () => state.tts.speakWord(displayWord, uk: true),
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBody({
+    required ThemeData theme,
+    required MobileAppPalette palette,
+    required MobileAppState state,
+  }) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        if (_entry != null &&
+            (_entry!.examTags.isNotEmpty ||
+                _entry!.collinsStars > 0 ||
+                _entry!.isOxford3000)) ...[
+          Wrap(
+            spacing: 6,
+            runSpacing: 6,
+            children: [
+              for (final tag in _entry!.examTags)
+                _MetaBadge(
+                  label: tag,
+                  bg: palette.greenSoft,
+                  border: palette.greenBorder,
+                  fg: palette.greenDeep,
+                ),
+              if (_entry!.isOxford3000)
+                _MetaBadge(
+                  label: 'Oxford 3000',
+                  bg: palette.highlight,
+                  border: palette.highlightBorder,
+                  fg: palette.starActive,
+                ),
+              if (_entry!.collinsStars > 0)
+                _MetaBadge(
+                  label: '柯林斯 ${'★' * _entry!.collinsStars}',
+                  bg: palette.highlight,
+                  border: palette.highlightBorder,
+                  fg: palette.starActive,
+                ),
+            ],
+          ),
+          const SizedBox(height: 10),
+        ],
+        if (_error != null) ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(12),
+            decoration: BoxDecoration(
+              color: palette.dangerSoft,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.dangerBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '离线词典初始化失败',
+                  style: TextStyle(
+                    fontWeight: FontWeight.w600,
+                    color: palette.danger,
+                  ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _error!,
+                  style: TextStyle(
+                    fontSize: 12.5,
+                    color: palette.inkSoft,
+                  ),
+                ),
+                const SizedBox(height: 8),
+                OutlinedButton.icon(
+                  onPressed: _lookup,
+                  icon: const Icon(Icons.refresh, size: 16),
+                  label: const Text('重试加载词典'),
+                ),
+              ],
+            ),
+          ),
+        ] else if (_entry == null)
+          Text(
+            '离线词典未找到 "${_current.rawWord}"，仍可直接点击右上角加入生词本。',
+            style: theme.textTheme.bodyMedium?.copyWith(
+              color: palette.muted,
+            ),
+          )
+        else ...[
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            decoration: BoxDecoration(
+              color: palette.panelTint,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.cardBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                for (final line in _splitDefinitionLines(_entry!.definition))
+                  Padding(
+                    padding: const EdgeInsets.only(bottom: 3),
+                    child: Text(
+                      line,
+                      style: theme.textTheme.bodyLarge?.copyWith(
+                        height: 1.45,
+                        color: palette.ink,
                       ),
                     ),
-                  ],
-                  Row(
-                    crossAxisAlignment: CrossAxisAlignment.start,
+                  ),
+              ],
+            ),
+          ),
+          if (_entry!.englishDefinition != null &&
+              _entry!.englishDefinition!.isNotEmpty) ...[
+            InkWell(
+              borderRadius: BorderRadius.circular(10),
+              onTap: () => setState(() => _showEnglishDef = !_showEnglishDef),
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(
+                  minWidth: 48,
+                  minHeight: 48,
+                ),
+                child: Align(
+                  alignment: Alignment.centerLeft,
+                  widthFactor: 1.0,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
                     children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              displayWord,
-                              style: theme.textTheme.headlineSmall?.copyWith(
-                                fontWeight: FontWeight.w700,
-                                color: palette.ink,
-                              ),
-                            ),
-                            const SizedBox(height: 4),
-                            Wrap(
-                              spacing: 8,
-                              runSpacing: 4,
-                              crossAxisAlignment: WrapCrossAlignment.center,
-                              children: [
-                                if (_entry != null &&
-                                    _entry!.displayPhonetic.isNotEmpty)
-                                  Text(
-                                    _entry!.displayPhonetic,
-                                    style: theme.textTheme.bodyMedium?.copyWith(
-                                      color: palette.greenDeep,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                _SpeakPillButton(
-                                  label: '美音',
-                                  palette: palette,
-                                  onTap: () => state.tts
-                                      .speakWord(displayWord, uk: false),
-                                ),
-                                _SpeakPillButton(
-                                  label: '英音',
-                                  palette: palette,
-                                  onTap: () => state.tts
-                                      .speakWord(displayWord, uk: true),
-                                ),
-                              ],
-                            ),
-                          ],
+                      Text(
+                        '英英释义',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: palette.greenDeep,
                         ),
                       ),
-                      const SizedBox(width: 4),
-                      IconButton(
-                        constraints: const BoxConstraints(
-                          minWidth: 48,
-                          minHeight: 48,
-                        ),
-                        tooltip: '复制释义',
-                        onPressed: _copyDefinition,
-                        icon: Icon(
-                          Icons.copy_outlined,
-                          size: 20,
-                          color: palette.inkSoft,
-                        ),
-                      ),
-                      if (hasThisContextSaved)
-                        IconButton(
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
-                          ),
-                          tooltip: '移出生词本',
-                          onPressed: _saving ? null : _unsaveWord,
-                          icon: Icon(
-                            Icons.bookmark_remove_outlined,
-                            size: 22,
-                            color: palette.danger,
-                          ),
-                        ),
-                      FilledButton.icon(
-                        onPressed: _saving ? null : _saveToVocab,
-                        icon: Icon(
-                          hasThisContextSaved
-                              ? Icons.save_outlined
-                              : hasAnyLemmaSaved
-                                  ? Icons.bookmark_added_outlined
-                                  : Icons.bookmark_add,
-                          size: 18,
-                        ),
-                        label: Text(
-                          hasThisContextSaved
-                              ? '更新生词'
-                              : hasAnyLemmaSaved
-                                  ? '再存语境'
-                                  : '加入生词本',
-                        ),
+                      Icon(
+                        _showEnglishDef ? Icons.expand_less : Icons.expand_more,
+                        size: 18,
+                        color: palette.greenDeep,
                       ),
                     ],
                   ),
-                  if (_entry != null &&
-                      (_entry!.examTags.isNotEmpty ||
-                          _entry!.collinsStars > 0 ||
-                          _entry!.isOxford3000)) ...[
-                    const SizedBox(height: 10),
-                    Wrap(
-                      spacing: 6,
-                      runSpacing: 6,
-                      children: [
-                        for (final tag in _entry!.examTags)
-                          _MetaBadge(
-                            label: tag,
-                            bg: palette.greenSoft,
-                            border: palette.greenBorder,
-                            fg: palette.greenDeep,
-                          ),
-                        if (_entry!.isOxford3000)
-                          _MetaBadge(
-                            label: 'Oxford 3000',
-                            bg: palette.highlight,
-                            border: palette.highlightBorder,
-                            fg: palette.starActive,
-                          ),
-                        if (_entry!.collinsStars > 0)
-                          _MetaBadge(
-                            label: '柯林斯 ${'★' * _entry!.collinsStars}',
-                            bg: palette.highlight,
-                            border: palette.highlightBorder,
-                            fg: palette.starActive,
-                          ),
-                      ],
+                ),
+              ),
+            ),
+            if (_showEnglishDef)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 10),
+                child: Text(
+                  _entry!.englishDefinition!.replaceAll(r'\n', '\n'),
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.inkSoft,
+                    height: 1.45,
+                  ),
+                ),
+              ),
+          ] else if (_entry!.wordForms.isNotEmpty)
+            const SizedBox(height: 10),
+          if (_entry!.wordForms.isNotEmpty)
+            Wrap(
+              spacing: 6,
+              runSpacing: 6,
+              children: [
+                for (final form in _entry!.wordForms)
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 3,
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  if (_error != null) ...[
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: palette.dangerSoft,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: palette.dangerBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '离线词典初始化失败',
-                            style: TextStyle(
-                              fontWeight: FontWeight.w600,
-                              color: palette.danger,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _error!,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: palette.inkSoft,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          OutlinedButton.icon(
-                            onPressed: _lookup,
-                            icon: const Icon(Icons.refresh, size: 16),
-                            label: const Text('重试加载词典'),
-                          ),
-                        ],
+                    decoration: BoxDecoration(
+                      color: palette.panelTint,
+                      borderRadius: BorderRadius.circular(8),
+                      border: Border.all(color: palette.cardBorder),
+                    ),
+                    child: Text(
+                      form,
+                      style: TextStyle(
+                        fontSize: 12,
+                        color: palette.inkSoft,
                       ),
                     ),
-                  ] else if (_entry == null)
-                    Text(
-                      '离线词典未找到 "${_current.rawWord}"，仍可直接点击右上角加入生词本。',
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: palette.muted,
-                      ),
-                    )
-                  else ...[
-                    Container(
+                  ),
+              ],
+            ),
+          if (_entry!.examples.isNotEmpty) ...[
+            const SizedBox(height: 12),
+            Row(
+              children: [
+                Text(
+                  '双语例句',
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: palette.greenDeep,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  '· 点击例句单词可继续查词',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    color: palette.muted,
+                  ),
+                ),
+              ],
+            ),
+            const SizedBox(height: 6),
+            for (var i = 0; i < _entry!.examples.take(3).length; i++)
+              Builder(
+                builder: (_) {
+                  final ex = _entry!.examples[i];
+                  return Padding(
+                    padding: const EdgeInsets.only(bottom: 8),
+                    child: Container(
                       width: double.infinity,
-                      padding: const EdgeInsets.all(12),
+                      padding: const EdgeInsets.all(11),
                       decoration: BoxDecoration(
                         color: palette.panelTint,
                         borderRadius: BorderRadius.circular(12),
@@ -550,274 +789,325 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          for (final line in _splitDefinitionLines(
-                            _entry!.definition,
-                          ))
-                            Padding(
-                              padding: const EdgeInsets.only(bottom: 4),
-                              child: Text(
-                                line,
-                                style: theme.textTheme.bodyLarge?.copyWith(
-                                  height: 1.5,
-                                  color: palette.ink,
-                                ),
+                          if (ex.senseLabel.isNotEmpty) ...[
+                            Text(
+                              ex.senseLabel,
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w600,
+                                color: palette.greenDeep,
                               ),
                             ),
-                        ],
-                      ),
-                    ),
-                    if (_entry!.englishDefinition != null &&
-                        _entry!.englishDefinition!.isNotEmpty) ...[
-                      const SizedBox(height: 4),
-                      InkWell(
-                        borderRadius: BorderRadius.circular(10),
-                        onTap: () =>
-                            setState(() => _showEnglishDef = !_showEnglishDef),
-                        child: ConstrainedBox(
-                          constraints: const BoxConstraints(
-                            minWidth: 48,
-                            minHeight: 48,
-                          ),
-                          child: Align(
-                            alignment: Alignment.centerLeft,
-                            widthFactor: 1.0,
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  '英英释义',
-                                  style: TextStyle(
-                                    fontSize: 13,
-                                    fontWeight: FontWeight.w600,
-                                    color: palette.greenDeep,
+                            const SizedBox(height: 3),
+                          ],
+                          Row(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Expanded(
+                                child: _ChainedExampleText(
+                                  key: ValueKey('lookup_example_$i'),
+                                  text: ex.en,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: palette.ink,
+                                    height: 1.45,
+                                  ),
+                                  onWordTap: (w) => _pushChainedLookup(
+                                    w,
+                                    ex.en,
+                                    ex.zh,
                                   ),
                                 ),
-                                Icon(
-                                  _showEnglishDef
-                                      ? Icons.expand_less
-                                      : Icons.expand_more,
-                                  size: 18,
+                              ),
+                              IconButton(
+                                constraints: const BoxConstraints(
+                                  minWidth: 48,
+                                  minHeight: 48,
+                                ),
+                                tooltip: '朗读例句',
+                                onPressed: () =>
+                                    state.tts.speak(ex.en, rate: 0.95),
+                                icon: Icon(
+                                  Icons.volume_up_outlined,
+                                  size: 20,
                                   color: palette.greenDeep,
                                 ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                      if (_showEnglishDef)
-                        Padding(
-                          padding: const EdgeInsets.only(top: 4),
-                          child: Text(
-                            _entry!.englishDefinition!.replaceAll(r'\n', '\n'),
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: palette.inkSoft,
-                              height: 1.45,
-                            ),
-                          ),
-                        ),
-                    ],
-                    if (_entry!.wordForms.isNotEmpty) ...[
-                      const SizedBox(height: 10),
-                      Wrap(
-                        spacing: 6,
-                        runSpacing: 6,
-                        children: [
-                          for (final form in _entry!.wordForms)
-                            Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 8,
-                                vertical: 3,
                               ),
-                              decoration: BoxDecoration(
-                                color: palette.panelTint,
-                                borderRadius: BorderRadius.circular(8),
-                                border: Border.all(color: palette.cardBorder),
-                              ),
+                            ],
+                          ),
+                          if (ex.zh != null && ex.zh!.isNotEmpty)
+                            Padding(
+                              padding: const EdgeInsets.only(top: 3),
                               child: Text(
-                                form,
-                                style: TextStyle(
-                                  fontSize: 12,
-                                  color: palette.inkSoft,
+                                ex.zh!,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: palette.muted,
+                                  height: 1.4,
                                 ),
                               ),
                             ),
                         ],
                       ),
-                    ],
-                    if (_entry!.examples.isNotEmpty) ...[
-                      const SizedBox(height: 14),
-                      Row(
-                        children: [
-                          Text(
-                            '双语例句',
-                            style: theme.textTheme.labelLarge?.copyWith(
-                              color: palette.greenDeep,
-                              fontWeight: FontWeight.w700,
-                            ),
-                          ),
-                          const SizedBox(width: 6),
-                          Text(
-                            '· 点击例句单词可继续查词',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              color: palette.muted,
-                            ),
-                          ),
-                        ],
-                      ),
-                      const SizedBox(height: 6),
-                      for (var i = 0; i < _entry!.examples.take(3).length; i++)
-                        Builder(
-                          builder: (_) {
-                            final ex = _entry!.examples[i];
-                            return Padding(
-                              padding: const EdgeInsets.only(bottom: 8),
-                              child: Container(
-                                width: double.infinity,
-                                padding: const EdgeInsets.all(11),
-                                decoration: BoxDecoration(
-                                  color: palette.panelTint,
-                                  borderRadius: BorderRadius.circular(12),
-                                  border:
-                                      Border.all(color: palette.cardBorder),
-                                ),
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    if (ex.senseLabel.isNotEmpty) ...[
-                                      Text(
-                                        ex.senseLabel,
-                                        style: TextStyle(
-                                          fontSize: 11.5,
-                                          fontWeight: FontWeight.w600,
-                                          color: palette.greenDeep,
-                                        ),
-                                      ),
-                                      const SizedBox(height: 3),
-                                    ],
-                                    Row(
-                                      crossAxisAlignment:
-                                          CrossAxisAlignment.start,
-                                      children: [
-                                        Expanded(
-                                          child: _ChainedExampleText(
-                                            key: ValueKey('lookup_example_$i'),
-                                            text: ex.en,
-                                            style: theme.textTheme.bodyMedium
-                                                ?.copyWith(
-                                              color: palette.ink,
-                                              height: 1.45,
-                                            ),
-                                            onWordTap: (w) =>
-                                                _pushChainedLookup(
-                                              w,
-                                              ex.en,
-                                              ex.zh,
-                                            ),
-                                          ),
-                                        ),
-                                        IconButton(
-                                          constraints: const BoxConstraints(
-                                            minWidth: 48,
-                                            minHeight: 48,
-                                          ),
-                                          tooltip: '朗读例句',
-                                          onPressed: () =>
-                                              state.tts.speak(ex.en, rate: 0.95),
-                                          icon: Icon(
-                                            Icons.volume_up_outlined,
-                                            size: 20,
-                                            color: palette.greenDeep,
-                                          ),
-                                        ),
-                                      ],
-                                    ),
-                                    if (ex.zh != null && ex.zh!.isNotEmpty)
-                                      Padding(
-                                        padding: const EdgeInsets.only(top: 3),
-                                        child: Text(
-                                          ex.zh!,
-                                          style: theme.textTheme.bodySmall
-                                              ?.copyWith(
-                                            color: palette.muted,
-                                            height: 1.4,
-                                          ),
-                                        ),
-                                      ),
-                                  ],
-                                ),
-                              ),
-                            );
-                          },
-                        ),
-                    ],
-                  ],
-                  if (_current.sentence.isNotEmpty) ...[
-                    const SizedBox(height: 10),
-                    Container(
-                      width: double.infinity,
-                      padding: const EdgeInsets.all(11),
-                      decoration: BoxDecoration(
-                        color: palette.highlight,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: palette.highlightBorder),
-                      ),
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            '语境原句',
-                            style: TextStyle(
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w600,
-                              color: palette.starActive,
-                            ),
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            _current.sentence,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: palette.inkSoft,
-                              fontStyle: FontStyle.italic,
-                              height: 1.45,
-                            ),
-                          ),
-                        ],
-                      ),
                     ),
-                  ],
-                  const SizedBox(height: 14),
-                  Text(
-                    '语境释义与个人笔记',
-                    style: theme.textTheme.labelLarge?.copyWith(
-                      color: palette.greenDeep,
-                      fontWeight: FontWeight.w700,
-                    ),
+                  );
+                },
+              ),
+          ],
+        ],
+        if (_current.sentence.isNotEmpty) ...[
+          const SizedBox(height: 10),
+          Container(
+            width: double.infinity,
+            padding: const EdgeInsets.all(11),
+            decoration: BoxDecoration(
+              color: palette.highlight,
+              borderRadius: BorderRadius.circular(12),
+              border: Border.all(color: palette.highlightBorder),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(
+                  '语境原句',
+                  style: TextStyle(
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w600,
+                    color: palette.starActive,
                   ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const ValueKey('lookup_context_meaning_field'),
-                    controller: _contextMeaningCtrl,
-                    decoration: const InputDecoration(
-                      labelText: '语境释义（可选）',
-                      hintText: '结合当前句意补充更贴切的中文含义',
-                      isDense: true,
-                    ),
+                ),
+                const SizedBox(height: 4),
+                Text(
+                  _current.sentence,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: palette.inkSoft,
+                    fontStyle: FontStyle.italic,
+                    height: 1.45,
                   ),
-                  const SizedBox(height: 8),
-                  TextField(
-                    key: const ValueKey('lookup_note_field'),
-                    controller: _noteCtrl,
-                    maxLines: 2,
-                    decoration: const InputDecoration(
-                      labelText: '个人记忆笔记（可选）',
-                      hintText: '词根词缀、近义词或易错点…',
-                      isDense: true,
+                ),
+              ],
+            ),
+          ),
+        ],
+        const SizedBox(height: 14),
+        Text(
+          '语境释义与个人笔记',
+          style: theme.textTheme.labelLarge?.copyWith(
+            color: palette.greenDeep,
+            fontWeight: FontWeight.w700,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('lookup_context_meaning_field'),
+          controller: _contextMeaningCtrl,
+          decoration: const InputDecoration(
+            labelText: '语境释义（可选）',
+            hintText: '结合当前句意补充更贴切的中文含义',
+            isDense: true,
+          ),
+        ),
+        const SizedBox(height: 8),
+        TextField(
+          key: const ValueKey('lookup_note_field'),
+          controller: _noteCtrl,
+          maxLines: 2,
+          decoration: const InputDecoration(
+            labelText: '个人记忆笔记（可选）',
+            hintText: '词根词缀、近义词或易错点…',
+            isDense: true,
+          ),
+        ),
+      ],
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final palette = MobileAppPalette.of(context);
+    final state = context.watch<MobileAppState>();
+    final media = MediaQuery.of(context);
+    final viewInsetsBottom = media.viewInsets.bottom;
+    final safeBottom = media.padding.bottom;
+    final displayWord = _resolvedLemma(_entry);
+    final hasThisContextSaved = _matchedSaved != null;
+    final hasAnyLemmaSaved =
+        hasThisContextSaved ||
+        state.savedWordLemmas.contains(displayWord.trim().toLowerCase());
+
+    final bodyBottomPadding =
+        viewInsetsBottom > 0 ? 16.0 : math.max(safeBottom, 16.0) + 12.0;
+
+    if (!widget.isModalSheet) {
+      return Padding(
+        padding: EdgeInsets.only(bottom: viewInsetsBottom + 20),
+        child: _loading
+            ? _buildLoadingState(state, palette)
+            : Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  _buildHeader(
+                    theme: theme,
+                    palette: palette,
+                    state: state,
+                    displayWord: displayWord,
+                    hasThisContextSaved: hasThisContextSaved,
+                    hasAnyLemmaSaved: hasAnyLemmaSaved,
+                  ),
+                  Divider(height: 1, color: palette.cardBorder),
+                  Flexible(
+                    child: SingleChildScrollView(
+                      controller: _scrollCtrl,
+                      padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                      child: _buildBody(
+                        theme: theme,
+                        palette: palette,
+                        state: state,
+                      ),
                     ),
                   ),
                 ],
               ),
+      );
+    }
+
+    final availableHeight = math.max(
+      240.0,
+      media.size.height - media.padding.top - viewInsetsBottom - 12.0,
+    );
+    final defaultMaxHeight =
+        (media.size.height * _compactHeightFraction).clamp(240.0, availableHeight);
+    final expandedMaxHeight =
+        (availableHeight * _expandedHeightFraction).clamp(defaultMaxHeight, availableHeight);
+    final effectiveMaxHeight = viewInsetsBottom > 0
+        ? availableHeight
+        : (_dragHeight ?? (_expanded ? expandedMaxHeight : defaultMaxHeight));
+
+    final header = _buildHeader(
+      theme: theme,
+      palette: palette,
+      state: state,
+      displayWord: displayWord,
+      hasThisContextSaved: hasThisContextSaved,
+      hasAnyLemmaSaved: hasAnyLemmaSaved,
+    );
+
+    return Padding(
+      padding: EdgeInsets.only(bottom: viewInsetsBottom),
+      child: Transform.translate(
+        offset: Offset(0, _dismissDragOffset),
+        child: AnimatedContainer(
+          key: const ValueKey('word_lookup_sheet_container'),
+          duration: _dragHeight != null
+              ? Duration.zero
+              : const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          constraints: BoxConstraints(maxHeight: effectiveMaxHeight),
+          child: KeyedSubtree(
+            key: _sheetKey,
+            child: _loading
+                ? Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      _buildDragHandle(
+                        palette,
+                        defaultMaxHeight: defaultMaxHeight,
+                        expandedMaxHeight: expandedMaxHeight,
+                      ),
+                      Padding(
+                        padding: EdgeInsets.fromLTRB(
+                          20,
+                          0,
+                          20,
+                          math.max(safeBottom, 16.0) + 12.0,
+                        ),
+                        child: _buildLoadingState(state, palette),
+                      ),
+                    ],
+                  )
+                : Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.translucent,
+                        onVerticalDragUpdate: (d) => _handleHeaderDragUpdate(
+                          d,
+                          defaultMaxHeight: defaultMaxHeight,
+                          expandedMaxHeight: expandedMaxHeight,
+                        ),
+                        onVerticalDragEnd: (d) => _handleHeaderDragEnd(
+                          d,
+                          defaultMaxHeight: defaultMaxHeight,
+                          expandedMaxHeight: expandedMaxHeight,
+                        ),
+                        onVerticalDragCancel: _handleHeaderDragCancel,
+                        child: Column(
+                          mainAxisSize: MainAxisSize.min,
+                          crossAxisAlignment: CrossAxisAlignment.stretch,
+                          children: [
+                            _buildDragHandle(
+                              palette,
+                              defaultMaxHeight: defaultMaxHeight,
+                              expandedMaxHeight: expandedMaxHeight,
+                            ),
+                            header,
+                            Divider(height: 1, color: palette.cardBorder),
+                          ],
+                        ),
+                      ),
+                      Flexible(
+                        child: SingleChildScrollView(
+                          controller: _scrollCtrl,
+                          padding: EdgeInsets.fromLTRB(
+                            20,
+                            12,
+                            20,
+                            bodyBottomPadding,
+                          ),
+                          child: _buildBody(
+                            theme: theme,
+                            palette: palette,
+                            state: state,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildLoadingState(MobileAppState state, MobileAppPalette palette) {
+    return ValueListenableBuilder<DictionaryInitState>(
+      valueListenable: state.dictionary.statusListenable,
+      builder: (context, dictStatus, _) {
+        final hint = dictStatus == DictionaryInitState.extracting
+            ? '首次启动正在解压离线词典（约需 1-3 秒）…'
+            : '正在查询离线词典…';
+        return SizedBox(
+          height: 150,
+          child: Center(
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const CircularProgressIndicator(),
+                const SizedBox(height: 12),
+                Text(
+                  hint,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    fontSize: 13,
+                    color: palette.muted,
+                  ),
+                ),
+              ],
             ),
+          ),
+        );
+      },
     );
   }
 }

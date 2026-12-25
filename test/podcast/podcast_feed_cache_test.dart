@@ -30,7 +30,13 @@ void main() {
 
     await store.write(
       show.feedUrl,
-      const PodcastFeedResult(kind: 'podcast', show: show, episodes: [episode]),
+      const PodcastFeedResult(
+        kind: 'podcast',
+        show: show,
+        episodes: [episode],
+        etag: '"v1"',
+        lastModified: 'Mon, 01 Dec 2026 00:00:00 GMT',
+      ),
     );
     final cached = await store.read(show.feedUrl);
 
@@ -38,6 +44,8 @@ void main() {
     expect(cached!.fromCache, isTrue);
     expect(cached.episodes.single.guid, 'ep-1');
     expect(cached.episodes.single.durationSeconds, 600);
+    expect(cached.etag, '"v1"');
+    expect(cached.lastModified, 'Mon, 01 Dec 2026 00:00:00 GMT');
     expect(
       File(p.join(dir.path, 'podcast_feed_cache.json')).existsSync(),
       isTrue,

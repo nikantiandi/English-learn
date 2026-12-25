@@ -192,6 +192,8 @@ class PodcastFeedResult {
     required this.episodes,
     this.fromCache = false,
     this.fetchedAt,
+    this.etag = '',
+    this.lastModified = '',
   });
 
   final String kind;
@@ -199,13 +201,37 @@ class PodcastFeedResult {
   final List<PodcastEpisode> episodes;
   final bool fromCache;
   final DateTime? fetchedAt;
+  final String etag;
+  final String lastModified;
 
   bool get isSingleAudio => kind == 'single_audio';
+
+  PodcastFeedResult copyWith({
+    String? kind,
+    PodcastShow? show,
+    List<PodcastEpisode>? episodes,
+    bool? fromCache,
+    DateTime? fetchedAt,
+    String? etag,
+    String? lastModified,
+  }) {
+    return PodcastFeedResult(
+      kind: kind ?? this.kind,
+      show: show ?? this.show,
+      episodes: episodes ?? this.episodes,
+      fromCache: fromCache ?? this.fromCache,
+      fetchedAt: fetchedAt ?? this.fetchedAt,
+      etag: etag ?? this.etag,
+      lastModified: lastModified ?? this.lastModified,
+    );
+  }
 
   Map<String, Object?> toJson() => {
     'kind': kind,
     'show': show.toJson(),
     'episodes': episodes.map((episode) => episode.toJson()).toList(),
+    if (etag.isNotEmpty) 'etag': etag,
+    if (lastModified.isNotEmpty) 'lastModified': lastModified,
   };
 
   static PodcastFeedResult? fromJson(Map<dynamic, dynamic> json) {
@@ -225,6 +251,10 @@ class PodcastFeedResult {
       kind: (json['kind'] ?? 'podcast').toString(),
       show: show,
       episodes: List<PodcastEpisode>.unmodifiable(episodes),
+      etag: (json['etag'] ?? '').toString().trim(),
+      lastModified: (json['lastModified'] ?? json['last_modified'] ?? '')
+          .toString()
+          .trim(),
     );
   }
 }

@@ -52,6 +52,8 @@ class PodcastFeedCacheStore {
         episodes: parsed.episodes,
         fromCache: true,
         fetchedAt: fetchedAt,
+        etag: parsed.etag,
+        lastModified: parsed.lastModified,
       );
     }
     return result;
@@ -76,6 +78,8 @@ class PodcastFeedCacheStore {
         episodes: result.episodes,
         fromCache: false,
         fetchedAt: DateTime.now(),
+        etag: result.etag,
+        lastModified: result.lastModified,
       );
       final entries = all.entries.toList()
         ..sort((a, b) {
@@ -96,6 +100,8 @@ class PodcastFeedCacheStore {
                 kind: entry.value.kind,
                 show: entry.value.show,
                 episodes: entry.value.episodes,
+                etag: entry.value.etag,
+                lastModified: entry.value.lastModified,
               ).toJson(),
             },
         },

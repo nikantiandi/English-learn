@@ -958,4 +958,97 @@ void main() {
     expect(controller.searching, isFalse);
     expect(controller.activeShow?.title, 'Resolved Feed');
   });
+
+  test('openShow 命中未过期缓存时立即展示且不触发 fetchFeed', () async {
+    const show = PodcastShow(
+      id: 'fresh',
+      title: 'Fresh Show',
+      author: 'Host',
+      feedUrl: 'https://example.com/fresh.rss',
+    );
+    var fetchCalls = 0;
+    final service = _FakePodcastService()
+      ..onCachedFeed = (_) async {
+        return PodcastFeedResult(
+          kind: 'podcast',
+          show: show,
+          episodes: [_ep('fresh-1', 'Fresh Ep')],
+          fromCache: true,
+          fetchedAt: DateTime.now().subtract(const Duration(minutes: 5)),
+        );
+      }
+      ..onFeed = (_, _) async {
+        fetchCalls++;
+        throw StateError('should not fetch');
+      };
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: _MemorySubscriptionStore(),
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+
+    await controller.openShow(show);
+    expect(fetchCalls, 0);
+    expect(controller.feedLoading, isFalse);
+    expect(controller.activeEpisodes.single.title, 'Fresh Ep');
+    expect(controller.feedError, isNull);
+  });
+
+  test('openShow 命中过期缓存时先渲染旧列表并后台静默刷新，失败时保留旧列表', () async {
+    const show = PodcastShow(
+      id: 'stale',
+      title: 'Stale Show',
+      author: 'Host',
+      feedUrl: 'https://example.com/stale.rss',
+    );
+    final refreshGate = Completer<PodcastFeedResult>();
+    final service = _FakePodcastService()
+      ..onCachedFeed = (_) async {
+        return PodcastFeedResult(
+          kind: 'podcast',
+          show: show,
+          episodes: [_ep('old-1', 'Old Ep')],
+          fromCache: true,
+          fetchedAt: DateTime.now().subtract(const Duration(hours: 5)),
+        );
+      }
+      ..onFeed = (_, _) => refreshGate.future;
+    final controller = PodcastController(
+      service: service,
+      subscriptionStore: _MemorySubscriptionStore(),
+      playerFactory: _FakePreviewPlayer.new,
+    );
+    addTearDown(controller.dispose);
+
+    final openFuture = controller.openShow(show);
+    await Future<void>.delayed(Duration.zero);
+
+    // 后台刷新尚未结束，但旧列表已立即可见
+    expect(controller.activeEpisodes.single.title, 'Old Ep');
+    expect(controller.feedFromCache, isTrue);
+    expect(controller.feedLoading, isTrue);
+
+    refreshGate.complete(
+      PodcastFeedResult(
+        kind: 'podcast',
+        show: show,
+        episodes: [_ep('new-1', 'New Ep')],
+      ),
+    );
+    await openFuture;
+
+    expect(controller.feedLoading, isFalse);
+    expect(controller.feedFromCache, isFalse);
+    expect(controller.activeEpisodes.single.title, 'New Ep');
+    expect(controller.feedError, isNull);
+
+    // 后台静默刷新失败时仍保留缓存列表且不弹红错
+    service.onFeed = (_, _) async => throw Exception('offline');
+    await controller.openShow(show);
+    expect(controller.feedLoading, isFalse);
+    expect(controller.activeEpisodes.single.title, 'Old Ep');
+    expect(controller.feedFromCache, isTrue);
+    expect(controller.feedError, isNull);
+  });
 }

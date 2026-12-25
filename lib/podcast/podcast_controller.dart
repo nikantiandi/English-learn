@@ -462,17 +462,103 @@ class PodcastController extends ChangeNotifier {
     _notify();
   }
 
+  void _applyShowFeed(
+    PodcastShow show,
+    PodcastFeedResult result, {
+    required bool fromCache,
+    String? error,
+  }) {
+    final fetchedDesc = result.show.description.trim();
+    final mergedDesc = !show.isCurated && fetchedDesc.isNotEmpty
+        ? fetchedDesc
+        : (show.description.isNotEmpty ? show.description : fetchedDesc);
+    final requestedFeedUrl = show.feedUrl.trim();
+    _registerFeedAlias(
+      requestedUrl: requestedFeedUrl,
+      resolvedUrl: result.show.feedUrl,
+    );
+    final canonicalFeedUrl = requestedFeedUrl.isNotEmpty
+        ? requestedFeedUrl
+        : result.show.feedUrl;
+    final updatedShow = show.copyWith(
+      title: show.title.isNotEmpty ? show.title : result.show.title,
+      author: show.author.isNotEmpty ? show.author : result.show.author,
+      artworkUrl: show.artworkUrl.isNotEmpty
+          ? show.artworkUrl
+          : result.show.artworkUrl,
+      description: mergedDesc,
+      feedUrl: canonicalFeedUrl,
+    );
+    activeShow = updatedShow;
+    if (fetchedDesc.isNotEmpty && searchResults.isNotEmpty) {
+      final targetFeed = _canonicalFeedKey(updatedShow.feedUrl);
+      var changed = false;
+      final nextResults = [
+        for (final item in searchResults)
+          if (_canonicalFeedKey(item.feedUrl) == targetFeed &&
+              item.description.trim().isEmpty)
+            (() {
+              changed = true;
+              return item.copyWith(description: fetchedDesc);
+            })()
+          else
+            item,
+      ];
+      if (changed) {
+        searchResults = List<PodcastShow>.unmodifiable(nextResults);
+      }
+    }
+    activeEpisodes = result.episodes;
+    feedFromCache = fromCache;
+    feedError = error;
+    final feedKey = _canonicalFeedKey(updatedShow.feedUrl);
+    _subscriptionFeeds[feedKey] = result.episodes;
+    if (isSubscribed(updatedShow.feedUrl)) {
+      unawaited(markFeedSeen(updatedShow.feedUrl));
+    }
+  }
+
   /// 打开播客节目详情与单集列表，永不跳过详情页直接生成精听。
+  /// 若本地已有缓存则立即渲染（Stale-While-Revalidate），过期时在后台静默刷新。
   Future<void> openShow(PodcastShow show, {bool forceRefresh = false}) async {
     final seq = ++_feedRequestSeq;
+    final sameShow =
+        activeShow != null &&
+        _canonicalFeedKey(activeShow!.feedUrl) ==
+            _canonicalFeedKey(show.feedUrl);
     activeShow = show;
-    if (!forceRefresh) {
+    if (!forceRefresh && !sameShow) {
       activeEpisodes = const [];
+      feedFromCache = false;
     }
     feedLoading = true;
-    feedFromCache = false;
     feedError = null;
     _notify();
+
+    PodcastFeedResult? shownCache;
+    if (!forceRefresh) {
+      try {
+        final cached = await service.fetchCachedFeed(show.feedUrl);
+        if (seq != _feedRequestSeq || _disposed) return;
+        if (cached != null) {
+          shownCache = cached;
+          _applyShowFeed(show, cached, fromCache: true);
+          final fetchedAt = cached.fetchedAt;
+          final isFresh =
+              fetchedAt != null &&
+              DateTime.now().difference(fetchedAt) < service.feedCacheTtl;
+          if (isFresh) {
+            feedLoading = false;
+            _notify();
+            return;
+          }
+          // 缓存已过期：先让用户看到旧列表，右上角刷新图标保持转圈并后台拉取最新数据。
+          _notify();
+        }
+      } catch (_) {
+        // 忽略缓存读取异常，直接回退网络请求。
+      }
+    }
 
     try {
       final result = await service.fetchFeed(
@@ -480,91 +566,25 @@ class PodcastController extends ChangeNotifier {
         forceRefresh: forceRefresh,
       );
       if (seq != _feedRequestSeq || _disposed) return;
-      final fetchedDesc = result.show.description.trim();
-      final mergedDesc = !show.isCurated && fetchedDesc.isNotEmpty
-          ? fetchedDesc
-          : (show.description.isNotEmpty ? show.description : fetchedDesc);
-      final requestedFeedUrl = show.feedUrl.trim();
-      _registerFeedAlias(
-        requestedUrl: requestedFeedUrl,
-        resolvedUrl: result.show.feedUrl,
+      _applyShowFeed(
+        show,
+        result,
+        fromCache: result.fromCache,
+        error: (forceRefresh && result.fromCache)
+            ? '无法连接网络获取最新单集，当前展示离线缓存。'
+            : null,
       );
-      final canonicalFeedUrl = requestedFeedUrl.isNotEmpty
-          ? requestedFeedUrl
-          : result.show.feedUrl;
-      final updatedShow = show.copyWith(
-        title: show.title.isNotEmpty ? show.title : result.show.title,
-        author: show.author.isNotEmpty ? show.author : result.show.author,
-        artworkUrl: show.artworkUrl.isNotEmpty
-            ? show.artworkUrl
-            : result.show.artworkUrl,
-        description: mergedDesc,
-        feedUrl: canonicalFeedUrl,
-      );
-      activeShow = updatedShow;
-      if (fetchedDesc.isNotEmpty && searchResults.isNotEmpty) {
-        final targetFeed = _canonicalFeedKey(updatedShow.feedUrl);
-        var changed = false;
-        final nextResults = [
-          for (final item in searchResults)
-            if (_canonicalFeedKey(item.feedUrl) == targetFeed &&
-                item.description.trim().isEmpty)
-              (() {
-                changed = true;
-                return item.copyWith(description: fetchedDesc);
-              })()
-            else
-              item,
-        ];
-        if (changed) {
-          searchResults = List<PodcastShow>.unmodifiable(nextResults);
-        }
-      }
-      activeEpisodes = result.episodes;
-      feedFromCache = result.fromCache;
-      feedError = (forceRefresh && result.fromCache)
-          ? '无法连接网络获取最新单集，当前展示离线缓存。'
-          : null;
-      final feedKey = _canonicalFeedKey(updatedShow.feedUrl);
-      _subscriptionFeeds[feedKey] = result.episodes;
-      if (isSubscribed(updatedShow.feedUrl)) {
-        unawaited(markFeedSeen(updatedShow.feedUrl));
-      }
     } catch (error) {
       if (seq != _feedRequestSeq || _disposed) return;
-      if (forceRefresh) {
-        feedError = '$error';
+      if (forceRefresh || shownCache != null) {
+        if (forceRefresh) {
+          feedError = '$error';
+        }
       } else {
         final cached = await service.fetchCachedFeed(show.feedUrl);
         if (seq != _feedRequestSeq || _disposed) return;
         if (cached != null) {
-          final requestedFeedUrl = show.feedUrl.trim();
-          _registerFeedAlias(
-            requestedUrl: requestedFeedUrl,
-            resolvedUrl: cached.show.feedUrl,
-          );
-          final canonicalFeedUrl = requestedFeedUrl.isNotEmpty
-              ? requestedFeedUrl
-              : cached.show.feedUrl;
-          activeShow = show.copyWith(
-            title: show.title.isNotEmpty ? show.title : cached.show.title,
-            author: show.author.isNotEmpty ? show.author : cached.show.author,
-            artworkUrl: show.artworkUrl.isNotEmpty
-                ? show.artworkUrl
-                : cached.show.artworkUrl,
-            description: cached.show.description.isNotEmpty
-                ? cached.show.description
-                : show.description,
-            feedUrl: canonicalFeedUrl,
-          );
-          activeEpisodes = cached.episodes;
-          feedFromCache = true;
-          feedError = null;
-          final feedKey = _canonicalFeedKey(canonicalFeedUrl);
-          _subscriptionFeeds[feedKey] = cached.episodes;
-          if (isSubscribed(canonicalFeedUrl)) {
-            unawaited(markFeedSeen(canonicalFeedUrl));
-          }
+          _applyShowFeed(show, cached, fromCache: true);
         } else {
           feedError = '$error';
         }

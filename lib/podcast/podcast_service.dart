@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../models.dart';
 import '../services/python_process_env.dart';
+import '../source_identity.dart';
 import 'podcast_feed_cache.dart';
 import 'podcast_models.dart';
 
@@ -37,6 +38,8 @@ abstract class PodcastService {
   Future<PodcastSearchResult> enrichCatalog(PodcastSearchResult result) async =>
       result;
 
+  Duration get feedCacheTtl => const Duration(hours: 2);
+
   Future<PodcastFeedResult> fetchFeed(String url, {bool forceRefresh = false});
 
   Future<PodcastFeedResult?> fetchCachedFeed(String url) async => null;
@@ -60,7 +63,7 @@ class BiliSubPodcastService implements PodcastService {
     required this.bilisubRoot,
     this.configPath,
     this.pythonExeOverride,
-    this.cacheTtl = const Duration(minutes: 10),
+    this.cacheTtl = const Duration(hours: 2),
     this.timeout = const Duration(seconds: 25),
     ProcessRunner? processRunner,
     PodcastFeedCacheStore? feedCacheStore,
@@ -82,6 +85,14 @@ class BiliSubPodcastService implements PodcastService {
   final PodcastFeedCacheStore _feedCacheStore;
 
   final Map<String, _CachedFeed> _feedCache = {};
+
+  @override
+  Duration get feedCacheTtl => cacheTtl;
+
+  String _cacheKey(String url) {
+    final normalized = normalizeSourceUrl(url);
+    return normalized.isNotEmpty ? normalized : url.trim();
+  }
 
   String get pythonExe =>
       pythonExeOverride ??
@@ -232,33 +243,74 @@ class BiliSubPodcastService implements PodcastService {
     if (trimmed.isEmpty) {
       throw PodcastServiceException('订阅链接不能为空。');
     }
-    if (!forceRefresh) {
-      final cached = _feedCache[trimmed];
-      if (cached != null &&
-          DateTime.now().difference(cached.fetchedAt) < cacheTtl) {
-        return cached.result;
-      }
-      final diskCached = await _feedCacheStore.read(trimmed);
-      final fetchedAt = diskCached?.fetchedAt;
-      if (diskCached != null &&
-          fetchedAt != null &&
-          DateTime.now().difference(fetchedAt) < cacheTtl) {
-        _feedCache[trimmed] = _CachedFeed(diskCached, fetchedAt);
-        return diskCached;
+    final key = _cacheKey(trimmed);
+    final memEntry = _feedCache[key];
+    PodcastFeedResult? existingCached;
+    if (memEntry != null) {
+      existingCached = memEntry.result.copyWith(fetchedAt: memEntry.fetchedAt);
+      if (!forceRefresh &&
+          DateTime.now().difference(memEntry.fetchedAt) < cacheTtl) {
+        return memEntry.result;
       }
     }
+    final diskCached = existingCached == null
+        ? await _feedCacheStore.read(trimmed)
+        : null;
+    existingCached ??= diskCached;
+    if (!forceRefresh && existingCached != null) {
+      final fetchedAt = existingCached.fetchedAt;
+      if (fetchedAt != null &&
+          DateTime.now().difference(fetchedAt) < cacheTtl) {
+        _feedCache[key] = _CachedFeed(existingCached, fetchedAt);
+        return existingCached;
+      }
+    }
+
+    final extraArguments = <String>[
+      if (existingCached != null && existingCached.etag.isNotEmpty)
+        '--podcast-etag=${existingCached.etag}',
+      if (existingCached != null && existingCached.lastModified.isNotEmpty)
+        '--podcast-last-modified=${existingCached.lastModified}',
+    ];
 
     final Map<String, dynamic> jsonMap;
     try {
       jsonMap = await _runJsonCommand(
         '--podcast-feed',
         trimmed,
+        extraArguments: extraArguments,
         includeApiKey: false,
       );
     } catch (_) {
-      final diskCached = await _feedCacheStore.read(trimmed);
-      if (diskCached != null) return diskCached;
+      final fallback = existingCached ?? await _feedCacheStore.read(trimmed);
+      if (fallback != null) return fallback.copyWith(fromCache: true);
       rethrow;
+    }
+    if (jsonMap['not_modified'] == true) {
+      if (existingCached == null) {
+        throw PodcastServiceException('播客订阅源返回未修改但本地缺少缓存，请重试。');
+      }
+      final fetchedAt = DateTime.now();
+      final nextEtag = (jsonMap['etag'] ?? '').toString().trim();
+      final nextLastModified = (jsonMap['last_modified'] ?? '')
+          .toString()
+          .trim();
+      final refreshed = existingCached.copyWith(
+        fromCache: false,
+        fetchedAt: fetchedAt,
+        etag: nextEtag.isNotEmpty ? nextEtag : existingCached.etag,
+        lastModified: nextLastModified.isNotEmpty
+            ? nextLastModified
+            : existingCached.lastModified,
+      );
+      _feedCache[key] = _CachedFeed(refreshed, fetchedAt);
+      final resolvedKey = _cacheKey(refreshed.show.feedUrl);
+      if (resolvedKey.isNotEmpty && resolvedKey != key) {
+        _feedCache[resolvedKey] = _CachedFeed(refreshed, fetchedAt);
+        unawaited(_feedCacheStore.write(refreshed.show.feedUrl, refreshed));
+      }
+      unawaited(_feedCacheStore.write(trimmed, refreshed));
+      return refreshed;
     }
     final feed = jsonMap['feed'];
     if (feed is! Map) {
@@ -268,6 +320,12 @@ class BiliSubPodcastService implements PodcastService {
     final kind = (feed['kind'] ?? 'podcast').toString();
     final showTitle = (feed['title'] ?? '未命名播客').toString().trim();
     final feedUrl = (feed['feed_url'] ?? trimmed).toString().trim();
+    final etag = (feed['etag'] ?? jsonMap['etag'] ?? '').toString().trim();
+    final lastModified = (feed['last_modified'] ??
+            jsonMap['last_modified'] ??
+            '')
+        .toString()
+        .trim();
     final show = PodcastShow(
       id: feedUrl.isNotEmpty ? feedUrl : trimmed,
       title: showTitle.isEmpty ? '未命名播客' : showTitle,
@@ -301,15 +359,19 @@ class BiliSubPodcastService implements PodcastService {
       }
     }
 
+    final fetchedAt = DateTime.now();
     final result = PodcastFeedResult(
       kind: kind,
       show: show,
       episodes: List<PodcastEpisode>.unmodifiable(episodes),
+      fetchedAt: fetchedAt,
+      etag: etag,
+      lastModified: lastModified,
     );
-    final fetchedAt = DateTime.now();
-    _feedCache[trimmed] = _CachedFeed(result, fetchedAt);
-    if (feedUrl.isNotEmpty && feedUrl != trimmed) {
-      _feedCache[feedUrl] = _CachedFeed(result, fetchedAt);
+    _feedCache[key] = _CachedFeed(result, fetchedAt);
+    final resolvedKey = _cacheKey(feedUrl);
+    if (resolvedKey.isNotEmpty && resolvedKey != key) {
+      _feedCache[resolvedKey] = _CachedFeed(result, fetchedAt);
       unawaited(_feedCacheStore.write(feedUrl, result));
     }
     unawaited(_feedCacheStore.write(trimmed, result));
@@ -318,7 +380,19 @@ class BiliSubPodcastService implements PodcastService {
 
   @override
   Future<PodcastFeedResult?> fetchCachedFeed(String url) {
-    return _feedCacheStore.read(url);
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return Future<PodcastFeedResult?>.value(null);
+    final key = _cacheKey(trimmed);
+    final memEntry = _feedCache[key];
+    if (memEntry != null) {
+      return Future<PodcastFeedResult?>.value(
+        memEntry.result.copyWith(
+          fromCache: true,
+          fetchedAt: memEntry.fetchedAt,
+        ),
+      );
+    }
+    return _feedCacheStore.read(trimmed);
   }
 
   @override

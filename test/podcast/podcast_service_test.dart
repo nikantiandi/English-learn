@@ -506,4 +506,97 @@ void main() {
       ),
     );
   });
+
+  test('fetchFeed 内存缓存按归一化 URL 命中，并支持 ETag/Last-Modified 304 复用', () async {
+    final calls = <List<String>>[];
+    final cache = PodcastFeedCacheStore(baseDir: tempRoot.path);
+    var return304 = false;
+    final service = BiliSubPodcastService(
+      bilisubRoot: tempRoot.path,
+      feedCacheStore: cache,
+      cacheTtl: const Duration(hours: 2),
+      processRunner: (
+        exe,
+        args, {
+        workingDirectory,
+        environment,
+        stdinText,
+      }) async {
+        calls.add(args);
+        if (return304) {
+          return ProcessResult(
+            1,
+            0,
+            jsonEncode({
+              'ok': true,
+              'not_modified': true,
+              'etag': '"v2"',
+              'last_modified': 'Tue, 02 Dec 2026 00:00:00 GMT',
+            }),
+            '',
+          );
+        }
+        return ProcessResult(
+          1,
+          0,
+          jsonEncode({
+            'ok': true,
+            'feed': {
+              'kind': 'podcast',
+              'title': '6 Minute English',
+              'author': 'BBC',
+              'feed_url': 'https://example.com/feed.rss',
+              'etag': '"v1"',
+              'last_modified': 'Mon, 01 Dec 2026 00:00:00 GMT',
+              'episodes': [
+                {
+                  'index': 1,
+                  'guid': 'ep-1',
+                  'title': 'Cached Ep',
+                  'audio_url': 'https://cdn.example.com/ep1.mp3',
+                  'published_at': '2026-12-01',
+                  'duration_seconds': 360.0,
+                  'summary': 'Summary',
+                },
+              ],
+            },
+          }),
+          '',
+        );
+      },
+    );
+
+    final first = await service.fetchFeed('https://example.com/feed.rss');
+    expect(first.etag, '"v1"');
+    expect(first.lastModified, 'Mon, 01 Dec 2026 00:00:00 GMT');
+    expect(calls, hasLength(1));
+
+    // URL 大小写与尾斜杠差异也命中同一份内存缓存
+    final hit = await service.fetchFeed('https://EXAMPLE.COM/feed.rss/');
+    expect(hit.episodes.single.guid, 'ep-1');
+    expect(calls, hasLength(1));
+
+    // 强制刷新时带上 ETag/Last-Modified，304 直接复用本地缓存并更新校验头
+    return304 = true;
+    final refreshed = await service.fetchFeed(
+      'https://example.com/feed.rss',
+      forceRefresh: true,
+    );
+    expect(calls, hasLength(2));
+    expect(calls[1], contains('--podcast-etag="v1"'));
+    expect(
+      calls[1],
+      contains('--podcast-last-modified=Mon, 01 Dec 2026 00:00:00 GMT'),
+    );
+    expect(refreshed.fromCache, isFalse);
+    expect(refreshed.episodes.single.title, 'Cached Ep');
+    expect(refreshed.etag, '"v2"');
+    expect(refreshed.lastModified, 'Tue, 02 Dec 2026 00:00:00 GMT');
+
+    // 等待异步落盘完成，并确认新 ETag / Last-Modified 已写入磁盘缓存
+    await Future<void>.delayed(const Duration(milliseconds: 80));
+    final persisted = await cache.read('https://example.com/feed.rss');
+    expect(persisted?.etag, '"v2"');
+    expect(persisted?.lastModified, 'Tue, 02 Dec 2026 00:00:00 GMT');
+  });
 }

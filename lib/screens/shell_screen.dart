@@ -16,7 +16,6 @@ import '../theme.dart';
 import '../widgets/lazy_page_stack.dart';
 import '../widgets/app_caption.dart';
 import '../widgets/overlay_warning_banner.dart';
-import '../widgets/quick_jump_dialog.dart';
 import '../widgets/sidebar.dart';
 import '../practice/presentation/practice_view.dart';
 import '../reading/presentation/reading_view.dart';
@@ -137,10 +136,6 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     if (key == LogicalKeyboardKey.keyB) {
       unawaited(_app?.toggleSidebarCollapsed());
-      return true;
-    }
-    if (key == LogicalKeyboardKey.keyK) {
-      unawaited(showQuickJumpDialog(context));
       return true;
     }
     return false;

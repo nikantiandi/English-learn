@@ -213,7 +213,7 @@ void main() {
     expect(isSupportedMediaDropPath(r'D:\docs\readme'), isFalse);
   });
 
-  testWidgets('全局快捷键 Ctrl+1~4 切页、Ctrl+B 折叠侧栏、Ctrl+K 打开快速跳转', (tester) async {
+  testWidgets('全局快捷键 Ctrl+1~4 切页、Ctrl+B 折叠侧栏', (tester) async {
     await tester.binding.setSurfaceSize(const Size(1440, 900));
     addTearDown(() => tester.binding.setSurfaceSize(null));
 
@@ -246,26 +246,6 @@ void main() {
 
     await _pressCtrlKey(tester, LogicalKeyboardKey.keyB);
     expect(state.preferences.sidebarCollapsed, isFalse);
-
-    await _pressCtrlKey(tester, LogicalKeyboardKey.keyK);
-    expect(find.byKey(const ValueKey('quick-jump-dialog')), findsOneWidget);
-
-    await tester.enterText(
-      find.byKey(const ValueKey('quick-jump-input')),
-      'Episode 1',
-    );
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(
-        const ValueKey(
-          r'quick-jump-item-ep-D:\__nonexistent__\output\BBC\Episode 1',
-        ),
-      ),
-    );
-    await tester.pump();
-    await tester.pump(const Duration(milliseconds: 100));
-    expect(state.view, AppView.study);
-    expect(state.activeEpisode?.folder, 'Episode 1');
   });
 
   testWidgets('侧栏后台任务条在切离精听页时可见并可一键跳回，拖放本地媒体自动切到导入区', (tester) async {
@@ -452,7 +432,6 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('使用说明'), findsOneWidget);
     expect(find.text('全局快捷键'), findsOneWidget);
-    expect(find.text('快速跳转'), findsOneWidget);
     expect(find.textContaining('文本阅读与积累本'), findsOneWidget);
     expect(find.textContaining('题目练习'), findsOneWidget);
   });

@@ -14,7 +14,6 @@ import '../theme.dart';
 import '../utils.dart';
 import 'account_avatar.dart';
 import 'dialogs.dart';
-import 'quick_jump_dialog.dart';
 import 'sidebar_widgets.dart';
 import 'ui_primitives.dart';
 
@@ -201,7 +200,7 @@ class _SidebarState extends State<Sidebar> {
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   _brand(context, app),
-                  const SizedBox(height: 12),
+                  const SizedBox(height: 6),
                   NavTile(
                     key: const ValueKey('nav-overview'),
                     icon: Icons.space_dashboard_outlined,
@@ -414,16 +413,6 @@ class _SidebarState extends State<Sidebar> {
             iconSize: 18,
             color: AppColors.inkSoft,
             onPressed: () => app.setSidebarCollapsed(false),
-          ),
-          const SizedBox(height: 6),
-          AppIconButton(
-            key: const ValueKey('sidebar-quick-jump-button'),
-            icon: Icons.search,
-            tooltip: '快速跳转 (Ctrl+K)',
-            size: AppControlSizes.iconButton,
-            iconSize: 17,
-            color: AppColors.inkSoft,
-            onPressed: () => showQuickJumpDialog(context),
           ),
           const SizedBox(height: 8),
           NavTile(
@@ -1016,66 +1005,17 @@ class _SidebarState extends State<Sidebar> {
   }
 
   Widget _brand(BuildContext context, AppState app) {
-    return Row(
-      children: [
-        Expanded(
-          child: Semantics(
-            button: true,
-            label: '快速跳转，快捷键 Ctrl+K',
-            child: Tooltip(
-              message: '快速跳转 (Ctrl+K)',
-              waitDuration: const Duration(milliseconds: 350),
-              child: Material(
-                color: AppColors.panel.withValues(alpha: 0.78),
-                borderRadius: BorderRadius.circular(AppRadii.sm),
-                child: InkWell(
-                  key: const ValueKey('sidebar-quick-jump-button'),
-                  borderRadius: BorderRadius.circular(AppRadii.sm),
-                  splashFactory: NoSplash.splashFactory,
-                  hoverColor: AppColors.hover,
-                  onTap: () => showQuickJumpDialog(context),
-                  child: Container(
-                    height: 34,
-                    padding: const EdgeInsets.symmetric(horizontal: 10),
-                    decoration: BoxDecoration(
-                      borderRadius: BorderRadius.circular(AppRadii.sm),
-                      border: Border.all(color: AppColors.border),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(Icons.search, size: 14.5, color: AppColors.muted),
-                        const SizedBox(width: 7),
-                        Expanded(
-                          child: Text(
-                            '快速跳转…',
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: AppColors.muted,
-                            ),
-                          ),
-                        ),
-                        const AppKeyCap('Ctrl+K'),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-          ),
-        ),
-        const SizedBox(width: 6),
-        AppIconButton(
-          key: const ValueKey('sidebar-collapse-toggle'),
-          icon: Icons.chevron_left_rounded,
-          tooltip: '收起侧栏',
-          size: AppControlSizes.iconButtonCompact,
-          iconSize: 18,
-          color: AppColors.muted,
-          onPressed: () => app.setSidebarCollapsed(true),
-        ),
-      ],
+    return Align(
+      alignment: Alignment.centerRight,
+      child: AppIconButton(
+        key: const ValueKey('sidebar-collapse-toggle'),
+        icon: Icons.chevron_left_rounded,
+        tooltip: '收起侧栏',
+        size: AppControlSizes.iconButtonCompact,
+        iconSize: 18,
+        color: AppColors.muted,
+        onPressed: () => app.setSidebarCollapsed(true),
+      ),
     );
   }
 

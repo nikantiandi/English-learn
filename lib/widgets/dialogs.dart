@@ -138,7 +138,6 @@ Future<void> showHelpDialog(BuildContext context) {
                 _ShortcutBox(
                   items: const [
                     (['Ctrl', '1–4'], '切换首页 / 精听 / 阅读 / 练习'),
-                    (['Ctrl', 'K'], '快速跳转'),
                     (['Ctrl', 'B'], '收起 / 展开侧栏'),
                     (['Ctrl', ','], '设置中心'),
                   ],

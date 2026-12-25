@@ -977,7 +977,6 @@ class _SettingsViewState extends State<SettingsView> {
       _ShortcutEntry(['Ctrl', '2'], '切换到听力精听'),
       _ShortcutEntry(['Ctrl', '3'], '切换到文本阅读'),
       _ShortcutEntry(['Ctrl', '4'], '切换到题目练习'),
-      _ShortcutEntry(['Ctrl', 'K'], '打开全局快速跳转'),
       _ShortcutEntry(['Ctrl', 'B'], '收起 / 展开左侧边栏'),
       _ShortcutEntry(['Ctrl', ','], '打开 / 关闭设置窗口'),
       _ShortcutEntry(['Ctrl', 'F'], '设置窗口内聚焦搜索'),

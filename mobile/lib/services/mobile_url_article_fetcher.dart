@@ -116,6 +116,9 @@ class MobileUrlArticleFetcher {
         if (current.scheme != 'http' && current.scheme != 'https') {
           throw const MobileArticleFetchException('仅支持 http/https 文章链接。');
         }
+        if (current.userInfo.isNotEmpty) {
+          throw const MobileArticleFetchException('文章网址不允许包含用户名或密码信息。');
+        }
         await _assertPublicHost(current);
         final req =
             await client.getUrl(current).timeout(const Duration(seconds: 15));

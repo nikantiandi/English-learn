@@ -489,6 +489,25 @@ def test_p0_security_headers_proxy_csrf_and_malformed_payloads(tmp_path: Path) -
         == 400
     )
 
+    # Symlink entries inside backup ZIP rejected cleanly
+    bad_link = io.BytesIO()
+    with zipfile.ZipFile(bad_link, "w") as zf:
+        zf.writestr(
+            "manifest.json",
+            json.dumps({"format": "english-learn-full-backup", "version": 1}),
+        )
+        link_info = zipfile.ZipInfo("evil-link")
+        link_info.external_attr = 0o120777 << 16
+        zf.writestr(link_info, "/etc/passwd")
+    assert (
+        client.post(
+            "/api/backup",
+            headers=bearer,
+            files={"file": ("link.zip", bad_link.getvalue(), "application/zip")},
+        ).status_code
+        == 400
+    )
+
     # With trust_proxy=True, rightmost X-Forwarded-For is used so spoofed leftmost cannot bypass limiter
     cfg_proxy = CloudSettings(data_dir=tmp_path, trust_proxy=True, min_free_disk_mb=0)
     app_proxy = create_app(cfg_proxy)

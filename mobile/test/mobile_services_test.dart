@@ -608,4 +608,14 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('MobileUrlArticleFetcher rejects embedded userinfo credentials', () async {
+    final fetcher = MobileUrlArticleFetcher(
+      hostLookup: (_) async => [InternetAddress('93.184.216.34')],
+    );
+    await expectLater(
+      () => fetcher.fetchArticle('https://user:pass@example.com/article'),
+      throwsA(isA<MobileArticleFetchException>()),
+    );
+  });
 }

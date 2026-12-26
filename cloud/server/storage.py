@@ -7,6 +7,7 @@ import math
 import os
 import re
 import shutil
+import stat
 import tempfile
 import threading
 import uuid
@@ -336,6 +337,8 @@ class CloudStorage:
                 for info in zf.infolist():
                     if info.is_dir():
                         continue
+                    if stat.S_ISLNK(info.external_attr >> 16):
+                        raise StorageValidationError("压缩包不允许包含符号链接。")
                     entry_count += 1
                     if entry_count > MAX_ZIP_ENTRIES:
                         raise StorageValidationError("压缩包条目数量超过限制。")

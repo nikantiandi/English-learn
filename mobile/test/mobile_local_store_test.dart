@@ -473,4 +473,67 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('applyRemoteListeningSync unions starredIndices and stores serverSeq cursor', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_star_union_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'u-star');
+      await store.upsertEpisodeProgress(
+        const MobileEpisodeProgress(
+          episodeId: 'ep-union',
+          positionMs: 2000,
+          durationMs: 20000,
+          activeSentenceIndex: 1,
+          totalSentences: 10,
+          maxReachedIndex: 2,
+          starredIndices: [1, 3],
+          listenedSeconds: 30,
+          completed: false,
+          lastStudiedAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.applyRemoteListeningSync({
+        'progress': [
+          {
+            'episodeId': 'ep-union',
+            'positionMs': 8000,
+            'durationMs': 20000,
+            'activeSentenceIndex': 4,
+            'totalSentences': 10,
+            'maxReachedIndex': 4,
+            'starredIndices': [1, 5],
+            'listenedSeconds': 60,
+            'completed': false,
+            'lastStudiedAt': '2026-12-24T02:00:00Z',
+            'updatedAt': '2026-12-24T02:00:00Z',
+          },
+        ],
+        'serverTime': '2026-12-24T02:01:00Z',
+        'serverSeq': 7,
+      });
+
+      final merged = await store.getEpisodeProgress('ep-union');
+      expect(merged, isNotNull);
+      expect(merged!.positionMs, 8000);
+      expect(merged.starredIndices, [1, 3, 5]);
+      // Local-only star 3 must keep row dirty so it gets uploaded back to server.
+      expect(await store.countPendingDirtyItems(), 1);
+      expect(await store.getSyncCursor('listening_since_seq'), '7');
+
+      await store.applyRemoteReadingSync({
+        'articles': [],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [],
+        'serverTime': '2026-12-24T02:02:00Z',
+        'serverSeq': 12,
+      });
+      expect(await store.getSyncCursor('reading_since_seq'), '12');
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

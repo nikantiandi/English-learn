@@ -32,12 +32,16 @@ class MobileSyncCoordinator {
   final MobileAudioCache? audioCache;
 
   Future<SyncSummary> syncAll({bool forceFullReading = false}) async {
-    // 1. Reading bidirectional LWW sync (dirty-row incremental by default)
+    // 1. Reading bidirectional LWW sync (dirty-row + monotonic serverSeq incremental)
     final readingSince = forceFullReading
         ? null
         : await store.getSyncCursor('reading_since');
+    final readingSinceSeq = forceFullReading
+        ? null
+        : int.tryParse(await store.getSyncCursor('reading_since_seq') ?? '');
     final readingPayload = await store.exportDirtyReadingPayload(
       readingSince,
+      sinceSeq: readingSinceSeq,
       includeAll: forceFullReading,
     );
     final readingResponse = await client.syncReading(
@@ -52,8 +56,12 @@ class MobileSyncCoordinator {
     final listeningSince = forceFullReading
         ? null
         : await store.getSyncCursor('listening_since');
+    final listeningSinceSeq = forceFullReading
+        ? null
+        : int.tryParse(await store.getSyncCursor('listening_since_seq') ?? '');
     final listeningPayload = await store.exportListeningProgressPayload(
       listeningSince,
+      sinceSeq: listeningSinceSeq,
       includeAll: forceFullReading,
     );
     final listeningResponse = await client.syncListening(

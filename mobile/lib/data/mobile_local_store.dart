@@ -964,6 +964,7 @@ class MobileLocalStore {
 
   Future<Map<String, dynamic>> exportDirtyReadingPayload(
     String? since, {
+    int? sinceSeq,
     bool includeAll = false,
   }) async {
     final whereClause = includeAll ? null : 'sync_dirty = 1';
@@ -977,6 +978,7 @@ class MobileLocalStore {
     // re-upload of unchanged full-text articles on every sync.
     return {
       'since': since,
+      'sinceSeq': ?sinceSeq,
       'articles': [for (final r in articleRows) _rowToArticle(r).toJson()],
       'progress': [for (final r in progressRows) _rowToProgress(r).toJson()],
       'annotations': [for (final r in annRows) _rowToAnnotation(r).toJson()],
@@ -1277,11 +1279,20 @@ class MobileLocalStore {
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }
+      final serverSeq = (response['serverSeq'] as num?)?.toInt();
+      if (serverSeq != null && serverSeq >= 0) {
+        await txn.insert(
+          'sync_cursors',
+          {'key': 'reading_since_seq', 'value': serverSeq.toString()},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
     });
   }
 
   Future<Map<String, dynamic>> exportListeningProgressPayload(
     String? since, {
+    int? sinceSeq,
     bool includeAll = false,
   }) async {
     final rows = await db.query(
@@ -1290,6 +1301,7 @@ class MobileLocalStore {
     );
     return {
       'since': since,
+      'sinceSeq': ?sinceSeq,
       'progress': [
         for (final r in rows) _rowToEpisodeProgress(r).toJson(),
       ],
@@ -1336,6 +1348,15 @@ class MobileLocalStore {
           if (existing.isNotEmpty) {
             final local = _rowToEpisodeProgress(existing.first);
             final remoteWins = _isNewerOrEqual(remote.updatedAt, local.updatedAt);
+            final mergedStarred = <int>{
+              ...local.starredIndices,
+              ...remote.starredIndices,
+            }.toList()
+              ..sort();
+            final remoteStarredSet = remote.starredIndices.toSet();
+            final starredDiffersFromRemote =
+                mergedStarred.length != remoteStarredSet.length ||
+                !mergedStarred.every(remoteStarredSet.contains);
             final merged = MobileEpisodeProgress(
               episodeId: remote.episodeId,
               positionMs: remoteWins ? remote.positionMs : local.positionMs,
@@ -1351,9 +1372,7 @@ class MobileLocalStore {
                 local.maxReachedIndex,
                 remote.maxReachedIndex,
               ),
-              starredIndices: remoteWins
-                  ? remote.starredIndices
-                  : local.starredIndices,
+              starredIndices: mergedStarred,
               listenedSeconds: math.max(
                 local.listenedSeconds,
                 remote.listenedSeconds,
@@ -1367,7 +1386,8 @@ class MobileLocalStore {
             final differsFromRemote = !remoteWins ||
                 merged.maxReachedIndex != remote.maxReachedIndex ||
                 merged.listenedSeconds != remote.listenedSeconds ||
-                merged.completed != remote.completed;
+                merged.completed != remote.completed ||
+                starredDiffersFromRemote;
             await txn.insert(
               'episode_progress',
               {
@@ -1413,6 +1433,14 @@ class MobileLocalStore {
         await txn.insert(
           'sync_cursors',
           {'key': 'listening_since', 'value': serverTime},
+          conflictAlgorithm: ConflictAlgorithm.replace,
+        );
+      }
+      final serverSeq = (response['serverSeq'] as num?)?.toInt();
+      if (serverSeq != null && serverSeq >= 0) {
+        await txn.insert(
+          'sync_cursors',
+          {'key': 'listening_since_seq', 'value': serverSeq.toString()},
           conflictAlgorithm: ConflictAlgorithm.replace,
         );
       }

@@ -406,7 +406,52 @@ def test_lww_listening_sync_monotonic_max_reached_and_completed(tmp_path: Path) 
         assert item["maxReachedIndex"] == 5
         assert item["listenedSeconds"] == 90
         assert item["completed"] is True
-        assert item["starredIndices"] == [1, 4]
+        assert item["starredIndices"] == [1, 3, 4]
+    finally:
+        db.close()
+
+
+def test_sync_reading_monotonic_server_seq_catches_backdated_client_writes(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="seqtest",
+            password="password123",
+            display_name="Seq",
+            settings=settings,
+        )
+        uid = user["id"]
+
+        # Device A pulls initial state and records serverSeq
+        pull1 = db.sync_reading(uid, {"sinceSeq": 0})
+        seq1 = pull1["serverSeq"]
+        assert seq1 >= 1
+
+        # Device B uploads an edit with a BACKDATED client clock (would be skipped by timestamp cursor!)
+        db.sync_reading(
+            uid,
+            {
+                "sinceSeq": 0,
+                "savedWords": [
+                    {
+                        "id": "backdated-word",
+                        "lemma": "resilient",
+                        "definition": "able to recover",
+                        "createdAt": "2020-01-01T00:00:00Z",
+                        "updatedAt": "2020-01-01T00:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+            },
+        )
+
+        # Device A syncs with sinceSeq=seq1 -> MUST receive backdated-word!
+        pull2 = db.sync_reading(uid, {"sinceSeq": seq1})
+        assert pull2["serverSeq"] > seq1
+        assert any(w["id"] == "backdated-word" for w in pull2["savedWords"])
+        # Seeded sample article had seq <= seq1, so not re-sent
+        assert all(a["id"] != "sample-science-sleep" for a in pull2["articles"])
     finally:
         db.close()
 

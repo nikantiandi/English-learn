@@ -117,6 +117,13 @@ CREATE TABLE IF NOT EXISTS sessions (
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
 
+CREATE TABLE IF NOT EXISTS user_sync_counters (
+    user_id TEXT NOT NULL,
+    scope TEXT NOT NULL,
+    last_seq INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, scope)
+);
+
 CREATE TABLE IF NOT EXISTS user_articles (
     user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
     id TEXT NOT NULL,
@@ -135,6 +142,7 @@ CREATE TABLE IF NOT EXISTS user_articles (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT,
+    server_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_user_articles_updated ON user_articles(user_id, updated_at);
@@ -146,6 +154,7 @@ CREATE TABLE IF NOT EXISTS user_reading_progress (
     percent REAL NOT NULL DEFAULT 0.0,
     updated_at TEXT NOT NULL,
     completed_at TEXT,
+    server_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, article_id)
 );
 
@@ -164,6 +173,7 @@ CREATE TABLE IF NOT EXISTS user_annotations (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT,
+    server_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_user_annotations_updated ON user_annotations(user_id, updated_at);
@@ -187,6 +197,7 @@ CREATE TABLE IF NOT EXISTS user_saved_words (
     created_at TEXT NOT NULL,
     updated_at TEXT NOT NULL,
     deleted_at TEXT,
+    server_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, id)
 );
 CREATE INDEX IF NOT EXISTS idx_user_saved_words_updated ON user_saved_words(user_id, updated_at);
@@ -197,6 +208,7 @@ CREATE TABLE IF NOT EXISTS user_ai_cache (
     kind TEXT NOT NULL DEFAULT '',
     content TEXT NOT NULL DEFAULT '',
     created_at TEXT NOT NULL,
+    server_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, cache_key)
 );
 
@@ -229,6 +241,7 @@ CREATE TABLE IF NOT EXISTS user_listening_progress (
     completed INTEGER NOT NULL DEFAULT 0,
     last_studied_at TEXT NOT NULL DEFAULT '',
     updated_at TEXT NOT NULL,
+    server_seq INTEGER NOT NULL DEFAULT 0,
     PRIMARY KEY (user_id, episode_id)
 );
 """
@@ -245,7 +258,71 @@ class CloudDatabase:
             self._conn.execute("PRAGMA journal_mode=WAL;")
             self._conn.execute("PRAGMA foreign_keys=ON;")
             self._conn.executescript(SCHEMA_SQL)
+            self._ensure_server_seq_columns()
             self._conn.commit()
+
+    def _ensure_server_seq_columns(self) -> None:
+        sync_tables = (
+            ("user_articles", "reading"),
+            ("user_reading_progress", "reading"),
+            ("user_annotations", "reading"),
+            ("user_saved_words", "reading"),
+            ("user_ai_cache", "reading"),
+            ("user_listening_progress", "listening"),
+        )
+        migrated_scopes: set[str] = set()
+        for table, scope in sync_tables:
+            cols = {
+                row["name"]
+                for row in self._conn.execute(f"PRAGMA table_info({table})").fetchall()
+            }
+            if "server_seq" not in cols:
+                self._conn.execute(
+                    f"ALTER TABLE {table} ADD COLUMN server_seq INTEGER NOT NULL DEFAULT 0"
+                )
+                self._conn.execute(
+                    f"UPDATE {table} SET server_seq = 1 WHERE server_seq = 0"
+                )
+                migrated_scopes.add(scope)
+            self._conn.execute(
+                f"CREATE INDEX IF NOT EXISTS idx_{table}_server_seq ON {table}(user_id, server_seq)"
+            )
+        for scope in migrated_scopes:
+            tables = [t for t, s in sync_tables if s == scope]
+            user_ids: set[str] = set()
+            for table in tables:
+                for row in self._conn.execute(f"SELECT DISTINCT user_id FROM {table}").fetchall():
+                    user_ids.add(row["user_id"])
+            for uid in user_ids:
+                self._conn.execute(
+                    """
+                    INSERT INTO user_sync_counters (user_id, scope, last_seq)
+                    VALUES (?, ?, 1)
+                    ON CONFLICT(user_id, scope) DO UPDATE SET
+                        last_seq = MAX(last_seq, 1)
+                    """,
+                    (uid, scope),
+                )
+
+    def _next_server_seq(self, user_id: str, scope: str) -> int:
+        row = self._conn.execute(
+            """
+            INSERT INTO user_sync_counters (user_id, scope, last_seq)
+            VALUES (?, ?, 1)
+            ON CONFLICT(user_id, scope) DO UPDATE SET
+                last_seq = last_seq + 1
+            RETURNING last_seq
+            """,
+            (user_id, scope),
+        ).fetchone()
+        return int(row["last_seq"]) if row else 1
+
+    def _current_server_seq(self, user_id: str, scope: str) -> int:
+        row = self._conn.execute(
+            "SELECT last_seq FROM user_sync_counters WHERE user_id = ? AND scope = ?",
+            (user_id, scope),
+        ).fetchone()
+        return int(row["last_seq"]) if row else 0
 
     def close(self) -> None:
         with self._lock:
@@ -528,13 +605,14 @@ class CloudDatabase:
         word_count = _safe_int(art.get("wordCount"), len(content.split()))
         if word_count < 0:
             word_count = 0
+        seq = self._next_server_seq(user_id, "reading")
         self._conn.execute(
             """
             INSERT INTO user_articles (
                 user_id, id, title, content, source_type, source_name, author,
                 published_at, summary, site_name, word_count, difficulty, folder,
-                tags, created_at, updated_at, deleted_at
-            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                tags, created_at, updated_at, deleted_at, server_seq
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(user_id, id) DO UPDATE SET
                 title = excluded.title,
                 content = excluded.content,
@@ -550,7 +628,8 @@ class CloudDatabase:
                 tags = excluded.tags,
                 created_at = excluded.created_at,
                 updated_at = excluded.updated_at,
-                deleted_at = excluded.deleted_at
+                deleted_at = excluded.deleted_at,
+                server_seq = excluded.server_seq
             """,
             (
                 user_id,
@@ -570,6 +649,7 @@ class CloudDatabase:
                 created_at,
                 updated_at,
                 deleted_at,
+                seq,
             ),
         )
 
@@ -647,6 +727,15 @@ class CloudDatabase:
     def sync_reading(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         since_raw = payload.get("since")
         since_dt = parse_iso_utc(since_raw) if isinstance(since_raw, str) and since_raw.strip() else None
+        since_seq_raw = payload.get("sinceSeq")
+        since_seq: int | None = None
+        if since_seq_raw is not None and not isinstance(since_seq_raw, bool):
+            try:
+                parsed_seq = int(since_seq_raw)
+                if parsed_seq >= 0:
+                    since_seq = parsed_seq
+            except (TypeError, ValueError):
+                since_seq = None
 
         stale_article_ids: set[str] = set()
         stale_word_ids: set[str] = set()
@@ -702,10 +791,11 @@ class CloudDatabase:
                             else inc_completed
                         )
                     if _newer_or_equal(inc_updated, existing["updated_at"]):
+                        seq = self._next_server_seq(user_id, "reading")
                         self._conn.execute(
                             """
                             UPDATE user_reading_progress
-                            SET paragraph_index = ?, percent = ?, updated_at = ?, completed_at = ?
+                            SET paragraph_index = ?, percent = ?, updated_at = ?, completed_at = ?, server_seq = ?
                             WHERE user_id = ? AND article_id = ?
                             """,
                             (
@@ -713,23 +803,26 @@ class CloudDatabase:
                                 _safe_float(prog.get("percent")),
                                 inc_updated,
                                 merged_completed,
+                                seq,
                                 user_id,
                                 art_id,
                             ),
                         )
                     else:
                         if merged_completed != existing["completed_at"]:
+                            seq = self._next_server_seq(user_id, "reading")
                             self._conn.execute(
-                                "UPDATE user_reading_progress SET completed_at = ? WHERE user_id = ? AND article_id = ?",
-                                (merged_completed, user_id, art_id),
+                                "UPDATE user_reading_progress SET completed_at = ?, server_seq = ? WHERE user_id = ? AND article_id = ?",
+                                (merged_completed, seq, user_id, art_id),
                             )
                         stale_progress_ids.add(art_id)
                 else:
+                    seq = self._next_server_seq(user_id, "reading")
                     self._conn.execute(
                         """
                         INSERT INTO user_reading_progress (
-                            user_id, article_id, paragraph_index, percent, updated_at, completed_at
-                        ) VALUES (?, ?, ?, ?, ?, ?)
+                            user_id, article_id, paragraph_index, percent, updated_at, completed_at, server_seq
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             user_id,
@@ -738,6 +831,7 @@ class CloudDatabase:
                             _safe_float(prog.get("percent")),
                             inc_updated,
                             inc_completed,
+                            seq,
                         ),
                     )
 
@@ -766,12 +860,13 @@ class CloudDatabase:
                     ):
                         stale_ann_ids.add(ann_id)
                         continue
+                seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
                     """
                     INSERT INTO user_annotations (
                         user_id, id, article_id, paragraph_index, kind, selected_text,
-                        note, meaning, color, start_offset, end_offset, created_at, updated_at, deleted_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        note, meaning, color, start_offset, end_offset, created_at, updated_at, deleted_at, server_seq
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id, id) DO UPDATE SET
                         article_id = excluded.article_id,
                         paragraph_index = excluded.paragraph_index,
@@ -783,7 +878,8 @@ class CloudDatabase:
                         start_offset = excluded.start_offset,
                         end_offset = excluded.end_offset,
                         updated_at = excluded.updated_at,
-                        deleted_at = excluded.deleted_at
+                        deleted_at = excluded.deleted_at,
+                        server_seq = excluded.server_seq
                     """,
                     (
                         user_id,
@@ -800,6 +896,7 @@ class CloudDatabase:
                         created_at,
                         inc_updated,
                         inc_deleted,
+                        seq,
                     ),
                 )
 
@@ -828,14 +925,15 @@ class CloudDatabase:
                     ):
                         stale_word_ids.add(word_id)
                         continue
+                seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
                     """
                     INSERT INTO user_saved_words (
                         user_id, id, article_id, source_type, source_id, source_title,
                         word_id, lemma, definition, pronunciation, context_meaning,
                         note, sentence, sentence_translation, paragraph_index,
-                        created_at, updated_at, deleted_at
-                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                        created_at, updated_at, deleted_at, server_seq
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id, id) DO UPDATE SET
                         article_id = excluded.article_id,
                         source_type = excluded.source_type,
@@ -851,7 +949,8 @@ class CloudDatabase:
                         sentence_translation = excluded.sentence_translation,
                         paragraph_index = excluded.paragraph_index,
                         updated_at = excluded.updated_at,
-                        deleted_at = excluded.deleted_at
+                        deleted_at = excluded.deleted_at,
+                        server_seq = excluded.server_seq
                     """,
                     (
                         user_id,
@@ -872,6 +971,7 @@ class CloudDatabase:
                         created_at,
                         inc_updated,
                         inc_deleted,
+                        seq,
                     ),
                 )
 
@@ -887,14 +987,16 @@ class CloudDatabase:
                 ).fetchone()
                 if existing is not None and not _newer_or_equal(inc_created, existing["created_at"]):
                     continue
+                seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
                     """
-                    INSERT INTO user_ai_cache (user_id, cache_key, kind, content, created_at)
-                    VALUES (?, ?, ?, ?, ?)
+                    INSERT INTO user_ai_cache (user_id, cache_key, kind, content, created_at, server_seq)
+                    VALUES (?, ?, ?, ?, ?, ?)
                     ON CONFLICT(user_id, cache_key) DO UPDATE SET
                         kind = excluded.kind,
                         content = excluded.content,
-                        created_at = excluded.created_at
+                        created_at = excluded.created_at,
+                        server_seq = excluded.server_seq
                     """,
                     (
                         user_id,
@@ -902,22 +1004,28 @@ class CloudDatabase:
                         str(item.get("kind") or ""),
                         str(item.get("content") or ""),
                         inc_created,
+                        seq,
                     ),
                 )
 
             self._conn.commit()
+            server_seq = self._current_server_seq(user_id, "reading")
 
-            # Read canonical state filtered by since (plus any stale-rejected IDs)
+            # Read canonical state filtered by sinceSeq (monotonic server cursor)
+            # or legacy since timestamp (plus any stale-rejected IDs).
+            def _matches_reading_cursor(row: sqlite3.Row, ts_col: str, row_id: str, stale_ids: set[str]) -> bool:
+                if row_id in stale_ids:
+                    return True
+                if since_seq is not None:
+                    return int(row["server_seq"]) > since_seq
+                return since_dt is None or parse_iso_utc(row[ts_col]) > since_dt
+
             articles = []
             for row in self._conn.execute(
                 "SELECT * FROM user_articles WHERE user_id = ? ORDER BY updated_at DESC",
                 (user_id,),
             ):
-                if (
-                    since_dt is None
-                    or parse_iso_utc(row["updated_at"]) > since_dt
-                    or row["id"] in stale_article_ids
-                ):
+                if _matches_reading_cursor(row, "updated_at", row["id"], stale_article_ids):
                     articles.append(self._row_to_article(row))
 
             progress = []
@@ -925,11 +1033,7 @@ class CloudDatabase:
                 "SELECT * FROM user_reading_progress WHERE user_id = ?",
                 (user_id,),
             ):
-                if (
-                    since_dt is None
-                    or parse_iso_utc(row["updated_at"]) > since_dt
-                    or row["article_id"] in stale_progress_ids
-                ):
+                if _matches_reading_cursor(row, "updated_at", row["article_id"], stale_progress_ids):
                     progress.append(self._row_to_progress(row))
 
             annotations = []
@@ -937,11 +1041,7 @@ class CloudDatabase:
                 "SELECT * FROM user_annotations WHERE user_id = ? ORDER BY updated_at DESC",
                 (user_id,),
             ):
-                if (
-                    since_dt is None
-                    or parse_iso_utc(row["updated_at"]) > since_dt
-                    or row["id"] in stale_ann_ids
-                ):
+                if _matches_reading_cursor(row, "updated_at", row["id"], stale_ann_ids):
                     annotations.append(self._row_to_annotation(row))
 
             saved_words = []
@@ -949,11 +1049,7 @@ class CloudDatabase:
                 "SELECT * FROM user_saved_words WHERE user_id = ? ORDER BY updated_at DESC",
                 (user_id,),
             ):
-                if (
-                    since_dt is None
-                    or parse_iso_utc(row["updated_at"]) > since_dt
-                    or row["id"] in stale_word_ids
-                ):
+                if _matches_reading_cursor(row, "updated_at", row["id"], stale_word_ids):
                     saved_words.append(self._row_to_saved_word(row))
 
             ai_cache = []
@@ -961,7 +1057,7 @@ class CloudDatabase:
                 "SELECT * FROM user_ai_cache WHERE user_id = ?",
                 (user_id,),
             ):
-                if since_dt is None or parse_iso_utc(row["created_at"]) > since_dt:
+                if _matches_reading_cursor(row, "created_at", row["cache_key"], set()):
                     ai_cache.append(
                         {
                             "key": row["cache_key"],
@@ -978,6 +1074,7 @@ class CloudDatabase:
             "savedWords": saved_words,
             "aiCache": ai_cache,
             "serverTime": utc_now_iso(),
+            "serverSeq": server_seq,
         }
 
     # ------------------------------------------------------------------
@@ -1009,6 +1106,15 @@ class CloudDatabase:
     def sync_listening(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
         since_raw = payload.get("since")
         since_dt = parse_iso_utc(since_raw) if isinstance(since_raw, str) and since_raw.strip() else None
+        since_seq_raw = payload.get("sinceSeq")
+        since_seq: int | None = None
+        if since_seq_raw is not None and not isinstance(since_seq_raw, bool):
+            try:
+                parsed_seq = int(since_seq_raw)
+                if parsed_seq >= 0:
+                    since_seq = parsed_seq
+            except (TypeError, ValueError):
+                since_seq = None
         stale_ids: set[str] = set()
 
         with self._lock:
@@ -1035,6 +1141,23 @@ class CloudDatabase:
                 ).fetchone()
                 if existing is not None:
                     inc_is_newer = _newer_or_equal(inc_updated, existing["updated_at"])
+                    try:
+                        ex_starred_raw = json.loads(existing["starred_indices_json"] or "[]")
+                        ex_starred = (
+                            {
+                                _safe_int(x)
+                                for x in ex_starred_raw
+                                if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))
+                            }
+                            if isinstance(ex_starred_raw, list)
+                            else set()
+                        )
+                    except json.JSONDecodeError:
+                        ex_starred = set()
+                    # Union starred indices so offline edits on multiple devices never wipe stars.
+                    merged_starred = sorted(ex_starred | set(norm_starred))
+                    starred_json = json.dumps(merged_starred)
+
                     merged_max_reached = max(
                         int(existing["max_reached_index"]),
                         _safe_int(item.get("maxReachedIndex")),
@@ -1055,23 +1178,23 @@ class CloudDatabase:
                     if inc_is_newer:
                         pos_ms = _safe_int(item.get("positionMs"))
                         active_idx = _safe_int(item.get("activeSentenceIndex"))
-                        starred_json = json.dumps(norm_starred)
                         last_studied = str(item.get("lastStudiedAt") or inc_updated)
                         updated_at = inc_updated
                     else:
                         pos_ms = int(existing["position_ms"])
                         active_idx = int(existing["active_sentence_index"])
-                        starred_json = existing["starred_indices_json"]
                         last_studied = existing["last_studied_at"]
                         updated_at = existing["updated_at"]
                         stale_ids.add(ep_id)
 
+                    seq = self._next_server_seq(user_id, "listening")
                     self._conn.execute(
                         """
                         UPDATE user_listening_progress
                         SET position_ms = ?, duration_ms = ?, active_sentence_index = ?,
                             total_sentences = ?, max_reached_index = ?, starred_indices_json = ?,
-                            listened_seconds = ?, completed = ?, last_studied_at = ?, updated_at = ?
+                            listened_seconds = ?, completed = ?, last_studied_at = ?, updated_at = ?,
+                            server_seq = ?
                         WHERE user_id = ? AND episode_id = ?
                         """,
                         (
@@ -1085,18 +1208,20 @@ class CloudDatabase:
                             merged_completed,
                             last_studied,
                             updated_at,
+                            seq,
                             user_id,
                             ep_id,
                         ),
                     )
                 else:
+                    seq = self._next_server_seq(user_id, "listening")
                     self._conn.execute(
                         """
                         INSERT INTO user_listening_progress (
                             user_id, episode_id, position_ms, duration_ms, active_sentence_index,
                             total_sentences, max_reached_index, starred_indices_json,
-                            listened_seconds, completed, last_studied_at, updated_at
-                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                            listened_seconds, completed, last_studied_at, updated_at, server_seq
+                        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
                         (
                             user_id,
@@ -1111,25 +1236,29 @@ class CloudDatabase:
                             1 if item.get("completed") else 0,
                             str(item.get("lastStudiedAt") or inc_updated),
                             inc_updated,
+                            seq,
                         ),
                     )
             self._conn.commit()
+            server_seq = self._current_server_seq(user_id, "listening")
 
             results = []
             for row in self._conn.execute(
                 "SELECT * FROM user_listening_progress WHERE user_id = ?",
                 (user_id,),
             ):
-                if (
-                    since_dt is None
-                    or parse_iso_utc(row["updated_at"]) > since_dt
-                    or row["episode_id"] in stale_ids
-                ):
+                if row["episode_id"] in stale_ids:
+                    results.append(self._row_to_listening_progress(row))
+                elif since_seq is not None:
+                    if int(row["server_seq"]) > since_seq:
+                        results.append(self._row_to_listening_progress(row))
+                elif since_dt is None or parse_iso_utc(row["updated_at"]) > since_dt:
                     results.append(self._row_to_listening_progress(row))
 
         return {
             "progress": results,
             "serverTime": utc_now_iso(),
+            "serverSeq": server_seq,
         }
 
     def get_listening_progress_map(self, user_id: str) -> dict[str, dict[str, Any]]:

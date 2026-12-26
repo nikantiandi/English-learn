@@ -156,6 +156,8 @@ class AppState extends ChangeNotifier {
   Episode? activeEpisode;
   ({String dirPath, int sentenceIndex})? _pendingStudyJump;
   String? _pendingDroppedMediaPath;
+  final List<String> _pendingDroppedMediaQueue = <String>[];
+  String? _pendingDroppedDocumentPath;
   bool settingsOpen = false;
   SettingsSection settingsSection = SettingsSection.general;
   bool _pendingAiProviderEditor = false;
@@ -1254,18 +1256,56 @@ class AppState extends ChangeNotifier {
 
   /// 接收从窗口拖入的本地音视频路径并切到听力工作台。
   void acceptDroppedMediaFile(String path) {
-    final trimmed = path.trim();
-    if (trimmed.isEmpty) return;
-    _pendingDroppedMediaPath = trimmed;
+    acceptDroppedMediaFiles([path]);
+  }
+
+  /// 批量接收从窗口拖入的本地音视频路径，首条立即可用，其余保留在待处理队列。
+  void acceptDroppedMediaFiles(List<String> paths) {
+    final normalized = [
+      for (final raw in paths)
+        if (raw.trim().isNotEmpty) raw.trim(),
+    ];
+    if (normalized.isEmpty) return;
+    if (_pendingDroppedMediaPath == null) {
+      _pendingDroppedMediaPath = normalized.first;
+      if (normalized.length > 1) {
+        _pendingDroppedMediaQueue.addAll(normalized.skip(1));
+      }
+    } else {
+      _pendingDroppedMediaQueue.addAll(normalized);
+    }
     view = AppView.home;
     notifyListeners();
   }
 
   String? get pendingDroppedMediaPath => _pendingDroppedMediaPath;
+  int get pendingDroppedMediaQueueCount => _pendingDroppedMediaQueue.length;
 
   String? takePendingDroppedMediaPath() {
     final next = _pendingDroppedMediaPath;
-    _pendingDroppedMediaPath = null;
+    if (next == null) return null;
+    if (_pendingDroppedMediaQueue.isNotEmpty) {
+      _pendingDroppedMediaPath = _pendingDroppedMediaQueue.removeAt(0);
+    } else {
+      _pendingDroppedMediaPath = null;
+    }
+    return next;
+  }
+
+  /// 接收从窗口拖入的阅读文档路径并切到深度阅读工作台。
+  void acceptDroppedDocumentFile(String path) {
+    final trimmed = path.trim();
+    if (trimmed.isEmpty) return;
+    _pendingDroppedDocumentPath = trimmed;
+    view = AppView.reading;
+    notifyListeners();
+  }
+
+  String? get pendingDroppedDocumentPath => _pendingDroppedDocumentPath;
+
+  String? takePendingDroppedDocumentPath() {
+    final next = _pendingDroppedDocumentPath;
+    _pendingDroppedDocumentPath = null;
     return next;
   }
 

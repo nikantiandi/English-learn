@@ -415,6 +415,52 @@ void main() {
     expect(restored.total.totalTokens, 200);
     expect(restored.byModel['deepseek-chat']?.totalTokens, 200);
   });
+
+  test('runAutoBackupIfDue respects interval and rotates old snapshots', () async {
+    final tempDir = await Directory.systemTemp.createTemp('auto-backup-test-');
+    addTearDown(() async {
+      if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+    });
+
+    final service = AppBackupService(baseDir: tempDir.path);
+    final t1 = DateTime.utc(2026, 12, 1, 10, 0, 0);
+    final first = await service.runAutoBackupIfDue(
+      interval: const Duration(days: 7),
+      keep: 2,
+      now: t1,
+      exportReading: () async => '{}',
+      exportPractice: () async => '{}',
+    );
+    expect(first, isNotNull);
+    expect(first!.existsSync(), isTrue);
+
+    // 1 天内再次调用应直接跳过。
+    final skipped = await service.runAutoBackupIfDue(
+      interval: const Duration(days: 7),
+      keep: 2,
+      now: t1.add(const Duration(days: 1)),
+    );
+    expect(skipped, isNull);
+
+    // 强制间隔为 0 生成多份快照，验证只保留最近 keep 份。
+    await service.runAutoBackupIfDue(
+      interval: Duration.zero,
+      keep: 2,
+      now: t1.add(const Duration(days: 8)),
+    );
+    await service.runAutoBackupIfDue(
+      interval: Duration.zero,
+      keep: 2,
+      now: t1.add(const Duration(days: 16)),
+    );
+
+    final remaining = Directory(service.autoBackupDirectory)
+        .listSync()
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.zip'))
+        .toList();
+    expect(remaining.length, 2);
+  });
 }
 
 class _StubPodcastService extends PodcastService {

@@ -1,6 +1,7 @@
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
+import '../services/app_logger.dart';
 import '../services/cloud_sync_service.dart';
 import '../services/cloud_sync_store.dart';
 import '../services/desktop_sync_coordinator.dart';
@@ -77,7 +78,9 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
             : 'http://47.93.63.138:8765';
       }
       setState(() => _settings = loaded);
-    } catch (_) {}
+    } catch (error, stack) {
+      AppLogger.write('CloudSyncCard.loadSettings', error, stack);
+    }
   }
 
   Future<void> _submitAuth() async {

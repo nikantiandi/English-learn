@@ -1,0 +1,62 @@
+import 'dart:io';
+import 'dart:ui' show Rect;
+
+import 'package:bilisub_studio/services/window_bounds_service.dart';
+import 'package:flutter_test/flutter_test.dart';
+
+void main() {
+  test('WindowBounds serializes and restores valid coordinates', () {
+    const original = WindowBounds(
+      x: 120,
+      y: 80,
+      width: 1440,
+      height: 900,
+      maximized: true,
+    );
+
+    final restored = WindowBounds.fromJson(original.toJson());
+    expect(restored, original);
+    expect(restored?.toRect(), const Rect.fromLTWH(120, 80, 1440, 900));
+  });
+
+  test('WindowBounds rejects undersized, non-finite, or offscreen values', () {
+    expect(
+      WindowBounds.fromJson({'x': 0, 'y': 0, 'width': 800, 'height': 600}),
+      isNull,
+    );
+    expect(
+      WindowBounds.fromJson({
+        'x': double.nan,
+        'y': 0,
+        'width': 1280,
+        'height': 720,
+      }),
+      isNull,
+    );
+    expect(
+      WindowBounds.fromJson({'x': 99999, 'y': 0, 'width': 1280, 'height': 720}),
+      isNull,
+    );
+    expect(WindowBounds.fromJson('not-a-map'), isNull);
+  });
+
+  test('WindowBoundsService persists and reloads bounds from disk', () async {
+    final tempDir = await Directory.systemTemp.createTemp('window_bounds_test');
+    addTearDown(() async {
+      if (tempDir.existsSync()) await tempDir.delete(recursive: true);
+    });
+
+    final service = WindowBoundsService(baseDir: tempDir.path);
+    expect(await service.load(), isNull);
+
+    const bounds = WindowBounds(
+      x: 200,
+      y: 120,
+      width: 1360,
+      height: 860,
+      maximized: false,
+    );
+    await service.save(bounds);
+    expect(await service.load(), bounds);
+  });
+}

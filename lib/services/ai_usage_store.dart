@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 
+import 'app_logger.dart';
 import 'app_paths.dart';
 import 'json_state_file.dart';
 
@@ -178,7 +179,9 @@ class AiUsageStore extends ChangeNotifier {
     if (!_loaded) {
       try {
         await load();
-      } catch (_) {}
+      } catch (error, stack) {
+        AppLogger.write('AiUsageStore.load', error, stack);
+      }
     }
     final ts = now ?? DateTime.now();
     final key = formatAiUsageDateKey(ts);

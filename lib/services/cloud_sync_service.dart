@@ -7,6 +7,7 @@ import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
 import '../models.dart';
+import 'app_logger.dart';
 import 'cloud_sync_store.dart';
 
 class CloudSyncException implements Exception {
@@ -238,7 +239,9 @@ class CloudSyncService {
         uri: _buildUri(serverUrl, '/api/auth/logout'),
         token: _requireToken(token),
       );
-    } catch (_) {}
+    } catch (error, stack) {
+      AppLogger.write('CloudSyncService.logout', error, stack);
+    }
   }
 
   Future<Map<String, dynamic>> fetchMe({

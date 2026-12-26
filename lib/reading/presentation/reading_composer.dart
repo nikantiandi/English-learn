@@ -7,6 +7,7 @@ import '../application/reading_controller.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
 import '../services/document_import_service.dart';
+import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../widgets/ui_primitives.dart';
 import 'article_import_preview_dialog.dart';
@@ -31,6 +32,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
   final _focusNode = FocusNode();
   bool _focused = false;
   final _documentImportService = DocumentImportService();
+  AppState? _app;
   XFile? _localFile;
   bool _loading = false;
   String? _error;
@@ -41,6 +43,36 @@ class _ReadingComposerState extends State<ReadingComposer> {
     _focusNode.addListener(_onFocusChanged);
   }
 
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = _readOptionalAppState();
+    if (!identical(_app, app)) {
+      _app?.removeListener(_consumeDroppedDocumentIfAny);
+      _app = app;
+      app?.addListener(_consumeDroppedDocumentIfAny);
+      _consumeDroppedDocumentIfAny();
+    }
+  }
+
+  AppState? _readOptionalAppState() {
+    try {
+      return Provider.of<AppState>(context, listen: false);
+    } on ProviderNotFoundException {
+      return null;
+    }
+  }
+
+  void _consumeDroppedDocumentIfAny() {
+    final dropped = _app?.takePendingDroppedDocumentPath();
+    if (dropped == null || !mounted) return;
+    _controller.clear();
+    setState(() {
+      _localFile = XFile(dropped, name: p.basename(dropped));
+      _error = null;
+    });
+  }
+
   void _onFocusChanged() {
     if (_focused != _focusNode.hasFocus) {
       setState(() => _focused = _focusNode.hasFocus);
@@ -49,6 +81,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
 
   @override
   void dispose() {
+    _app?.removeListener(_consumeDroppedDocumentIfAny);
     _focusNode
       ..removeListener(_onFocusChanged)
       ..dispose();

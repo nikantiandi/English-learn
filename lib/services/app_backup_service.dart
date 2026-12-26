@@ -50,6 +50,71 @@ class AppBackupService {
 
   String get dataDirectory => AppPaths.resolveDataDirectory(override: baseDir);
 
+  String get autoBackupDirectory => p.join(dataDirectory, 'auto_backups');
+
+  /// 若距离上次自动快照已超过 [interval]，则生成新的全量 `.zip` 备份并仅保留最近 [keep] 份。
+  Future<File?> runAutoBackupIfDue({
+    Duration interval = const Duration(days: 7),
+    int keep = 3,
+    Future<String> Function()? exportReading,
+    Future<String> Function()? exportPractice,
+    DateTime? now,
+  }) async {
+    final timestamp = (now ?? DateTime.now()).toUtc();
+    final dir = Directory(autoBackupDirectory);
+    if (!await dir.exists()) {
+      await dir.create(recursive: true);
+    }
+    final existing = <File>[];
+    await for (final entity in dir.list(followLinks: false)) {
+      if (entity is! File) continue;
+      final name = p.basename(entity.path);
+      if (name.startsWith('auto-backup-') && name.endsWith('.zip')) {
+        existing.add(entity);
+      }
+    }
+    existing.sort((a, b) => b.path.compareTo(a.path));
+
+    if (existing.isNotEmpty && interval > Duration.zero) {
+      final stat = await existing.first.stat();
+      if (timestamp.difference(stat.modified.toUtc()) < interval) {
+        return null;
+      }
+    }
+
+    final bytes = await createBackupBytes(
+      exportReading: exportReading,
+      exportPractice: exportPractice,
+    );
+    final stamp =
+        '${timestamp.year}'
+        '${timestamp.month.toString().padLeft(2, '0')}'
+        '${timestamp.day.toString().padLeft(2, '0')}-'
+        '${timestamp.hour.toString().padLeft(2, '0')}'
+        '${timestamp.minute.toString().padLeft(2, '0')}'
+        '${timestamp.second.toString().padLeft(2, '0')}';
+    final targetPath = p.join(dir.path, 'auto-backup-$stamp.zip');
+    final tempFile = File('$targetPath.tmp');
+    await tempFile.writeAsBytes(bytes, flush: true);
+    final targetFile = File(targetPath);
+    if (await targetFile.exists()) {
+      await targetFile.delete();
+    }
+    await tempFile.rename(targetPath);
+
+    final kept = [targetFile, ...existing];
+    if (kept.length > keep) {
+      for (final obsolete in kept.skip(keep)) {
+        try {
+          if (await obsolete.exists()) await obsolete.delete();
+        } catch (_) {
+          // 清理旧快照失败不影响本次新快照的完整性。
+        }
+      }
+    }
+    return targetFile;
+  }
+
   Future<Uint8List> createBackupBytes({
     Future<String> Function()? exportReading,
     Future<String> Function()? exportPractice,

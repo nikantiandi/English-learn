@@ -5,6 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../config.dart';
+import '../services/app_logger.dart';
 import '../services/backend_service.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -95,6 +96,53 @@ class _BackendDiagnosticsControlsState
           behavior: SnackBarBehavior.floating,
         ),
       );
+  }
+
+  Future<void> _openLogDirectory() async {
+    try {
+      final dir = await AppLogger.instance.ensureLogDirectory();
+      await openInExplorer(dir.path);
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = '无法打开日志目录：$error';
+        _messageIsError = true;
+      });
+    }
+  }
+
+  Future<void> _exportDiagnostics() async {
+    final now = DateTime.now();
+    final stamp =
+        '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}-${now.hour.toString().padLeft(2, '0')}${now.minute.toString().padLeft(2, '0')}';
+    final location = await getSaveLocation(
+      suggestedName: 'english-learn-diagnostics-$stamp.zip',
+      acceptedTypeGroups: const [
+        XTypeGroup(label: '诊断压缩包', extensions: ['zip']),
+      ],
+    );
+    if (location == null || !mounted) return;
+    try {
+      final file = await AppLogger.instance.exportDiagnosticBundle(
+        location.path,
+        extraInfo: {
+          'bilisubRoot': widget.config.bilisubRoot,
+          'backendReady': _result?.issues.isEmpty,
+          'backendIssueCount': _result?.issues.length,
+        },
+      );
+      if (!mounted) return;
+      setState(() {
+        _message = '已导出脱敏诊断包：${file.path}';
+        _messageIsError = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = '导出诊断包失败：$error';
+        _messageIsError = true;
+      });
+    }
   }
 
   Widget _buildHealthPill(BackendCheckResult? result) {
@@ -350,6 +398,18 @@ class _BackendDiagnosticsControlsState
                         onTap: result?.outputExists == true
                             ? () => openInExplorer(widget.config.outputDir)
                             : null,
+                      ),
+                      SoftActionButton(
+                        icon: Icons.article_outlined,
+                        label: '打开日志目录',
+                        compact: true,
+                        onTap: _openLogDirectory,
+                      ),
+                      SoftActionButton(
+                        icon: Icons.archive_outlined,
+                        label: '导出诊断包',
+                        compact: true,
+                        onTap: _exportDiagnostics,
                       ),
                     ],
                   ),

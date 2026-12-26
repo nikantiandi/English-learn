@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import 'app_logger.dart';
 import 'app_paths.dart';
 import 'json_state_file.dart';
 
@@ -161,7 +162,9 @@ class UserProfileStore {
       if (await file.exists()) {
         await file.delete();
       }
-    } catch (_) {}
+    } catch (error, stack) {
+      AppLogger.write('UserProfileStore.deleteAvatar', error, stack);
+    }
   }
 
   String? _nonEmpty(Object? raw) {

@@ -1,5 +1,7 @@
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 
 import 'app_paths.dart';
@@ -15,10 +17,12 @@ class AppLogger {
   static const _maxBytes = 1024 * 1024;
   final String? baseDir;
 
-  String get logPath {
+  String get logDirectory {
     final base = AppPaths.resolveDataDirectory(override: baseDir);
-    return p.join(base, 'logs', 'app.log');
+    return p.join(base, 'logs');
   }
+
+  String get logPath => p.join(logDirectory, 'app.log');
 
   static void write(String source, Object error, [StackTrace? stack]) {
     instance.log(source, error, stack);
@@ -40,6 +44,56 @@ class AppLogger {
         .replaceAllMapped(_proxyCredentialPattern, (m) => '${m[1]}***@')
         .replaceAllMapped(_bearerTokenPattern, (m) => '${m[1]}***')
         .replaceAll(_apiKeyPattern, 'sk-***');
+  }
+
+  /// 确保日志目录存在并返回其路径。
+  Future<Directory> ensureLogDirectory() async {
+    final directory = Directory(logDirectory);
+    if (!await directory.exists()) {
+      await directory.create(recursive: true);
+    }
+    return directory;
+  }
+
+  /// 将脱敏后的运行日志、历史日志、原生崩溃日志和基础环境信息打包为 `.zip`。
+  Future<File> exportDiagnosticBundle(
+    String targetZipPath, {
+    Map<String, Object?> extraInfo = const {},
+  }) async {
+    final archive = Archive();
+    final dir = Directory(logDirectory);
+    if (await dir.exists()) {
+      for (final fileName in const [
+        'app.log',
+        'app.older.log',
+        'native-crash.log',
+      ]) {
+        final file = File(p.join(dir.path, fileName));
+        if (!await file.exists()) continue;
+        final text = await file.readAsString();
+        final safeBytes = utf8.encode(redactSensitive(text));
+        archive.addFile(ArchiveFile(fileName, safeBytes.length, safeBytes));
+      }
+    }
+
+    final metadata = <String, Object?>{
+      'exportedAt': DateTime.now().toIso8601String(),
+      'os': Platform.operatingSystem,
+      'osVersion': Platform.operatingSystemVersion,
+      'dartVersion': Platform.version,
+      'numberOfProcessors': Platform.numberOfProcessors,
+      ...extraInfo,
+    };
+    final metaBytes = utf8.encode(
+      const JsonEncoder.withIndent('  ').convert(metadata),
+    );
+    archive.addFile(ArchiveFile('diagnostics.json', metaBytes.length, metaBytes));
+
+    final encoded = ZipEncoder().encode(archive);
+    final output = File(targetZipPath);
+    await output.parent.create(recursive: true);
+    await output.writeAsBytes(encoded, flush: true);
+    return output;
   }
 
   void log(String source, Object error, [StackTrace? stack]) {

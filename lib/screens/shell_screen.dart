@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io' show Platform;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -8,13 +9,18 @@ import 'package:window_manager/window_manager.dart';
 import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
+import '../reading/application/reading_controller.dart';
 import '../services/account_sync_controller.dart';
+import '../services/app_backup_service.dart';
+import '../services/app_logger.dart';
 import '../services/file_drop_service.dart';
 import '../services/overlay_guard_service.dart';
+import '../services/window_bounds_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../widgets/lazy_page_stack.dart';
 import '../widgets/app_caption.dart';
+import '../widgets/command_palette_dialog.dart';
 import '../widgets/overlay_warning_banner.dart';
 import '../widgets/sidebar.dart';
 import '../practice/presentation/practice_view.dart';
@@ -47,14 +53,22 @@ class ShellScreen extends StatefulWidget {
 
 class _ShellScreenState extends State<ShellScreen> {
   Window? _window;
-  ListenerId? _focusListener;
+  ListenerId? _windowListener;
   AppState? _app;
   late final OverlayGuardService _overlayGuardService;
+  final WindowBoundsService _windowBoundsService = WindowBoundsService();
+  Timer? _boundsSaveTimer;
+  Timer? _autoBackupTimer;
+  WindowBounds? _lastNormalBounds;
+  bool _closePromptVisible = false;
+  bool _allowCloseBypass = false;
   List<DetectedGameOverlay> _detectedOverlays = const <DetectedGameOverlay>[];
   bool _overlayWarningDismissed = false;
   Timer? _overlayCheckTimer;
-  StreamSubscription<String>? _fileDropSub;
+  StreamSubscription<List<String>>? _fileDropSub;
+  StreamSubscription<String>? _documentDropSub;
   bool _settingsDialogVisible = false;
+  bool _commandPaletteVisible = false;
   bool _closingSettingsDialog = false;
   NavigatorState? _settingsNavigator;
   Route<void>? _settingsRoute;
@@ -67,28 +81,168 @@ class _ShellScreenState extends State<ShellScreen> {
       delay: widget.overlayCheckInitialDelay,
       allowFollowUp: true,
     );
+    _scheduleAutoBackup();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
-    _fileDropSub = FileDropService.instance.onMediaFileDropped.listen((path) {
+    _fileDropSub = FileDropService.instance.onMediaFilesDropped.listen((paths) {
       if (!mounted) return;
-      _app?.acceptDroppedMediaFile(path);
+      _app?.acceptDroppedMediaFiles(paths);
+    });
+    _documentDropSub = FileDropService.instance.onDocumentFileDropped.listen((
+      path,
+    ) {
+      if (!mounted) return;
+      _app?.acceptDroppedDocumentFile(path);
     });
     if (!widget.customChrome) return;
     try {
       final window = WindowManager.instance.getCurrent();
       if (window == null) return;
       _window = window;
-      _focusListener = window.addListener((event) {
-        if (event is WindowFocusedEvent && mounted) {
-          context.read<AppState>().refreshLibrary(
-            silent: true,
-            minInterval: const Duration(seconds: 5),
-          );
-          context.read<AccountSyncController?>()?.onWindowFocused();
-        }
-      });
+      _captureNormalBounds(window);
+      _windowListener = window.addListener(_handleWindowEvent);
     } catch (_) {
       // 窗口事件不可用时忽略，刷新按钮仍然可用。
     }
+  }
+
+  void _handleWindowEvent(WindowEvent event) {
+    if (!mounted) return;
+    switch (event) {
+      case WindowFocusedEvent():
+        context.read<AppState>().refreshLibrary(
+          silent: true,
+          minInterval: const Duration(seconds: 5),
+        );
+        context.read<AccountSyncController?>()?.onWindowFocused();
+      case WindowMovedEvent():
+      case WindowResizedEvent():
+      case WindowMaximizedEvent():
+      case WindowRestoredEvent():
+        _scheduleSaveWindowBounds();
+      case WindowCloseRequestedEvent():
+        unawaited(_handleWindowCloseRequested(event));
+      default:
+        break;
+    }
+  }
+
+  void _captureNormalBounds(Window window) {
+    try {
+      if (window.isMinimized || window.isMaximized || window.isFullScreen) {
+        return;
+      }
+      final captured = WindowBounds.fromRect(window.bounds.toRect());
+      if (captured != null) {
+        _lastNormalBounds = captured;
+      }
+    } catch (_) {
+      // 窗口句柄不可读时跳过本轮采集。
+    }
+  }
+
+  void _scheduleSaveWindowBounds() {
+    final window = _window;
+    if (window == null) return;
+    _captureNormalBounds(window);
+    _boundsSaveTimer?.cancel();
+    _boundsSaveTimer = Timer(const Duration(milliseconds: 500), () {
+      unawaited(_persistWindowBounds());
+    });
+  }
+
+  Future<void> _persistWindowBounds() async {
+    final window = _window;
+    if (window == null) return;
+    try {
+      final isMaximized = window.isMaximized;
+      if (!isMaximized && !window.isMinimized && !window.isFullScreen) {
+        _captureNormalBounds(window);
+      }
+      final base = _lastNormalBounds;
+      if (base == null) return;
+      await _windowBoundsService.save(base.copyWith(maximized: isMaximized));
+    } catch (error, stack) {
+      AppLogger.write('WindowBoundsService.save', error, stack);
+    }
+  }
+
+  Future<void> _handleWindowCloseRequested(
+    WindowCloseRequestedEvent event,
+  ) async {
+    if (_allowCloseBypass) {
+      await _persistWindowBounds();
+      return;
+    }
+    final app = _app;
+    final hasRunningTask = app?.phase == TaskPhase.running;
+    if (!hasRunningTask) {
+      await _persistWindowBounds();
+      return;
+    }
+    if (_closePromptVisible) {
+      event.request.cancel();
+      return;
+    }
+    final decision = event.request.defer();
+    if (decision == null) {
+      // 当前平台不支持异步延迟决策时先取消关闭，弹窗确认后再显式关闭。
+      event.request.cancel();
+    }
+    _closePromptVisible = true;
+    try {
+      final shouldClose = await _confirmCloseWithRunningTask();
+      if (shouldClose) {
+        await _persistWindowBounds();
+        if (decision != null) {
+          decision.accept();
+        } else {
+          _allowCloseBypass = true;
+          _window?.close();
+        }
+      } else {
+        decision?.cancel();
+      }
+    } finally {
+      decision?.dispose();
+      _closePromptVisible = false;
+    }
+  }
+
+  Future<bool> _confirmCloseWithRunningTask() async {
+    if (!mounted) return true;
+    final confirmed = await showDialog<bool>(
+      context: context,
+      builder: (dialogContext) => AlertDialog(
+        backgroundColor: AppColors.panel,
+        title: Text(
+          '后台任务正在运行',
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w600,
+            color: AppColors.ink,
+          ),
+        ),
+        content: Text(
+          '当前仍有正在执行的音视频下载、转写或翻译任务。关闭窗口会立即终止该任务，确定要退出吗？',
+          style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.inkSoft),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.of(dialogContext).pop(false),
+            child: const Text('继续等待'),
+          ),
+          FilledButton(
+            onPressed: () => Navigator.of(dialogContext).pop(true),
+            style: FilledButton.styleFrom(
+              backgroundColor: AppColors.danger,
+              foregroundColor: Colors.white,
+            ),
+            child: const Text('仍然关闭'),
+          ),
+        ],
+      ),
+    );
+    return confirmed == true;
   }
 
   @override
@@ -138,7 +292,21 @@ class _ShellScreenState extends State<ShellScreen> {
       unawaited(_app?.toggleSidebarCollapsed());
       return true;
     }
+    if (key == LogicalKeyboardKey.keyK) {
+      unawaited(_presentCommandPalette());
+      return true;
+    }
     return false;
+  }
+
+  Future<void> _presentCommandPalette() async {
+    if (!mounted || _commandPaletteVisible) return;
+    _commandPaletteVisible = true;
+    try {
+      await showCommandPalette(context);
+    } finally {
+      _commandPaletteVisible = false;
+    }
   }
 
   void _handleAppChanged() {
@@ -200,6 +368,38 @@ class _ShellScreenState extends State<ShellScreen> {
     });
   }
 
+  void _scheduleAutoBackup() {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _autoBackupTimer = Timer(const Duration(seconds: 20), () {
+      unawaited(_runAutoBackupIfDue());
+    });
+  }
+
+  Future<void> _runAutoBackupIfDue() async {
+    if (!mounted) return;
+    ReadingController? reading;
+    PracticeController? practice;
+    try {
+      reading = context.read<ReadingController>();
+    } on ProviderNotFoundException {
+      reading = null;
+    }
+    try {
+      practice = context.read<PracticeController>();
+    } on ProviderNotFoundException {
+      practice = null;
+    }
+    if (reading == null || practice == null) return;
+    try {
+      await AppBackupService().runAutoBackupIfDue(
+        exportReading: reading.exportAllData,
+        exportPractice: practice.exportAllData,
+      );
+    } catch (error, stack) {
+      AppLogger.write('AppBackupService.autoBackup', error, stack);
+    }
+  }
+
   void _scheduleOverlayCheck({
     required Duration delay,
     required bool allowFollowUp,
@@ -231,12 +431,15 @@ class _ShellScreenState extends State<ShellScreen> {
 
   @override
   void dispose() {
+    _boundsSaveTimer?.cancel();
+    _autoBackupTimer?.cancel();
     _overlayCheckTimer?.cancel();
     unawaited(_fileDropSub?.cancel());
+    unawaited(_documentDropSub?.cancel());
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _app?.removeListener(_handleAppChanged);
     final window = _window;
-    final listener = _focusListener;
+    final listener = _windowListener;
     if (window != null && listener != null) {
       try {
         window.removeListener(listener);

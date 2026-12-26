@@ -37,6 +37,7 @@ import 'services/pronunciation_service.dart';
 import 'services/secret_store.dart';
 import 'services/update_controller.dart';
 import 'services/update_service.dart';
+import 'services/window_bounds_service.dart';
 import 'services/word_lookup_service.dart';
 import 'state/app_state.dart';
 import 'theme.dart';
@@ -57,9 +58,15 @@ Future<void> main() async {
   } catch (error, stack) {
     AppLogger.write('PreferencesService.load', error, stack);
   }
+  WindowBounds? initialBounds;
+  try {
+    initialBounds = await WindowBoundsService().load();
+  } catch (error, stack) {
+    AppLogger.write('WindowBoundsService.load', error, stack);
+  }
   AppColors.apply(initialPreferences.themeStyle);
   PronunciationAccentPreference.set(initialPreferences.pronunciationAccent);
-  final customChrome = _setupWindow();
+  final customChrome = _setupWindow(initialBounds);
   runApp(
     BiliSubApp(
       config: config,
@@ -105,7 +112,7 @@ void _installErrorHandlers() {
 }
 
 /// 使用无边框自绘标题栏；失败时退回系统标题栏，避免出现两层标题。
-bool _setupWindow() {
+bool _setupWindow([WindowBounds? initialBounds]) {
   try {
     final window = WindowManager.instance.getCurrent();
     if (window == null) return false;
@@ -115,6 +122,12 @@ bool _setupWindow() {
     window.minimumSize = const Size(1024, 680).toNative();
     window.setCornerPreference(WindowCornerPreference.round);
     window.hasShadow = true;
+    if (initialBounds != null) {
+      window.bounds = initialBounds.toRect().toNative();
+      if (initialBounds.maximized) {
+        window.maximize();
+      }
+    }
     window.show();
     window.focus();
     return true;

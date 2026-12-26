@@ -593,4 +593,132 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('sync propagates explicit unstar, explicit completed clear, and SM-2 vocab reviews', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_sync_p0_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'u-p0');
+
+      // 1. Explicit completed clear via completedUpdatedAt
+      await store.upsertProgress(
+        const MobileReadingProgress(
+          articleId: 'art-c',
+          paragraphIndex: 4,
+          percent: 1.0,
+          updatedAt: '2026-12-26T01:00:00Z',
+          completedAt: '2026-12-26T01:00:00Z',
+          completedUpdatedAt: '2026-12-26T01:00:00Z',
+        ),
+      );
+      await store.applyRemoteReadingSync({
+        'articles': [],
+        'progress': [
+          {
+            'articleId': 'art-c',
+            'paragraphIndex': 1,
+            'percent': 0.25,
+            'updatedAt': '2026-12-26T02:00:00Z',
+            'completedAt': null,
+            'completedUpdatedAt': '2026-12-26T02:00:00Z',
+          },
+        ],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [],
+        'vocabReviews': [
+          {
+            'wordId': 'w-1',
+            'repetitions': 2,
+            'intervalDays': 3,
+            'easeFactor': 2.7,
+            'nextReviewAt': '2026-12-29T02:00:00Z',
+            'lastReviewedAt': '2026-12-26T02:00:00Z',
+            'reviewCount': 2,
+            'lapseCount': 0,
+            'updatedAt': '2026-12-26T02:00:00Z',
+          },
+        ],
+        'serverTime': '2026-12-26T02:01:00Z',
+        'serverSeq': 5,
+      });
+      final clearedProg = await store.getProgress('art-c');
+      expect(clearedProg?.completedAt, isNull);
+      expect(clearedProg?.completedUpdatedAt, '2026-12-26T02:00:00Z');
+
+      // 2. Vocab SM-2 review dirty export + sync acknowledgement + LWW
+      final reviewsAfterPull = await store.getAllVocabReviewStates();
+      expect(reviewsAfterPull['w-1']?.repetitions, 2);
+
+      await store.upsertVocabReviewState(
+        const MobileVocabReviewState(
+          wordId: 'w-2',
+          repetitions: 1,
+          intervalDays: 1,
+          easeFactor: 2.6,
+          nextReviewAt: '2026-12-27T03:00:00Z',
+          lastReviewedAt: '2026-12-26T03:00:00Z',
+          reviewCount: 1,
+          lapseCount: 0,
+          updatedAt: '2026-12-26T03:00:00Z',
+        ),
+      );
+      expect(await store.countPendingDirtyItems(), 1);
+      final dirtyPayload = await store.exportDirtyReadingPayload(null);
+      final exportedReviews = dirtyPayload['vocabReviews'] as List;
+      expect(exportedReviews.map((e) => (e as Map)['wordId']), ['w-2']);
+      await store.markReadingPayloadSynced(dirtyPayload);
+      expect(await store.countPendingDirtyItems(), 0);
+
+      // 3. Explicit unstar removes sentence 3 while preserving offline addition 4
+      await store.upsertEpisodeProgress(
+        const MobileEpisodeProgress(
+          episodeId: 'ep-unstar',
+          positionMs: 1000,
+          durationMs: 20000,
+          activeSentenceIndex: 1,
+          totalSentences: 10,
+          maxReachedIndex: 2,
+          starredIndices: [1, 3],
+          starredChanges: {
+            1: MobileStarredChange(starred: true, updatedAt: '2026-12-26T01:00:00Z'),
+            3: MobileStarredChange(starred: true, updatedAt: '2026-12-26T01:00:00Z'),
+          },
+          listenedSeconds: 20,
+          completed: false,
+          lastStudiedAt: '2026-12-26T01:00:00Z',
+          updatedAt: '2026-12-26T01:00:00Z',
+        ),
+      );
+      await store.applyRemoteListeningSync({
+        'progress': [
+          {
+            'episodeId': 'ep-unstar',
+            'positionMs': 4000,
+            'durationMs': 20000,
+            'activeSentenceIndex': 2,
+            'totalSentences': 10,
+            'maxReachedIndex': 3,
+            'starredIndices': [1, 4],
+            'starredChanges': {
+              '3': {'starred': false, 'updatedAt': '2026-12-26T02:00:00Z'},
+              '4': {'starred': true, 'updatedAt': '2026-12-26T02:00:00Z'},
+            },
+            'listenedSeconds': 40,
+            'completed': false,
+            'lastStudiedAt': '2026-12-26T02:00:00Z',
+            'updatedAt': '2026-12-26T02:00:00Z',
+          },
+        ],
+        'serverTime': '2026-12-26T02:01:00Z',
+        'serverSeq': 9,
+      });
+      final unstarred = await store.getEpisodeProgress('ep-unstar');
+      expect(unstarred?.starredIndices, [1, 4]);
+      expect(unstarred?.starredChanges[3]?.starred, isFalse);
+
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

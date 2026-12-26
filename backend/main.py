@@ -211,7 +211,10 @@ def run_pipeline(
     source_duration = float(duration or 0.0)
     if clip_start is not None or clip_end is not None:
         existing_meta = fetch._read_meta(out_dir)
-        clip_matches = fetch._clip_bounds(existing_meta) == fetch._clip_bounds(meta)
+        clip_matches = (
+            fetch._clip_bounds(existing_meta) == fetch._clip_bounds(meta)
+            and bool(existing_meta.get("clip_trimmed", True))
+        )
         if clip_matches:
             duration = float(existing_meta.get("duration") or duration or 0.0)
             log("  [缓存] 复用已裁剪片段音频")
@@ -235,6 +238,7 @@ def run_pipeline(
                 {
                     "clip_start": float(clip_start or 0.0),
                     "clip_end": float(clip_end) if clip_end is not None else None,
+                    "clip_trimmed": True,
                     "source_duration": source_duration,
                     "duration": float(duration or 0.0),
                 }

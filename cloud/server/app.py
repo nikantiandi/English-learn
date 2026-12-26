@@ -1,9 +1,11 @@
 from __future__ import annotations
 
+import hashlib
 import hmac
 import json
 import os
 import re
+import tempfile
 from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
@@ -60,6 +62,7 @@ class SyncReadingRequest(BaseModel):
     annotations: list[dict[str, Any]] = Field(default_factory=list)
     savedWords: list[dict[str, Any]] = Field(default_factory=list)
     aiCache: list[dict[str, Any]] = Field(default_factory=list)
+    vocabReviews: list[dict[str, Any]] = Field(default_factory=list)
 
 
 class SyncListeningRequest(BaseModel):
@@ -233,25 +236,59 @@ def _enforce_same_origin_for_cookie_csrf(request: Request, *, trust_proxy: bool 
         )
 
 
-async def _read_upload_bounded(uploaded: Any, max_bytes: int, error_detail: str) -> bytes:
-    buf = bytearray()
-    while True:
-        chunk = await uploaded.read(64 * 1024)
-        if not chunk:
-            break
-        buf.extend(chunk)
-        if len(buf) > max_bytes:
-            raise HTTPException(status_code=413, detail=error_detail)
-    return bytes(buf)
+async def _spool_upload_to_tempfile(
+    uploaded: Any,
+    max_bytes: int,
+    error_detail: str,
+    tmp_dir: Path,
+) -> tuple[Path, int, str]:
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".upload-", suffix=".bin", dir=str(tmp_dir))
+    tmp_path = Path(tmp_name)
+    hasher = hashlib.sha256()
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            while True:
+                chunk = await uploaded.read(64 * 1024)
+                if not chunk:
+                    break
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail=error_detail)
+                hasher.update(chunk)
+                handle.write(chunk)
+        return tmp_path, total, hasher.hexdigest()
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
-async def _read_request_body_bounded(request: Request, max_bytes: int, error_detail: str) -> bytes:
-    buf = bytearray()
-    async for chunk in request.stream():
-        buf.extend(chunk)
-        if len(buf) > max_bytes:
-            raise HTTPException(status_code=413, detail=error_detail)
-    return bytes(buf)
+async def _spool_request_body_to_tempfile(
+    request: Request,
+    max_bytes: int,
+    error_detail: str,
+    tmp_dir: Path,
+) -> tuple[Path, int, str]:
+    tmp_dir.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".upload-", suffix=".bin", dir=str(tmp_dir))
+    tmp_path = Path(tmp_name)
+    hasher = hashlib.sha256()
+    total = 0
+    try:
+        with os.fdopen(fd, "wb") as handle:
+            async for chunk in request.stream():
+                if not chunk:
+                    continue
+                total += len(chunk)
+                if total > max_bytes:
+                    raise HTTPException(status_code=413, detail=error_detail)
+                hasher.update(chunk)
+                handle.write(chunk)
+        return tmp_path, total, hasher.hexdigest()
+    except Exception:
+        tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _set_session_cookie(
@@ -290,7 +327,9 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     storage = CloudStorage(settings=cfg, db=db)
     login_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
     login_user_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
+    login_account_limiter = SlidingRateLimiter(max_attempts=20, window_seconds=300)
     register_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=3600)
+    upload_tmp_dir = cfg.data_dir / ".tmp-uploads"
 
     app = FastAPI(
         title="English-learn Multi-User Cloud",
@@ -305,6 +344,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     app.state.storage = storage
     app.state.login_limiter = login_limiter
     app.state.login_user_limiter = login_user_limiter
+    app.state.login_account_limiter = login_account_limiter
     app.state.register_limiter = register_limiter
 
     def require_session(request: Request) -> dict[str, Any]:
@@ -402,8 +442,13 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         response: Response,
     ) -> dict[str, Any]:
         ip = _client_ip(request, trust_proxy=cfg.trust_proxy)
-        user_key = f"{ip}:{payload.username.strip().lower()[:64]}"
-        if login_limiter.is_blocked(ip) or login_user_limiter.is_blocked(user_key):
+        account_key = payload.username.strip().lower()[:64]
+        user_key = f"{ip}:{account_key}"
+        if (
+            login_limiter.is_blocked(ip)
+            or login_user_limiter.is_blocked(user_key)
+            or (account_key and login_account_limiter.is_blocked(account_key))
+        ):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="登录失败次数过多，请 5 分钟后再试。",
@@ -412,11 +457,13 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         if user is None:
             login_limiter.record(ip)
             login_user_limiter.record(user_key)
+            if account_key:
+                login_account_limiter.record(account_key)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="用户名或密码错误。",
             )
-        login_limiter.reset(ip)
+        # Only reset the per-(ip, user) bucket; never reset IP-wide failure budget on a single login.
         login_user_limiter.reset(user_key)
         session = db.create_session(
             user["id"],
@@ -516,36 +563,51 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     ) -> JSONResponse:
         content_length = request.headers.get("content-length")
         if content_length and content_length.isdigit():
-            if int(content_length) > cfg.max_backup_bytes + (2 * 1024 * 1024):
+            if int(content_length) > cfg.max_backup_bytes + (4 * 1024 * 1024):
                 raise HTTPException(status_code=413, detail="备份文件超过大小限制。")
 
         content_type = request.headers.get("content-type", "").lower()
-        if "multipart/form-data" in content_type:
-            form = await request.form()
-            uploaded = form.get("file")
-            if uploaded is None or not hasattr(uploaded, "read"):
-                raise HTTPException(status_code=400, detail="缺少 file 上传字段。")
-            raw_bytes = await _read_upload_bounded(
-                uploaded,
-                cfg.max_backup_bytes,
-                "备份文件超过大小限制。",
-            )
-        else:
-            raw_bytes = await _read_request_body_bounded(
-                request,
-                cfg.max_backup_bytes,
-                "备份文件超过大小限制。",
-            )
-
+        tmp_path: Path | None = None
         try:
-            meta = await run_in_threadpool(storage.save_backup, session["user"], raw_bytes)
-        except DiskSpaceError as exc:
-            raise HTTPException(status_code=507, detail=str(exc)) from exc
-        except QuotaExceededError as exc:
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except StorageValidationError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return JSONResponse(status_code=status.HTTP_200_OK, content=meta)
+            if "multipart/form-data" in content_type:
+                form = await request.form()
+                try:
+                    uploaded = form.get("file")
+                    if uploaded is None or not hasattr(uploaded, "read"):
+                        raise HTTPException(status_code=400, detail="缺少 file 上传字段。")
+                    tmp_path, _size, sha256 = await _spool_upload_to_tempfile(
+                        uploaded,
+                        cfg.max_backup_bytes,
+                        "备份文件超过大小限制。",
+                        upload_tmp_dir,
+                    )
+                finally:
+                    await form.close()
+            else:
+                tmp_path, _size, sha256 = await _spool_request_body_to_tempfile(
+                    request,
+                    cfg.max_backup_bytes,
+                    "备份文件超过大小限制。",
+                    upload_tmp_dir,
+                )
+
+            try:
+                meta = await run_in_threadpool(
+                    storage.save_backup,
+                    session["user"],
+                    tmp_path,
+                    precomputed_sha256=sha256,
+                )
+            except DiskSpaceError as exc:
+                raise HTTPException(status_code=507, detail=str(exc)) from exc
+            except QuotaExceededError as exc:
+                raise HTTPException(status_code=413, detail=str(exc)) from exc
+            except StorageValidationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return JSONResponse(status_code=status.HTTP_200_OK, content=meta)
+        finally:
+            if tmp_path is not None:
+                tmp_path.unlink(missing_ok=True)
 
     @app.get("/api/backup/latest")
     def download_latest_backup(session: dict[str, Any] = Depends(require_session)) -> FileResponse:
@@ -634,30 +696,38 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
                 detail="meta 必须是对象且 sentences 必须是数组。",
             )
 
-        audio_bytes = await _read_upload_bounded(
-            audio,
-            cfg.max_episode_bytes,
-            "音频文件超过单集大小限制。",
-        )
+        tmp_audio_path: Path | None = None
         try:
-            saved = await run_in_threadpool(
-                storage.save_episode,
-                user=session["user"],
-                episode_id=episode_id,
-                meta=meta_obj,
-                sentences=sentences_obj,
-                audio_filename=audio.filename or "audio.m4a",
-                audio_bytes=audio_bytes,
+            tmp_audio_path, audio_size, audio_sha256 = await _spool_upload_to_tempfile(
+                audio,
+                cfg.max_episode_bytes,
+                "音频文件超过单集大小限制。",
+                upload_tmp_dir,
             )
-        except ForbiddenResourceError as exc:
-            raise HTTPException(status_code=403, detail=str(exc)) from exc
-        except DiskSpaceError as exc:
-            raise HTTPException(status_code=507, detail=str(exc)) from exc
-        except QuotaExceededError as exc:
-            raise HTTPException(status_code=413, detail=str(exc)) from exc
-        except StorageValidationError as exc:
-            raise HTTPException(status_code=400, detail=str(exc)) from exc
-        return JSONResponse(status_code=status.HTTP_200_OK, content=saved)
+            try:
+                saved = await run_in_threadpool(
+                    storage.save_episode,
+                    user=session["user"],
+                    episode_id=episode_id,
+                    meta=meta_obj,
+                    sentences=sentences_obj,
+                    audio_filename=audio.filename or "audio.m4a",
+                    audio_path=tmp_audio_path,
+                    audio_sha256=audio_sha256,
+                    audio_size_bytes=audio_size,
+                )
+            except ForbiddenResourceError as exc:
+                raise HTTPException(status_code=403, detail=str(exc)) from exc
+            except DiskSpaceError as exc:
+                raise HTTPException(status_code=507, detail=str(exc)) from exc
+            except QuotaExceededError as exc:
+                raise HTTPException(status_code=413, detail=str(exc)) from exc
+            except StorageValidationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+            return JSONResponse(status_code=status.HTTP_200_OK, content=saved)
+        finally:
+            if tmp_audio_path is not None:
+                tmp_audio_path.unlink(missing_ok=True)
 
     @app.get("/api/episodes/{episode_id}")
     def get_episode(

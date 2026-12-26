@@ -3,6 +3,71 @@ import 'package:path/path.dart' as p;
 import 'app_paths.dart';
 import 'json_state_file.dart';
 
+/// 单句收藏/取消收藏的 LWW 变更记录，使跨端取消标星不会被并集复活。
+class StarredSentenceChange {
+  const StarredSentenceChange({
+    required this.starred,
+    required this.updatedAt,
+  });
+
+  final bool starred;
+  final String updatedAt;
+
+  Map<String, Object?> toJson() => {
+    'starred': starred,
+    'updatedAt': updatedAt,
+  };
+
+  static StarredSentenceChange? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final starred = raw['starred'];
+    final updatedAt = raw['updatedAt'];
+    if (starred is! bool || updatedAt is! String || updatedAt.trim().isEmpty) {
+      return null;
+    }
+    return StarredSentenceChange(
+      starred: starred,
+      updatedAt: updatedAt.trim(),
+    );
+  }
+}
+
+/// 合并两端句子标星集合与按句时间戳变更记录（LWW-Element-Set）。
+({Set<int> starredIndices, Map<int, StarredSentenceChange> starredChanges})
+mergeStarredSentenceState({
+  required Set<int> localStarred,
+  required Map<int, StarredSentenceChange> localChanges,
+  required Set<int> remoteStarred,
+  required Map<int, StarredSentenceChange> remoteChanges,
+}) {
+  DateTime parseUtc(String raw) =>
+      DateTime.tryParse(raw.trim())?.toUtc() ??
+      DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+  final mergedChanges = Map<int, StarredSentenceChange>.of(localChanges);
+  for (final entry in remoteChanges.entries) {
+    final existing = mergedChanges[entry.key];
+    if (existing == null ||
+        !parseUtc(entry.value.updatedAt).isBefore(parseUtc(existing.updatedAt))) {
+      mergedChanges[entry.key] = entry.value;
+    }
+  }
+
+  final mergedStars = <int>{...localStarred, ...remoteStarred};
+  for (final entry in mergedChanges.entries) {
+    if (entry.value.starred) {
+      mergedStars.add(entry.key);
+    } else {
+      mergedStars.remove(entry.key);
+    }
+  }
+
+  return (
+    starredIndices: Set<int>.unmodifiable(mergedStars),
+    starredChanges: Map<int, StarredSentenceChange>.unmodifiable(mergedChanges),
+  );
+}
+
 /// 单集精听的本地进度与难句收藏。
 class EpisodeProgress {
   const EpisodeProgress({
@@ -12,6 +77,7 @@ class EpisodeProgress {
     this.totalSentences = 0,
     this.maxReachedIndex = 0,
     this.starredIndices = const <int>{},
+    this.starredChanges = const <int, StarredSentenceChange>{},
     this.listenedSeconds = 0,
     this.completed = false,
     this.lastStudiedAt,
@@ -23,6 +89,7 @@ class EpisodeProgress {
   final int totalSentences;
   final int maxReachedIndex;
   final Set<int> starredIndices;
+  final Map<int, StarredSentenceChange> starredChanges;
   final int listenedSeconds;
   final bool completed;
   final DateTime? lastStudiedAt;
@@ -35,8 +102,9 @@ class EpisodeProgress {
       maxReachedIndex > 0 ||
       listenedSeconds > 0;
 
-  /// 是否值得持久化（开始听过或收藏了难句）。
-  bool get hasMeaningfulState => hasStarted || starredIndices.isNotEmpty;
+  /// 是否值得持久化（开始听过、收藏了难句，或存在待同步的取消标星记录）。
+  bool get hasMeaningfulState =>
+      hasStarted || starredIndices.isNotEmpty || starredChanges.isNotEmpty;
 
   /// 0.0 ~ 1.0 精听进度比例（优先基于已触达句数，回退到音频时长）。
   double get progressRatio {
@@ -60,6 +128,7 @@ class EpisodeProgress {
     int? totalSentences,
     int? maxReachedIndex,
     Set<int>? starredIndices,
+    Map<int, StarredSentenceChange>? starredChanges,
     int? listenedSeconds,
     bool? completed,
     DateTime? lastStudiedAt,
@@ -72,6 +141,7 @@ class EpisodeProgress {
       totalSentences: totalSentences ?? this.totalSentences,
       maxReachedIndex: maxReachedIndex ?? this.maxReachedIndex,
       starredIndices: starredIndices ?? this.starredIndices,
+      starredChanges: starredChanges ?? this.starredChanges,
       listenedSeconds: listenedSeconds ?? this.listenedSeconds,
       completed: completed ?? this.completed,
       lastStudiedAt: clearLastStudiedAt
@@ -89,6 +159,11 @@ class EpisodeProgress {
       'totalSentences': totalSentences,
       'maxReachedIndex': maxReachedIndex,
       'starredIndices': sortedStars,
+      if (starredChanges.isNotEmpty)
+        'starredChanges': {
+          for (final entry in starredChanges.entries)
+            '${entry.key}': entry.value.toJson(),
+        },
       'listenedSeconds': listenedSeconds,
       'completed': completed,
       if (lastStudiedAt != null)
@@ -118,6 +193,19 @@ class EpisodeProgress {
       }
     }
 
+    final changes = <int, StarredSentenceChange>{};
+    final rawChanges = raw['starredChanges'];
+    if (rawChanges is Map) {
+      for (final entry in rawChanges.entries) {
+        final idx = int.tryParse('${entry.key}'.trim());
+        if (idx == null || idx < 0) continue;
+        final parsed = StarredSentenceChange.fromJson(entry.value);
+        if (parsed != null) {
+          changes[idx] = parsed;
+        }
+      }
+    }
+
     final rawTime = raw['lastStudiedAt'];
     final lastStudiedAt = rawTime is String ? DateTime.tryParse(rawTime) : null;
 
@@ -128,6 +216,7 @@ class EpisodeProgress {
       totalSentences: readNonNegInt('totalSentences'),
       maxReachedIndex: readNonNegInt('maxReachedIndex'),
       starredIndices: Set<int>.unmodifiable(stars),
+      starredChanges: Map<int, StarredSentenceChange>.unmodifiable(changes),
       listenedSeconds: readNonNegInt('listenedSeconds'),
       completed: raw['completed'] == true,
       lastStudiedAt: lastStudiedAt,

@@ -1309,6 +1309,9 @@ class MobileAppState extends ChangeNotifier {
         : (markCompleted
             ? (existing?.completedAt ?? nowIso)
             : existing?.completedAt);
+    final completedUpdatedAt = (markCompleted || clearCompleted)
+        ? nowIso
+        : existing?.completedUpdatedAt;
     final resolvedPct = markCompleted
         ? 1.0
         : (clearCompleted
@@ -1320,6 +1323,7 @@ class MobileAppState extends ChangeNotifier {
       percent: resolvedPct,
       updatedAt: nowIso,
       completedAt: completedAt,
+      completedUpdatedAt: completedUpdatedAt,
     );
     await st.upsertProgress(prog);
     if (!st.db.isOpen) return;
@@ -1541,7 +1545,9 @@ class MobileAppState extends ChangeNotifier {
       now: now,
     );
     await st.upsertVocabReviewState(next);
+    if (!st.db.isOpen) return next;
     _vocabReviewStates = {..._vocabReviewStates, wordId: next};
+    _pendingSyncCount = await st.countPendingDirtyItems();
     notifyListeners();
     return next;
   }

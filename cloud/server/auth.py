@@ -187,6 +187,9 @@ class SlidingRateLimiter:
                 self._events[key] = bucket
             else:
                 self._prune(bucket, ts)
+                # Refresh LRU position so recently active keys are not evicted first.
+                self._events.pop(key, None)
+                self._events[key] = bucket
             bucket.append(ts)
 
     def record_failure(self, key: str, *, now: float | None = None) -> None:

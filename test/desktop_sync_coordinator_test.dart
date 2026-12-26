@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/reading/data/reading_backup.dart';
+import 'package:bilisub_studio/reading/services/vocab_review_store.dart';
 import 'package:bilisub_studio/services/cloud_sync_service.dart';
 import 'package:bilisub_studio/services/cloud_sync_store.dart';
 import 'package:bilisub_studio/services/desktop_sync_coordinator.dart';
@@ -674,6 +675,205 @@ void main() {
     );
     expect(service.lastReadingPayload?.containsKey('sinceSeq'), isFalse);
     expect(service.lastListeningPayload?.containsKey('sinceSeq'), isFalse);
+  });
+
+  test('syncs vocabReviews bidirectionally, propagates explicit unstar, and respects completedUpdatedAt clear', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-p0-sync-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-p0',
+      userId: 'user-p0',
+      username: 'p0user',
+      displayName: 'P0',
+    );
+
+    final reviewStore = VocabReviewStore(baseDir: temp.path);
+    addTearDown(reviewStore.dispose);
+    // Concurrent reviews must serialize cleanly without overwriting each other.
+    await Future.wait([
+      reviewStore.recordReview(
+        'w-local',
+        mastered: true,
+        now: DateTime.utc(2026, 12, 26, 1, 0),
+      ),
+      reviewStore.recordReview(
+        'w-shared',
+        mastered: true,
+        now: DateTime.utc(2026, 12, 26, 1, 0),
+      ),
+    ]);
+    final beforeSync = await reviewStore.load();
+    expect(beforeSync.keys, containsAll(['w-local', 'w-shared']));
+
+    final epDir = pJoin(temp.path, 'EpStar');
+    final ep = Episode(
+      dirPath: epDir,
+      series: 'BBC',
+      folder: 'EpStar',
+      sentencesPath: pJoin(epDir, 'sentences.json'),
+      translatedPath: pJoin(epDir, 'translated.json'),
+      audioPath: pJoin(epDir, 'audio.mp3'),
+      updatedAt: DateTime.utc(2026, 12, 26, 1),
+    );
+    final cloudId = deriveCloudEpisodeId(ep.series, ep.folder);
+    final localProg = EpisodeProgress(
+      positionMs: 5000,
+      durationMs: 60000,
+      activeSentenceIndex: 2,
+      totalSentences: 10,
+      maxReachedIndex: 3,
+      starredIndices: {1, 3},
+      starredChanges: const {
+        1: StarredSentenceChange(
+          starred: true,
+          updatedAt: '2026-12-26T01:00:00Z',
+        ),
+        3: StarredSentenceChange(
+          starred: true,
+          updatedAt: '2026-12-26T01:00:00Z',
+        ),
+      },
+      listenedSeconds: 30,
+      completed: false,
+      lastStudiedAt: DateTime.utc(2026, 12, 26, 1, 0),
+    );
+
+    var localJson = jsonEncode({
+      'format': 'english-learn-reading',
+      'version': 1,
+      'exportedAt': '2026-12-26T01:00:00Z',
+      'articles': [
+        {
+          'id': 'art-1',
+          'title': 'Test',
+          'content': 'Body',
+          'sourceType': 'manual',
+          'wordCount': 1,
+          'createdAt': '2026-12-26T01:00:00Z',
+          'updatedAt': '2026-12-26T01:00:00Z',
+        },
+      ],
+      'progress': [
+        {
+          'articleId': 'art-1',
+          'paragraphIndex': 5,
+          'percent': 1.0,
+          'updatedAt': '2026-12-26T01:00:00Z',
+          'completedAt': '2026-12-26T01:00:00Z',
+        },
+      ],
+      'annotations': const [],
+      'savedWords': const [],
+      'dailyStats': const [],
+      'aiCache': const [],
+      'settings': const [],
+      'customFeeds': const [],
+    });
+
+    final service = _FakeSyncService()
+      ..readingResponse = {
+        'articles': const [],
+        'progress': [
+          {
+            'articleId': 'art-1',
+            'paragraphIndex': 2,
+            'percent': 0.4,
+            'updatedAt': '2026-12-26T02:00:00Z',
+            'completedAt': null,
+            'completedUpdatedAt': '2026-12-26T02:00:00Z',
+          },
+        ],
+        'annotations': const [],
+        'savedWords': const [],
+        'aiCache': const [],
+        'vocabReviews': [
+          {
+            'wordId': 'w-shared',
+            'repetitions': 2,
+            'intervalDays': 3,
+            'easeFactor': 2.7,
+            'nextReviewAt': '2026-12-29T02:00:00Z',
+            'lastReviewedAt': '2026-12-26T02:00:00Z',
+            'reviewCount': 2,
+            'lapseCount': 0,
+            'updatedAt': '2026-12-26T02:00:00Z',
+          },
+          {
+            'wordId': 'w-mobile',
+            'repetitions': 1,
+            'intervalDays': 1,
+            'easeFactor': 2.6,
+            'nextReviewAt': '2026-12-27T02:00:00Z',
+            'lastReviewedAt': '2026-12-26T02:00:00Z',
+            'reviewCount': 1,
+            'lapseCount': 0,
+            'updatedAt': '2026-12-26T02:00:00Z',
+          },
+        ],
+        'serverSeq': 10,
+      }
+      ..listeningResponse = {
+        'progress': [
+          {
+            'episodeId': cloudId,
+            'positionMs': 5000,
+            'durationMs': 60000,
+            'activeSentenceIndex': 2,
+            'totalSentences': 10,
+            'maxReachedIndex': 3,
+            'starredIndices': [1, 4],
+            'starredChanges': {
+              '3': {'starred': false, 'updatedAt': '2026-12-26T02:00:00Z'},
+              '4': {'starred': true, 'updatedAt': '2026-12-26T02:00:00Z'},
+            },
+            'listenedSeconds': 30,
+            'completed': false,
+            'lastStudiedAt': '2026-12-26T02:00:00Z',
+            'updatedAt': '2026-12-26T02:00:00Z',
+          },
+        ],
+        'serverSeq': 3,
+      };
+
+    final updates = <EpisodeProgress>[];
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+    await coordinator.syncNow(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+      loadVocabReviews: reviewStore.load,
+      mergeRemoteVocabReviews: reviewStore.mergeRemoteStates,
+      localEpisodes: [ep],
+      localListening: ListeningProgressData(episodes: {ep.dirPath: localProg}),
+      getLatestListeningProgress: (_) => localProg,
+      onUpdateListeningProgress: (_, merged) async => updates.add(merged),
+    );
+
+    // Outgoing payload included desktop SM-2 review states.
+    final sentReviews = service.lastReadingPayload?['vocabReviews'] as List?;
+    expect(sentReviews, isNotNull);
+    expect(sentReviews!.length, 2);
+
+    // Remote newer SM-2 states merged locally.
+    final afterSync = await reviewStore.load();
+    expect(afterSync['w-shared']?.repetitions, 2);
+    expect(afterSync['w-mobile']?.repetitions, 1);
+    expect(afterSync['w-local']?.repetitions, 1);
+
+    // Explicit completedUpdatedAt clear cleared completedAt on desktop.
+    final decodedReading = jsonDecode(localJson) as Map<String, dynamic>;
+    final prog = (decodedReading['progress'] as List).single as Map<String, dynamic>;
+    expect(prog['completedAt'], isNull);
+
+    // Explicit unstar removed 3 while adding 4.
+    expect(updates, hasLength(1));
+    expect(updates.single.starredIndices, {1, 4});
   });
 }
 

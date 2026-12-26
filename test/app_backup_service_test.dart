@@ -14,6 +14,7 @@ import 'package:bilisub_studio/practice/domain/models.dart';
 import 'package:bilisub_studio/reading/data/database.dart' hide ReadingArticle;
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/services/ai_usage_store.dart';
 import 'package:bilisub_studio/services/app_backup_service.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/services/listening_progress_service.dart';
@@ -380,6 +381,39 @@ void main() {
     await AppBackupService(baseDir: targetDir.path).restoreBackupBytes(legacyZip);
     final preserved = await listening.load();
     expect(preserved.dailySeconds['2026-12-20'], 420);
+  });
+
+  test('全量备份包含并恢复 ai_usage.json 用量记录', () async {
+    final srcDir = await Directory.systemTemp.createTemp('backup-aiusage-src-');
+    final dstDir = await Directory.systemTemp.createTemp('backup-aiusage-dst-');
+    addTearDown(() async {
+      await srcDir.delete(recursive: true);
+      await dstDir.delete(recursive: true);
+    });
+
+    final srcUsage = AiUsageStore(baseDir: srcDir.path);
+    addTearDown(srcUsage.dispose);
+    await srcUsage.record(
+      model: 'deepseek-chat',
+      usage: const AiTokenUsage(
+        promptTokens: 120,
+        completionTokens: 80,
+        totalTokens: 200,
+      ),
+      now: DateTime(2026, 12, 26),
+    );
+
+    final zipBytes = await AppBackupService(
+      baseDir: srcDir.path,
+    ).createBackupBytes();
+    await AppBackupService(baseDir: dstDir.path).restoreBackupBytes(zipBytes);
+
+    final dstUsage = AiUsageStore(baseDir: dstDir.path);
+    addTearDown(dstUsage.dispose);
+    final restored = await dstUsage.load();
+    expect(restored.total.requestCount, 1);
+    expect(restored.total.totalTokens, 200);
+    expect(restored.byModel['deepseek-chat']?.totalTokens, 200);
   });
 }
 

@@ -6,7 +6,9 @@ import 'package:flutter/foundation.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
 import '../reading/application/reading_controller.dart';
+import '../reading/services/vocab_review_store.dart';
 import '../state/app_state.dart';
+import 'ai_usage_store.dart';
 import 'app_backup_service.dart';
 import 'app_logger.dart';
 import 'cloud_sync_service.dart';
@@ -74,9 +76,12 @@ class AccountSyncController extends ChangeNotifier {
   ReadingController? _reading;
   PracticeController? _practice;
   PodcastController? _podcast;
+  VocabReviewStore? _vocabReviewStore;
+  AiUsageStore? _aiUsageStore;
 
   int _lastListeningRev = 0;
   int _lastReadingRev = 0;
+  int _lastVocabReviewRev = 0;
   int _sessionEpoch = 0;
 
   UserProfile profile = const UserProfile();
@@ -158,6 +163,8 @@ class AccountSyncController extends ChangeNotifier {
     ReadingController? reading,
     PracticeController? practice,
     PodcastController? podcast,
+    VocabReviewStore? vocabReviewStore,
+    AiUsageStore? aiUsageStore,
   }) {
     if (!identical(_appState, appState)) {
       _appState?.removeListener(_onAppStateChanged);
@@ -171,6 +178,13 @@ class AccountSyncController extends ChangeNotifier {
       _lastReadingRev = reading?.syncRevision ?? 0;
       reading?.addListener(_onReadingChanged);
     }
+    if (!identical(_vocabReviewStore, vocabReviewStore)) {
+      _vocabReviewStore?.removeListener(_onVocabReviewChanged);
+      _vocabReviewStore = vocabReviewStore;
+      _lastVocabReviewRev = vocabReviewStore?.syncRevision ?? 0;
+      vocabReviewStore?.addListener(_onVocabReviewChanged);
+    }
+    _aiUsageStore = aiUsageStore;
     _practice = practice;
     _podcast = podcast;
   }
@@ -233,6 +247,16 @@ class AccountSyncController extends ChangeNotifier {
     final rev = reading.syncRevision;
     if (rev != _lastReadingRev) {
       _lastReadingRev = rev;
+      scheduleAutoSync();
+    }
+  }
+
+  void _onVocabReviewChanged() {
+    final reviews = _vocabReviewStore;
+    if (reviews == null || _disposed) return;
+    final rev = reviews.syncRevision;
+    if (rev != _lastVocabReviewRev) {
+      _lastVocabReviewRev = rev;
       scheduleAutoSync();
     }
   }
@@ -519,14 +543,20 @@ class AccountSyncController extends ChangeNotifier {
     try {
       final app = _appState;
       final reading = _reading;
+      final reviews = _vocabReviewStore;
       if (app != null) {
         await app.flushPendingUserDataSaves();
+      }
+      if (reviews != null) {
+        await reviews.flushPendingWrites();
       }
       final result = await _syncCoordinator.syncNow(
         allowAccountRebind: allowAccountRebind,
         isStillCurrent: isStillCurrent,
         exportReading: reading?.exportAllData,
         applyRemoteReading: reading?.applySyncedRemote,
+        loadVocabReviews: reviews?.load,
+        mergeRemoteVocabReviews: reviews?.mergeRemoteStates,
         localEpisodes: app?.episodes ?? const [],
         localListening: app?.listeningProgress,
         getLatestListeningProgress: app?.progressForEpisode,
@@ -677,8 +707,12 @@ class AccountSyncController extends ChangeNotifier {
     bool reconcileCloudAfterRestore = false,
   }) async {
     final app = _appState;
+    final reviews = _vocabReviewStore;
     if (app != null) {
       await app.flushPendingUserDataSaves();
+    }
+    if (reviews != null) {
+      await reviews.flushPendingWrites();
     }
     await _backupService.restoreBackupBytes(
       bytes,
@@ -690,6 +724,12 @@ class AccountSyncController extends ChangeNotifier {
     }
     if (_podcast != null) {
       await _podcast!.reloadUserData();
+    }
+    if (reviews != null) {
+      await reviews.reload();
+    }
+    if (_aiUsageStore != null) {
+      await _aiUsageStore!.load();
     }
     await reloadProfile();
 
@@ -704,6 +744,8 @@ class AccountSyncController extends ChangeNotifier {
             cloud.userId == expectedUserId,
         exportReading: _reading?.exportAllData,
         applyRemoteReading: _reading?.applySyncedRemote,
+        loadVocabReviews: reviews?.load,
+        mergeRemoteVocabReviews: reviews?.mergeRemoteStates,
         localEpisodes: app?.episodes ?? const [],
         localListening: app?.listeningProgress,
         getLatestListeningProgress: app?.progressForEpisode,
@@ -745,6 +787,7 @@ class AccountSyncController extends ChangeNotifier {
     _periodicTimer?.cancel();
     _appState?.removeListener(_onAppStateChanged);
     _reading?.removeListener(_onReadingChanged);
+    _vocabReviewStore?.removeListener(_onVocabReviewChanged);
     super.dispose();
   }
 }

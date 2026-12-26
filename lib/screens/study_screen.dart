@@ -67,6 +67,7 @@ class _StudyScreenState extends State<StudyScreen> {
   final List<StreamSubscription<dynamic>> _subscriptions = [];
   final Map<int, BlindRevealStage> _revealStages = {};
   final Set<int> _starred = {};
+  final Map<int, StarredSentenceChange> _starredChanges = {};
   List<int>? _cachedSortedStarred;
   List<int>? _cachedVisibleIndices;
 
@@ -407,6 +408,15 @@ class _StudyScreenState extends State<StudyScreen> {
     _starred
       ..clear()
       ..addAll(validStars);
+    _starredChanges
+      ..clear()
+      ..addAll({
+        for (final entry
+            in (saved?.starredChanges ?? const <int, StarredSentenceChange>{})
+                .entries)
+          if (entry.key >= 0 && entry.key < sentences.length)
+            entry.key: entry.value,
+      });
     _invalidateIndexCaches();
     _maxReachedIndex = maxReached;
     _completed = wasCompleted;
@@ -704,7 +714,8 @@ class _StudyScreenState extends State<StudyScreen> {
         _active.value == 0 &&
         _maxReachedIndex == 0 &&
         !_completed &&
-        _starred.isEmpty) {
+        _starred.isEmpty &&
+        _starredChanges.isEmpty) {
       return null;
     }
 
@@ -723,6 +734,9 @@ class _StudyScreenState extends State<StudyScreen> {
       totalSentences: sentences.length,
       maxReachedIndex: _maxReachedIndex,
       starredIndices: Set<int>.unmodifiable(_starred),
+      starredChanges: Map<int, StarredSentenceChange>.unmodifiable(
+        _starredChanges,
+      ),
       listenedSeconds: _savedListenedSeconds,
       completed: _completed,
       lastStudiedAt: DateTime.now(),
@@ -1328,11 +1342,16 @@ class _StudyScreenState extends State<StudyScreen> {
     final sentences = _sentences;
     if (sentences == null || index < 0 || index >= sentences.length) return;
     var removed = false;
+    final nowIso = DateTime.now().toUtc().toIso8601String();
     setState(() {
       if (!_starred.add(index)) {
         _starred.remove(index);
         removed = true;
       }
+      _starredChanges[index] = StarredSentenceChange(
+        starred: !removed,
+        updatedAt: nowIso,
+      );
       _invalidateIndexCaches();
       if (removed && _onlyStarred && _loopIndex == index) {
         _loopIndex = null;

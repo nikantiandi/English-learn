@@ -4,6 +4,7 @@ import 'package:bilisub_studio/config.dart';
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/reading/application/reading_controller.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
+import 'package:bilisub_studio/reading/domain/vocab_review.dart';
 import 'package:bilisub_studio/screens/profile_view.dart';
 import 'package:bilisub_studio/services/account_sync_controller.dart';
 import 'package:bilisub_studio/services/app_backup_service.dart';
@@ -132,6 +133,9 @@ class _FakeDesktopSyncCoordinator extends DesktopSyncCoordinator {
       Set<String> activeWordIds,
       Set<String> activeAnnotationIds,
     })> Function(Map<String, dynamic> normalizedRemote)? applyRemoteReading,
+    Future<Map<String, VocabReviewState>> Function()? loadVocabReviews,
+    Future<bool> Function(List<Map<String, dynamic>> remoteReviews)?
+        mergeRemoteVocabReviews,
     List<Episode> localEpisodes = const [],
     ListeningProgressData? localListening,
     EpisodeProgress? Function(String dirPath)? getLatestListeningProgress,

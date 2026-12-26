@@ -37,7 +37,7 @@ class MobileLocalStore {
     final dbPath = p.join(baseDir, 'mobile_local_$safeId.db');
     final db = await openDatabase(
       dbPath,
-      version: 4,
+      version: 5,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE articles (
@@ -67,6 +67,7 @@ class MobileLocalStore {
             percent REAL NOT NULL DEFAULT 0.0,
             updated_at TEXT NOT NULL,
             completed_at TEXT,
+            completed_updated_at TEXT,
             sync_dirty INTEGER NOT NULL DEFAULT 1
           )
         ''');
@@ -148,6 +149,7 @@ class MobileLocalStore {
             total_sentences INTEGER NOT NULL DEFAULT 0,
             max_reached_index INTEGER NOT NULL DEFAULT 0,
             starred_indices_json TEXT NOT NULL DEFAULT '[]',
+            starred_changes_json TEXT NOT NULL DEFAULT '{}',
             listened_seconds INTEGER NOT NULL DEFAULT 0,
             completed INTEGER NOT NULL DEFAULT 0,
             last_studied_at TEXT NOT NULL DEFAULT '',
@@ -187,6 +189,31 @@ class MobileLocalStore {
         if (oldVersion < 4) {
           await _createIndexes(db);
         }
+        if (oldVersion < 5) {
+          try {
+            await db.execute(
+              'ALTER TABLE reading_progress ADD COLUMN completed_updated_at TEXT',
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE episode_progress ADD COLUMN starred_changes_json TEXT NOT NULL DEFAULT '{}'",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              "ALTER TABLE vocab_review_state ADD COLUMN updated_at TEXT NOT NULL DEFAULT ''",
+            );
+          } catch (_) {}
+          try {
+            await db.execute(
+              'ALTER TABLE vocab_review_state ADD COLUMN sync_dirty INTEGER NOT NULL DEFAULT 1',
+            );
+          } catch (_) {}
+          await db.execute(
+            "UPDATE vocab_review_state SET updated_at = last_reviewed_at WHERE updated_at = ''",
+          );
+        }
       },
     );
     return MobileLocalStore(db, userId: userId);
@@ -202,7 +229,9 @@ class MobileLocalStore {
         next_review_at TEXT NOT NULL,
         last_reviewed_at TEXT NOT NULL,
         review_count INTEGER NOT NULL DEFAULT 0,
-        lapse_count INTEGER NOT NULL DEFAULT 0
+        lapse_count INTEGER NOT NULL DEFAULT 0,
+        updated_at TEXT NOT NULL DEFAULT '',
+        sync_dirty INTEGER NOT NULL DEFAULT 1
       )
     ''');
   }
@@ -375,6 +404,7 @@ class MobileLocalStore {
       percent: (r['percent'] as num?)?.toDouble() ?? 0.0,
       updatedAt: r['updated_at'] as String,
       completedAt: r['completed_at'] as String?,
+      completedUpdatedAt: r['completed_updated_at'] as String?,
     );
   }
 
@@ -403,6 +433,7 @@ class MobileLocalStore {
         'percent': prog.percent,
         'updated_at': prog.updatedAt,
         'completed_at': prog.completedAt,
+        'completed_updated_at': prog.completedUpdatedAt,
         'sync_dirty': 1,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
@@ -582,19 +613,22 @@ class MobileLocalStore {
   }
 
   // ------------------------------------------------------------------
-  // Local Vocab SRS Review State (local-only, never synced to cloud)
+  // Vocab SRS Review State (synced bidirectionally via /api/sync/reading)
   // ------------------------------------------------------------------
 
   MobileVocabReviewState _rowToVocabReviewState(Map<String, Object?> r) {
+    final lastReviewed = r['last_reviewed_at'] as String? ?? '';
+    final updatedRaw = (r['updated_at'] as String? ?? '').trim();
     return MobileVocabReviewState(
       wordId: r['word_id'] as String,
       repetitions: (r['repetitions'] as num?)?.toInt() ?? 0,
       intervalDays: (r['interval_days'] as num?)?.toInt() ?? 0,
       easeFactor: (r['ease_factor'] as num?)?.toDouble() ?? 2.5,
       nextReviewAt: r['next_review_at'] as String? ?? '',
-      lastReviewedAt: r['last_reviewed_at'] as String? ?? '',
+      lastReviewedAt: lastReviewed,
       reviewCount: (r['review_count'] as num?)?.toInt() ?? 0,
       lapseCount: (r['lapse_count'] as num?)?.toInt() ?? 0,
+      updatedAt: updatedRaw.isNotEmpty ? updatedRaw : lastReviewed,
     );
   }
 
@@ -605,7 +639,13 @@ class MobileLocalStore {
     };
   }
 
-  Future<void> upsertVocabReviewState(MobileVocabReviewState state) async {
+  Future<void> upsertVocabReviewState(
+    MobileVocabReviewState state, {
+    bool syncDirty = true,
+  }) async {
+    final updatedAt = state.updatedAt.isNotEmpty
+        ? state.updatedAt
+        : state.lastReviewedAt;
     await db.insert(
       'vocab_review_state',
       {
@@ -617,6 +657,8 @@ class MobileLocalStore {
         'last_reviewed_at': state.lastReviewedAt,
         'review_count': state.reviewCount,
         'lapse_count': state.lapseCount,
+        'updated_at': updatedAt,
+        'sync_dirty': syncDirty ? 1 : 0,
       },
       conflictAlgorithm: ConflictAlgorithm.replace,
     );
@@ -927,6 +969,7 @@ class MobileLocalStore {
       }
     } catch (_) {}
     stars.sort();
+    final changes = parseMobileStarredChanges(r['starred_changes_json']);
     return MobileEpisodeProgress(
       episodeId: r['episode_id'] as String,
       positionMs: (r['position_ms'] as num?)?.toInt() ?? 0,
@@ -935,6 +978,7 @@ class MobileLocalStore {
       totalSentences: (r['total_sentences'] as num?)?.toInt() ?? 0,
       maxReachedIndex: (r['max_reached_index'] as num?)?.toInt() ?? 0,
       starredIndices: stars,
+      starredChanges: changes,
       listenedSeconds: (r['listened_seconds'] as num?)?.toInt() ?? 0,
       completed: (r['completed'] as num?)?.toInt() == 1,
       lastStudiedAt: r['last_studied_at'] as String? ?? '',
@@ -971,6 +1015,10 @@ class MobileLocalStore {
         'total_sentences': prog.totalSentences,
         'max_reached_index': prog.maxReachedIndex,
         'starred_indices_json': jsonEncode(prog.starredIndices),
+        'starred_changes_json': jsonEncode({
+          for (final entry in prog.starredChanges.entries)
+            '${entry.key}': entry.value.toJson(),
+        }),
         'listened_seconds': prog.listenedSeconds,
         'completed': prog.completed ? 1 : 0,
         'last_studied_at': prog.lastStudiedAt,
@@ -991,6 +1039,7 @@ class MobileLocalStore {
       'reading_progress',
       'annotations',
       'saved_words',
+      'vocab_review_state',
       'episode_progress',
     ];
     var total = 0;
@@ -1015,6 +1064,7 @@ class MobileLocalStore {
     final progressRows = await db.query('reading_progress', where: whereClause);
     final annRows = await db.query('annotations', where: whereClause);
     final wordRows = await db.query('saved_words', where: whereClause);
+    final reviewRows = await db.query('vocab_review_state', where: whereClause);
 
     // Dirty flag tracks unacknowledged local edits (including tombstones),
     // remaining immune to phone-vs-server clock skew while avoiding full
@@ -1027,6 +1077,9 @@ class MobileLocalStore {
       'annotations': [for (final r in annRows) _rowToAnnotation(r).toJson()],
       'savedWords': [for (final r in wordRows) _rowToSavedWord(r).toJson()],
       'aiCache': const <Map<String, dynamic>>[],
+      'vocabReviews': [
+        for (final r in reviewRows) _rowToVocabReviewState(r).toJson(),
+      ],
     };
   }
 
@@ -1094,6 +1147,23 @@ class MobileLocalStore {
           );
         }
       }
+      final vocabReviews = sentPayload['vocabReviews'];
+      if (vocabReviews is List) {
+        for (final item in vocabReviews) {
+          if (item is! Map) continue;
+          final wordId = item['wordId'] as String?;
+          final updatedAt =
+              (item['updatedAt'] as String?) ??
+              (item['lastReviewedAt'] as String?);
+          if (wordId == null || updatedAt == null) continue;
+          await txn.update(
+            'vocab_review_state',
+            {'sync_dirty': 0},
+            where: 'word_id = ? AND updated_at = ?',
+            whereArgs: [wordId, updatedAt],
+          );
+        }
+      }
     });
   }
 
@@ -1150,9 +1220,58 @@ class MobileLocalStore {
           );
           if (existing.isNotEmpty) {
             final local = _rowToProgress(existing.first);
-            final mergedCompleted = local.completedAt ?? remote.completedAt;
+            final localHasExplicit =
+                local.completedUpdatedAt != null &&
+                local.completedUpdatedAt!.isNotEmpty;
+            final remoteHasExplicit =
+                remote.completedUpdatedAt != null &&
+                remote.completedUpdatedAt!.isNotEmpty;
+
+            String? mergedCompleted;
+            String? mergedCompletedUpdatedAt;
+            if (localHasExplicit && remoteHasExplicit) {
+              if (_isNewerOrEqual(
+                remote.completedUpdatedAt,
+                local.completedUpdatedAt,
+              )) {
+                mergedCompleted = remote.completedAt;
+                mergedCompletedUpdatedAt = remote.completedUpdatedAt;
+              } else {
+                mergedCompleted = local.completedAt;
+                mergedCompletedUpdatedAt = local.completedUpdatedAt;
+              }
+            } else if (remoteHasExplicit) {
+              if (local.completedAt != null &&
+                  _parseIsoUtc(local.completedAt)
+                      .isAfter(_parseIsoUtc(remote.completedUpdatedAt))) {
+                mergedCompleted = local.completedAt;
+                mergedCompletedUpdatedAt = local.completedAt;
+              } else {
+                mergedCompleted = remote.completedAt;
+                mergedCompletedUpdatedAt = remote.completedUpdatedAt;
+              }
+            } else if (localHasExplicit) {
+              if (remote.completedAt != null &&
+                  _parseIsoUtc(remote.completedAt)
+                      .isAfter(_parseIsoUtc(local.completedUpdatedAt))) {
+                mergedCompleted = remote.completedAt;
+                mergedCompletedUpdatedAt = remote.completedAt;
+              } else {
+                mergedCompleted = local.completedAt;
+                mergedCompletedUpdatedAt = local.completedUpdatedAt;
+              }
+            } else {
+              mergedCompleted = local.completedAt ?? remote.completedAt;
+              mergedCompletedUpdatedAt = null;
+            }
+
             if (_isNewerOrEqual(remote.updatedAt, local.updatedAt)) {
-              final stillDirty = mergedCompleted != remote.completedAt ? 1 : 0;
+              final stillDirty =
+                  (mergedCompleted != remote.completedAt ||
+                          mergedCompletedUpdatedAt !=
+                              remote.completedUpdatedAt)
+                      ? 1
+                      : 0;
               await txn.insert(
                 'reading_progress',
                 {
@@ -1161,14 +1280,20 @@ class MobileLocalStore {
                   'percent': remote.percent,
                   'updated_at': remote.updatedAt,
                   'completed_at': mergedCompleted,
+                  'completed_updated_at': mergedCompletedUpdatedAt,
                   'sync_dirty': stillDirty,
                 },
                 conflictAlgorithm: ConflictAlgorithm.replace,
               );
-            } else if (mergedCompleted != local.completedAt) {
+            } else if (mergedCompleted != local.completedAt ||
+                mergedCompletedUpdatedAt != local.completedUpdatedAt) {
               await txn.update(
                 'reading_progress',
-                {'completed_at': mergedCompleted, 'sync_dirty': 1},
+                {
+                  'completed_at': mergedCompleted,
+                  'completed_updated_at': mergedCompletedUpdatedAt,
+                  'sync_dirty': 1,
+                },
                 where: 'article_id = ?',
                 whereArgs: [remote.articleId],
               );
@@ -1182,6 +1307,7 @@ class MobileLocalStore {
                 'percent': remote.percent,
                 'updated_at': remote.updatedAt,
                 'completed_at': remote.completedAt,
+                'completed_updated_at': remote.completedUpdatedAt,
                 'sync_dirty': 0,
               },
               conflictAlgorithm: ConflictAlgorithm.replace,
@@ -1314,6 +1440,60 @@ class MobileLocalStore {
         }
       }
 
+      // Vocab SM-2 review states (LWW by updatedAt, tie-break by reviewCount)
+      final rawReviews = response['vocabReviews'];
+      if (rawReviews is List) {
+        for (final item in rawReviews) {
+          if (item is! Map) continue;
+          final remote = MobileVocabReviewState.fromJson(
+            Map<String, dynamic>.from(item),
+          );
+          if (remote.wordId.isEmpty) continue;
+          final existing = await txn.query(
+            'vocab_review_state',
+            where: 'word_id = ?',
+            whereArgs: [remote.wordId],
+            limit: 1,
+          );
+          if (existing.isNotEmpty) {
+            final local = _rowToVocabReviewState(existing.first);
+            final localTs = _parseIsoUtc(
+              local.updatedAt.isNotEmpty
+                  ? local.updatedAt
+                  : local.lastReviewedAt,
+            );
+            final remoteTs = _parseIsoUtc(
+              remote.updatedAt.isNotEmpty
+                  ? remote.updatedAt
+                  : remote.lastReviewedAt,
+            );
+            if (remoteTs.isBefore(localTs) ||
+                (remoteTs == localTs &&
+                    remote.reviewCount < local.reviewCount)) {
+              continue;
+            }
+          }
+          await txn.insert(
+            'vocab_review_state',
+            {
+              'word_id': remote.wordId,
+              'repetitions': remote.repetitions,
+              'interval_days': remote.intervalDays,
+              'ease_factor': remote.easeFactor,
+              'next_review_at': remote.nextReviewAt,
+              'last_reviewed_at': remote.lastReviewedAt,
+              'review_count': remote.reviewCount,
+              'lapse_count': remote.lapseCount,
+              'updated_at': remote.updatedAt.isNotEmpty
+                  ? remote.updatedAt
+                  : remote.lastReviewedAt,
+              'sync_dirty': 0,
+            },
+            conflictAlgorithm: ConflictAlgorithm.replace,
+          );
+        }
+      }
+
       final serverTime = response['serverTime'] as String?;
       if (serverTime != null && serverTime.isNotEmpty) {
         await txn.insert(
@@ -1391,15 +1571,19 @@ class MobileLocalStore {
           if (existing.isNotEmpty) {
             final local = _rowToEpisodeProgress(existing.first);
             final remoteWins = _isNewerOrEqual(remote.updatedAt, local.updatedAt);
-            final mergedStarred = <int>{
-              ...local.starredIndices,
-              ...remote.starredIndices,
-            }.toList()
-              ..sort();
+            final mergedStarState = mergeMobileStarredState(
+              localStarred: local.starredIndices,
+              localChanges: local.starredChanges,
+              remoteStarred: remote.starredIndices,
+              remoteChanges: remote.starredChanges,
+            );
+            final mergedStarred = mergedStarState.starredIndices;
+            final mergedChanges = mergedStarState.starredChanges;
             final remoteStarredSet = remote.starredIndices.toSet();
             final starredDiffersFromRemote =
                 mergedStarred.length != remoteStarredSet.length ||
-                !mergedStarred.every(remoteStarredSet.contains);
+                !mergedStarred.every(remoteStarredSet.contains) ||
+                mergedChanges.length != remote.starredChanges.length;
             final merged = MobileEpisodeProgress(
               episodeId: remote.episodeId,
               positionMs: remoteWins ? remote.positionMs : local.positionMs,
@@ -1416,6 +1600,7 @@ class MobileLocalStore {
                 remote.maxReachedIndex,
               ),
               starredIndices: mergedStarred,
+              starredChanges: mergedChanges,
               listenedSeconds: math.max(
                 local.listenedSeconds,
                 remote.listenedSeconds,
@@ -1441,6 +1626,10 @@ class MobileLocalStore {
                 'total_sentences': merged.totalSentences,
                 'max_reached_index': merged.maxReachedIndex,
                 'starred_indices_json': jsonEncode(merged.starredIndices),
+                'starred_changes_json': jsonEncode({
+                  for (final entry in merged.starredChanges.entries)
+                    '${entry.key}': entry.value.toJson(),
+                }),
                 'listened_seconds': merged.listenedSeconds,
                 'completed': merged.completed ? 1 : 0,
                 'last_studied_at': merged.lastStudiedAt,
@@ -1460,6 +1649,10 @@ class MobileLocalStore {
                 'total_sentences': remote.totalSentences,
                 'max_reached_index': remote.maxReachedIndex,
                 'starred_indices_json': jsonEncode(remote.starredIndices),
+                'starred_changes_json': jsonEncode({
+                  for (final entry in remote.starredChanges.entries)
+                    '${entry.key}': entry.value.toJson(),
+                }),
                 'listened_seconds': remote.listenedSeconds,
                 'completed': remote.completed ? 1 : 0,
                 'last_studied_at': remote.lastStudiedAt,

@@ -86,6 +86,43 @@ def _atomic_write_bytes(target: Path, data: bytes) -> None:
         raise
 
 
+def _atomic_copy_file(src_path: Path, target: Path) -> None:
+    target.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{target.name}.",
+        suffix=".tmp",
+        dir=str(target.parent),
+    )
+    tmp_path = Path(tmp_name)
+    try:
+        with src_path.open("rb") as src, os.fdopen(fd, "wb") as dst:
+            while True:
+                chunk = src.read(_ZIP_READ_CHUNK_BYTES)
+                if not chunk:
+                    break
+                dst.write(chunk)
+            dst.flush()
+            os.fsync(dst.fileno())
+        os.replace(tmp_path, target)
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
+def _sha256_file(path: Path) -> str:
+    hasher = hashlib.sha256()
+    with path.open("rb") as fh:
+        while True:
+            chunk = fh.read(_ZIP_READ_CHUNK_BYTES)
+            if not chunk:
+                break
+            hasher.update(chunk)
+    return hasher.hexdigest()
+
+
 def _atomic_write_json(target: Path, payload: Any) -> None:
     encoded = json.dumps(payload, ensure_ascii=False, indent=2).encode("utf-8")
     _atomic_write_bytes(target, encoded)
@@ -309,20 +346,28 @@ class CloudStorage:
     # Full Backups + LWW Merge into SQLite
     # ------------------------------------------------------------------
 
-    def save_backup(self, user: dict[str, Any], zip_bytes: bytes) -> dict[str, Any]:
+    def save_backup(
+        self,
+        user: dict[str, Any],
+        zip_source: bytes | Path,
+        *,
+        precomputed_sha256: str | None = None,
+    ) -> dict[str, Any]:
         user_id = str(user["id"])
         quota_bytes = int(user.get("storageQuotaBytes") or self.settings.user_quota_bytes)
         max_backups = int(user.get("maxBackups") or self.settings.user_max_backups)
 
-        if not zip_bytes:
+        is_path = isinstance(zip_source, Path)
+        zip_size = zip_source.stat().st_size if is_path else len(zip_source)
+        if zip_size <= 0:
             raise StorageValidationError("备份文件不能为空。")
-        if len(zip_bytes) > self.settings.max_backup_bytes:
+        if zip_size > self.settings.max_backup_bytes:
             raise QuotaExceededError("备份文件超过单次上传大小限制。")
 
-        self._check_free_disk_floor(len(zip_bytes) * 2)
+        self._check_free_disk_floor(zip_size * 2)
 
         try:
-            zf = zipfile.ZipFile(io.BytesIO(zip_bytes), "r")
+            zf = zipfile.ZipFile(zip_source if is_path else io.BytesIO(zip_source), "r")
         except zipfile.BadZipFile as exc:
             raise StorageValidationError("上传的文件不是有效的 ZIP 压缩包。") from exc
 
@@ -379,9 +424,12 @@ class CloudStorage:
                 raise StorageValidationError("不支持的备份版本号。")
 
             # Re-check disk floor accounting for actual uncompressed snapshot bytes
-            self._check_free_disk_floor(len(zip_bytes) + total_uncompressed)
+            self._check_free_disk_floor(zip_size + total_uncompressed)
 
-            sha256 = hashlib.sha256(zip_bytes).hexdigest()
+            sha256 = (
+                precomputed_sha256
+                or (_sha256_file(zip_source) if is_path else hashlib.sha256(zip_source).hexdigest())
+            )
             uploaded_at = _utc_now_iso()
             exported_at = str(manifest.get("exportedAt") or "")
             files_list.sort()
@@ -390,6 +438,7 @@ class CloudStorage:
             practice_data = _read_json(staging / "practice.json")
             check_ins_raw = _read_json(staging / "state" / "check_ins.json")
             listening_raw = _read_json(staging / "state" / "listening_progress.json")
+            vocab_review_raw = _read_json(staging / "state" / "vocab_review_state.json")
             check_ins = _parse_check_ins(check_ins_raw)
 
             counts = {
@@ -409,7 +458,7 @@ class CloudStorage:
                 "uploadedAt": uploaded_at,
                 "exportedAt": exported_at,
                 "sha256": sha256,
-                "sizeBytes": len(zip_bytes),
+                "sizeBytes": zip_size,
                 "files": files_list,
                 "counts": counts,
             }
@@ -428,12 +477,12 @@ class CloudStorage:
                     0,
                     self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
                 )
-                needed_min = len(zip_bytes) + total_uncompressed
-                if base_other_usage + needed_min + len(zip_bytes) > quota_bytes:
+                needed_min = zip_size + total_uncompressed
+                if base_other_usage + needed_min + zip_size > quota_bytes:
                     self._prune_history_files(
                         user_id,
                         max_keep=max(0, max_backups - 1),
-                        target_free_bytes=needed_min + len(zip_bytes),
+                        target_free_bytes=needed_min + zip_size,
                         quota_bytes=quota_bytes,
                     )
                 current_other_usage = max(
@@ -443,13 +492,19 @@ class CloudStorage:
                 if current_other_usage + needed_min > quota_bytes:
                     raise QuotaExceededError("已超出当前账号的云端存储配额，请清理旧剧集或联系管理员扩容。")
 
-                keep_history_copy = (current_other_usage + needed_min + len(zip_bytes)) <= quota_bytes
+                keep_history_copy = (current_other_usage + needed_min + zip_size) <= quota_bytes
 
                 if keep_history_copy:
                     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
                     history_name = f"backup-{stamp}-{uuid.uuid4().hex[:6]}-{sha256[:8]}.zip"
-                    _atomic_write_bytes(history_dir / history_name, zip_bytes)
-                _atomic_write_bytes(latest_zip, zip_bytes)
+                    if is_path:
+                        _atomic_copy_file(zip_source, history_dir / history_name)
+                    else:
+                        _atomic_write_bytes(history_dir / history_name, zip_source)
+                if is_path:
+                    _atomic_copy_file(zip_source, latest_zip)
+                else:
+                    _atomic_write_bytes(latest_zip, zip_source)
                 _swap_directory(staging, snapshot_dir)
                 _atomic_write_json(latest_meta, meta)
                 self._prune_history_files(user_id, max_keep=max_backups)
@@ -458,16 +513,28 @@ class CloudStorage:
             raise
 
         # LWW-merge structured reading & listening progress from backup into SQLite
-        if isinstance(reading_data, dict):
+        vocab_reviews_list: list[dict[str, Any]] = []
+        if isinstance(vocab_review_raw, dict):
+            raw_items = vocab_review_raw.get("items")
+            source_map = raw_items if isinstance(raw_items, dict) else vocab_review_raw
+            for wid, entry in source_map.items():
+                if not isinstance(entry, dict):
+                    continue
+                word_id = str(entry.get("wordId") or wid).strip()
+                if word_id:
+                    vocab_reviews_list.append({**entry, "wordId": word_id})
+
+        if isinstance(reading_data, dict) or vocab_reviews_list:
             self.db.sync_reading(
                 user_id,
                 {
                     "since": None,
-                    "articles": reading_data.get("articles") or [],
-                    "progress": reading_data.get("progress") or [],
-                    "annotations": reading_data.get("annotations") or [],
-                    "savedWords": reading_data.get("savedWords") or [],
-                    "aiCache": reading_data.get("aiCache") or [],
+                    "articles": (reading_data.get("articles") or []) if isinstance(reading_data, dict) else [],
+                    "progress": (reading_data.get("progress") or []) if isinstance(reading_data, dict) else [],
+                    "annotations": (reading_data.get("annotations") or []) if isinstance(reading_data, dict) else [],
+                    "savedWords": (reading_data.get("savedWords") or []) if isinstance(reading_data, dict) else [],
+                    "aiCache": (reading_data.get("aiCache") or []) if isinstance(reading_data, dict) else [],
+                    "vocabReviews": vocab_reviews_list,
                 },
             )
         if isinstance(listening_raw, dict):
@@ -593,7 +660,11 @@ class CloudStorage:
         meta: dict[str, Any],
         sentences: list[dict[str, Any]],
         audio_filename: str,
-        audio_bytes: bytes,
+        audio_bytes: bytes | None = None,
+        *,
+        audio_path: Path | None = None,
+        audio_sha256: str | None = None,
+        audio_size_bytes: int | None = None,
     ) -> dict[str, Any]:
         user_id = str(user["id"])
         quota_bytes = int(user.get("storageQuotaBytes") or self.settings.user_quota_bytes)
@@ -604,9 +675,19 @@ class CloudStorage:
         ext = Path(audio_filename).suffix.lower()
         if ext not in ALLOWED_AUDIO_TYPES:
             raise StorageValidationError(f"不支持的音频格式：{ext or '(无扩展名)'}")
-        if not audio_bytes:
+        if audio_path is not None:
+            resolved_size = (
+                int(audio_size_bytes)
+                if audio_size_bytes is not None
+                else audio_path.stat().st_size
+            )
+        elif audio_bytes is not None:
+            resolved_size = len(audio_bytes)
+        else:
+            resolved_size = 0
+        if resolved_size <= 0:
             raise StorageValidationError("音频文件不能为空。")
-        if len(audio_bytes) > self.settings.max_episode_bytes:
+        if resolved_size > self.settings.max_episode_bytes:
             raise QuotaExceededError("音频文件超过单集大小限制。")
         if not isinstance(sentences, list) or not sentences:
             raise StorageValidationError("字幕句子不能为空。")
@@ -615,7 +696,7 @@ class CloudStorage:
         if not normalized_sentences:
             raise StorageValidationError("没有有效的字幕句子。")
 
-        self._check_free_disk_floor(len(audio_bytes))
+        self._check_free_disk_floor(resolved_size)
 
         raw_starred = meta.get("starredIndices")
         starred_indices = (
@@ -636,7 +717,14 @@ class CloudStorage:
         if duration <= 0 and normalized_sentences:
             duration = float(normalized_sentences[-1]["end"])
 
-        audio_sha256 = hashlib.sha256(audio_bytes).hexdigest()
+        resolved_sha256 = (
+            audio_sha256
+            or (
+                _sha256_file(audio_path)
+                if audio_path is not None
+                else hashlib.sha256(audio_bytes or b"").hexdigest()
+            )
+        )
         pushed_at = _utc_now_iso()
         record_meta: dict[str, Any] = {
             "id": clean_id,
@@ -646,8 +734,8 @@ class CloudStorage:
             "sentenceCount": len(normalized_sentences),
             "audioFile": f"audio{ext}",
             "audioExt": ext,
-            "audioSizeBytes": len(audio_bytes),
-            "audioSha256": audio_sha256,
+            "audioSizeBytes": resolved_size,
+            "audioSha256": resolved_sha256,
             "starredIndices": starred_indices,
             "isDemo": False,
             "pushedAt": pushed_at,
@@ -657,14 +745,17 @@ class CloudStorage:
             episodes_dir = self._user_episodes_dir(user_id)
             target = episodes_dir / clean_id
             prev_size = _dir_size_bytes(target) if target.exists() else 0
-            projected = self.user_storage_usage_bytes(user_id) - prev_size + len(audio_bytes) + 4096
+            projected = self.user_storage_usage_bytes(user_id) - prev_size + resolved_size + 4096
             if projected > quota_bytes:
                 raise QuotaExceededError("已超出当前账号的云端存储配额，无法上传新音频。")
 
             staging = episodes_dir / f".ep-staging-{uuid.uuid4().hex[:8]}"
             staging.mkdir(parents=True, exist_ok=True)
             try:
-                _atomic_write_bytes(staging / f"audio{ext}", audio_bytes)
+                if audio_path is not None:
+                    _atomic_copy_file(audio_path, staging / f"audio{ext}")
+                else:
+                    _atomic_write_bytes(staging / f"audio{ext}", audio_bytes or b"")
                 _atomic_write_json(staging / "sentences.json", normalized_sentences)
                 _atomic_write_json(staging / "meta.json", record_meta)
                 _swap_directory(staging, target)

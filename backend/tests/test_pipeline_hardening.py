@@ -377,6 +377,45 @@ class TestBiliSubHardening(unittest.TestCase):
             self.assertEqual(post3.call_count, 1)
             self.assertEqual(out3[0]["zh"], "你好（新模型）。")
 
+    def test_prepare_local_audio_atomic_copy_cleans_part_on_failure_and_preserves_pending_clip_meta(
+        self,
+    ):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            src = root / "sample.mp3"
+            src.write_bytes(b"ID3" + b"\x00" * 1024)
+            out_dir = root / "out" / "ep"
+            meta = {
+                "source_type": "local",
+                "source_path": str(src.resolve()),
+                "source_size": src.stat().st_size,
+                "source_mtime": src.stat().st_mtime,
+                "title": "Sample",
+                "duration": 120.0,
+                "has_video": False,
+                "clip_start": 10.0,
+                "clip_end": 30.0,
+            }
+
+            # 模拟拷贝中途失败：不能留下残缺 audio.mp3 或残留 .part
+            with mock.patch("core.fetch.shutil.copyfileobj", side_effect=OSError("disk full")):
+                with self.assertRaises(OSError):
+                    fetch.prepare_local_audio(src, out_dir, meta)
+            self.assertFalse((out_dir / "audio.mp3").exists())
+            self.assertFalse((out_dir / "audio.mp3.part").exists())
+
+            # 正常完成后 meta.json 保留 clip_start/clip_end 且标记 clip_trimmed=False
+            audio, title, duration = fetch.prepare_local_audio(src, out_dir, meta)
+            self.assertEqual(audio, out_dir / "audio.mp3")
+            self.assertEqual(title, "Sample")
+            self.assertEqual(duration, 120.0)
+            saved_meta = json.loads((out_dir / "meta.json").read_text(encoding="utf-8"))
+            self.assertEqual(saved_meta["clip_start"], 10.0)
+            self.assertEqual(saved_meta["clip_end"], 30.0)
+            self.assertIs(saved_meta["clip_trimmed"], False)
+            # 重试时 resolve_output_dir 应命中同一目录，不生成 (2)
+            self.assertTrue(fetch._meta_matches_source(saved_meta, meta))
+
 
 if __name__ == "__main__":
     unittest.main()

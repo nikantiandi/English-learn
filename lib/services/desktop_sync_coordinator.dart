@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../models.dart';
 import '../reading/data/reading_backup.dart';
+import '../reading/domain/vocab_review.dart';
 import 'app_paths.dart';
 import 'cloud_sync_service.dart';
 import 'cloud_sync_store.dart';
@@ -175,6 +176,9 @@ class DesktopSyncCoordinator {
       Set<String> activeWordIds,
       Set<String> activeAnnotationIds,
     })> Function(Map<String, dynamic> normalizedRemote)? applyRemoteReading,
+    Future<Map<String, VocabReviewState>> Function()? loadVocabReviews,
+    Future<bool> Function(List<Map<String, dynamic>> remoteReviews)?
+        mergeRemoteVocabReviews,
     List<Episode> localEpisodes = const [],
     ListeningProgressData? localListening,
     EpisodeProgress? Function(String dirPath)? getLatestListeningProgress,
@@ -277,6 +281,13 @@ class DesktopSyncCoordinator {
         });
       }
 
+      final localVocabReviews = loadVocabReviews != null
+          ? await loadVocabReviews()
+          : const <String, VocabReviewState>{};
+      final outgoingVocabReviews = <Map<String, dynamic>>[
+        for (final entry in localVocabReviews.values) entry.toJson(),
+      ];
+
       final remote = await service.syncReading(
         serverUrl: settings.serverUrl,
         token: token,
@@ -288,6 +299,8 @@ class DesktopSyncCoordinator {
           'annotations': outgoingAnns,
           'savedWords': outgoingWords,
           'aiCache': doc.rows('aiCache'),
+          if (outgoingVocabReviews.isNotEmpty)
+            'vocabReviews': outgoingVocabReviews,
         },
       );
       nextReadingSinceSeq = (remote['serverSeq'] as num?)?.toInt();
@@ -308,6 +321,13 @@ class DesktopSyncCoordinator {
       final remoteAnnotations = _asMapList(remote['annotations']);
       final remoteSavedWords = _asMapList(remote['savedWords']);
       final remoteAiCache = _asMapList(remote['aiCache']);
+      final remoteVocabReviews = _asMapList(remote['vocabReviews']);
+      if (mergeRemoteVocabReviews != null && remoteVocabReviews.isNotEmpty) {
+        final reviewsUpdated = await mergeRemoteVocabReviews(
+          remoteVocabReviews,
+        );
+        if (reviewsUpdated) readingUpdated = true;
+      }
 
       final remoteDeletedWordIds = {
         for (final w in remoteSavedWords)
@@ -458,6 +478,11 @@ class DesktopSyncCoordinator {
             'totalSentences': prog.totalSentences,
             'maxReachedIndex': prog.maxReachedIndex,
             'starredIndices': prog.starredIndices.toList()..sort(),
+            if (prog.starredChanges.isNotEmpty)
+              'starredChanges': {
+                for (final entry in prog.starredChanges.entries)
+                  '${entry.key}': entry.value.toJson(),
+              },
             'listenedSeconds': prog.listenedSeconds,
             'completed': prog.completed,
             'lastStudiedAt': ts,
@@ -539,6 +564,9 @@ class DesktopSyncCoordinator {
       Set<String> activeWordIds,
       Set<String> activeAnnotationIds,
     })> Function(Map<String, dynamic> normalizedRemote)? applyRemoteReading,
+    Future<Map<String, VocabReviewState>> Function()? loadVocabReviews,
+    Future<bool> Function(List<Map<String, dynamic>> remoteReviews)?
+        mergeRemoteVocabReviews,
     List<Episode> localEpisodes = const [],
     ListeningProgressData? localListening,
     EpisodeProgress? Function(String dirPath)? getLatestListeningProgress,
@@ -554,6 +582,8 @@ class DesktopSyncCoordinator {
       exportReading: exportReading,
       importReading: importReading,
       applyRemoteReading: applyRemoteReading,
+      loadVocabReviews: loadVocabReviews,
+      mergeRemoteVocabReviews: mergeRemoteVocabReviews,
       localEpisodes: localEpisodes,
       localListening: localListening,
       getLatestListeningProgress: getLatestListeningProgress,
@@ -600,7 +630,12 @@ class DesktopSyncCoordinator {
         remote.lastStudiedAt?.toUtc() ??
         DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
     final remoteWins = !remoteTs.isBefore(localTs);
-    final mergedStars = <int>{...local.starredIndices, ...remote.starredIndices};
+    final mergedStarState = mergeStarredSentenceState(
+      localStarred: local.starredIndices,
+      localChanges: local.starredChanges,
+      remoteStarred: remote.starredIndices,
+      remoteChanges: remote.starredChanges,
+    );
     return EpisodeProgress(
       positionMs: remoteWins ? remote.positionMs : local.positionMs,
       durationMs: local.durationMs > remote.durationMs
@@ -615,7 +650,8 @@ class DesktopSyncCoordinator {
       maxReachedIndex: local.maxReachedIndex > remote.maxReachedIndex
           ? local.maxReachedIndex
           : remote.maxReachedIndex,
-      starredIndices: mergedStars,
+      starredIndices: mergedStarState.starredIndices,
+      starredChanges: mergedStarState.starredChanges,
       listenedSeconds: local.listenedSeconds > remote.listenedSeconds
           ? local.listenedSeconds
           : remote.listenedSeconds,
@@ -626,15 +662,27 @@ class DesktopSyncCoordinator {
 
   bool _sameEpisodeProgress(EpisodeProgress? a, EpisodeProgress b) {
     if (a == null) return false;
-    return a.positionMs == b.positionMs &&
-        a.durationMs == b.durationMs &&
-        a.activeSentenceIndex == b.activeSentenceIndex &&
-        a.totalSentences == b.totalSentences &&
-        a.maxReachedIndex == b.maxReachedIndex &&
-        a.listenedSeconds == b.listenedSeconds &&
-        a.completed == b.completed &&
-        a.starredIndices.length == b.starredIndices.length &&
-        a.starredIndices.containsAll(b.starredIndices);
+    if (a.positionMs != b.positionMs ||
+        a.durationMs != b.durationMs ||
+        a.activeSentenceIndex != b.activeSentenceIndex ||
+        a.totalSentences != b.totalSentences ||
+        a.maxReachedIndex != b.maxReachedIndex ||
+        a.listenedSeconds != b.listenedSeconds ||
+        a.completed != b.completed ||
+        a.starredIndices.length != b.starredIndices.length ||
+        !a.starredIndices.containsAll(b.starredIndices) ||
+        a.starredChanges.length != b.starredChanges.length) {
+      return false;
+    }
+    for (final entry in b.starredChanges.entries) {
+      final other = a.starredChanges[entry.key];
+      if (other == null ||
+          other.starred != entry.value.starred ||
+          other.updatedAt != entry.value.updatedAt) {
+        return false;
+      }
+    }
+    return true;
   }
 
   bool _sameRows(
@@ -726,9 +774,22 @@ class DesktopSyncCoordinator {
       final id = r['articleId'] as String?;
       if (id == null || id.isEmpty) continue;
       final existing = byId[id];
-      final mergedCompleted =
-          _nullIfEmpty(existing?['completedAt']) ??
-          _nullIfEmpty(r['completedAt']);
+      final incCompleted = _nullIfEmpty(r['completedAt']);
+      final incCompletedUpdated = _nullIfEmpty(r['completedUpdatedAt']);
+      final existingCompleted = _nullIfEmpty(existing?['completedAt']);
+      final String? mergedCompleted;
+      if (incCompletedUpdated != null) {
+        if (existingCompleted != null &&
+            _parseIsoUtc(existingCompleted).isAfter(
+              _parseIsoUtc(incCompletedUpdated),
+            )) {
+          mergedCompleted = existingCompleted;
+        } else {
+          mergedCompleted = incCompleted;
+        }
+      } else {
+        mergedCompleted = existingCompleted ?? incCompleted;
+      }
       if (existing == null ||
           _isNewerOrEqual(r['updatedAt'], existing['updatedAt'])) {
         byId[id] = {

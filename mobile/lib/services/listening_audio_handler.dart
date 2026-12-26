@@ -250,6 +250,7 @@ class ListeningAudioHandler extends BaseAudioHandler
   DateTime? _sleepDeadline;
   bool _sleepAtEpisodeEnd = false;
   Set<int> _starredIndices = <int>{};
+  Map<int, MobileStarredChange> _starredChanges = <int, MobileStarredChange>{};
   int _listenedSeconds = 0;
   bool _completed = false;
   DateTime? _lastListenTick;
@@ -597,6 +598,9 @@ class ListeningAudioHandler extends BaseAudioHandler
         .clamp(0, subtitles.isEmpty ? 0 : subtitles.length - 1);
     _maxReachedIndex = initialProgress?.maxReachedIndex ?? _activeSentenceIndex;
     _starredIndices = {...?initialProgress?.starredIndices};
+    _starredChanges = Map<int, MobileStarredChange>.of(
+      initialProgress?.starredChanges ?? const {},
+    );
     _listenedSeconds = initialProgress?.listenedSeconds ?? 0;
     _completed = initialProgress?.completed ?? false;
     _duration = Duration(milliseconds: (episode.duration * 1000).round());
@@ -907,11 +911,18 @@ class ListeningAudioHandler extends BaseAudioHandler
 
   @override
   Future<void> toggleStar(int sentenceIndex) async {
+    final bool nowStarred;
     if (_starredIndices.contains(sentenceIndex)) {
       _starredIndices.remove(sentenceIndex);
+      nowStarred = false;
     } else {
       _starredIndices.add(sentenceIndex);
+      nowStarred = true;
     }
+    _starredChanges[sentenceIndex] = MobileStarredChange(
+      starred: nowStarred,
+      updatedAt: DateTime.now().toUtc().toIso8601String(),
+    );
     notifyListeners();
     await _persistNow();
   }
@@ -940,6 +951,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     _abLoopStartIndex = null;
     _abLoopEndIndex = null;
     _starredIndices.clear();
+    _starredChanges.clear();
     notifyListeners();
   }
 
@@ -965,6 +977,9 @@ class ListeningAudioHandler extends BaseAudioHandler
       totalSentences: _subtitles.length,
       maxReachedIndex: _maxReachedIndex,
       starredIndices: stars,
+      starredChanges: Map<int, MobileStarredChange>.unmodifiable(
+        _starredChanges,
+      ),
       listenedSeconds: _listenedSeconds,
       completed: _completed,
       lastStudiedAt: nowIso,

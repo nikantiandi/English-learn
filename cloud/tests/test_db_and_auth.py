@@ -632,3 +632,378 @@ def test_sample_article_builder_structure() -> None:
     assert article["sourceType"] == "sample"
     assert article["wordCount"] > 150
     assert "What Sleep Builds in the Brain" in article["title"]
+
+
+def test_authenticate_and_change_password_release_db_lock_during_scrypt(
+    tmp_path: Path, monkeypatch
+) -> None:
+    import threading
+
+    import server.db as db_mod
+
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="lockfree",
+            password="password123",
+            display_name="LockFree",
+            settings=settings,
+        )
+        lock_observed_free: list[bool] = []
+        orig_verify = db_mod.verify_password
+        orig_dummy = db_mod.verify_dummy_password
+
+        def _probe_lock() -> bool:
+            result: list[bool] = []
+
+            def worker() -> None:
+                acquired = db._lock.acquire(blocking=False)
+                result.append(acquired)
+                if acquired:
+                    db._lock.release()
+
+            t = threading.Thread(target=worker)
+            t.start()
+            t.join(timeout=2.0)
+            return bool(result and result[0])
+
+        def wrapped_verify(password: str, stored_hash: str) -> bool:
+            lock_observed_free.append(_probe_lock())
+            return orig_verify(password, stored_hash)
+
+        def wrapped_dummy(password: str) -> None:
+            lock_observed_free.append(_probe_lock())
+            return orig_dummy(password)
+
+        monkeypatch.setattr(db_mod, "verify_password", wrapped_verify)
+        monkeypatch.setattr(db_mod, "verify_dummy_password", wrapped_dummy)
+
+        assert db.authenticate_user("lockfree", "password123") is not None
+        assert db.authenticate_user("no_such_user", "password123") is None
+        db.change_password(
+            user["id"],
+            old_password="password123",
+            new_password="newpassword456",
+        )
+        assert lock_observed_free == [True, True, True]
+    finally:
+        db.close()
+
+
+def test_transaction_rolls_back_uncommitted_writes_on_error(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="txuser",
+            password="password123",
+            settings=settings,
+        )
+        uid = user["id"]
+        try:
+            with db._transaction():
+                db._conn.execute(
+                    "UPDATE users SET display_name = ? WHERE id = ?",
+                    ("DirtyName", uid),
+                )
+                raise RuntimeError("boom")
+        except RuntimeError:
+            pass
+        reloaded = db.get_user(uid)
+        assert reloaded is not None
+        assert reloaded["displayName"] == "txuser"
+    finally:
+        db.close()
+
+
+def test_sync_listening_explicit_unstar_and_offline_addition(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="staruser",
+            password="password123",
+            settings=settings,
+        )
+        uid = user["id"]
+        # Initial stars [1, 3]
+        db.sync_listening(
+            uid,
+            {
+                "progress": [
+                    {
+                        "episodeId": "ep-star",
+                        "starredIndices": [1, 3],
+                        "starredChanges": {
+                            "1": {"starred": True, "updatedAt": "2026-12-26T01:00:00Z"},
+                            "3": {"starred": True, "updatedAt": "2026-12-26T01:00:00Z"},
+                        },
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ]
+            },
+        )
+        # Device B unstars 3 at T2 while Device C offline adds 4 at T2
+        db.sync_listening(
+            uid,
+            {
+                "progress": [
+                    {
+                        "episodeId": "ep-star",
+                        "starredIndices": [1],
+                        "starredChanges": {
+                            "3": {"starred": False, "updatedAt": "2026-12-26T02:00:00Z"},
+                        },
+                        "updatedAt": "2026-12-26T02:00:00Z",
+                    }
+                ]
+            },
+        )
+        res = db.sync_listening(
+            uid,
+            {
+                "progress": [
+                    {
+                        "episodeId": "ep-star",
+                        "starredIndices": [1, 3, 4],
+                        "starredChanges": {
+                            "4": {"starred": True, "updatedAt": "2026-12-26T02:05:00Z"},
+                        },
+                        "updatedAt": "2026-12-26T02:05:00Z",
+                    }
+                ]
+            },
+        )
+        ep = next(p for p in res["progress"] if p["episodeId"] == "ep-star")
+        assert ep["starredIndices"] == [1, 4]
+        assert ep["starredChanges"]["3"]["starred"] is False
+    finally:
+        db.close()
+
+
+def test_sync_reading_explicit_completed_clear_and_vocab_reviews_lww(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="revuser",
+            password="password123",
+            settings=settings,
+        )
+        uid = user["id"]
+        r1 = db.sync_reading(
+            uid,
+            {
+                "progress": [
+                    {
+                        "articleId": "sample-science-sleep",
+                        "paragraphIndex": 5,
+                        "percent": 1.0,
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                        "completedAt": "2026-12-26T01:00:00Z",
+                        "completedUpdatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ],
+                "vocabReviews": [
+                    {
+                        "wordId": "w-1",
+                        "repetitions": 1,
+                        "intervalDays": 1,
+                        "easeFactor": 2.6,
+                        "nextReviewAt": "2026-12-27T01:00:00Z",
+                        "lastReviewedAt": "2026-12-26T01:00:00Z",
+                        "reviewCount": 1,
+                        "lapseCount": 0,
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ],
+            },
+        )
+        seq1 = r1["serverSeq"]
+        assert len(r1["vocabReviews"]) == 1
+        assert r1["vocabReviews"][0]["repetitions"] == 1
+
+        # Explicitly clear completedAt at T2 + advance SM-2 review to rep 2
+        r2 = db.sync_reading(
+            uid,
+            {
+                "sinceSeq": seq1,
+                "progress": [
+                    {
+                        "articleId": "sample-science-sleep",
+                        "paragraphIndex": 2,
+                        "percent": 0.4,
+                        "updatedAt": "2026-12-26T02:00:00Z",
+                        "completedAt": None,
+                        "completedUpdatedAt": "2026-12-26T02:00:00Z",
+                    }
+                ],
+                "vocabReviews": [
+                    {
+                        "wordId": "w-1",
+                        "repetitions": 2,
+                        "intervalDays": 3,
+                        "easeFactor": 2.7,
+                        "nextReviewAt": "2026-12-29T02:00:00Z",
+                        "lastReviewedAt": "2026-12-26T02:00:00Z",
+                        "reviewCount": 2,
+                        "lapseCount": 0,
+                        "updatedAt": "2026-12-26T02:00:00Z",
+                    }
+                ],
+            },
+        )
+        prog = next(p for p in r2["progress"] if p["articleId"] == "sample-science-sleep")
+        assert prog["completedAt"] is None
+        assert prog["completedUpdatedAt"] == "2026-12-26T02:00:00Z"
+        vr = next(v for v in r2["vocabReviews"] if v["wordId"] == "w-1")
+        assert vr["repetitions"] == 2
+        assert vr["intervalDays"] == 3
+
+        # Stale review from T1 must NOT overwrite T2
+        r3 = db.sync_reading(
+            uid,
+            {
+                "sinceSeq": r2["serverSeq"],
+                "vocabReviews": [
+                    {
+                        "wordId": "w-1",
+                        "repetitions": 1,
+                        "intervalDays": 1,
+                        "easeFactor": 2.6,
+                        "nextReviewAt": "2026-12-27T01:00:00Z",
+                        "lastReviewedAt": "2026-12-26T01:00:00Z",
+                        "reviewCount": 1,
+                        "lapseCount": 0,
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ],
+            },
+        )
+        assert r3["vocabReviews"][0]["repetitions"] == 2
+    finally:
+        db.close()
+
+
+def test_login_ip_rate_limit_survives_interleaved_valid_login(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    settings = CloudSettings(data_dir=tmp_path, allow_register=True, min_free_disk_mb=0)
+    app = create_app(settings)
+    with TestClient(app) as client:
+        assert (
+            client.post(
+                "/api/auth/register",
+                json={"username": "gooduser", "password": "password123"},
+            ).status_code
+            == 201
+        )
+        assert (
+            client.post(
+                "/api/auth/register",
+                json={"username": "victimuser", "password": "password123"},
+            ).status_code
+            == 201
+        )
+        # 9 bad guesses against victimuser
+        for _ in range(9):
+            resp = client.post(
+                "/api/auth/login",
+                json={"username": "victimuser", "password": "wrongpassword"},
+            )
+            assert resp.status_code == 401
+        # Attacker logs in to their own valid account to attempt resetting IP limiter
+        ok = client.post(
+            "/api/auth/login",
+            json={"username": "gooduser", "password": "password123"},
+        )
+        assert ok.status_code == 200
+        # 10th bad guess still records against IP -> 11th must be blocked with 429
+        r10 = client.post(
+            "/api/auth/login",
+            json={"username": "victimuser", "password": "wrongpassword"},
+        )
+        assert r10.status_code == 401
+        r11 = client.post(
+            "/api/auth/login",
+            json={"username": "victimuser", "password": "wrongpassword"},
+        )
+        assert r11.status_code == 429
+
+
+def test_streaming_backup_and_episode_uploads_cleanup_temp_files(tmp_path: Path) -> None:
+    import io
+    import json
+    import zipfile
+
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    settings = CloudSettings(data_dir=tmp_path, allow_register=True, min_free_disk_mb=0)
+    app = create_app(settings)
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/auth/register",
+            json={"username": "streamuser", "password": "password123"},
+        )
+        assert reg.status_code == 201
+        headers = {"Authorization": f"Bearer {reg.json()['accessToken']}"}
+
+        # Valid backup containing vocab_review_state.json
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as zf:
+            zf.writestr(
+                "manifest.json",
+                json.dumps({"format": "english-learn-full-backup", "version": 1}),
+            )
+            zf.writestr(
+                "state/vocab_review_state.json",
+                json.dumps(
+                    {
+                        "version": 1,
+                        "items": {
+                            "w-backup": {
+                                "wordId": "w-backup",
+                                "repetitions": 3,
+                                "intervalDays": 7,
+                                "easeFactor": 2.8,
+                                "nextReviewAt": "2027-01-02T00:00:00Z",
+                                "lastReviewedAt": "2026-12-26T00:00:00Z",
+                                "reviewCount": 3,
+                                "lapseCount": 0,
+                            }
+                        },
+                    }
+                ),
+            )
+        up = client.post(
+            "/api/backup",
+            headers=headers,
+            files={"file": ("backup.zip", buf.getvalue(), "application/zip")},
+        )
+        assert up.status_code == 200
+
+        # Verify vocab_review_state merged into SQLite and returned by /api/sync/reading
+        sync_resp = client.post("/api/sync/reading", headers=headers, json={})
+        assert sync_resp.status_code == 200
+        vrs = sync_resp.json()["vocabReviews"]
+        assert any(v["wordId"] == "w-backup" and v["repetitions"] == 3 for v in vrs)
+
+        # Push episode via streaming upload
+        ep_resp = client.post(
+            "/api/episodes/ep-stream-1",
+            headers=headers,
+            data={
+                "meta": json.dumps({"title": "Stream Ep", "series": "Demo"}),
+                "sentences": json.dumps([{"index": 1, "start": 0.0, "end": 2.0, "text": "Hello"}]),
+            },
+            files={"audio": ("audio.mp3", b"ID3fake-mp3-bytes", "audio/mpeg")},
+        )
+        assert ep_resp.status_code == 200
+
+        tmp_uploads = tmp_path / ".tmp-uploads"
+        assert not tmp_uploads.exists() or list(tmp_uploads.iterdir()) == []

@@ -155,6 +155,7 @@ class MobileReadingProgress {
     required this.percent,
     required this.updatedAt,
     this.completedAt,
+    this.completedUpdatedAt,
   });
 
   final String articleId;
@@ -162,16 +163,22 @@ class MobileReadingProgress {
   final double percent;
   final String updatedAt;
   final String? completedAt;
+  final String? completedUpdatedAt;
 
   bool get isCompleted => completedAt != null && completedAt!.isNotEmpty;
 
   factory MobileReadingProgress.fromJson(Map<String, dynamic> json) {
+    final completedRaw = (json['completedAt'] as String?)?.trim();
+    final completedUpdRaw = (json['completedUpdatedAt'] as String?)?.trim();
     return MobileReadingProgress(
       articleId: (json['articleId'] as String?) ?? '',
       paragraphIndex: (json['paragraphIndex'] as num?)?.toInt() ?? 0,
       percent: (json['percent'] as num?)?.toDouble() ?? 0.0,
       updatedAt: (json['updatedAt'] as String?) ?? DateTime.now().toUtc().toIso8601String(),
-      completedAt: json['completedAt'] as String?,
+      completedAt: (completedRaw != null && completedRaw.isNotEmpty) ? completedRaw : null,
+      completedUpdatedAt: (completedUpdRaw != null && completedUpdRaw.isNotEmpty)
+          ? completedUpdRaw
+          : null,
     );
   }
 
@@ -181,6 +188,8 @@ class MobileReadingProgress {
         'percent': percent,
         'updatedAt': updatedAt,
         'completedAt': completedAt,
+        if (completedUpdatedAt != null && completedUpdatedAt!.isNotEmpty)
+          'completedUpdatedAt': completedUpdatedAt,
       };
 }
 
@@ -371,7 +380,8 @@ class MobileVocabReviewState {
     required this.lastReviewedAt,
     this.reviewCount = 0,
     this.lapseCount = 0,
-  });
+    String? updatedAt,
+  }) : updatedAt = updatedAt ?? lastReviewedAt;
 
   final String wordId;
   final int repetitions;
@@ -381,12 +391,43 @@ class MobileVocabReviewState {
   final String lastReviewedAt;
   final int reviewCount;
   final int lapseCount;
+  final String updatedAt;
 
   bool isDueAt(DateTime nowUtc) {
     final parsed = DateTime.tryParse(nextReviewAt)?.toUtc();
     if (parsed == null) return true;
     return !parsed.isAfter(nowUtc);
   }
+
+  factory MobileVocabReviewState.fromJson(Map<String, dynamic> json) {
+    final lastReviewed = (json['lastReviewedAt'] as String?) ?? '';
+    final updatedRaw = (json['updatedAt'] as String?)?.trim();
+    return MobileVocabReviewState(
+      wordId: ((json['wordId'] as String?) ?? '').trim(),
+      repetitions: (json['repetitions'] as num?)?.toInt() ?? 0,
+      intervalDays: (json['intervalDays'] as num?)?.toInt() ?? 0,
+      easeFactor: ((json['easeFactor'] as num?)?.toDouble() ?? 2.5).clamp(1.3, 3.0),
+      nextReviewAt: (json['nextReviewAt'] as String?) ?? '',
+      lastReviewedAt: lastReviewed,
+      reviewCount: (json['reviewCount'] as num?)?.toInt() ?? 0,
+      lapseCount: (json['lapseCount'] as num?)?.toInt() ?? 0,
+      updatedAt: (updatedRaw != null && updatedRaw.isNotEmpty)
+          ? updatedRaw
+          : lastReviewed,
+    );
+  }
+
+  Map<String, dynamic> toJson() => {
+        'wordId': wordId,
+        'repetitions': repetitions,
+        'intervalDays': intervalDays,
+        'easeFactor': easeFactor,
+        'nextReviewAt': nextReviewAt,
+        'lastReviewedAt': lastReviewedAt,
+        'reviewCount': reviewCount,
+        'lapseCount': lapseCount,
+        'updatedAt': updatedAt.isNotEmpty ? updatedAt : lastReviewedAt,
+      };
 }
 
 MobileVocabReviewState computeNextVocabReview(
@@ -565,6 +606,92 @@ class MobileSubtitleItem {
       };
 }
 
+class MobileStarredChange {
+  const MobileStarredChange({
+    required this.starred,
+    required this.updatedAt,
+  });
+
+  final bool starred;
+  final String updatedAt;
+
+  Map<String, dynamic> toJson() => {
+        'starred': starred,
+        'updatedAt': updatedAt,
+      };
+
+  static MobileStarredChange? fromJson(Object? raw) {
+    if (raw is! Map) return null;
+    final starred = raw['starred'];
+    final updatedAt = raw['updatedAt'];
+    if (starred is! bool || updatedAt is! String || updatedAt.trim().isEmpty) {
+      return null;
+    }
+    return MobileStarredChange(
+      starred: starred,
+      updatedAt: updatedAt.trim(),
+    );
+  }
+}
+
+Map<int, MobileStarredChange> parseMobileStarredChanges(Object? raw) {
+  Object? source = raw;
+  if (source is String && source.trim().isNotEmpty) {
+    try {
+      source = jsonDecode(source);
+    } catch (_) {
+      return const {};
+    }
+  }
+  if (source is! Map) return const {};
+  final result = <int, MobileStarredChange>{};
+  for (final entry in source.entries) {
+    final idx = int.tryParse('${entry.key}'.trim());
+    if (idx == null || idx < 0) continue;
+    final parsed = MobileStarredChange.fromJson(entry.value);
+    if (parsed != null) {
+      result[idx] = parsed;
+    }
+  }
+  return Map<int, MobileStarredChange>.unmodifiable(result);
+}
+
+({List<int> starredIndices, Map<int, MobileStarredChange> starredChanges})
+mergeMobileStarredState({
+  required List<int> localStarred,
+  required Map<int, MobileStarredChange> localChanges,
+  required List<int> remoteStarred,
+  required Map<int, MobileStarredChange> remoteChanges,
+}) {
+  DateTime parseUtc(String raw) =>
+      DateTime.tryParse(raw.trim())?.toUtc() ??
+      DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+
+  final mergedChanges = Map<int, MobileStarredChange>.of(localChanges);
+  for (final entry in remoteChanges.entries) {
+    final existing = mergedChanges[entry.key];
+    if (existing == null ||
+        !parseUtc(entry.value.updatedAt).isBefore(parseUtc(existing.updatedAt))) {
+      mergedChanges[entry.key] = entry.value;
+    }
+  }
+
+  final mergedStars = <int>{...localStarred, ...remoteStarred};
+  for (final entry in mergedChanges.entries) {
+    if (entry.value.starred) {
+      mergedStars.add(entry.key);
+    } else {
+      mergedStars.remove(entry.key);
+    }
+  }
+
+  final sorted = mergedStars.toList()..sort();
+  return (
+    starredIndices: sorted,
+    starredChanges: Map<int, MobileStarredChange>.unmodifiable(mergedChanges),
+  );
+}
+
 class MobileEpisodeProgress {
   const MobileEpisodeProgress({
     required this.episodeId,
@@ -574,6 +701,7 @@ class MobileEpisodeProgress {
     this.totalSentences = 0,
     this.maxReachedIndex = 0,
     this.starredIndices = const <int>[],
+    this.starredChanges = const <int, MobileStarredChange>{},
     this.listenedSeconds = 0,
     this.completed = false,
     this.lastStudiedAt = '',
@@ -587,6 +715,7 @@ class MobileEpisodeProgress {
   final int totalSentences;
   final int maxReachedIndex;
   final List<int> starredIndices;
+  final Map<int, MobileStarredChange> starredChanges;
   final int listenedSeconds;
   final bool completed;
   final String lastStudiedAt;
@@ -610,6 +739,7 @@ class MobileEpisodeProgress {
     int? totalSentences,
     int? maxReachedIndex,
     List<int>? starredIndices,
+    Map<int, MobileStarredChange>? starredChanges,
     int? listenedSeconds,
     bool? completed,
     String? lastStudiedAt,
@@ -623,6 +753,7 @@ class MobileEpisodeProgress {
       totalSentences: totalSentences ?? this.totalSentences,
       maxReachedIndex: maxReachedIndex ?? this.maxReachedIndex,
       starredIndices: starredIndices ?? this.starredIndices,
+      starredChanges: starredChanges ?? this.starredChanges,
       listenedSeconds: listenedSeconds ?? this.listenedSeconds,
       completed: completed ?? this.completed,
       lastStudiedAt: lastStudiedAt ?? this.lastStudiedAt,
@@ -647,6 +778,7 @@ class MobileEpisodeProgress {
         }
       } catch (_) {}
     }
+    final changes = parseMobileStarredChanges(json['starredChanges']);
     final nowIso = DateTime.now().toUtc().toIso8601String();
     return MobileEpisodeProgress(
       episodeId: (json['episodeId'] as String?) ?? '',
@@ -656,6 +788,7 @@ class MobileEpisodeProgress {
       totalSentences: (json['totalSentences'] as num?)?.toInt() ?? 0,
       maxReachedIndex: (json['maxReachedIndex'] as num?)?.toInt() ?? 0,
       starredIndices: stars.toList()..sort(),
+      starredChanges: changes,
       listenedSeconds: (json['listenedSeconds'] as num?)?.toInt() ?? 0,
       completed: json['completed'] == true || json['completed'] == 1,
       lastStudiedAt: (json['lastStudiedAt'] as String?) ?? nowIso,
@@ -671,6 +804,11 @@ class MobileEpisodeProgress {
         'totalSentences': totalSentences,
         'maxReachedIndex': maxReachedIndex,
         'starredIndices': starredIndices,
+        if (starredChanges.isNotEmpty)
+          'starredChanges': {
+            for (final entry in starredChanges.entries)
+              '${entry.key}': entry.value.toJson(),
+          },
         'listenedSeconds': listenedSeconds,
         'completed': completed,
         'lastStudiedAt': lastStudiedAt,

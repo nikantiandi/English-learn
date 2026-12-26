@@ -1851,16 +1851,19 @@ def download_direct_audio(
     audio = fetch.ensure_audio_file(dst, out_dir)
     fetch._write_meta(
         out_dir,
-        {
-            "source_type": "podcast",
-            "platform": "播客",
-            "series": series,
-            "title": title,
-            "duration": float(duration or meta.get("duration") or 0.0),
-            "url": audio_url,
-            "feed_url": feed_url,
-            "guid": guid or audio_url,
-        },
+        fetch._attach_pending_clip_meta(
+            {
+                "source_type": "podcast",
+                "platform": "播客",
+                "series": series,
+                "title": title,
+                "duration": float(duration or meta.get("duration") or 0.0),
+                "url": audio_url,
+                "feed_url": feed_url,
+                "guid": guid or audio_url,
+            },
+            meta,
+        ),
     )
     return audio, title, float(duration or meta.get("duration") or 0.0)
 

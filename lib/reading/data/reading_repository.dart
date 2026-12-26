@@ -1723,6 +1723,7 @@ class ReadingRepository {
         final existing = localProgress[articleId];
         final incUpdated = nullIfEmpty(r['updatedAt']) ?? nowIso;
         final incCompleted = nullIfEmpty(r['completedAt']);
+        final incCompletedUpdated = nullIfEmpty(r['completedUpdatedAt']);
         if (existing == null) {
           await _db
               .into(_db.readingProgressRows)
@@ -1739,7 +1740,20 @@ class ReadingRepository {
               );
           updated = true;
         } else {
-          final mergedCompleted = existing.completedAt ?? incCompleted;
+          final String? mergedCompleted;
+          if (incCompletedUpdated != null) {
+            final existingCompleted = existing.completedAt;
+            if (existingCompleted != null &&
+                parseUtc(existingCompleted).isAfter(
+                  parseUtc(incCompletedUpdated),
+                )) {
+              mergedCompleted = existingCompleted;
+            } else {
+              mergedCompleted = incCompleted;
+            }
+          } else {
+            mergedCompleted = existing.completedAt ?? incCompleted;
+          }
           if (isNewerOrEqual(incUpdated, existing.updatedAt)) {
             await _db
                 .into(_db.readingProgressRows)

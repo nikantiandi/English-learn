@@ -18,7 +18,9 @@ import 'practice/services/pdf_launcher_service.dart';
 import 'practice/services/practice_ai_service.dart';
 import 'reading/application/reading_controller.dart';
 import 'reading/data/database.dart';
+import 'reading/domain/vocab_review.dart';
 import 'reading/services/reading_ai_service.dart';
+import 'reading/services/vocab_review_store.dart';
 import 'screens/shell_screen.dart';
 import 'services/account_sync_controller.dart';
 import 'services/ai_model_store.dart';
@@ -154,12 +156,17 @@ class _BiliSubAppState extends State<BiliSubApp> {
   late final OfflineDictionary _offlineDictionary;
   late final PipelineService _pipelineService;
   late final AiUsageStore _aiUsageStore;
+  late final VocabReviewStore _vocabReviewStore;
 
   @override
   void initState() {
     super.initState();
     _aiUsageStore = AiUsageStore();
     unawaited(_aiUsageStore.load().catchError((_) => const AiUsageSnapshot()));
+    _vocabReviewStore = VocabReviewStore();
+    unawaited(
+      _vocabReviewStore.load().catchError((_) => const <String, VocabReviewState>{}),
+    );
     _offlineDictionary = OfflineDictionary();
     if (!Platform.environment.containsKey('FLUTTER_TEST')) {
       _offlineDictionary.warmUp();
@@ -195,6 +202,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
 
   @override
   void dispose() {
+    _vocabReviewStore.dispose();
     _aiUsageStore.dispose();
     _offlineDictionary.dispose();
     super.dispose();
@@ -207,6 +215,9 @@ class _BiliSubAppState extends State<BiliSubApp> {
         Provider<AppHttpClientFactory>.value(value: _httpClientFactory),
         Provider<OfflineDictionary>.value(value: _offlineDictionary),
         ChangeNotifierProvider<AiUsageStore>.value(value: _aiUsageStore),
+        ChangeNotifierProvider<VocabReviewStore>.value(
+          value: _vocabReviewStore,
+        ),
         ChangeNotifierProvider(
           create: (_) => UpdateController(
             service: UpdateService(httpClientFactory: _httpClientFactory),
@@ -279,6 +290,8 @@ class _BiliSubAppState extends State<BiliSubApp> {
               reading: context.read<ReadingController>(),
               practice: context.read<PracticeController>(),
               podcast: context.read<PodcastController>(),
+              vocabReviewStore: _vocabReviewStore,
+              aiUsageStore: _aiUsageStore,
             );
             unawaited(controller.init());
             return controller;

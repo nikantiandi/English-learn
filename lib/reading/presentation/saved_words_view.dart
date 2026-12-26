@@ -39,8 +39,8 @@ class SavedWordsView extends StatefulWidget {
 class _SavedWordsViewState extends State<SavedWordsView> {
   final _searchController = TextEditingController();
   final _pronunciation = SystemPronunciationService();
-  late final VocabReviewStore _reviewStore =
-      widget.reviewStore ?? VocabReviewStore();
+  late VocabReviewStore _reviewStore;
+  bool _ownsReviewStore = false;
   Map<String, VocabReviewState> _reviewStates = const {};
   String? _articleId;
   SavedWordSourceType? _sourceFilter;
@@ -51,7 +51,24 @@ class _SavedWordsViewState extends State<SavedWordsView> {
   @override
   void initState() {
     super.initState();
+    VocabReviewStore? provided;
+    if (widget.reviewStore == null) {
+      try {
+        provided = context.read<VocabReviewStore>();
+      } catch (_) {
+        provided = null;
+      }
+    }
+    _ownsReviewStore = widget.reviewStore == null && provided == null;
+    _reviewStore = widget.reviewStore ?? provided ?? VocabReviewStore();
+    _reviewStates = _reviewStore.states;
+    _reviewStore.addListener(_onReviewStoreChanged);
     unawaited(_loadReviewStates());
+  }
+
+  void _onReviewStoreChanged() {
+    if (!mounted) return;
+    setState(() => _reviewStates = _reviewStore.states);
   }
 
   Future<void> _loadReviewStates() async {
@@ -86,6 +103,10 @@ class _SavedWordsViewState extends State<SavedWordsView> {
 
   @override
   void dispose() {
+    _reviewStore.removeListener(_onReviewStoreChanged);
+    if (_ownsReviewStore) {
+      _reviewStore.dispose();
+    }
     _searchController.dispose();
     _pronunciation.dispose();
     super.dispose();

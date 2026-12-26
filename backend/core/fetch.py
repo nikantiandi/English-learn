@@ -1528,10 +1528,45 @@ def resolve_output_dir(meta: dict, output_root: Path) -> Path:
     return candidate
 
 
+def _attach_pending_clip_meta(record: dict, source_meta: dict | None) -> dict:
+    """在音频下载/复制阶段保留目标剪辑区间并标记尚未裁剪，防止失败重试生成重复 (2) 目录。"""
+    if not isinstance(source_meta, dict):
+        return record
+    clip_start, clip_end = _clip_bounds(source_meta)
+    if clip_start is None and clip_end is None:
+        return record
+    record["clip_start"] = clip_start
+    record["clip_end"] = clip_end
+    record["clip_trimmed"] = False
+    return record
+
+
+def _atomic_copy_audio(src: Path, dst: Path) -> Path:
+    """将本地音频原子复制到目标路径，避免中途中断留下残缺 audio.* 污染缓存。"""
+    part = dst.with_name(f"{dst.name}.part")
+    try:
+        with src.open("rb") as in_fh, part.open("wb") as out_fh:
+            shutil.copyfileobj(in_fh, out_fh, length=1024 * 1024)
+            out_fh.flush()
+            os.fsync(out_fh.fileno())
+        try:
+            shutil.copystat(src, part)
+        except OSError:
+            pass
+        os.replace(part, dst)
+        return dst
+    except Exception:
+        try:
+            part.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
+
+
 def prepare_local_audio(
     file_path: Path, out_dir: Path, meta: dict
 ) -> tuple[Path, str, float]:
-    """将本地音视频准备为 out_dir/audio.*，纯音频直接复制，视频提取为 audio.m4a。"""
+    """将本地音视频准备为 out_dir/audio.*，纯音频原子复制，视频提取为 audio.m4a。"""
     src = Path(file_path).resolve()
     out_dir = Path(out_dir)
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -1550,8 +1585,7 @@ def prepare_local_audio(
     has_video = bool(meta.get("has_video"))
     if ext in AUDIO_DIRECT_EXTS and not has_video:
         dst = out_dir / f"audio{ext}"
-        shutil.copy2(src, dst)
-        audio_path = dst
+        audio_path = _atomic_copy_audio(src, dst)
     else:
         audio_path = _extract_audio_with_ffmpeg(src, out_dir / "audio.m4a")
 
@@ -1559,14 +1593,17 @@ def prepare_local_audio(
     duration = float(meta.get("duration") or 0.0)
     _write_meta(
         out_dir,
-        {
-            "source_type": "local",
-            "source_path": str(src),
-            "source_size": meta.get("source_size", src.stat().st_size),
-            "source_mtime": meta.get("source_mtime", src.stat().st_mtime),
-            "title": title,
-            "duration": duration,
-        },
+        _attach_pending_clip_meta(
+            {
+                "source_type": "local",
+                "source_path": str(src),
+                "source_size": meta.get("source_size", src.stat().st_size),
+                "source_mtime": meta.get("source_mtime", src.stat().st_mtime),
+                "title": title,
+                "duration": duration,
+            },
+            meta,
+        ),
     )
     return audio_path, title, duration
 
@@ -1632,13 +1669,16 @@ def download_audio(
 
     _write_meta(
         out_dir,
-        {
-            "source_type": "bilibili" if is_bili else "web",
-            "platform": platform,
-            "title": title,
-            "duration": duration,
-            "url": url,
-        },
+        _attach_pending_clip_meta(
+            {
+                "source_type": "bilibili" if is_bili else "web",
+                "platform": platform,
+                "title": title,
+                "duration": duration,
+                "url": url,
+            },
+            expected_meta,
+        ),
     )
     return audio, title, duration
 

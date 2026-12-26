@@ -9,7 +9,8 @@ class VocabReviewState {
     required this.lastReviewedAt,
     this.reviewCount = 0,
     this.lapseCount = 0,
-  });
+    String? updatedAt,
+  }) : updatedAt = updatedAt ?? lastReviewedAt;
 
   final String wordId;
   final int repetitions;
@@ -19,6 +20,7 @@ class VocabReviewState {
   final String lastReviewedAt;
   final int reviewCount;
   final int lapseCount;
+  final String updatedAt;
 
   bool isDueAt(DateTime nowUtc) {
     final parsed = DateTime.tryParse(nextReviewAt)?.toUtc();
@@ -27,6 +29,8 @@ class VocabReviewState {
   }
 
   factory VocabReviewState.fromJson(String wordId, Map<String, dynamic> json) {
+    final lastReviewed = (json['lastReviewedAt'] as String?) ?? '';
+    final updatedRaw = (json['updatedAt'] as String?)?.trim();
     return VocabReviewState(
       wordId: (json['wordId'] as String?)?.trim().isNotEmpty == true
           ? (json['wordId'] as String).trim()
@@ -38,9 +42,12 @@ class VocabReviewState {
         3.0,
       ),
       nextReviewAt: (json['nextReviewAt'] as String?) ?? '',
-      lastReviewedAt: (json['lastReviewedAt'] as String?) ?? '',
+      lastReviewedAt: lastReviewed,
       reviewCount: (json['reviewCount'] as num?)?.toInt() ?? 0,
       lapseCount: (json['lapseCount'] as num?)?.toInt() ?? 0,
+      updatedAt: (updatedRaw != null && updatedRaw.isNotEmpty)
+          ? updatedRaw
+          : lastReviewed,
     );
   }
 
@@ -53,6 +60,7 @@ class VocabReviewState {
     'lastReviewedAt': lastReviewedAt,
     'reviewCount': reviewCount,
     'lapseCount': lapseCount,
+    'updatedAt': updatedAt.isNotEmpty ? updatedAt : lastReviewedAt,
   };
 }
 

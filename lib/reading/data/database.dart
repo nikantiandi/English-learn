@@ -28,7 +28,7 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 11;
+  int get schemaVersion => 12;
 
   static const _indexes = [
     'CREATE INDEX IF NOT EXISTS idx_reading_articles_updated '
@@ -126,6 +126,22 @@ class ReadingDatabase extends _$ReadingDatabase {
         }
         if (from < 11) {
           await _migrateSavedWordsFkSetNull();
+        }
+        if (from < 12) {
+          final cols = await customSelect(
+            'PRAGMA table_info(reading_saved_words)',
+          ).get();
+          final hasUpdatedAt = cols.any(
+            (row) => row.read<String>('name') == 'updated_at',
+          );
+          if (!hasUpdatedAt) {
+            await m.addColumn(readingSavedWords, readingSavedWords.updatedAt);
+          }
+          await customStatement(
+            'UPDATE reading_saved_words '
+            'SET updated_at = created_at '
+            "WHERE updated_at IS NULL OR TRIM(updated_at) = ''",
+          );
         }
       },
       beforeOpen: (details) async {

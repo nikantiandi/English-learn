@@ -86,6 +86,7 @@ class ReadingSavedWords extends Table {
   TextColumn get sentenceTranslation => text().nullable()();
   IntColumn get paragraphIndex => integer()();
   TextColumn get createdAt => text()();
+  TextColumn get updatedAt => text().nullable()();
 
   @override
   Set<Column> get primaryKey => {id};

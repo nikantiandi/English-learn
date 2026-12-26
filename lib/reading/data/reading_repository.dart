@@ -821,6 +821,7 @@ class ReadingRepository {
               sentenceTranslation: Value(saved.sentenceTranslation),
               paragraphIndex: saved.paragraphIndex,
               createdAt: saved.createdAt.toUtc().toIso8601String(),
+              updatedAt: Value(_clock().toUtc().toIso8601String()),
             ),
           );
       return saved;
@@ -914,7 +915,12 @@ class ReadingRepository {
   Future<void> updateSavedWordNote(String id, String? note) async {
     await (_db.update(_db.readingSavedWords)
           ..where((table) => table.id.equals(id)))
-        .write(db.ReadingSavedWordsCompanion(note: Value(note)));
+        .write(
+          db.ReadingSavedWordsCompanion(
+            note: Value(note),
+            updatedAt: Value(_clock().toUtc().toIso8601String()),
+          ),
+        );
   }
 
   Future<void> deleteSavedWord(String id) async {
@@ -1059,6 +1065,7 @@ class ReadingRepository {
             'sentenceTranslation': row.sentenceTranslation,
             'paragraphIndex': row.paragraphIndex,
             'createdAt': row.createdAt,
+            'updatedAt': row.updatedAt ?? row.createdAt,
           },
       ],
       dailyStats: [
@@ -1210,6 +1217,10 @@ class ReadingRepository {
                   ),
                   paragraphIndex: backupInt(row, 'paragraphIndex'),
                   createdAt: backupIsoDate(row, 'createdAt'),
+                  updatedAt: Value(
+                    backupNullableIsoDate(row, 'updatedAt') ??
+                        backupIsoDate(row, 'createdAt'),
+                  ),
                 ),
               );
         }
@@ -1820,10 +1831,12 @@ class ReadingRepository {
         if (id == null || id.isEmpty) continue;
         final existing = localWords[id];
         final incTs = r['updatedAt'] ?? r['createdAt'];
+        final existingTs = existing == null
+            ? null
+            : (nullIfEmpty(existing.updatedAt) ?? existing.createdAt);
         final incDeleted = nullIfEmpty(r['deletedAt']);
         if (incDeleted != null) {
-          if (existing != null &&
-              isNewerOrEqual(incTs, existing.createdAt)) {
+          if (existing != null && isNewerOrEqual(incTs, existingTs)) {
             await (_db.delete(_db.readingSavedWords)
                   ..where((t) => t.id.equals(id)))
                 .go();
@@ -1832,12 +1845,14 @@ class ReadingRepository {
           }
           continue;
         }
-        if (existing == null || isNewerOrEqual(incTs, existing.createdAt)) {
+        if (existing == null || isNewerOrEqual(incTs, existingTs)) {
           final rawArticleId = nullIfEmpty(r['articleId']);
           final safeArticleId =
               (rawArticleId != null && knownArticleIds.contains(rawArticleId))
               ? rawArticleId
               : null;
+          final incCreated = nullIfEmpty(r['createdAt']) ?? nowIso;
+          final incUpdated = nullIfEmpty(r['updatedAt']) ?? incCreated;
           await _db
               .into(_db.readingSavedWords)
               .insertOnConflictUpdate(
@@ -1860,7 +1875,8 @@ class ReadingRepository {
                     nullIfEmpty(r['sentenceTranslation']),
                   ),
                   paragraphIndex: (r['paragraphIndex'] as num?)?.toInt() ?? 0,
-                  createdAt: nullIfEmpty(r['createdAt']) ?? nowIso,
+                  createdAt: incCreated,
+                  updatedAt: Value(incUpdated),
                 ),
               );
           updated = true;

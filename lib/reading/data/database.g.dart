@@ -2174,6 +2174,17 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     type: DriftSqlType.string,
     requiredDuringInsert: true,
   );
+  static const VerificationMeta _updatedAtMeta = const VerificationMeta(
+    'updatedAt',
+  );
+  @override
+  late final GeneratedColumn<String> updatedAt = GeneratedColumn<String>(
+    'updated_at',
+    aliasedName,
+    true,
+    type: DriftSqlType.string,
+    requiredDuringInsert: false,
+  );
   @override
   List<GeneratedColumn> get $columns => [
     id,
@@ -2191,6 +2202,7 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     sentenceTranslation,
     paragraphIndex,
     createdAt,
+    updatedAt,
   ];
   @override
   String get aliasedName => _alias ?? actualTableName;
@@ -2318,6 +2330,12 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     } else if (isInserting) {
       context.missing(_createdAtMeta);
     }
+    if (data.containsKey('updated_at')) {
+      context.handle(
+        _updatedAtMeta,
+        updatedAt.isAcceptableOrUnknown(data['updated_at']!, _updatedAtMeta),
+      );
+    }
     return context;
   }
 
@@ -2387,6 +2405,10 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
         DriftSqlType.string,
         data['${effectivePrefix}created_at'],
       )!,
+      updatedAt: attachedDatabase.typeMapping.read(
+        DriftSqlType.string,
+        data['${effectivePrefix}updated_at'],
+      ),
     );
   }
 
@@ -2413,6 +2435,7 @@ class ReadingSavedWord extends DataClass
   final String? sentenceTranslation;
   final int paragraphIndex;
   final String createdAt;
+  final String? updatedAt;
   const ReadingSavedWord({
     required this.id,
     this.articleId,
@@ -2429,6 +2452,7 @@ class ReadingSavedWord extends DataClass
     this.sentenceTranslation,
     required this.paragraphIndex,
     required this.createdAt,
+    this.updatedAt,
   });
   @override
   Map<String, Expression> toColumns(bool nullToAbsent) {
@@ -2464,6 +2488,9 @@ class ReadingSavedWord extends DataClass
     }
     map['paragraph_index'] = Variable<int>(paragraphIndex);
     map['created_at'] = Variable<String>(createdAt);
+    if (!nullToAbsent || updatedAt != null) {
+      map['updated_at'] = Variable<String>(updatedAt);
+    }
     return map;
   }
 
@@ -2498,6 +2525,9 @@ class ReadingSavedWord extends DataClass
           : Value(sentenceTranslation),
       paragraphIndex: Value(paragraphIndex),
       createdAt: Value(createdAt),
+      updatedAt: updatedAt == null && nullToAbsent
+          ? const Value.absent()
+          : Value(updatedAt),
     );
   }
 
@@ -2524,6 +2554,7 @@ class ReadingSavedWord extends DataClass
       ),
       paragraphIndex: serializer.fromJson<int>(json['paragraphIndex']),
       createdAt: serializer.fromJson<String>(json['createdAt']),
+      updatedAt: serializer.fromJson<String?>(json['updatedAt']),
     );
   }
   @override
@@ -2545,6 +2576,7 @@ class ReadingSavedWord extends DataClass
       'sentenceTranslation': serializer.toJson<String?>(sentenceTranslation),
       'paragraphIndex': serializer.toJson<int>(paragraphIndex),
       'createdAt': serializer.toJson<String>(createdAt),
+      'updatedAt': serializer.toJson<String?>(updatedAt),
     };
   }
 
@@ -2564,6 +2596,7 @@ class ReadingSavedWord extends DataClass
     Value<String?> sentenceTranslation = const Value.absent(),
     int? paragraphIndex,
     String? createdAt,
+    Value<String?> updatedAt = const Value.absent(),
   }) => ReadingSavedWord(
     id: id ?? this.id,
     articleId: articleId.present ? articleId.value : this.articleId,
@@ -2586,6 +2619,7 @@ class ReadingSavedWord extends DataClass
         : this.sentenceTranslation,
     paragraphIndex: paragraphIndex ?? this.paragraphIndex,
     createdAt: createdAt ?? this.createdAt,
+    updatedAt: updatedAt.present ? updatedAt.value : this.updatedAt,
   );
   ReadingSavedWord copyWithCompanion(ReadingSavedWordsCompanion data) {
     return ReadingSavedWord(
@@ -2618,6 +2652,7 @@ class ReadingSavedWord extends DataClass
           ? data.paragraphIndex.value
           : this.paragraphIndex,
       createdAt: data.createdAt.present ? data.createdAt.value : this.createdAt,
+      updatedAt: data.updatedAt.present ? data.updatedAt.value : this.updatedAt,
     );
   }
 
@@ -2638,7 +2673,8 @@ class ReadingSavedWord extends DataClass
           ..write('sentence: $sentence, ')
           ..write('sentenceTranslation: $sentenceTranslation, ')
           ..write('paragraphIndex: $paragraphIndex, ')
-          ..write('createdAt: $createdAt')
+          ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt')
           ..write(')'))
         .toString();
   }
@@ -2660,6 +2696,7 @@ class ReadingSavedWord extends DataClass
     sentenceTranslation,
     paragraphIndex,
     createdAt,
+    updatedAt,
   );
   @override
   bool operator ==(Object other) =>
@@ -2679,7 +2716,8 @@ class ReadingSavedWord extends DataClass
           other.sentence == this.sentence &&
           other.sentenceTranslation == this.sentenceTranslation &&
           other.paragraphIndex == this.paragraphIndex &&
-          other.createdAt == this.createdAt);
+          other.createdAt == this.createdAt &&
+          other.updatedAt == this.updatedAt);
 }
 
 class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
@@ -2698,6 +2736,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
   final Value<String?> sentenceTranslation;
   final Value<int> paragraphIndex;
   final Value<String> createdAt;
+  final Value<String?> updatedAt;
   final Value<int> rowid;
   const ReadingSavedWordsCompanion({
     this.id = const Value.absent(),
@@ -2715,6 +2754,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     this.sentenceTranslation = const Value.absent(),
     this.paragraphIndex = const Value.absent(),
     this.createdAt = const Value.absent(),
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   });
   ReadingSavedWordsCompanion.insert({
@@ -2733,6 +2773,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     this.sentenceTranslation = const Value.absent(),
     required int paragraphIndex,
     required String createdAt,
+    this.updatedAt = const Value.absent(),
     this.rowid = const Value.absent(),
   }) : id = Value(id),
        lemma = Value(lemma),
@@ -2756,6 +2797,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     Expression<String>? sentenceTranslation,
     Expression<int>? paragraphIndex,
     Expression<String>? createdAt,
+    Expression<String>? updatedAt,
     Expression<int>? rowid,
   }) {
     return RawValuesInsertable({
@@ -2775,6 +2817,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
         'sentence_translation': sentenceTranslation,
       if (paragraphIndex != null) 'paragraph_index': paragraphIndex,
       if (createdAt != null) 'created_at': createdAt,
+      if (updatedAt != null) 'updated_at': updatedAt,
       if (rowid != null) 'rowid': rowid,
     });
   }
@@ -2795,6 +2838,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     Value<String?>? sentenceTranslation,
     Value<int>? paragraphIndex,
     Value<String>? createdAt,
+    Value<String?>? updatedAt,
     Value<int>? rowid,
   }) {
     return ReadingSavedWordsCompanion(
@@ -2813,6 +2857,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
       sentenceTranslation: sentenceTranslation ?? this.sentenceTranslation,
       paragraphIndex: paragraphIndex ?? this.paragraphIndex,
       createdAt: createdAt ?? this.createdAt,
+      updatedAt: updatedAt ?? this.updatedAt,
       rowid: rowid ?? this.rowid,
     );
   }
@@ -2865,6 +2910,9 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
     if (createdAt.present) {
       map['created_at'] = Variable<String>(createdAt.value);
     }
+    if (updatedAt.present) {
+      map['updated_at'] = Variable<String>(updatedAt.value);
+    }
     if (rowid.present) {
       map['rowid'] = Variable<int>(rowid.value);
     }
@@ -2889,6 +2937,7 @@ class ReadingSavedWordsCompanion extends UpdateCompanion<ReadingSavedWord> {
           ..write('sentenceTranslation: $sentenceTranslation, ')
           ..write('paragraphIndex: $paragraphIndex, ')
           ..write('createdAt: $createdAt, ')
+          ..write('updatedAt: $updatedAt, ')
           ..write('rowid: $rowid')
           ..write(')'))
         .toString();

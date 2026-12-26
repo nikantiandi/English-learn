@@ -44,6 +44,8 @@ class CloudSyncSettings {
     this.autoSyncEnabled = true,
     this.lastReadingSyncAt,
     this.lastListeningSyncAt,
+    this.readingSinceSeq,
+    this.listeningSinceSeq,
     this.lastBackupAt,
     this.lastBackupSha256,
     this.lastBackupSizeBytes,
@@ -58,6 +60,8 @@ class CloudSyncSettings {
   final bool autoSyncEnabled;
   final DateTime? lastReadingSyncAt;
   final DateTime? lastListeningSyncAt;
+  final int? readingSinceSeq;
+  final int? listeningSinceSeq;
   final DateTime? lastBackupAt;
   final String? lastBackupSha256;
   final int? lastBackupSizeBytes;
@@ -79,11 +83,14 @@ class CloudSyncSettings {
     bool? autoSyncEnabled,
     DateTime? lastReadingSyncAt,
     DateTime? lastListeningSyncAt,
+    int? readingSinceSeq,
+    int? listeningSinceSeq,
     DateTime? lastBackupAt,
     String? lastBackupSha256,
     int? lastBackupSizeBytes,
     bool clearAccount = false,
     bool clearBackupMeta = false,
+    bool clearSyncCursors = false,
   }) {
     return CloudSyncSettings(
       serverUrl: serverUrl ?? this.serverUrl,
@@ -95,6 +102,12 @@ class CloudSyncSettings {
       autoSyncEnabled: autoSyncEnabled ?? this.autoSyncEnabled,
       lastReadingSyncAt: lastReadingSyncAt ?? this.lastReadingSyncAt,
       lastListeningSyncAt: lastListeningSyncAt ?? this.lastListeningSyncAt,
+      readingSinceSeq: clearSyncCursors
+          ? null
+          : (readingSinceSeq ?? this.readingSinceSeq),
+      listeningSinceSeq: clearSyncCursors
+          ? null
+          : (listeningSinceSeq ?? this.listeningSinceSeq),
       lastBackupAt: clearBackupMeta
           ? null
           : (lastBackupAt ?? this.lastBackupAt),
@@ -155,6 +168,8 @@ class CloudSyncStore {
           : true,
       lastReadingSyncAt: _parseDate(raw['lastReadingSyncAt']),
       lastListeningSyncAt: _parseDate(raw['lastListeningSyncAt']),
+      readingSinceSeq: (raw['readingSinceSeq'] as num?)?.toInt(),
+      listeningSinceSeq: (raw['listeningSinceSeq'] as num?)?.toInt(),
       lastBackupAt: _parseDate(raw['lastBackupAt']),
       lastBackupSha256: _nonEmpty(raw['lastBackupSha256']),
       lastBackupSizeBytes: (raw['lastBackupSizeBytes'] as num?)?.toInt(),
@@ -232,6 +247,8 @@ class CloudSyncStore {
   Future<CloudSyncSettings> recordSyncSuccess({
     required String boundUserId,
     required DateTime syncedAt,
+    int? readingSinceSeq,
+    int? listeningSinceSeq,
   }) async {
     final current = await load();
     final utc = syncedAt.toUtc();
@@ -239,6 +256,8 @@ class CloudSyncStore {
       boundUserId: boundUserId.trim(),
       lastReadingSyncAt: utc,
       lastListeningSyncAt: utc,
+      readingSinceSeq: readingSinceSeq,
+      listeningSinceSeq: listeningSinceSeq,
     );
     await _persist(next);
     return next;
@@ -280,6 +299,10 @@ class CloudSyncStore {
       if (settings.lastListeningSyncAt != null)
         'lastListeningSyncAt':
             settings.lastListeningSyncAt!.toUtc().toIso8601String(),
+      if (settings.readingSinceSeq != null)
+        'readingSinceSeq': settings.readingSinceSeq,
+      if (settings.listeningSinceSeq != null)
+        'listeningSinceSeq': settings.listeningSinceSeq,
       if (settings.lastBackupAt != null)
         'lastBackupAt': settings.lastBackupAt!.toUtc().toIso8601String(),
       if (settings.lastBackupSha256 != null)

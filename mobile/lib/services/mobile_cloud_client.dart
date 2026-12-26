@@ -251,7 +251,9 @@ class MobileCloudClient {
       token: token,
     );
     final raw = json['episodes'];
-    if (raw is! List) return const [];
+    if (raw is! List) {
+      throw const MobileCloudException('服务器返回的精听列表格式无效。');
+    }
     return [
       for (final item in raw)
         if (item is Map)

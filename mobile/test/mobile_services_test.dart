@@ -56,6 +56,28 @@ void main() {
     }
   });
 
+  test('MobileCloudClient listEpisodes throws on malformed payload', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final sub = server.listen((req) async {
+      req.response.headers.contentType = ContentType.json;
+      req.response.write(jsonEncode({'unexpected': true}));
+      await req.response.close();
+    });
+    try {
+      final client = MobileCloudClient();
+      await expectLater(
+        client.listEpisodes(
+          serverUrl: 'http://127.0.0.1:${server.port}',
+          token: 'tok-secret',
+        ),
+        throwsA(isA<MobileCloudException>()),
+      );
+    } finally {
+      await sub.cancel();
+    }
+  });
+
   test('MobileUrlArticleFetcher blocks loopback and private IPs', () async {
     final fetcher = MobileUrlArticleFetcher(
       hostLookup: (host) async => [InternetAddress('10.0.0.8')],

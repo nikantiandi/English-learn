@@ -24,6 +24,7 @@ class _MemSecrets implements SecretStore {
 
 class _FakeSyncService extends CloudSyncService {
   Map<String, dynamic>? lastReadingPayload;
+  Map<String, dynamic>? lastListeningPayload;
   Map<String, dynamic> readingResponse = {
     'articles': [],
     'progress': [],
@@ -57,6 +58,7 @@ class _FakeSyncService extends CloudSyncService {
     required String token,
     required Map<String, dynamic> payload,
   }) async {
+    lastListeningPayload = payload;
     if (onSyncListening != null) await onSyncListening!();
     return listeningResponse;
   }
@@ -592,6 +594,86 @@ void main() {
     );
     expect(imported, isFalse);
     expect((await store2.load()).boundUserId, 'user-a');
+  });
+
+  test('persists serverSeq cursors and sends sinceSeq on subsequent syncs', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-seq-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-a',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+
+    final epDir = pJoin(temp.path, 'EpSeq');
+    final ep = Episode(
+      dirPath: epDir,
+      series: 'BBC',
+      folder: 'EpSeq',
+      sentencesPath: pJoin(epDir, 'sentences.json'),
+      translatedPath: pJoin(epDir, 'translated.json'),
+      audioPath: pJoin(epDir, 'audio.mp3'),
+      updatedAt: DateTime.utc(2026, 12, 24, 1),
+    );
+    var localJson = _sampleDesktopReadingJson();
+    final service = _FakeSyncService()
+      ..readingResponse = {
+        'articles': [],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [],
+        'serverSeq': 42,
+        'serverTime': '2026-12-24T06:00:00Z',
+      }
+      ..listeningResponse = {
+        'progress': [],
+        'serverSeq': 7,
+        'serverTime': '2026-12-24T06:00:00Z',
+      };
+
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+
+    // First sync omits sinceSeq because account is not yet bound.
+    await coordinator.syncNow(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+      localEpisodes: [ep],
+      localListening: const ListeningProgressData(episodes: {}),
+    );
+    expect(service.lastReadingPayload?.containsKey('sinceSeq'), isFalse);
+    expect(service.lastListeningPayload?.containsKey('sinceSeq'), isFalse);
+    final afterFirst = await store.load();
+    expect(afterFirst.readingSinceSeq, 42);
+    expect(afterFirst.listeningSinceSeq, 7);
+
+    // Second sync passes stored sinceSeq values.
+    await coordinator.syncNow(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+      localEpisodes: [ep],
+      localListening: const ListeningProgressData(episodes: {}),
+    );
+    expect(service.lastReadingPayload?['sinceSeq'], 42);
+    expect(service.lastListeningPayload?['sinceSeq'], 7);
+
+    // reconcileAfterBackupRestore omits sinceSeq for full pull.
+    await coordinator.reconcileAfterBackupRestore(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+      localEpisodes: [ep],
+      localListening: const ListeningProgressData(episodes: {}),
+    );
+    expect(service.lastReadingPayload?.containsKey('sinceSeq'), isFalse);
+    expect(service.lastListeningPayload?.containsKey('sinceSeq'), isFalse);
   });
 }
 

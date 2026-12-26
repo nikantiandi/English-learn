@@ -204,6 +204,16 @@ class DesktopSyncCoordinator {
     final nowUtc = DateTime.now().toUtc();
     final nowIso = nowUtc.toIso8601String();
     final tombstones = _tombstonesFor(currentUserId);
+    final canUseSinceSeq =
+        emitLocalTombstones &&
+        currentUserId.isNotEmpty &&
+        settings.boundUserId == currentUserId;
+    final outgoingReadingSinceSeq =
+        canUseSinceSeq ? settings.readingSinceSeq : null;
+    final outgoingListeningSinceSeq =
+        canUseSinceSeq ? settings.listeningSinceSeq : null;
+    int? nextReadingSinceSeq;
+    int? nextListeningSinceSeq;
     var articleCount = 0;
     var savedWordCount = 0;
     var readingUpdated = false;
@@ -272,6 +282,7 @@ class DesktopSyncCoordinator {
         token: token,
         payload: {
           'since': null,
+          'sinceSeq': ?outgoingReadingSinceSeq,
           'articles': localArticles,
           'progress': localProgress,
           'annotations': outgoingAnns,
@@ -279,6 +290,7 @@ class DesktopSyncCoordinator {
           'aiCache': doc.rows('aiCache'),
         },
       );
+      nextReadingSinceSeq = (remote['serverSeq'] as num?)?.toInt();
 
       // Abort before mutating local state if user logged out / switched account mid-flight.
       if (!stillActive()) {
@@ -457,8 +469,13 @@ class DesktopSyncCoordinator {
       final remoteListening = await service.syncListening(
         serverUrl: settings.serverUrl,
         token: token,
-        payload: {'since': null, 'progress': outgoingProgress},
+        payload: {
+          'since': null,
+          'sinceSeq': ?outgoingListeningSinceSeq,
+          'progress': outgoingProgress,
+        },
       );
+      nextListeningSinceSeq = (remoteListening['serverSeq'] as num?)?.toInt();
 
       if (!stillActive()) {
         return DesktopSyncResult(
@@ -494,6 +511,8 @@ class DesktopSyncCoordinator {
       await store.recordSyncSuccess(
         boundUserId: currentUserId,
         syncedAt: nowUtc,
+        readingSinceSeq: nextReadingSinceSeq,
+        listeningSinceSeq: nextListeningSinceSeq,
       );
     }
 

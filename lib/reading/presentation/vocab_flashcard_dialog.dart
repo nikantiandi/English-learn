@@ -1,0 +1,637 @@
+import 'dart:async';
+import 'dart:math' as math;
+
+import 'package:flutter/services.dart';
+import 'package:material_ui/material_ui.dart';
+
+import '../../services/pronunciation_service.dart';
+import '../../theme.dart';
+import '../../widgets/mascot_art.dart';
+import '../../widgets/ui_primitives.dart';
+import '../domain/context_meaning.dart';
+import '../domain/models.dart';
+import '../domain/vocab_review.dart';
+import '../services/vocab_review_store.dart';
+
+/// 桌面端生词闪卡（SM-2 间隔重复）复习弹窗。
+///
+/// 快捷键：
+/// - `Space` / `Enter`：翻面显示释义与语境
+/// - `1`：记不清，本轮重练
+/// - `2`：已掌握，按记忆曲线排期
+/// - `R`：朗读当前单词
+/// - `←` / `→`：上一张 / 下一张
+class VocabFlashcardDialog extends StatefulWidget {
+  const VocabFlashcardDialog({
+    super.key,
+    required this.words,
+    required this.initialReviewStates,
+    required this.onRecordReview,
+    required this.pronunciation,
+    this.initialOnlyDue = true,
+  });
+
+  final List<SavedWordEntry> words;
+  final Map<String, VocabReviewState> initialReviewStates;
+  final Future<VocabReviewState> Function(String wordId, {required bool mastered})
+  onRecordReview;
+  final PronunciationService pronunciation;
+  final bool initialOnlyDue;
+
+  @override
+  State<VocabFlashcardDialog> createState() => _VocabFlashcardDialogState();
+}
+
+class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
+  final _focusNode = FocusNode();
+  late Map<String, VocabReviewState> _reviewStates;
+  late bool _onlyDue;
+  List<String> _deckIds = const [];
+  final Set<String> _masteredIds = <String>{};
+  int _cardIndex = 0;
+  int _reviewAgainCount = 0;
+  bool _revealed = false;
+  bool _roundCompleted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    _reviewStates = Map<String, VocabReviewState>.of(widget.initialReviewStates);
+    final hasDue = VocabReviewStore.countDue(
+          widget.words.map((e) => e.word.id),
+          _reviewStates,
+        ) >
+        0;
+    _onlyDue = widget.initialOnlyDue && hasDue;
+    _deckIds = _buildPool().map((e) => e.word.id).toList();
+  }
+
+  @override
+  void dispose() {
+    _focusNode.dispose();
+    super.dispose();
+  }
+
+  List<SavedWordEntry> _buildPool() {
+    if (!_onlyDue) return widget.words;
+    return widget.words
+        .where(
+          (entry) =>
+              VocabReviewStore.isWordDue(entry.word.id, _reviewStates) ||
+              _masteredIds.contains(entry.word.id),
+        )
+        .toList(growable: false);
+  }
+
+  List<SavedWordEntry> _orderedCards() {
+    final pool = _buildPool();
+    final byId = {for (final entry in pool) entry.word.id: entry};
+    final ordered = <SavedWordEntry>[];
+    final seen = <String>{};
+    for (final id in _deckIds) {
+      final entry = byId[id];
+      if (entry != null && seen.add(id)) ordered.add(entry);
+    }
+    for (final entry in pool) {
+      if (seen.add(entry.word.id)) ordered.add(entry);
+    }
+    return ordered;
+  }
+
+  void _shuffle(List<SavedWordEntry> cards) {
+    final ids = [for (final c in cards) c.word.id]..shuffle(math.Random());
+    setState(() {
+      _deckIds = ids;
+      _cardIndex = 0;
+      _revealed = false;
+      _roundCompleted = false;
+    });
+  }
+
+  void _restart({bool? onlyDue}) {
+    setState(() {
+      if (onlyDue != null) _onlyDue = onlyDue;
+      _masteredIds.clear();
+      _reviewAgainCount = 0;
+      _cardIndex = 0;
+      _revealed = false;
+      _roundCompleted = false;
+      _deckIds = _buildPool().map((e) => e.word.id).toList();
+    });
+  }
+
+  void _step(int delta, int total) {
+    if (total <= 0) return;
+    setState(() {
+      _cardIndex = (_cardIndex + delta).clamp(0, total - 1);
+      _revealed = false;
+      _roundCompleted = false;
+    });
+  }
+
+  Future<void> _markMastered(SavedWordEntry entry, int total) async {
+    final updated = await widget.onRecordReview(entry.word.id, mastered: true);
+    if (!mounted) return;
+    setState(() {
+      _reviewStates[entry.word.id] = updated;
+      _masteredIds.add(entry.word.id);
+      _revealed = false;
+      if (_cardIndex < total - 1) {
+        _cardIndex++;
+      } else {
+        _roundCompleted = true;
+      }
+    });
+  }
+
+  Future<void> _reviewAgain(
+    SavedWordEntry entry,
+    List<SavedWordEntry> cards,
+  ) async {
+    final updated = await widget.onRecordReview(entry.word.id, mastered: false);
+    if (!mounted) return;
+    setState(() {
+      _reviewStates[entry.word.id] = updated;
+      _masteredIds.remove(entry.word.id);
+      _reviewAgainCount++;
+      final nextDeck = [for (final c in cards) c.word.id];
+      final currentIdx = _cardIndex.clamp(0, nextDeck.length - 1);
+      if (nextDeck.length > 1) {
+        final item = nextDeck.removeAt(currentIdx);
+        final insertAt = math.min(currentIdx + 3, nextDeck.length);
+        nextDeck.insert(insertAt, item);
+        _deckIds = nextDeck;
+      }
+      _revealed = false;
+    });
+  }
+
+  KeyEventResult _handleKeyEvent(
+    FocusNode node,
+    KeyEvent event,
+    List<SavedWordEntry> cards,
+  ) {
+    if (event is! KeyDownEvent || cards.isEmpty || _roundCompleted) {
+      return KeyEventResult.ignored;
+    }
+    final safeIdx = _cardIndex.clamp(0, cards.length - 1);
+    final current = cards[safeIdx];
+    final key = event.logicalKey;
+    if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
+      setState(() => _revealed = !_revealed);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.keyR) {
+      unawaited(widget.pronunciation.speak(current.word.lemma));
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowLeft) {
+      _step(-1, cards.length);
+      return KeyEventResult.handled;
+    }
+    if (key == LogicalKeyboardKey.arrowRight) {
+      _step(1, cards.length);
+      return KeyEventResult.handled;
+    }
+    if (_revealed && key == LogicalKeyboardKey.digit1) {
+      unawaited(_reviewAgain(current, cards));
+      return KeyEventResult.handled;
+    }
+    if (_revealed && key == LogicalKeyboardKey.digit2) {
+      unawaited(_markMastered(current, cards.length));
+      return KeyEventResult.handled;
+    }
+    return KeyEventResult.ignored;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final cards = _orderedCards();
+    final dueCount = VocabReviewStore.countDue(
+      widget.words.map((e) => e.word.id),
+      _reviewStates,
+    );
+    final masteredInDeck = cards
+        .where((entry) => _masteredIds.contains(entry.word.id))
+        .length;
+
+    return Focus(
+      focusNode: _focusNode,
+      autofocus: true,
+      onKeyEvent: (node, event) => _handleKeyEvent(node, event, cards),
+      child: Dialog(
+        backgroundColor: AppColors.panel,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(AppRadii.dialog),
+          side: BorderSide(color: AppColors.border),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Row(
+                  children: [
+                    Icon(
+                      Icons.style_outlined,
+                      size: 19,
+                      color: AppColors.greenDeep,
+                    ),
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Text(
+                        '生词闪卡复习',
+                        style: AppTypography.sectionTitle,
+                      ),
+                    ),
+                    AppChoiceChip(
+                      key: const ValueKey('flashcard-scope-due'),
+                      label: '到期 ($dueCount)',
+                      selected: _onlyDue,
+                      onTap: () => _restart(onlyDue: true),
+                    ),
+                    const SizedBox(width: 6),
+                    AppChoiceChip(
+                      key: const ValueKey('flashcard-scope-all'),
+                      label: '全部 (${widget.words.length})',
+                      selected: !_onlyDue,
+                      onTap: () => _restart(onlyDue: false),
+                    ),
+                    const SizedBox(width: 6),
+                    AppIconButton(
+                      tooltip: '打乱顺序',
+                      onPressed: cards.length > 1
+                          ? () => _shuffle(cards)
+                          : null,
+                      icon: Icons.shuffle,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 17,
+                      iconColor: AppColors.inkSoft,
+                    ),
+                    AppIconButton(
+                      tooltip: '关闭',
+                      onPressed: () => Navigator.of(context).pop(_reviewStates),
+                      icon: Icons.close,
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 18,
+                      iconColor: AppColors.inkSoft,
+                    ),
+                  ],
+                ),
+                const SizedBox(height: 12),
+                if (cards.isEmpty)
+                  Expanded(child: _buildEmptyDue(dueCount))
+                else if (_roundCompleted)
+                  Expanded(
+                    child: _buildRoundCompleted(
+                      cards.length,
+                      masteredInDeck,
+                      dueCount,
+                    ),
+                  )
+                else
+                  Expanded(
+                    child: _buildCardBody(cards, masteredInDeck),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildEmptyDue(int dueCount) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const MascotCatSticker(size: 88),
+          const SizedBox(height: 12),
+          Text(
+            '当前到期生词已全部复习完！',
+            style: TextStyle(
+              fontSize: 16,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            '生词会按 SM-2 记忆曲线自动安排下次复习时间。',
+            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          ),
+          const SizedBox(height: 16),
+          AppButton(
+            label: '复习全部生词 (${widget.words.length})',
+            icon: Icons.replay,
+            variant: AppButtonVariant.primary,
+            onPressed: () => _restart(onlyDue: false),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoundCompleted(int total, int mastered, int remainingDue) {
+    return Center(
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          const MascotCatSticker(size: 92),
+          const SizedBox(height: 12),
+          Text(
+            '本轮闪卡复习完成',
+            style: TextStyle(
+              fontSize: 18,
+              fontWeight: FontWeight.w700,
+              color: AppColors.ink,
+            ),
+          ),
+          const SizedBox(height: 8),
+          Text(
+            '共复习 $total 个生词 · 本轮掌握 $mastered 个 · 重练 $_reviewAgainCount 次',
+            style: TextStyle(fontSize: 13.5, color: AppColors.inkSoft),
+          ),
+          const SizedBox(height: 6),
+          Text(
+            remainingDue > 0
+                ? '当前还有 $remainingDue 个到期生词可继续巩固。'
+                : '全部生词已按记忆曲线排期完成。',
+            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          ),
+          const SizedBox(height: 20),
+          Wrap(
+            spacing: 10,
+            runSpacing: 8,
+            alignment: WrapAlignment.center,
+            children: [
+              AppButton(
+                label: '再来一轮',
+                icon: Icons.replay,
+                variant: AppButtonVariant.primary,
+                onPressed: () => _restart(),
+              ),
+              AppButton(
+                label: '完成返回',
+                variant: AppButtonVariant.secondary,
+                onPressed: () => Navigator.of(context).pop(_reviewStates),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildCardBody(List<SavedWordEntry> cards, int masteredInDeck) {
+    final safeIdx = _cardIndex.clamp(0, cards.length - 1);
+    final entry = cards[safeIdx];
+    final word = entry.word;
+    final state = _reviewStates[word.id];
+    final nextHint = state != null && state.intervalDays > 0
+        ? '当前间隔 ${state.intervalDays} 天 · 已复习 ${state.reviewCount} 次'
+        : '新词 · 尚未完成首轮复习';
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        Row(
+          children: [
+            Text(
+              '${safeIdx + 1} / ${cards.length}',
+              style: TextStyle(
+                fontSize: 12.5,
+                fontWeight: FontWeight.w700,
+                color: AppColors.inkSoft,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+            const SizedBox(width: 10),
+            Text(
+              '已掌握 $masteredInDeck',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: AppColors.greenDeep,
+              ),
+            ),
+            if (_reviewAgainCount > 0) ...[
+              const SizedBox(width: 10),
+              Text(
+                '重练 $_reviewAgainCount',
+                style: TextStyle(fontSize: 12, color: AppColors.muted),
+              ),
+            ],
+            const Spacer(),
+            Text(
+              nextHint,
+              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+            ),
+          ],
+        ),
+        const SizedBox(height: 6),
+        ClipRRect(
+          borderRadius: BorderRadius.circular(4),
+          child: LinearProgressIndicator(
+            value: (safeIdx + 1) / cards.length,
+            minHeight: 4,
+            backgroundColor: AppColors.panelTint,
+            color: AppColors.green,
+          ),
+        ),
+        const SizedBox(height: 14),
+        Expanded(
+          child: Material(
+            color: AppColors.panelTint,
+            borderRadius: BorderRadius.circular(14),
+            child: InkWell(
+              key: const ValueKey('flashcard-surface'),
+              borderRadius: BorderRadius.circular(14),
+              onTap: () => setState(() => _revealed = !_revealed),
+              child: Container(
+                padding: const EdgeInsets.all(22),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  border: Border.all(
+                    color: _masteredIds.contains(word.id)
+                        ? AppColors.green
+                        : AppColors.border,
+                  ),
+                ),
+                child: Center(
+                  child: SingleChildScrollView(
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          word.lemma,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            fontSize: 28,
+                            fontWeight: FontWeight.w700,
+                            color: AppColors.ink,
+                          ),
+                        ),
+                        if (word.pronunciation?.isNotEmpty == true) ...[
+                          const SizedBox(height: 4),
+                          Text(
+                            word.pronunciation!,
+                            style: TextStyle(
+                              fontSize: 13.5,
+                              color: AppColors.greenDeep,
+                              fontFamily: 'Consolas',
+                            ),
+                          ),
+                        ],
+                        const SizedBox(height: 10),
+                        AppButton(
+                          label: '朗读 (R)',
+                          icon: Icons.volume_up_outlined,
+                          variant: AppButtonVariant.secondary,
+                          size: AppButtonSize.compact,
+                          onPressed: () =>
+                              unawaited(widget.pronunciation.speak(word.lemma)),
+                        ),
+                        const SizedBox(height: 18),
+                        if (!_revealed)
+                          Text(
+                            '点击卡片或按空格键查看释义与语境',
+                            style: TextStyle(
+                              fontSize: 13,
+                              color: AppColors.muted,
+                            ),
+                          )
+                        else ...[
+                          Text(
+                            word.definition,
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              fontSize: 15.5,
+                              height: 1.5,
+                              color: AppColors.ink,
+                            ),
+                          ),
+                          if (word.contextMeaning?.trim().isNotEmpty == true) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              '语境义：${formatContextMeaningPlainText(word.contextMeaning!)}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 13,
+                                color: AppColors.greenDeep,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                          if (word.sentence.trim().isNotEmpty) ...[
+                            const SizedBox(height: 14),
+                            Container(
+                              width: double.infinity,
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: AppColors.panel,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(color: AppColors.cardBorder),
+                              ),
+                              child: Column(
+                                children: [
+                                  Text(
+                                    word.sentence,
+                                    textAlign: TextAlign.center,
+                                    style: TextStyle(
+                                      fontSize: 13,
+                                      height: 1.5,
+                                      color: AppColors.inkSoft,
+                                    ),
+                                  ),
+                                  if (word.sentenceTranslation
+                                          ?.trim()
+                                          .isNotEmpty ==
+                                      true) ...[
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      word.sentenceTranslation!,
+                                      textAlign: TextAlign.center,
+                                      style: TextStyle(
+                                        fontSize: 12,
+                                        color: AppColors.muted,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                          ],
+                          if (word.note?.trim().isNotEmpty == true) ...[
+                            const SizedBox(height: 8),
+                            Text(
+                              '笔记：${word.note}',
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                fontSize: 12.5,
+                                color: AppColors.muted,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+        const SizedBox(height: 14),
+        Row(
+          children: [
+            AppIconButton(
+              tooltip: '上一张 (←)',
+              onPressed: safeIdx > 0 ? () => _step(-1, cards.length) : null,
+              icon: Icons.chevron_left,
+              size: AppControlSizes.iconButton,
+              iconColor: AppColors.inkSoft,
+            ),
+            const Spacer(),
+            if (!_revealed)
+              AppButton(
+                key: const ValueKey('flashcard-reveal'),
+                label: '显示答案 (Space)',
+                variant: AppButtonVariant.primary,
+                onPressed: () => setState(() => _revealed = true),
+              )
+            else ...[
+              AppButton(
+                key: const ValueKey('flashcard-again'),
+                label: '记不清 · 重练 (1)',
+                variant: AppButtonVariant.secondary,
+                onPressed: () => unawaited(_reviewAgain(entry, cards)),
+              ),
+              const SizedBox(width: 10),
+              AppButton(
+                key: const ValueKey('flashcard-mastered'),
+                label: '已掌握 (2)',
+                variant: AppButtonVariant.primary,
+                onPressed: () => unawaited(_markMastered(entry, cards.length)),
+              ),
+            ],
+            const Spacer(),
+            AppIconButton(
+              tooltip: '下一张 (→)',
+              onPressed: safeIdx < cards.length - 1
+                  ? () => _step(1, cards.length)
+                  : null,
+              icon: Icons.chevron_right,
+              size: AppControlSizes.iconButton,
+              iconColor: AppColors.inkSoft,
+            ),
+          ],
+        ),
+      ],
+    );
+  }
+}

@@ -7,10 +7,13 @@ import '../../services/pronunciation_service.dart';
 import '../application/reading_controller.dart';
 import '../domain/context_meaning.dart';
 import '../domain/models.dart';
+import '../domain/vocab_review.dart';
 import '../services/reading_markdown_exporter.dart';
+import '../services/vocab_review_store.dart';
 import '../../theme.dart';
 import '../../widgets/mascot_art.dart';
 import '../../widgets/ui_primitives.dart';
+import 'vocab_flashcard_dialog.dart';
 
 enum _NotebookSort { recent, occurrence }
 
@@ -20,12 +23,14 @@ class SavedWordsView extends StatefulWidget {
     required this.onOpenContext,
     this.onOpenExternalContext,
     this.markdownExporter = const ReadingMarkdownExporter(),
+    this.reviewStore,
   });
 
   final void Function(ArticleListItem article, int paragraphIndex)
   onOpenContext;
   final void Function(SavedWordEntry entry)? onOpenExternalContext;
   final ReadingMarkdownExporter markdownExporter;
+  final VocabReviewStore? reviewStore;
 
   @override
   State<SavedWordsView> createState() => _SavedWordsViewState();
@@ -34,11 +39,50 @@ class SavedWordsView extends StatefulWidget {
 class _SavedWordsViewState extends State<SavedWordsView> {
   final _searchController = TextEditingController();
   final _pronunciation = SystemPronunciationService();
+  late final VocabReviewStore _reviewStore =
+      widget.reviewStore ?? VocabReviewStore();
+  Map<String, VocabReviewState> _reviewStates = const {};
   String? _articleId;
   SavedWordSourceType? _sourceFilter;
   _NotebookSort _sort = _NotebookSort.recent;
   int _tabIndex = 0;
   bool _exporting = false;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_loadReviewStates());
+  }
+
+  Future<void> _loadReviewStates() async {
+    try {
+      final loaded = await _reviewStore.load();
+      if (!mounted) return;
+      setState(() => _reviewStates = loaded);
+    } catch (_) {
+      // 读取失败时以空复习状态继续，不影响生词本展示。
+    }
+  }
+
+  Future<void> _openFlashcards(List<SavedWordEntry> targetWords) async {
+    if (targetWords.isEmpty) return;
+    final updated = await showDialog<Map<String, VocabReviewState>>(
+      context: context,
+      barrierColor: AppColors.dialogBarrier,
+      builder: (_) => VocabFlashcardDialog(
+        words: targetWords,
+        initialReviewStates: _reviewStates,
+        pronunciation: _pronunciation,
+        onRecordReview: (wordId, {required mastered}) =>
+            _reviewStore.recordReview(wordId, mastered: mastered),
+      ),
+    );
+    if (updated != null && mounted) {
+      setState(() => _reviewStates = updated);
+    } else {
+      await _loadReviewStates();
+    }
+  }
 
   @override
   void dispose() {
@@ -208,23 +252,80 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                     ),
                   ],
                 ),
-                AppButton(
-                  key: const ValueKey('reading-export-markdown'),
-                  label: _exporting ? '正在导出…' : '导出 Markdown',
-                  icon: Icons.download_outlined,
-                  loading: _exporting,
-                  variant: AppButtonVariant.secondary,
-                  onPressed:
-                      _exporting ||
-                          controller.savedWords.isEmpty &&
-                              controller.savedAnnotations.isEmpty
-                      ? null
-                      : () => _export(
-                          controller,
-                          effectiveArticleId,
-                          articles[effectiveArticleId],
-                          _tabIndex == 0 ? _sourceFilter : null,
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    AppButton(
+                      key: const ValueKey('reading-vocab-flashcards'),
+                      label: words.isEmpty
+                          ? '闪卡复习'
+                          : () {
+                              final due = VocabReviewStore.countDue(
+                                words.map((e) => e.word.id),
+                                _reviewStates,
+                              );
+                              return due > 0 ? '闪卡复习 ($due)' : '闪卡复习';
+                            }(),
+                      icon: Icons.style_outlined,
+                      variant: AppButtonVariant.primary,
+                      onPressed: words.isEmpty
+                          ? null
+                          : () => _openFlashcards(words),
+                    ),
+                    PopupMenuButton<VocabularyExportFormat>(
+                      key: const ValueKey('reading-export-vocab-menu'),
+                      tooltip: '导出 Anki / CSV 词表',
+                      enabled: !_exporting && controller.savedWords.isNotEmpty,
+                      onSelected: (format) => _exportFormat(
+                        controller,
+                        format,
+                        effectiveArticleId,
+                        articles[effectiveArticleId],
+                        _tabIndex == 0 ? _sourceFilter : null,
+                      ),
+                      itemBuilder: (context) => const [
+                        PopupMenuItem(
+                          value: VocabularyExportFormat.ankiTsv,
+                          child: Text('导出 Anki 词表 (.tsv)'),
                         ),
+                        PopupMenuItem(
+                          value: VocabularyExportFormat.csv,
+                          child: Text('导出 Excel 表格 (.csv)'),
+                        ),
+                      ],
+                      child: IgnorePointer(
+                        child: AppButton(
+                          label: 'Anki / CSV',
+                          icon: Icons.table_view_outlined,
+                          variant: AppButtonVariant.secondary,
+                          onPressed:
+                              _exporting || controller.savedWords.isEmpty
+                              ? null
+                              : () {},
+                        ),
+                      ),
+                    ),
+                    AppButton(
+                      key: const ValueKey('reading-export-markdown'),
+                      label: _exporting ? '正在导出…' : '导出 Markdown',
+                      icon: Icons.download_outlined,
+                      loading: _exporting,
+                      variant: AppButtonVariant.secondary,
+                      onPressed:
+                          _exporting ||
+                              controller.savedWords.isEmpty &&
+                                  controller.savedAnnotations.isEmpty
+                          ? null
+                          : () => _export(
+                              controller,
+                              effectiveArticleId,
+                              articles[effectiveArticleId],
+                              _tabIndex == 0 ? _sourceFilter : null,
+                            ),
+                    ),
+                  ],
                 ),
               ],
             ),
@@ -521,6 +622,48 @@ class _SavedWordsViewState extends State<SavedWordsView> {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text('积累本已导出为 Markdown。'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } catch (error) {
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('导出失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    } finally {
+      if (mounted) setState(() => _exporting = false);
+    }
+  }
+
+  Future<void> _exportFormat(
+    ReadingController controller,
+    VocabularyExportFormat format,
+    String? articleId,
+    String? articleTitle,
+    SavedWordSourceType? sourceFilter,
+  ) async {
+    setState(() => _exporting = true);
+    try {
+      final saved = await widget.markdownExporter.saveFormat(
+        format: format,
+        words: controller.savedWords,
+        annotations: controller.savedAnnotations,
+        articleId: articleId,
+        articleTitle: articleTitle,
+        sourceFilter: sourceFilter,
+      );
+      if (!mounted || !saved) return;
+      final label = switch (format) {
+        VocabularyExportFormat.markdown => 'Markdown',
+        VocabularyExportFormat.ankiTsv => 'Anki TSV 词表',
+        VocabularyExportFormat.csv => 'CSV 表格',
+      };
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('生词本已导出为 $label。'),
           behavior: SnackBarBehavior.floating,
         ),
       );

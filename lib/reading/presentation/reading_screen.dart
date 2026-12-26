@@ -15,6 +15,7 @@ import '../../services/app_http_client.dart';
 import '../../services/offline_dictionary_service.dart';
 import '../../services/pronunciation_service.dart';
 import '../../services/word_lookup_service.dart';
+import '../../state/app_state.dart';
 import 'reader_colors.dart';
 import 'reading_tools_sheet.dart';
 import 'widgets/reader_toolbar.dart';
@@ -742,6 +743,16 @@ class _ReadingScreenState extends State<ReadingScreen>
                 onNext: () => unawaited(_ttsController.nextSentence()),
                 onRateChanged: (rate) =>
                     unawaited(_ttsController.setRate(rate)),
+                onAccentChanged: (accent) {
+                  unawaited(_ttsController.setAccent(accent));
+                  try {
+                    unawaited(
+                      context.read<AppState>().setPronunciationAccent(accent),
+                    );
+                  } catch (_) {
+                    // 独立阅读测试未挂载 AppState 时仅更新朗读控制器。
+                  }
+                },
                 onClose: () => unawaited(_ttsController.stop()),
               ),
             ],

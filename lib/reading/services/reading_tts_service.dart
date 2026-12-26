@@ -4,6 +4,8 @@ import 'dart:io';
 
 import 'package:flutter/services.dart';
 
+import '../../services/pronunciation_service.dart';
+
 const readingTtsRates = <double>[0.75, 0.9, 1.0, 1.15, 1.25, 1.5];
 
 enum ReadingTtsPlaybackResult { completed, stopped }
@@ -49,12 +51,14 @@ class SystemReadingTtsService implements ReadingTtsService {
   Future<ReadingTtsPlaybackResult> speak(
     String text, {
     required double rate,
+    PronunciationAccent? accent,
   }) async {
     final trimmed = text.trim();
     if (_disposed) return ReadingTtsPlaybackResult.stopped;
     if (_disabled || trimmed.isEmpty) {
       return ReadingTtsPlaybackResult.completed;
     }
+    final resolvedAccent = accent ?? PronunciationAccentPreference.current;
 
     await stop();
     if (_disposed) return ReadingTtsPlaybackResult.stopped;
@@ -67,6 +71,7 @@ class SystemReadingTtsService implements ReadingTtsService {
         final started = await _channel.invokeMethod<bool>('speak', {
           'text': trimmed,
           'rate': rate,
+          'locale': resolvedAccent.locale,
         });
         if (started == true) {
           _startNativePolling(generation);
@@ -83,7 +88,7 @@ class SystemReadingTtsService implements ReadingTtsService {
       _complete(generation, ReadingTtsPlaybackResult.stopped);
       return completer.future;
     }
-    unawaited(_speakWithProcess(trimmed, rate, generation));
+    unawaited(_speakWithProcess(trimmed, rate, resolvedAccent, generation));
     return completer.future;
   }
 
@@ -111,10 +116,11 @@ class SystemReadingTtsService implements ReadingTtsService {
   Future<void> _speakWithProcess(
     String text,
     double rate,
+    PronunciationAccent accent,
     int generation,
   ) async {
     try {
-      final process = await _startProcess(text, rate);
+      final process = await _startProcess(text, rate, accent);
       if (process == null || generation != _generation || _disposed) {
         process?.kill();
         _complete(generation, ReadingTtsPlaybackResult.stopped);
@@ -136,16 +142,21 @@ class SystemReadingTtsService implements ReadingTtsService {
     }
   }
 
-  Future<Process?> _startProcess(String text, double rate) async {
+  Future<Process?> _startProcess(
+    String text,
+    double rate,
+    PronunciationAccent accent,
+  ) async {
     if (Platform.isWindows) {
       final payload = base64Encode(utf8.encode(text));
       final sapiRate = ((rate - 1) * 20).round().clamp(-10, 10);
+      final targetLocale = accent.locale;
       final script =
           '''
 Add-Type -AssemblyName System.Speech
 \$synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 \$voices = \$synth.GetInstalledVoices()
-\$en = \$voices | Where-Object { \$_.VoiceInfo.Culture.Name -eq 'en-US' } | Select-Object -First 1
+\$en = \$voices | Where-Object { \$_.VoiceInfo.Culture.Name -ieq '$targetLocale' } | Select-Object -First 1
 if (-not \$en) { \$en = \$voices | Where-Object { \$_.VoiceInfo.Culture.Name -like 'en*' } | Select-Object -First 1 }
 if (\$en) { \$synth.SelectVoice(\$en.VoiceInfo.Name) }
 \$synth.Rate = $sapiRate
@@ -171,6 +182,8 @@ if (\$en) { \$synth.SelectVoice(\$en.VoiceInfo.Name) }
     }
     if (Platform.isLinux) {
       return Process.start('spd-say', [
+        '-l',
+        accent.locale.toLowerCase(),
         '-r',
         ((rate - 1) * 100).round().toString(),
         text,

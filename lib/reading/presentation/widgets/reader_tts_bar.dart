@@ -1,5 +1,6 @@
 import 'package:material_ui/material_ui.dart';
 
+import '../../../services/pronunciation_service.dart';
 import '../../../theme.dart';
 import '../../../widgets/ui_primitives.dart';
 import '../../application/reading_tts_controller.dart';
@@ -16,6 +17,7 @@ class ReaderTtsBar extends StatelessWidget {
     required this.onPrevious,
     required this.onNext,
     required this.onRateChanged,
+    this.onAccentChanged,
     required this.onClose,
   });
 
@@ -26,6 +28,7 @@ class ReaderTtsBar extends StatelessWidget {
   final VoidCallback onPrevious;
   final VoidCallback onNext;
   final ValueChanged<double> onRateChanged;
+  final ValueChanged<PronunciationAccent>? onAccentChanged;
   final VoidCallback onClose;
 
   @override
@@ -114,6 +117,26 @@ class ReaderTtsBar extends StatelessWidget {
                   ),
                 ),
                 const SizedBox(width: 10),
+                if (onAccentChanged != null) ...[
+                  Semantics(
+                    button: true,
+                    label: '切换朗读口音，当前${controller.accent.label}',
+                    child: Tooltip(
+                      message: '切换美音 / 英音（需系统已安装对应语音包）',
+                      child: AppChoiceChip(
+                        key: const ValueKey('reading-tts-accent'),
+                        label: controller.accent.label,
+                        selected: controller.accent == PronunciationAccent.uk,
+                        onTap: () => onAccentChanged!(
+                          controller.accent == PronunciationAccent.us
+                              ? PronunciationAccent.uk
+                              : PronunciationAccent.us,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                ],
                 Semantics(
                   button: true,
                   label: '朗读语速 ${controller.rate}x',

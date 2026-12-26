@@ -16,6 +16,7 @@ import '../services/listening_progress_service.dart';
 import '../services/local_source_history_store.dart';
 import '../services/pipeline_service.dart';
 import '../services/preferences_service.dart';
+import '../services/pronunciation_service.dart';
 import '../services/task_history_service.dart';
 import '../services/trash_service.dart';
 import '../source_identity.dart';
@@ -331,6 +332,7 @@ class AppState extends ChangeNotifier {
       preferences = const StudyPreferences();
     }
     AppColors.apply(preferences.themeStyle);
+    PronunciationAccentPreference.set(preferences.pronunciationAccent);
     if (notify) notifyListeners();
   }
 
@@ -1354,6 +1356,14 @@ class AppState extends ChangeNotifier {
     await _persistPreferences();
   }
 
+  Future<void> setPronunciationAccent(PronunciationAccent accent) async {
+    if (preferences.pronunciationAccent == accent) return;
+    preferences = preferences.copyWith(pronunciationAccent: accent);
+    PronunciationAccentPreference.set(accent);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
   Future<void> setThemeStyle(AppThemeStyle style) async {
     if (preferences.themeStyle == style) return;
     preferences = preferences.copyWith(themeStyle: style);
@@ -1377,6 +1387,7 @@ class AppState extends ChangeNotifier {
       themeStyle: preferences.themeStyle,
       sidebarCollapsed: preferences.sidebarCollapsed,
     );
+    PronunciationAccentPreference.set(preferences.pronunciationAccent);
     notifyListeners();
     await _persistPreferences();
   }

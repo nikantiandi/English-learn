@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../domain/models.dart';
 import '../domain/scoring.dart';
+import '../../services/ai_usage_store.dart';
 import '../../services/app_http_client.dart';
 import '../../services/config_repository.dart';
 import '../../services/secret_store.dart';
@@ -147,19 +148,28 @@ class OpenAiPracticeAiService implements PracticeAiService {
   OpenAiPracticeAiService({
     required this.configPath,
     this.timeout = const Duration(seconds: 60),
+    this.maxRetries = 2,
+    Future<void> Function(Duration delay)? retryDelay,
+    this.usageStore,
     HttpClient? client,
     AppHttpClientFactory? httpClientFactory,
     SecretStore? secretStore,
     ConfigRepository? repository,
-  }) : _client =
+  }) : _retryDelay = retryDelay ?? Future<void>.delayed,
+       _client =
            client ??
            (HttpClient()..connectionTimeout = const Duration(seconds: 15)),
        _httpClientFactory = client == null ? httpClientFactory : null,
        _secrets = secretStore ?? FlutterSecureSecretStore(),
        _repository = repository ?? ConfigRepository(configPath);
 
+  static const Set<int> _retryableStatusCodes = {429, 502, 503, 504, 529};
+
   final String configPath;
   final Duration timeout;
+  final int maxRetries;
+  final Future<void> Function(Duration delay) _retryDelay;
+  final AiUsageStore? usageStore;
   final HttpClient _client;
   final AppHttpClientFactory? _httpClientFactory;
   final SecretStore _secrets;
@@ -333,6 +343,7 @@ $optionsText
       systemPrompt:
           '你是一名严谨的考研英语名师，擅长基于原文依据用简洁准确的中文剖析真题定位句、干扰项陷阱与核心词句。严禁编造原文中不存在的内容。',
       userPrompt: userPrompt,
+      maxTokens: 1200,
       onPartial: onPartial,
     );
 
@@ -422,6 +433,7 @@ ${request.userAnswer}
       provider: provider,
       systemPrompt: '你是考研英语阅卷与写作指导专家。请严格按题目满分标准客观评分，并给出可落地的逐句修改建议。',
       userPrompt: userPrompt,
+      maxTokens: 1800,
     );
 
     return _parseSubjectiveResponse(
@@ -638,6 +650,134 @@ ${request.userAnswer}
     void Function(String partial)? onPartial,
     AiCancelToken? cancelToken,
   }) async {
+    final totalAttempts = maxRetries < 0 ? 1 : maxRetries + 1;
+    for (var attempt = 0; attempt < totalAttempts; attempt++) {
+      var emittedPartial = false;
+      final wrappedOnPartial = onPartial == null
+          ? null
+          : (String partial) {
+              emittedPartial = true;
+              onPartial(partial);
+            };
+      try {
+        final outcome = await _chatCompletionOnce(
+          provider: provider,
+          systemPrompt: systemPrompt,
+          userPrompt: userPrompt,
+          temperature: temperature,
+          maxTokens: maxTokens,
+          rejectTruncated: rejectTruncated,
+          onPartial: wrappedOnPartial,
+          cancelToken: cancelToken,
+        );
+        _recordUsageAsync(
+          model: provider.model,
+          usage:
+              outcome.usage ??
+              AiTokenUsage.estimateFromText(
+                promptText: '$systemPrompt\n$userPrompt',
+                completionText: outcome.content,
+              ),
+        );
+        return outcome.content;
+      } on _RetryableHttpException catch (retryable) {
+        final canRetry =
+            attempt + 1 < totalAttempts &&
+            !emittedPartial &&
+            cancelToken?.isCancelled != true;
+        if (!canRetry) {
+          throw PracticeAiException(
+            'AI 服务返回错误（HTTP ${retryable.statusCode}）：${retryable.snippet}',
+          );
+        }
+        final delay =
+            retryable.retryAfter ?? Duration(seconds: 1 << attempt);
+        await _sleepCancellable(delay, cancelToken);
+      }
+    }
+    throw PracticeAiException('AI 请求重试失败，请稍后再试。');
+  }
+
+  void _recordUsageAsync({
+    required String model,
+    required AiTokenUsage usage,
+  }) {
+    final store = usageStore;
+    if (store == null) return;
+    unawaited(
+      store.record(model: model, usage: usage).catchError((_) {
+        // 用量统计写入失败不影响正常 AI 结果返回。
+      }),
+    );
+  }
+
+  Future<void> _sleepCancellable(
+    Duration delay,
+    AiCancelToken? cancelToken,
+  ) async {
+    if (cancelToken?.isCancelled == true) {
+      throw const AiCancelledException();
+    }
+    if (cancelToken == null) {
+      await _retryDelay(delay);
+      return;
+    }
+    final completer = Completer<void>();
+    var settled = false;
+    late final void Function() removeListener;
+    removeListener = cancelToken.addListener(() {
+      if (!settled) {
+        settled = true;
+        completer.completeError(const AiCancelledException());
+      }
+    });
+    _retryDelay(delay).then(
+      (_) {
+        removeListener();
+        if (!settled) {
+          settled = true;
+          completer.complete();
+        }
+      },
+      onError: (Object err, StackTrace st) {
+        removeListener();
+        if (!settled) {
+          settled = true;
+          completer.completeError(err, st);
+        }
+      },
+    );
+    return completer.future;
+  }
+
+  Duration? _parseRetryAfter(HttpHeaders headers) {
+    final raw = headers.value(HttpHeaders.retryAfterHeader)?.trim();
+    if (raw == null || raw.isEmpty) return null;
+    final seconds = int.tryParse(raw);
+    if (seconds != null) {
+      final ms = (seconds * 1000).clamp(500, 10000);
+      return Duration(milliseconds: ms);
+    }
+    try {
+      final parsedDate = HttpDate.parse(raw).toUtc();
+      final diffMs = parsedDate.difference(DateTime.now().toUtc()).inMilliseconds;
+      if (diffMs > 0) {
+        return Duration(milliseconds: diffMs.clamp(500, 10000));
+      }
+    } catch (_) {}
+    return null;
+  }
+
+  Future<({String content, AiTokenUsage? usage})> _chatCompletionOnce({
+    required _ResolvedProvider provider,
+    required String systemPrompt,
+    required String userPrompt,
+    double temperature = 0.3,
+    int? maxTokens,
+    bool rejectTruncated = false,
+    void Function(String partial)? onPartial,
+    AiCancelToken? cancelToken,
+  }) async {
     if (cancelToken?.isCancelled == true) {
       throw const AiCancelledException();
     }
@@ -703,8 +843,16 @@ ${request.userAnswer}
       if (res.statusCode < 200 || res.statusCode >= 300) {
         final body = await utf8.decoder.bind(res).join().timeout(timeout);
         final safeBody = _redactKey(body, provider.apiKey);
+        final snippet = _shortSnippet(safeBody);
+        if (_retryableStatusCodes.contains(res.statusCode)) {
+          throw _RetryableHttpException(
+            statusCode: res.statusCode,
+            snippet: snippet,
+            retryAfter: _parseRetryAfter(res.headers),
+          );
+        }
         throw PracticeAiException(
-          'AI 服务返回错误（HTTP ${res.statusCode}）：${_shortSnippet(safeBody)}',
+          'AI 服务返回错误（HTTP ${res.statusCode}）：$snippet',
         );
       }
 
@@ -731,26 +879,28 @@ ${request.userAnswer}
             cancelToken: cancelToken,
           );
         }
-        final content = _extractCompletionContent(
+        final parsed = _extractCompletionOutcome(
           body,
           rejectTruncated: rejectTruncated,
         );
         if (cancelToken?.isCancelled == true) {
           throw const AiCancelledException();
         }
-        onPartial(content);
-        return content;
+        onPartial(parsed.content);
+        return parsed;
       }
 
       final body = await utf8.decoder.bind(res).join().timeout(timeout);
       if (cancelToken?.isCancelled == true) {
         throw const AiCancelledException();
       }
-      return _extractCompletionContent(
+      return _extractCompletionOutcome(
         body,
         rejectTruncated: rejectTruncated,
       );
     } on AiCancelledException {
+      rethrow;
+    } on _RetryableHttpException {
       rethrow;
     } on PracticeAiException catch (e) {
       if (cancelToken?.isCancelled == true) {
@@ -797,7 +947,7 @@ ${request.userAnswer}
     return false;
   }
 
-  Future<String> _consumeSseStream(
+  Future<({String content, AiTokenUsage? usage})> _consumeSseStream(
     HttpClientResponse response,
     void Function(String partial) onPartial, {
     bool rejectTruncated = false,
@@ -807,7 +957,8 @@ ${request.userAnswer}
       throw const AiCancelledException();
     }
     final buffer = StringBuffer();
-    final completer = Completer<String>();
+    AiTokenUsage? reportedUsage;
+    final completer = Completer<({String content, AiTokenUsage? usage})>();
     final lines = utf8.decoder
         .bind(response)
         .transform(const LineSplitter())
@@ -827,7 +978,7 @@ ${request.userAnswer}
       if (content.trim().isEmpty) {
         completer.completeError(PracticeAiException('AI 返回内容为空。'));
       } else {
-        completer.complete(content);
+        completer.complete((content: content, usage: reportedUsage));
       }
     }
 
@@ -844,6 +995,7 @@ ${request.userAnswer}
             buffer,
             onPartial,
             rejectTruncated: rejectTruncated,
+            onUsage: (u) => reportedUsage = u,
           );
           if (cancelToken?.isCancelled == true) {
             unawaited(subscription.cancel());
@@ -888,13 +1040,14 @@ ${request.userAnswer}
     }
   }
 
-  String _parseSseText(
+  ({String content, AiTokenUsage? usage}) _parseSseText(
     String body,
     void Function(String partial) onPartial, {
     bool rejectTruncated = false,
     AiCancelToken? cancelToken,
   }) {
     final buffer = StringBuffer();
+    AiTokenUsage? reportedUsage;
     for (final rawLine in const LineSplitter().convert(body)) {
       if (cancelToken?.isCancelled == true) {
         throw const AiCancelledException();
@@ -904,6 +1057,7 @@ ${request.userAnswer}
         buffer,
         onPartial,
         rejectTruncated: rejectTruncated,
+        onUsage: (u) => reportedUsage = u,
       );
       if (cancelToken?.isCancelled == true) {
         throw const AiCancelledException();
@@ -914,7 +1068,7 @@ ${request.userAnswer}
     if (content.trim().isEmpty) {
       throw PracticeAiException('AI 返回内容为空。');
     }
-    return content;
+    return (content: content, usage: reportedUsage);
   }
 
   /// 解析单行 SSE；遇到 `[DONE]` 时返回 `true`。
@@ -923,6 +1077,7 @@ ${request.userAnswer}
     StringBuffer buffer,
     void Function(String partial) onPartial, {
     bool rejectTruncated = false,
+    void Function(AiTokenUsage usage)? onUsage,
   }) {
     final line = rawLine.trim();
     if (line.isEmpty || line.startsWith(':') || !line.startsWith('data:')) {
@@ -944,6 +1099,10 @@ ${request.userAnswer}
       throw PracticeAiException(
         msg != null && msg.isNotEmpty ? 'AI 服务返回错误：$msg' : 'AI 流式响应返回错误。',
       );
+    }
+    final parsedUsage = _parseUsageMap(decoded['usage']);
+    if (parsedUsage != null) {
+      onUsage?.call(parsedUsage);
     }
     final choices = decoded['choices'];
     if (choices is! List || choices.isEmpty) return false;
@@ -969,7 +1128,7 @@ ${request.userAnswer}
     return false;
   }
 
-  String _extractCompletionContent(
+  ({String content, AiTokenUsage? usage}) _extractCompletionOutcome(
     String body, {
     bool rejectTruncated = false,
   }) {
@@ -977,6 +1136,7 @@ ${request.userAnswer}
     if (decoded is! Map<String, dynamic>) {
       throw PracticeAiException('AI 返回格式异常，无法解析响应。');
     }
+    final usage = _parseUsageMap(decoded['usage']);
     final choices = decoded['choices'];
     if (choices is! List || choices.isEmpty) {
       throw PracticeAiException('AI 未返回有效内容。');
@@ -990,7 +1150,24 @@ ${request.userAnswer}
     if (content is! String || content.trim().isEmpty) {
       throw PracticeAiException('AI 返回内容为空。');
     }
-    return content;
+    return (content: content, usage: usage);
+  }
+
+  AiTokenUsage? _parseUsageMap(Object? raw) {
+    if (raw is! Map) return null;
+    final prompt = (raw['prompt_tokens'] as num?)?.toInt();
+    final completion = (raw['completion_tokens'] as num?)?.toInt();
+    final total = (raw['total_tokens'] as num?)?.toInt();
+    if (prompt == null && completion == null && total == null) return null;
+    final p = (prompt ?? 0).clamp(0, 1 << 30);
+    final c = (completion ?? 0).clamp(0, 1 << 30);
+    final t = (total ?? (p + c)).clamp(0, 1 << 30);
+    return AiTokenUsage(
+      promptTokens: p,
+      completionTokens: c,
+      totalTokens: t,
+      estimated: false,
+    );
   }
 
   String _redactKey(String text, String key) {
@@ -1012,4 +1189,16 @@ ${request.userAnswer}
     _pooledClient = null;
     _pooledProxyConfig = null;
   }
+}
+
+class _RetryableHttpException implements Exception {
+  const _RetryableHttpException({
+    required this.statusCode,
+    required this.snippet,
+    this.retryAfter,
+  });
+
+  final int statusCode;
+  final String snippet;
+  final Duration? retryAfter;
 }

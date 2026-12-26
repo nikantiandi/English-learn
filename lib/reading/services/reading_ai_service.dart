@@ -181,6 +181,8 @@ class OpenAiReadingAiService implements ReadingAiService {
           '3. 地道中文译文\n'
           '4. 核心考点提示（1 句）',
       userPrompt: text,
+      maxTokens: 900,
+      rejectTruncated: false,
       onPartial: onPartial,
       cancelToken: cancelToken,
     );
@@ -251,6 +253,8 @@ class OpenAiReadingAiService implements ReadingAiService {
           '}',
       userPrompt: userPrompt,
       temperature: 0.2,
+      maxTokens: 2400,
+      rejectTruncated: false,
       cancelToken: cancelToken,
     );
     final report = ParagraphStudyReport.tryParse(content);
@@ -300,6 +304,8 @@ class OpenAiReadingAiService implements ReadingAiService {
           '不要使用 Markdown 代码块或 # 标题符号。',
       userPrompt: userPrompt,
       temperature: 0.2,
+      maxTokens: 1000,
+      rejectTruncated: false,
       onPartial: onPartial,
       cancelToken: cancelToken,
     );
@@ -332,6 +338,8 @@ class OpenAiReadingAiService implements ReadingAiService {
           '  ]\n'
           '}',
       userPrompt: '选中文本：$word\n所在句子：$sentence',
+      maxTokens: 1200,
+      rejectTruncated: false,
       onPartial: onPartial,
       cancelToken: cancelToken,
     );
@@ -357,6 +365,8 @@ class OpenAiReadingAiService implements ReadingAiService {
           'paragraph_index 从 0 开始；questions 恰好 2–3 道，options 为 4 个字符串，'
           'correct_option_index 从 0 开始，answer 为正确选项文本，explanation 解释原文依据。',
       userPrompt: '文章标题：$title\n\n$numberedParagraphs',
+      maxTokens: 3000,
+      rejectTruncated: false,
     );
     return _parseArticleGuide(content);
   }

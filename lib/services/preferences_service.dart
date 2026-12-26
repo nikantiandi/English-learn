@@ -4,6 +4,7 @@ import '../models.dart';
 import '../theme.dart';
 import 'app_paths.dart';
 import 'json_state_file.dart';
+import 'pronunciation_service.dart';
 
 class StudyPreferences {
   const StudyPreferences({
@@ -13,6 +14,7 @@ class StudyPreferences {
     this.autoFollow = true,
     this.themeStyle = AppThemeStyle.classic,
     this.sidebarCollapsed = false,
+    this.pronunciationAccent = PronunciationAccent.us,
   });
 
   final StudyMode mode;
@@ -21,6 +23,7 @@ class StudyPreferences {
   final bool autoFollow;
   final AppThemeStyle themeStyle;
   final bool sidebarCollapsed;
+  final PronunciationAccent pronunciationAccent;
 
   StudyPreferences copyWith({
     StudyMode? mode,
@@ -29,6 +32,7 @@ class StudyPreferences {
     bool? autoFollow,
     AppThemeStyle? themeStyle,
     bool? sidebarCollapsed,
+    PronunciationAccent? pronunciationAccent,
   }) {
     return StudyPreferences(
       mode: mode ?? this.mode,
@@ -37,6 +41,7 @@ class StudyPreferences {
       autoFollow: autoFollow ?? this.autoFollow,
       themeStyle: themeStyle ?? this.themeStyle,
       sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
+      pronunciationAccent: pronunciationAccent ?? this.pronunciationAccent,
     );
   }
 }
@@ -67,6 +72,9 @@ class PreferencesService {
           : true,
       themeStyle: _decodeThemeStyle(decoded['themeStyle']),
       sidebarCollapsed: decoded['sidebarCollapsed'] == true,
+      pronunciationAccent: PronunciationAccent.parse(
+        decoded['pronunciationAccent'],
+      ),
     );
   }
 
@@ -78,6 +86,7 @@ class PreferencesService {
       'autoFollow': preferences.autoFollow,
       'themeStyle': preferences.themeStyle.name,
       'sidebarCollapsed': preferences.sidebarCollapsed,
+      'pronunciationAccent': preferences.pronunciationAccent.name,
     });
   }
 

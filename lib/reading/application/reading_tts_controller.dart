@@ -4,6 +4,7 @@ import 'dart:async';
 
 import 'package:flutter/foundation.dart';
 
+import '../../services/pronunciation_service.dart';
 import '../domain/text_utils.dart';
 import '../services/reading_tts_service.dart';
 
@@ -23,6 +24,7 @@ class ReadingTtsController extends ChangeNotifier {
   bool _isPlaying = false;
   bool _isPaused = false;
   double _rate = 1.0;
+  PronunciationAccent _accent = PronunciationAccentPreference.current;
   int _currentParagraphIndex = 0;
   int _currentSentenceIndex = 0;
   int _generation = 0;
@@ -32,6 +34,7 @@ class ReadingTtsController extends ChangeNotifier {
   bool get isPaused => _isPaused;
   bool get hasActiveSession => _isPlaying || _isPaused;
   double get rate => _rate;
+  PronunciationAccent get accent => _accent;
   int get currentParagraphIndex => _currentParagraphIndex;
   int get currentSentenceIndex => _currentSentenceIndex;
   int get paragraphCount => _paragraphs.length;
@@ -175,6 +178,18 @@ class ReadingTtsController extends ChangeNotifier {
     if (normalized == _rate || _disposed) return;
     final wasPlaying = _isPlaying;
     _rate = normalized;
+    final generation = ++_generation;
+    if (wasPlaying) await _service.stop();
+    if (_disposed || generation != _generation) return;
+    _notify();
+    if (wasPlaying) unawaited(_runQueue(generation));
+  }
+
+  Future<void> setAccent(PronunciationAccent accent) async {
+    if (accent == _accent || _disposed) return;
+    final wasPlaying = _isPlaying;
+    _accent = accent;
+    PronunciationAccentPreference.set(accent);
     final generation = ++_generation;
     if (wasPlaying) await _service.stop();
     if (_disposed || generation != _generation) return;

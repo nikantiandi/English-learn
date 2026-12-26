@@ -36,6 +36,23 @@ unsigned long ParsePrimaryLcid(const wchar_t* value) {
   return std::wcstoul(value, &end, 16);
 }
 
+/// 将 BCP-47 英文区域代码（如 "en-US"、"en-GB"）映射为 Windows LCID。
+unsigned long LocaleToLcid(const std::string& locale) {
+  std::string lower;
+  lower.reserve(locale.size());
+  for (unsigned char ch : locale) {
+    if (ch >= 'A' && ch <= 'Z') {
+      lower.push_back(static_cast<char>(ch - 'A' + 'a'));
+    } else {
+      lower.push_back(static_cast<char>(ch));
+    }
+  }
+  if (lower == "en-gb" || lower == "en_gb" || lower == "uk") {
+    return 0x0809;
+  }
+  return 0x0409;
+}
+
 }  // namespace
 
 SapiPronouncer::SapiPronouncer(flutter::BinaryMessenger* messenger) {
@@ -66,6 +83,7 @@ void SapiPronouncer::HandleMethodCall(
   if (method == "speak") {
     const std::string* text = nullptr;
     double rate = 0.95;
+    std::string locale = "en-US";
     if (const auto* arguments =
             std::get_if<flutter::EncodableMap>(call.arguments())) {
       const auto text_it = arguments->find(flutter::EncodableValue("text"));
@@ -78,6 +96,11 @@ void SapiPronouncer::HandleMethodCall(
           std::holds_alternative<double>(rate_it->second)) {
         rate = std::get<double>(rate_it->second);
       }
+      const auto locale_it = arguments->find(flutter::EncodableValue("locale"));
+      if (locale_it != arguments->end() &&
+          std::holds_alternative<std::string>(locale_it->second)) {
+        locale = std::get<std::string>(locale_it->second);
+      }
     } else {
       text = std::get_if<std::string>(call.arguments());
     }
@@ -85,7 +108,7 @@ void SapiPronouncer::HandleMethodCall(
       result->Success(flutter::EncodableValue(false));
       return;
     }
-    result->Success(flutter::EncodableValue(Speak(*text, rate)));
+    result->Success(flutter::EncodableValue(Speak(*text, rate, locale)));
     return;
   }
   if (method == "isSpeaking") {
@@ -116,15 +139,20 @@ bool SapiPronouncer::EnsureVoice() {
     return false;
   }
   voice_ = created;
-  SelectEnglishVoice();
+  SelectEnglishVoice(0x0409);
   voice_->SetRate(-1);
   return true;
 }
 
-void SapiPronouncer::SelectEnglishVoice() {
+void SapiPronouncer::SelectEnglishVoice(unsigned long target_lcid) {
   if (voice_ == nullptr) {
     return;
   }
+  if (selected_lcid_ == target_lcid) {
+    return;
+  }
+  selected_lcid_ = target_lcid;
+
   ISpObjectTokenCategory* category = nullptr;
   HRESULT hr = ::CoCreateInstance(
       CLSID_SpObjectTokenCategory, nullptr, CLSCTX_ALL,
@@ -155,7 +183,7 @@ void SapiPronouncer::SelectEnglishVoice() {
           lang != nullptr) {
         const unsigned long lcid = ParsePrimaryLcid(lang);
         ::CoTaskMemFree(lang);
-        if (lcid == 0x0409) {
+        if (lcid == target_lcid) {
           if (preferred != nullptr) {
             preferred->Release();
           }
@@ -190,7 +218,9 @@ void SapiPronouncer::SelectEnglishVoice() {
   }
 }
 
-bool SapiPronouncer::Speak(const std::string& utf8_text, double rate) {
+bool SapiPronouncer::Speak(const std::string& utf8_text,
+                           double rate,
+                           const std::string& locale) {
   if (!EnsureVoice()) {
     return false;
   }
@@ -198,6 +228,7 @@ bool SapiPronouncer::Speak(const std::string& utf8_text, double rate) {
   if (wide.empty()) {
     return false;
   }
+  SelectEnglishVoice(LocaleToLcid(locale));
   const int sapi_rate = std::clamp(
       static_cast<int>(std::lround((rate - 1.0) * 20.0)), -10, 10);
   voice_->SetRate(sapi_rate);

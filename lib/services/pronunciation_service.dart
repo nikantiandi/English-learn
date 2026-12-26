@@ -2,7 +2,46 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+
+/// 英文发音口音（用于系统 SAPI5 / PowerShell / 朗读条）。
+enum PronunciationAccent {
+  us('en-US', '美音', 'US'),
+  uk('en-GB', '英音', 'UK');
+
+  const PronunciationAccent(this.locale, this.label, this.shortLabel);
+
+  final String locale;
+  final String label;
+  final String shortLabel;
+
+  static PronunciationAccent parse(Object? raw) {
+    if (raw is String) {
+      final lower = raw.trim().toLowerCase();
+      if (lower == 'uk' || lower == 'en-gb' || lower == 'en_gb') {
+        return PronunciationAccent.uk;
+      }
+    }
+    return PronunciationAccent.us;
+  }
+}
+
+/// 全局共享的当前口音偏好，供各处独立的发音实例即时读取。
+class PronunciationAccentPreference {
+  PronunciationAccentPreference._();
+
+  static final ValueNotifier<PronunciationAccent> notifier =
+      ValueNotifier<PronunciationAccent>(PronunciationAccent.us);
+
+  static PronunciationAccent get current => notifier.value;
+
+  static void set(PronunciationAccent accent) {
+    if (notifier.value != accent) {
+      notifier.value = accent;
+    }
+  }
+}
 
 /// 单词本地发音接口。
 abstract interface class PronunciationService {
@@ -56,11 +95,14 @@ $sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
 Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $voices = $synth.GetInstalledVoices()
-$en = $voices | Where-Object { $_.VoiceInfo.Culture.Name -eq 'en-US' } | Select-Object -First 1
-if (-not $en) {
-  $en = $voices | Where-Object { $_.VoiceInfo.Culture.Name -like 'en*' } | Select-Object -First 1
+function Select-AccentVoice([string]$targetLocale) {
+  $en = $voices | Where-Object { $_.VoiceInfo.Culture.Name -ieq $targetLocale } | Select-Object -First 1
+  if (-not $en) {
+    $en = $voices | Where-Object { $_.VoiceInfo.Culture.Name -like 'en*' } | Select-Object -First 1
+  }
+  if ($en) { $synth.SelectVoice($en.VoiceInfo.Name) }
 }
-if ($en) { $synth.SelectVoice($en.VoiceInfo.Name) }
+Select-AccentVoice 'en-US'
 $synth.Rate = -1
 
 try {
@@ -69,6 +111,13 @@ try {
     if ($null -eq $line) { break }
     if ($line -eq 'STOP') {
       $synth.SpeakAsyncCancelAll()
+      continue
+    }
+    if ($line.StartsWith('LOCALE:')) {
+      $locale = $line.Substring(7).Trim()
+      if ($locale.Length -gt 0) {
+        try { Select-AccentVoice $locale } catch {}
+      }
       continue
     }
     try {
@@ -85,14 +134,22 @@ try {
 ''';
 
   @override
-  Future<void> speak(String text) async {
+  Future<void> speak(String text, {PronunciationAccent? accent}) async {
     final trimmed = text.trim();
     if (_disabled || _disposed || trimmed.isEmpty) return;
+    final resolvedAccent = accent ?? PronunciationAccentPreference.current;
 
     if (Platform.isWindows) {
       if (useNativeChannel && !_nativeChannelUnavailable) {
         try {
-          final ok = await _channel.invokeMethod<bool>('speak', trimmed);
+          final Object channelArgs =
+              accent == null && resolvedAccent == PronunciationAccent.us
+              ? trimmed
+              : <String, Object>{
+                  'text': trimmed,
+                  'locale': resolvedAccent.locale,
+                };
+          final ok = await _channel.invokeMethod<bool>('speak', channelArgs);
           if (ok == true || _disposed) return;
         } on MissingPluginException {
           _nativeChannelUnavailable = true;
@@ -102,6 +159,10 @@ try {
       }
       if (!allowProcessFallback || _disposed) return;
       final payload = base64Encode(utf8.encode(trimmed));
+      await _enqueueWindowsWorkerLine(
+        'LOCALE:${resolvedAccent.locale}',
+        allowRetry: true,
+      );
       await _enqueueWindowsWorkerLine(payload, allowRetry: true);
       return;
     }
@@ -112,7 +173,11 @@ try {
       if (Platform.isMacOS) {
         _unixProcess = await Process.start('say', [trimmed]);
       } else if (Platform.isLinux) {
-        _unixProcess = await Process.start('spd-say', [trimmed]);
+        _unixProcess = await Process.start('spd-say', [
+          '-l',
+          resolvedAccent.locale.toLowerCase(),
+          trimmed,
+        ]);
       }
     } catch (_) {
       _unixProcess = null;

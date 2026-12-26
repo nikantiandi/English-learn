@@ -42,6 +42,7 @@ class AppBackupService {
     'task_history.json',
     'local_source_history.json',
     'podcast_subscriptions.json',
+    'vocab_review_state.json',
   ];
 
   final String? baseDir;

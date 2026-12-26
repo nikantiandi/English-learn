@@ -10,7 +10,9 @@ import '../models.dart';
 import '../practice/application/practice_controller.dart';
 import '../practice/domain/models.dart'
     show ExamType, PracticeSettings, TimerMode;
+import '../services/ai_usage_store.dart';
 import '../services/preferences_service.dart' show StudyPreferences;
+import '../services/pronunciation_service.dart' show PronunciationAccent;
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -1028,7 +1030,8 @@ class _SettingsViewState extends State<SettingsView> {
         prefs.mode == defaults.mode &&
         prefs.speed == defaults.speed &&
         prefs.sentenceBySentence == defaults.sentenceBySentence &&
-        prefs.autoFollow == defaults.autoFollow;
+        prefs.autoFollow == defaults.autoFollow &&
+        prefs.pronunciationAccent == defaults.pronunciationAccent;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1098,6 +1101,26 @@ class _SettingsViewState extends State<SettingsView> {
               onChanged: app.setDefaultAutoFollow,
               padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 13),
               borderRadius: 0,
+            ),
+            SettingsItemRow(
+              title: '默认朗读口音',
+              subtitle: '作用于单词发音与阅读全文朗读（需系统已安装对应英文语音包）',
+              trailing: SlidingSegmentedControl<PronunciationAccent>(
+                key: const ValueKey('listening-pronunciation-accent'),
+                value: prefs.pronunciationAccent,
+                compact: true,
+                options: const [
+                  SegmentedOption(
+                    value: PronunciationAccent.us,
+                    label: '美音 (US)',
+                  ),
+                  SegmentedOption(
+                    value: PronunciationAccent.uk,
+                    label: '英音 (UK)',
+                  ),
+                ],
+                onChanged: app.setPronunciationAccent,
+              ),
             ),
           ],
         ),
@@ -1876,6 +1899,8 @@ class _AiModelControls extends StatelessWidget {
             ),
           ],
         ),
+        const SizedBox(height: 14),
+        const _AiUsageSummaryCard(),
       ],
     );
   }
@@ -2873,6 +2898,108 @@ class _ThemeStylePreview extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _AiUsageSummaryCard extends StatelessWidget {
+  const _AiUsageSummaryCard();
+
+  static String _formatTokens(int value) {
+    if (value >= 1000000) {
+      return '${(value / 1000000).toStringAsFixed(2)}M';
+    }
+    if (value >= 1000) {
+      return '${(value / 1000).toStringAsFixed(1)}K';
+    }
+    return '$value';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    AiUsageStore? store;
+    try {
+      store = context.watch<AiUsageStore>();
+    } catch (_) {
+      return const SizedBox.shrink();
+    }
+    final snapshot = store.snapshot;
+    final today = snapshot.todayFor(DateTime.now());
+    final total = snapshot.total;
+    final hasEstimate = total.estimatedRequestCount > 0;
+
+    return SettingsGroupCard(
+      icon: Icons.data_usage_outlined,
+      title: '本机 AI 用量统计',
+      subtitle: hasEstimate
+          ? '记录本机发起的阅读与真题 AI 请求（流式接口未返回 usage 时按字符数估算）'
+          : '记录本机发起的阅读与真题 AI 请求与 Token 消耗（仅保存在本机）',
+      trailing: AppButton(
+        key: const ValueKey('ai-usage-reset'),
+        label: '清零统计',
+        icon: Icons.restart_alt,
+        variant: AppButtonVariant.ghost,
+        size: AppButtonSize.compact,
+        onPressed: total.requestCount == 0 ? null : () => store?.reset(),
+      ),
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(AppSpacing.lg),
+          child: Wrap(
+            spacing: 24,
+            runSpacing: 10,
+            children: [
+              _UsageMetricTile(
+                label: '今日请求',
+                value: '${today.requestCount} 次',
+              ),
+              _UsageMetricTile(
+                label: '今日 Token',
+                value: _formatTokens(today.totalTokens),
+              ),
+              _UsageMetricTile(
+                label: '累计请求',
+                value: '${total.requestCount} 次',
+              ),
+              _UsageMetricTile(
+                label: '累计 Token',
+                value: _formatTokens(total.totalTokens),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _UsageMetricTile extends StatelessWidget {
+  const _UsageMetricTile({required this.label, required this.value});
+
+  final String label;
+  final String value;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Text(
+          value,
+          style: TextStyle(
+            fontSize: 16,
+            fontWeight: FontWeight.w700,
+            color: AppColors.ink,
+            fontFeatures: const [FontFeature.tabularFigures()],
+          ),
+        ),
+        const SizedBox(height: 2),
+        Text(
+          label,
+          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+        ),
+      ],
     );
   }
 }

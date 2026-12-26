@@ -25,8 +25,10 @@ class SapiPronouncer {
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
   bool EnsureVoice();
-  void SelectEnglishVoice();
-  bool Speak(const std::string& utf8_text, double rate);
+  void SelectEnglishVoice(unsigned long target_lcid);
+  bool Speak(const std::string& utf8_text,
+             double rate,
+             const std::string& locale);
   bool Stop();
   bool IsSpeaking();
 
@@ -34,6 +36,7 @@ class SapiPronouncer {
   ISpVoice* voice_ = nullptr;
   bool init_attempted_ = false;
   bool speech_active_ = false;
+  unsigned long selected_lcid_ = 0;
 };
 
 #endif  // RUNNER_SAPI_PRONOUNCER_H_

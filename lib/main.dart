@@ -22,6 +22,7 @@ import 'reading/services/reading_ai_service.dart';
 import 'screens/shell_screen.dart';
 import 'services/account_sync_controller.dart';
 import 'services/ai_model_store.dart';
+import 'services/ai_usage_store.dart';
 import 'services/app_http_client.dart';
 import 'services/app_logger.dart';
 import 'services/check_in_store.dart';
@@ -30,6 +31,7 @@ import 'services/download_settings_store.dart';
 import 'services/offline_dictionary_service.dart';
 import 'services/pipeline_service.dart';
 import 'services/preferences_service.dart';
+import 'services/pronunciation_service.dart';
 import 'services/secret_store.dart';
 import 'services/update_controller.dart';
 import 'services/update_service.dart';
@@ -54,6 +56,7 @@ Future<void> main() async {
     AppLogger.write('PreferencesService.load', error, stack);
   }
   AppColors.apply(initialPreferences.themeStyle);
+  PronunciationAccentPreference.set(initialPreferences.pronunciationAccent);
   final customChrome = _setupWindow();
   runApp(
     BiliSubApp(
@@ -150,10 +153,13 @@ class _BiliSubAppState extends State<BiliSubApp> {
   late final AppHttpClientFactory _httpClientFactory;
   late final OfflineDictionary _offlineDictionary;
   late final PipelineService _pipelineService;
+  late final AiUsageStore _aiUsageStore;
 
   @override
   void initState() {
     super.initState();
+    _aiUsageStore = AiUsageStore();
+    unawaited(_aiUsageStore.load().catchError((_) => const AiUsageSnapshot()));
     _offlineDictionary = OfflineDictionary();
     if (!Platform.environment.containsKey('FLUTTER_TEST')) {
       _offlineDictionary.warmUp();
@@ -189,6 +195,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
 
   @override
   void dispose() {
+    _aiUsageStore.dispose();
     _offlineDictionary.dispose();
     super.dispose();
   }
@@ -199,6 +206,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
       providers: [
         Provider<AppHttpClientFactory>.value(value: _httpClientFactory),
         Provider<OfflineDictionary>.value(value: _offlineDictionary),
+        ChangeNotifierProvider<AiUsageStore>.value(value: _aiUsageStore),
         ChangeNotifierProvider(
           create: (_) => UpdateController(
             service: UpdateService(httpClientFactory: _httpClientFactory),
@@ -235,6 +243,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
               repository: _configRepository,
               secretStore: _secretStore,
               httpClientFactory: _httpClientFactory,
+              usageStore: _aiUsageStore,
             ),
             pdfLauncher: WindowsPdfLauncherService(),
             clock: const SystemPracticeClock(),
@@ -252,6 +261,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
                 repository: _configRepository,
                 secretStore: _secretStore,
                 httpClientFactory: _httpClientFactory,
+                usageStore: _aiUsageStore,
               ),
             ),
             downloadSettingsLoader: _downloadSettingsStore.load,

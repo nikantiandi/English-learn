@@ -939,6 +939,88 @@ class TestEnglishFilteringAndCatalogSearch(unittest.TestCase):
                 "https://example.com/evil.xml",
             )
 
+    def test_fetch_feed_streams_early_stop_after_limit_and_returns_validators(self) -> None:
+        state = {"chunks_read": 0}
+
+        def _chunks(_size: int):
+            header = (
+                b'<?xml version="1.0" encoding="UTF-8"?>'
+                b'<rss version="2.0" xmlns:itunes="http://www.itunes.com/dtds/podcast-1.0.dtd">'
+                b"<channel><title>Big Show</title><itunes:author>Host</itunes:author>"
+                b"<description>Weekly episodes.</description>"
+            )
+            state["chunks_read"] += 1
+            yield header
+            for i in range(1, 20):
+                state["chunks_read"] += 1
+                yield (
+                    f"<item><title>Ep {i}</title><guid>g-{i}</guid>"
+                    f'<enclosure url="https://cdn.example.com/{i}.mp3" type="audio/mpeg" /></item>'
+                ).encode("utf-8")
+            state["chunks_read"] += 1
+            yield b"</channel></rss>"
+
+        def fake_get(url: str, download_cfg=None, **kwargs):
+            return podcast._HttpResponse(
+                url=url,
+                status_code=200,
+                headers={
+                    "Content-Type": "application/rss+xml",
+                    "ETag": '"etag-123"',
+                    "Last-Modified": "Mon, 01 Dec 2026 00:00:00 GMT",
+                },
+                _iter_chunks_fn=_chunks,
+            )
+
+        res = podcast.fetch_feed("https://example.com/big.rss", limit=2, http_get=fake_get)
+        self.assertEqual(res["title"], "Big Show")
+        self.assertEqual(res["author"], "Host")
+        self.assertEqual([e["title"] for e in res["episodes"]], ["Ep 1", "Ep 2"])
+        self.assertEqual(res["etag"], '"etag-123"')
+        self.assertEqual(res["last_modified"], "Mon, 01 Dec 2026 00:00:00 GMT")
+        # Header + 2 items only; trailing 17 items + closing tag must not be read
+        self.assertEqual(state["chunks_read"], 3)
+
+    def test_fetch_feed_conditional_304_and_split_doctype_rejection(self) -> None:
+        captured_headers: dict = {}
+
+        def fake_304(url: str, download_cfg=None, **kwargs):
+            captured_headers.update(kwargs.get("headers") or {})
+            return podcast._HttpResponse(
+                url=url,
+                status_code=304,
+                headers={"ETag": '"etag-new"'},
+            )
+
+        res = podcast.fetch_feed(
+            "https://example.com/feed.rss",
+            etag='"etag-old"',
+            last_modified="Mon, 01 Dec 2026 00:00:00 GMT",
+            http_get=fake_304,
+        )
+        self.assertEqual(captured_headers["If-None-Match"], '"etag-old"')
+        self.assertEqual(captured_headers["If-Modified-Since"], "Mon, 01 Dec 2026 00:00:00 GMT")
+        self.assertTrue(res["not_modified"])
+        self.assertEqual(res["etag"], '"etag-new"')
+        self.assertEqual(res["last_modified"], "Mon, 01 Dec 2026 00:00:00 GMT")
+
+        # Split <!DOCTYPE across chunks is rejected by streaming scanner
+        def _evil_chunks(_size: int):
+            yield b'<?xml version="1.0"?><!DOC'
+            yield b'TYPE rss [<!ENTITY xxe "bad">]><rss><channel/></rss>'
+
+        def fake_evil(url: str, download_cfg=None, **kwargs):
+            return podcast._HttpResponse(
+                url=url,
+                status_code=200,
+                headers={"Content-Type": "application/xml"},
+                _iter_chunks_fn=_evil_chunks,
+            )
+
+        with self.assertRaises(ValueError) as ctx:
+            podcast.fetch_feed("https://example.com/evil.rss", http_get=fake_evil)
+        self.assertIn("DOCTYPE", str(ctx.exception))
+
 
 if __name__ == "__main__":
     unittest.main()

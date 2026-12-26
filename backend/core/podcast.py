@@ -409,6 +409,14 @@ def _is_socks_proxy(proxy: str | None) -> bool:
     return low.startswith(("socks4://", "socks4a://", "socks5://", "socks5h://"))
 
 
+def _requests_supports_socks() -> bool:
+    try:
+        import socks  # noqa: F401
+    except Exception:  # noqa: BLE001
+        return False
+    return True
+
+
 _MAX_HTTP_REDIRECTS = 5
 _MAX_NON_STREAM_BODY_BYTES = 20 * 1024 * 1024
 
@@ -428,7 +436,7 @@ def _http_get(
     url = _validate_http_url(url, label="请求链接", check_dns=check_dns)
     req_headers = {"User-Agent": USER_AGENT, **(headers or {})}
 
-    if _is_socks_proxy(proxy):
+    if _is_socks_proxy(proxy) and not _requests_supports_socks():
         from yt_dlp import YoutubeDL
         from yt_dlp.networking.common import Request
         from yt_dlp.networking.exceptions import HTTPError as YdlHttpError
@@ -836,6 +844,321 @@ def _extract_atom_audio_url(entry: ET.Element) -> str:
 
 
 _UNSAFE_XML_DECL_RE = re.compile(r"<!\s*(?:doctype|entity)\b", re.IGNORECASE)
+_UNSAFE_XML_DECL_BYTES_RE = re.compile(rb"<!\s*(?:doctype|entity)\b", re.IGNORECASE)
+
+
+class _UnsafeXmlScanner:
+    """流式扫描 XML 字节块，跳过 CDATA 后拒绝 DOCTYPE / ENTITY 声明。"""
+
+    def __init__(self) -> None:
+        self._in_cdata = False
+        self._tail = b""
+
+    def check(self, chunk: bytes) -> None:
+        data = self._tail + chunk
+        pos = 0
+        outside_parts: list[bytes] = []
+        keep_from = len(data)
+        while pos < len(data):
+            if self._in_cdata:
+                end = data.find(b"]]>", pos)
+                if end == -1:
+                    keep_from = max(pos, len(data) - 3)
+                    break
+                self._in_cdata = False
+                pos = end + 3
+            else:
+                start = data.find(b"<![CDATA[", pos)
+                if start == -1:
+                    safe_end = max(pos, len(data) - 32)
+                    outside_parts.append(data[pos:])
+                    keep_from = safe_end
+                    break
+                outside_parts.append(data[pos:start])
+                self._in_cdata = True
+                pos = start + 9
+        outside = b"".join(outside_parts)
+        if _UNSAFE_XML_DECL_BYTES_RE.search(outside):
+            raise ValueError("订阅源包含不受支持的 XML DOCTYPE/ENTITY 声明，已拒绝解析。")
+        self._tail = data[keep_from:]
+
+
+def _parse_rss_item(item: ET.Element, index: int) -> dict | None:
+    audio_url = _extract_rss_audio_url(item)
+    if not audio_url:
+        return None
+    ep_title = _child_text(item, "title") or f"第 {index} 集"
+    guid = _child_text(item, "guid") or audio_url
+    pub = _parse_pub_date(_child_text(item, "pubDate"))
+    dur = parse_duration_seconds(
+        _child_text(item, f"{{{_ITUNES_NS}}}duration", "duration")
+    )
+    summary = _strip_html(
+        _child_text(
+            item,
+            f"{{{_ITUNES_NS}}}summary",
+            f"{{{_ITUNES_NS}}}subtitle",
+            "description",
+        ),
+        limit=400,
+    )
+    return {
+        "index": index,
+        "guid": guid,
+        "title": ep_title,
+        "audio_url": audio_url,
+        "published_at": pub,
+        "duration_seconds": dur,
+        "summary": summary,
+    }
+
+
+def _parse_atom_entry(entry: ET.Element, index: int) -> dict | None:
+    audio_url = _extract_atom_audio_url(entry)
+    if not audio_url:
+        return None
+    ep_title = (
+        _child_text(entry, f"{{{_ATOM_NS}}}title", "title")
+        or f"第 {index} 集"
+    )
+    guid = _child_text(entry, f"{{{_ATOM_NS}}}id", "id") or audio_url
+    pub = _parse_pub_date(
+        _child_text(
+            entry,
+            f"{{{_ATOM_NS}}}published",
+            f"{{{_ATOM_NS}}}updated",
+            "published",
+            "updated",
+        )
+    )
+    dur = parse_duration_seconds(
+        _child_text(entry, f"{{{_ITUNES_NS}}}duration", "duration")
+    )
+    summary = _strip_html(
+        _child_text(
+            entry,
+            f"{{{_ATOM_NS}}}summary",
+            f"{{{_ATOM_NS}}}content",
+            "summary",
+            "content",
+        ),
+        limit=400,
+    )
+    return {
+        "index": index,
+        "guid": guid,
+        "title": ep_title,
+        "audio_url": audio_url,
+        "published_at": pub,
+        "duration_seconds": dur,
+        "summary": summary,
+    }
+
+
+def _extract_rss_channel_meta(channel: ET.Element) -> dict:
+    title = _child_text(channel, "title") or "未命名播客"
+    author = _child_text(channel, f"{{{_ITUNES_NS}}}author", "author", "managingEditor")
+    language = _child_text(channel, "language").lower()
+    description = _pick_best_description(
+        _child_text(channel, f"{{{_ITUNES_NS}}}summary"),
+        _child_text(channel, "description"),
+        _child_text(channel, f"{{{_ITUNES_NS}}}subtitle"),
+        title=title,
+        limit=1200,
+    )
+    artwork_url = ""
+    itunes_img = channel.find(f"{{{_ITUNES_NS}}}image")
+    if itunes_img is not None:
+        artwork_url = (itunes_img.attrib.get("href") or "").strip()
+    if not artwork_url:
+        img = _find_child(channel, "image")
+        if img is not None:
+            artwork_url = _child_text(img, "url")
+    return {
+        "title": title,
+        "author": author,
+        "language": language,
+        "description": description,
+        "artwork_url": artwork_url,
+    }
+
+
+def _extract_atom_feed_meta(root: ET.Element) -> dict:
+    title = _child_text(root, f"{{{_ATOM_NS}}}title", "title") or "未命名播客"
+    language = (
+        root.attrib.get("{http://www.w3.org/XML/1998/namespace}lang") or ""
+    ).strip().lower()
+    author = ""
+    for child in root:
+        if _local_name(child.tag) == "author":
+            author = _child_text(child, f"{{{_ATOM_NS}}}name", "name")
+            if author:
+                break
+    description = _pick_best_description(
+        _child_text(root, f"{{{_ATOM_NS}}}subtitle", "subtitle"),
+        _child_text(root, f"{{{_ITUNES_NS}}}summary"),
+        title=title,
+        limit=1200,
+    )
+    artwork_url = _child_text(root, f"{{{_ATOM_NS}}}logo", "logo", "icon")
+    return {
+        "title": title,
+        "author": author,
+        "language": language,
+        "description": description,
+        "artwork_url": artwork_url,
+    }
+
+
+def _parse_feed_stream(
+    chunks: Iterator[bytes],
+    feed_url: str,
+    *,
+    limit: int = 80,
+    max_xml_bytes: int = 16 * 1024 * 1024,
+) -> dict:
+    """流式解析 RSS 2.0 / Atom 字节流；收齐前 limit 个可用音频单集后立即停止读取。"""
+    parser = ET.XMLPullParser(events=("start", "end"))
+    scanner = _UnsafeXmlScanner()
+    stack: list[ET.Element] = []
+    root_elem: ET.Element | None = None
+    root_name = ""
+    channel_elem: ET.Element | None = None
+    episodes: list[dict] = []
+    total_bytes = 0
+    head_checked = False
+    head_buf = bytearray()
+    stopped_early = False
+
+    def _drain() -> None:
+        nonlocal root_elem, root_name, channel_elem, stopped_early
+        for event, elem in parser.read_events():
+            if event == "start":
+                if root_elem is None:
+                    root_elem = elem
+                    root_name = _local_name(elem.tag)
+                    if root_name == "channel":
+                        channel_elem = elem
+                elif (
+                    channel_elem is None
+                    and len(stack) == 1
+                    and _local_name(elem.tag) == "channel"
+                ):
+                    channel_elem = elem
+                stack.append(elem)
+            else:
+                if stack:
+                    stack.pop()
+                parent = stack[-1] if stack else None
+                lname = _local_name(elem.tag)
+                if channel_elem is not None and parent is channel_elem and lname == "item":
+                    ep = _parse_rss_item(elem, len(episodes) + 1)
+                    if ep is not None:
+                        episodes.append(ep)
+                    try:
+                        channel_elem.remove(elem)
+                    except ValueError:
+                        pass
+                    elem.clear()
+                    if (
+                        len(episodes) >= limit
+                        and _child_text(channel_elem, "title")
+                    ):
+                        stopped_early = True
+                        return
+                elif (
+                    root_name == "feed"
+                    and root_elem is not None
+                    and parent is root_elem
+                    and lname == "entry"
+                ):
+                    ep = _parse_atom_entry(elem, len(episodes) + 1)
+                    if ep is not None:
+                        episodes.append(ep)
+                    try:
+                        root_elem.remove(elem)
+                    except ValueError:
+                        pass
+                    elem.clear()
+                    if (
+                        len(episodes) >= limit
+                        and _child_text(root_elem, f"{{{_ATOM_NS}}}title", "title")
+                    ):
+                        stopped_early = True
+                        return
+
+    try:
+        for chunk in chunks:
+            if not chunk:
+                continue
+            total_bytes += len(chunk)
+            if total_bytes > max_xml_bytes:
+                raise ValueError("订阅源体积过大，不是有效的 RSS 文本文件。")
+            if not head_checked:
+                head_buf.extend(chunk)
+                stripped = bytes(head_buf).lstrip(b"\xef\xbb\xbf \t\r\n")
+                if not stripped:
+                    continue
+                low_head = stripped[:300].lower()
+                if b"<html" in low_head or b"<!doctype html" in low_head:
+                    raise ValueError(
+                        "该链接返回的是普通网页而非 RSS 订阅源，请粘贴有效的 RSS 或 Apple Podcasts 链接。"
+                    )
+                if len(stripped) < 16:
+                    continue
+                head_checked = True
+                feed_bytes = bytes(head_buf)
+                head_buf.clear()
+                scanner.check(feed_bytes)
+                parser.feed(feed_bytes)
+            else:
+                scanner.check(chunk)
+                parser.feed(chunk)
+            _drain()
+            if stopped_early:
+                break
+        if not head_checked:
+            stripped = bytes(head_buf).lstrip(b"\xef\xbb\xbf \t\r\n")
+            if not stripped:
+                raise ValueError("该链接未返回有效的 RSS / 播客订阅内容。")
+            low_head = stripped[:300].lower()
+            if b"<html" in low_head or b"<!doctype html" in low_head:
+                raise ValueError(
+                    "该链接返回的是普通网页而非 RSS 订阅源，请粘贴有效的 RSS 或 Apple Podcasts 链接。"
+                )
+            scanner.check(bytes(head_buf))
+            parser.feed(bytes(head_buf))
+            _drain()
+        if not stopped_early:
+            parser.close()
+            _drain()
+    except ET.ParseError as e:
+        raise ValueError(
+            "该链接不是有效的 RSS / Atom XML 订阅源，无法解析单集列表。"
+        ) from e
+
+    if root_elem is None:
+        raise ValueError("该链接未返回有效的 RSS / 播客订阅内容。")
+
+    if root_name == "rss" or channel_elem is not None:
+        channel = channel_elem if root_name == "rss" else (channel_elem or root_elem)
+        if channel is None:
+            raise ValueError("该链接不是有效的 RSS 播客源（缺少 channel 节点）。")
+        meta = _extract_rss_channel_meta(channel)
+    elif root_name == "feed":
+        meta = _extract_atom_feed_meta(root_elem)
+    else:
+        raise ValueError("该链接不是有效的 RSS / Atom 播客订阅源。")
+
+    if not episodes:
+        raise ValueError("该订阅源中没有找到可用音频单集。")
+
+    return {
+        "kind": "podcast",
+        **meta,
+        "feed_url": feed_url,
+        "episodes": episodes,
+    }
 
 
 def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
@@ -865,119 +1188,23 @@ def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
         channel = channel_node if root_name == "rss" else (channel_node or root)
         if channel is None:
             raise ValueError("该链接不是有效的 RSS 播客源（缺少 channel 节点）。")
-        title = _child_text(channel, "title") or "未命名播客"
-        author = _child_text(channel, f"{{{_ITUNES_NS}}}author", "author", "managingEditor")
-        language = _child_text(channel, "language").lower()
-        description = _pick_best_description(
-            _child_text(channel, f"{{{_ITUNES_NS}}}summary"),
-            _child_text(channel, "description"),
-            _child_text(channel, f"{{{_ITUNES_NS}}}subtitle"),
-            title=title,
-            limit=1200,
-        )
-        artwork_url = ""
-        itunes_img = channel.find(f"{{{_ITUNES_NS}}}image")
-        if itunes_img is not None:
-            artwork_url = (itunes_img.attrib.get("href") or "").strip()
-        if not artwork_url:
-            img = _find_child(channel, "image")
-            if img is not None:
-                artwork_url = _child_text(img, "url")
-
+        meta = _extract_rss_channel_meta(channel)
         for item in _iter_children(channel, "item"):
-            audio_url = _extract_rss_audio_url(item)
-            if not audio_url:
+            ep = _parse_rss_item(item, len(episodes) + 1)
+            if ep is None:
                 continue
-            ep_title = _child_text(item, "title") or f"第 {len(episodes) + 1} 集"
-            guid = _child_text(item, "guid") or audio_url
-            pub = _parse_pub_date(_child_text(item, "pubDate"))
-            dur = parse_duration_seconds(
-                _child_text(item, f"{{{_ITUNES_NS}}}duration", "duration")
-            )
-            summary = _strip_html(
-                _child_text(
-                    item,
-                    f"{{{_ITUNES_NS}}}summary",
-                    f"{{{_ITUNES_NS}}}subtitle",
-                    "description",
-                ),
-                limit=400,
-            )
-            episodes.append(
-                {
-                    "index": len(episodes) + 1,
-                    "guid": guid,
-                    "title": ep_title,
-                    "audio_url": audio_url,
-                    "published_at": pub,
-                    "duration_seconds": dur,
-                    "summary": summary,
-                }
-            )
+            episodes.append(ep)
             if len(episodes) >= limit:
                 break
     elif root_name == "feed":
-        title = _child_text(root, f"{{{_ATOM_NS}}}title", "title") or "未命名播客"
-        language = (
-            root.attrib.get("{http://www.w3.org/XML/1998/namespace}lang") or ""
-        ).strip().lower()
-        author = ""
-        for child in root:
-            if _local_name(child.tag) == "author":
-                author = _child_text(child, f"{{{_ATOM_NS}}}name", "name")
-                if author:
-                    break
-        description = _pick_best_description(
-            _child_text(root, f"{{{_ATOM_NS}}}subtitle", "subtitle"),
-            _child_text(root, f"{{{_ITUNES_NS}}}summary"),
-            title=title,
-            limit=1200,
-        )
-        artwork_url = _child_text(root, f"{{{_ATOM_NS}}}logo", "logo", "icon")
+        meta = _extract_atom_feed_meta(root)
         for child in root:
             if _local_name(child.tag) != "entry":
                 continue
-            audio_url = _extract_atom_audio_url(child)
-            if not audio_url:
+            ep = _parse_atom_entry(child, len(episodes) + 1)
+            if ep is None:
                 continue
-            ep_title = (
-                _child_text(child, f"{{{_ATOM_NS}}}title", "title")
-                or f"第 {len(episodes) + 1} 集"
-            )
-            guid = _child_text(child, f"{{{_ATOM_NS}}}id", "id") or audio_url
-            pub = _parse_pub_date(
-                _child_text(
-                    child,
-                    f"{{{_ATOM_NS}}}published",
-                    f"{{{_ATOM_NS}}}updated",
-                    "published",
-                    "updated",
-                )
-            )
-            dur = parse_duration_seconds(
-                _child_text(child, f"{{{_ITUNES_NS}}}duration", "duration")
-            )
-            summary = _strip_html(
-                _child_text(
-                    child,
-                    f"{{{_ATOM_NS}}}summary",
-                    f"{{{_ATOM_NS}}}content",
-                    "summary",
-                    "content",
-                ),
-                limit=400,
-            )
-            episodes.append(
-                {
-                    "index": len(episodes) + 1,
-                    "guid": guid,
-                    "title": ep_title,
-                    "audio_url": audio_url,
-                    "published_at": pub,
-                    "duration_seconds": dur,
-                    "summary": summary,
-                }
-            )
+            episodes.append(ep)
             if len(episodes) >= limit:
                 break
     else:
@@ -988,11 +1215,7 @@ def parse_feed_xml(xml_text: str, feed_url: str, *, limit: int = 80) -> dict:
 
     return {
         "kind": "podcast",
-        "title": title,
-        "author": author,
-        "language": language,
-        "description": description,
-        "artwork_url": artwork_url,
+        **meta,
         "feed_url": feed_url,
         "episodes": episodes,
     }
@@ -1405,6 +1628,8 @@ def fetch_feed(
     download_cfg: dict | None = None,
     *,
     limit: int = 80,
+    etag: str | None = None,
+    last_modified: str | None = None,
     http_get: Callable[..., _HttpResponse] | None = None,
 ) -> dict:
     url = (feed_url or "").strip()
@@ -1412,20 +1637,39 @@ def fetch_feed(
         raise ValueError("订阅链接不能为空。")
     url = _validate_http_url(url, label="订阅链接")
     getter = http_get or _http_get
-    with getter(url, download_cfg=download_cfg, timeout=20, stream=True) as resp:
+    cond_headers: dict[str, str] = {}
+    if etag and etag.strip():
+        cond_headers["If-None-Match"] = etag.strip()
+    if last_modified and last_modified.strip():
+        cond_headers["If-Modified-Since"] = last_modified.strip()
+    req_kwargs: dict = {"download_cfg": download_cfg, "timeout": 20, "stream": True}
+    if cond_headers:
+        req_kwargs["headers"] = cond_headers
+    with getter(url, **req_kwargs) as resp:
+        if resp.status_code == 304:
+            return {
+                "not_modified": True,
+                "etag": _get_header(resp.headers, "etag") or (etag or "").strip(),
+                "last_modified": (
+                    _get_header(resp.headers, "last-modified")
+                    or (last_modified or "").strip()
+                ),
+            }
         ctype = _get_header(resp.headers, "content-type").split(";", 1)[0].strip().lower()
         if ctype.startswith("audio/"):
             return _single_audio_feed(resp.url or url)
-        buf = bytearray()
-        max_xml_bytes = 16 * 1024 * 1024
-        for chunk in resp.iter_chunks(65536):
-            if not chunk:
-                continue
-            buf.extend(chunk)
-            if len(buf) > max_xml_bytes:
-                raise ValueError("订阅源体积过大，不是有效的 RSS 文本文件。")
-        text = bytes(buf).decode("utf-8", errors="replace")
-        return parse_feed_xml(text, resp.url or url, limit=limit)
+        parsed = _parse_feed_stream(
+            resp.iter_chunks(65536),
+            resp.url or url,
+            limit=limit,
+        )
+        resp_etag = _get_header(resp.headers, "etag").strip()
+        resp_last_mod = _get_header(resp.headers, "last-modified").strip()
+        if resp_etag:
+            parsed["etag"] = resp_etag
+        if resp_last_mod:
+            parsed["last_modified"] = resp_last_mod
+        return parsed
 
 
 def _single_audio_feed(audio_url: str) -> dict:
@@ -1457,6 +1701,8 @@ def resolve_podcast_input(
     download_cfg: dict | None = None,
     *,
     limit: int = 80,
+    etag: str | None = None,
+    last_modified: str | None = None,
     http_get: Callable[..., _HttpResponse] | None = None,
 ) -> dict:
     """解析 Apple Podcasts 链接、纯音频直链或 RSS/Atom 订阅地址。"""
@@ -1486,10 +1732,22 @@ def resolve_podcast_input(
         if not feed_url:
             raise ValueError("未能从该 Apple Podcasts 链接查到对应的 RSS 订阅源。")
         return fetch_feed(
-            feed_url, download_cfg=download_cfg, limit=limit, http_get=getter
+            feed_url,
+            download_cfg=download_cfg,
+            limit=limit,
+            etag=etag,
+            last_modified=last_modified,
+            http_get=getter,
         )
 
-    return fetch_feed(cleaned, download_cfg=download_cfg, limit=limit, http_get=getter)
+    return fetch_feed(
+        cleaned,
+        download_cfg=download_cfg,
+        limit=limit,
+        etag=etag,
+        last_modified=last_modified,
+        http_get=getter,
+    )
 
 
 def _infer_audio_extension(url: str, content_type: str | None = None) -> str:

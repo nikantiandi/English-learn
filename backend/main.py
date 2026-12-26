@@ -23,7 +23,7 @@ from typing import Callable
 ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT))
 
-from core import align, fetch, podcast, render, segment, transcribe, translate  # noqa: E402
+from core import fetch, podcast  # noqa: E402
 from core.io_utils import atomic_write_json  # noqa: E402
 
 for _stream in (sys.stdout, sys.stderr):
@@ -243,6 +243,8 @@ def run_pipeline(
             log(f"  {audio.name}  {audio.stat().st_size / 1e6:.1f} MB")
         title = f"{title}（{_clip_label(clip_start, clip_end)}）"
 
+    from core import align, render, segment, transcribe, translate
+
     log("[3/5] 语音转写（首次运行需下载模型，约 3GB）...")
     transcript_path = out_dir / "transcript.json"
     sents_path = out_dir / "sentences.json"
@@ -376,6 +378,11 @@ def main() -> int:
     )
     ap.add_argument("--podcast-enrich", metavar="JSON", help="为播客搜索结果补充简介与中文译名")
     ap.add_argument("--podcast-feed", help="解析播客 RSS / Apple Podcasts 链接并输出 JSON")
+    ap.add_argument("--podcast-etag", help="播客 RSS 条件请求 ETag（用于 304 复用）")
+    ap.add_argument(
+        "--podcast-last-modified",
+        help="播客 RSS 条件请求 Last-Modified（用于 304 复用）",
+    )
     ap.add_argument("--list-episodes", help="探测链接的分集列表并输出 JSON")
     ap.add_argument("--no-open", action="store_true", help="不自动打开浏览器")
     ap.add_argument("--skip-translate", action="store_true", help="跳过翻译")
@@ -436,8 +443,26 @@ def main() -> int:
 
     if args.podcast_feed is not None:
         try:
-            feed = podcast.resolve_podcast_input(args.podcast_feed, download_cfg=download_cfg)
-            print(json.dumps({"ok": True, "feed": feed}, ensure_ascii=False))
+            feed = podcast.resolve_podcast_input(
+                args.podcast_feed,
+                download_cfg=download_cfg,
+                etag=args.podcast_etag,
+                last_modified=args.podcast_last_modified,
+            )
+            if isinstance(feed, dict) and feed.get("not_modified"):
+                print(
+                    json.dumps(
+                        {
+                            "ok": True,
+                            "not_modified": True,
+                            "etag": feed.get("etag", ""),
+                            "last_modified": feed.get("last_modified", ""),
+                        },
+                        ensure_ascii=False,
+                    )
+                )
+            else:
+                print(json.dumps({"ok": True, "feed": feed}, ensure_ascii=False))
             return 0
         except Exception as e:  # noqa: BLE001
             print(json.dumps({"ok": False, "error": fetch.format_fetch_error(e)}, ensure_ascii=False))

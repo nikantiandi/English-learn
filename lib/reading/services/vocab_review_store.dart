@@ -42,8 +42,8 @@ class VocabReviewStore extends ChangeNotifier {
       final value = entry.value;
       if (key.isEmpty || value is! Map) continue;
       result[key] = VocabReviewState.fromJson(
-        key,
         Map<String, dynamic>.from(value),
+        fallbackWordId: key,
       );
     }
     return Map<String, VocabReviewState>.unmodifiable(result);
@@ -123,7 +123,7 @@ class VocabReviewStore extends ChangeNotifier {
         for (final raw in remoteItems) {
           final wid = (raw['wordId'] as String?)?.trim() ?? '';
           if (wid.isEmpty) continue;
-          final remote = VocabReviewState.fromJson(wid, raw);
+          final remote = VocabReviewState.fromJson(raw, fallbackWordId: wid);
           final local = merged[wid];
           if (local == null || _shouldRemoteWin(local, remote)) {
             if (local == null || !_sameReviewState(local, remote)) {

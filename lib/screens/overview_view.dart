@@ -3,7 +3,7 @@ import 'dart:async';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 import '../models.dart';
 import '../practice/application/practice_controller.dart';
 import '../practice/domain/models.dart';
@@ -229,7 +229,9 @@ class _ContinueLearningBar extends StatelessWidget {
                 readingArticle.article.id,
               ),
             );
-          } catch (_) {}
+          } on ProviderNotFoundException {
+            // Standalone overview tests may mount without ReadingController.
+          }
         }
       },
     );
@@ -256,7 +258,9 @@ class _ContinueLearningBar extends StatelessWidget {
         if (draft != null) {
           try {
             unawaited(context.read<PracticeController>().resumeAttempt(draft.id));
-          } catch (_) {}
+          } on ProviderNotFoundException {
+            // Standalone overview tests may mount without PracticeController.
+          }
         }
       },
     );
@@ -286,7 +290,9 @@ class _ContinueLearningBar extends StatelessWidget {
                   onTap: () {
                     try {
                       context.read<ReadingController>().requestTab(3);
-                    } catch (_) {}
+                    } on ProviderNotFoundException {
+                      // Standalone overview tests may mount without ReadingController.
+                    }
                     app.openReading();
                   },
                 ),

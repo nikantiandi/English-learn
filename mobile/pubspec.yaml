@@ -10,7 +10,8 @@ dependencies:
   flutter:
     sdk: flutter
   material_ui: ^1.1.0
-  cupertino_icons: ^1.0.8
+  english_learn_shared:
+    path: ../packages/english_learn_shared
   just_audio: ^0.10.5
   audio_service: ^0.18.18
   audio_session: ^0.2.2

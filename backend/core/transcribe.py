@@ -64,19 +64,11 @@ _RECOVERY_HALLUCINATION_PHRASES = frozenset(
 )
 
 
+from core.av_compat import patch_av as _shared_patch_av
+
+
 def _patch_av() -> None:
-    import av
-
-    if getattr(av.open, "_bili_patched", False):
-        return
-    original = av.open
-
-    def _open(*args, **kwargs):
-        kwargs.pop("metadata_errors", None)
-        return original(*args, **kwargs)
-
-    _open._bili_patched = True  # type: ignore[attr-defined]
-    av.open = _open  # type: ignore[assignment]
+    _shared_patch_av()
 
 
 def _prepare_cuda() -> None:

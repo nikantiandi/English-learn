@@ -316,7 +316,9 @@ class _BiliSubAppState extends State<BiliSubApp> {
               context.read<ReadingController>().attachSavedWordChangeListener(
                 null,
               );
-            } catch (_) {}
+            } on ProviderNotFoundException {
+              // Widget tree is tearing down without a ReadingController ancestor.
+            }
             service.dispose();
           },
         ),

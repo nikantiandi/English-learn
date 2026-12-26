@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:bilisub_studio/config.dart';
-import 'package:bilisub_studio/data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/practice/application/practice_controller.dart';
 import 'package:bilisub_studio/practice/data/database.dart';

@@ -33,9 +33,9 @@ def decode_and_envelope(audio_path, sr: int = 16000, hop: float = 0.01):
     """一次解码音频，同时返回 (pcm, rms, hop)，供转写/VAD/能量精修共用。"""
     from faster_whisper.audio import decode_audio
 
-    from core.transcribe import _patch_av
+    from core.av_compat import patch_av
 
-    _patch_av()
+    patch_av()
     pcm = decode_audio(str(audio_path), sampling_rate=sr)
     rms, hop = envelope_from_pcm(pcm, sr=sr, hop=hop)
     return pcm, rms, hop

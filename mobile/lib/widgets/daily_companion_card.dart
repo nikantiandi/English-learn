@@ -5,7 +5,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 import 'mascot_art.dart';

@@ -1,4 +1,4 @@
-import 'package:bilisub_studio/data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 import 'package:bilisub_studio/services/daily_quote_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 

@@ -1,4 +1,4 @@
-import '../data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 
 /// 按本地日历日稳定地选择一条每日金句。
 ///

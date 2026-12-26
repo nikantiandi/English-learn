@@ -82,7 +82,7 @@ const _v4Statements = [
 ];
 
 void main() {
-  test('v4 reading.sqlite 无损迁移到 v10 并保留旧数据', () async {
+  test('v4 reading.sqlite 无损迁移到 v12 并保留旧数据', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-',
     );
@@ -142,7 +142,11 @@ void main() {
     addTearDown(db.close);
     final repository = ReadingRepository(db);
 
-    expect(db.schemaVersion, 10);
+    expect(db.schemaVersion, 12);
+    final wordCols = await db
+        .customSelect('PRAGMA table_info(reading_saved_words)')
+        .get();
+    expect(wordCols.map((row) => row.read<String>('name')), contains('updated_at'));
     expect((await repository.getArticle('article-1'))?.title, 'Legacy article');
     final annotation = (await repository.listAnnotations('article-1')).single;
     expect(annotation.selectedText, 'returns tomorrow');
@@ -324,7 +328,7 @@ void main() {
     expect(await db.select(db.wordLookupCacheRows).get(), isEmpty);
   });
 
-  test('v9 reading.sqlite 增量迁移到 v10 并保留旧查词缓存', () async {
+  test('v9 reading.sqlite 增量迁移到 v12 并保留旧查词缓存', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-v9-',
     );
@@ -372,7 +376,11 @@ void main() {
       db,
       clock: () => DateTime.utc(2026, 12, 23),
     );
-    expect(db.schemaVersion, 10);
+    expect(db.schemaVersion, 12);
+    final wordCols = await db
+        .customSelect('PRAGMA table_info(reading_saved_words)')
+        .get();
+    expect(wordCols.map((row) => row.read<String>('name')), contains('updated_at'));
     final columns = await db
         .customSelect('PRAGMA table_info(word_lookup_cache)')
         .get();
@@ -400,7 +408,7 @@ void main() {
     expect(cached.examples.single.zh, '一条旧记录。');
   });
 
-  test('v6 reading.sqlite 增量迁移到 v10 并补充软删除、多来源生词与查词缓存表', () async {
+  test('v6 reading.sqlite 增量迁移到 v12 并补充软删除、多来源生词与查词缓存表', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-v6-',
     );
@@ -431,7 +439,11 @@ void main() {
     final db = ReadingDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final repository = ReadingRepository(db);
-    expect(db.schemaVersion, 10);
+    expect(db.schemaVersion, 12);
+    final wordCols = await db
+        .customSelect('PRAGMA table_info(reading_saved_words)')
+        .get();
+    expect(wordCols.map((row) => row.read<String>('name')), contains('updated_at'));
     expect((await repository.getArticle('article-v6'))?.title, 'Version six');
     final columns = await db
         .customSelect('PRAGMA table_info(reading_articles)')

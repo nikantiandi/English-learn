@@ -32,9 +32,9 @@ dependencies:
     sdk: flutter
   material_ui: ^1.1.0
 
-  # The following adds the Cupertino Icons font to your application.
-  # Use with the CupertinoIcons class for iOS style icons.
-  cupertino_icons: 2.0.0
+  # Add the shared pure-Dart package for cross-app models and content.
+  english_learn_shared:
+    path: packages/english_learn_shared
   media_kit: ^1.2.6
   media_kit_libs_windows_audio: ^1.0.9
   provider: ^6.1.5+1

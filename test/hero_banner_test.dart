@@ -1,4 +1,4 @@
-import 'package:bilisub_studio/data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/widgets/hero_banner.dart';
 import 'package:bilisub_studio/widgets/mascot_art.dart';

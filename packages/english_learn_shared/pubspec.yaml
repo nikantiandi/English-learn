@@ -1,0 +1,7 @@
+name: english_learn_shared
+description: Shared pure-Dart models, algorithms, and static content for English-learn desktop and mobile apps.
+publish_to: 'none'
+version: 0.1.0
+
+environment:
+  sdk: ^3.10.0

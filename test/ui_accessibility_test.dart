@@ -1,7 +1,7 @@
 import 'dart:math' as math;
 
 import 'package:bilisub_studio/config.dart';
-import 'package:bilisub_studio/data/daily_quotes.dart';
+import 'package:english_learn_shared/daily_quotes.dart';
 import 'package:bilisub_studio/practice/application/practice_controller.dart';
 import 'package:bilisub_studio/practice/data/database.dart';
 import 'package:bilisub_studio/practice/data/kaoyan_asset_repository.dart';

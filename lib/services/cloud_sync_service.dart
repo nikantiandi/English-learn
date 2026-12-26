@@ -482,6 +482,7 @@ class CloudSyncService {
     final client = _httpClientFactory();
     try {
       final request = await client.openUrl(method, uri).timeout(timeout);
+      request.followRedirects = false;
       if (token != null && token.trim().isNotEmpty) {
         request.headers.set(
           HttpHeaders.authorizationHeader,
@@ -497,6 +498,13 @@ class CloudSyncService {
         request.add(bodyBytes);
       }
       final response = await request.close().timeout(timeout);
+      if (response.statusCode >= 300 && response.statusCode < 400) {
+        await response.drain<void>();
+        throw CloudSyncException(
+          '云端请求返回重定向（HTTP ${response.statusCode}），为保护凭据安全已中止，请直接配置最终 HTTPS 地址。',
+          statusCode: response.statusCode,
+        );
+      }
       final chunks = BytesBuilder(copy: false);
       await for (final chunk in response.timeout(timeout)) {
         chunks.add(chunk);

@@ -10,12 +10,20 @@ String normalizeServerUrl(String raw) {
   var trimmed = raw.trim();
   if (trimmed.isEmpty) return defaultCloudServerUrl;
   if (!trimmed.startsWith('http://') && !trimmed.startsWith('https://')) {
-    trimmed = 'http://$trimmed';
+    trimmed = 'https://$trimmed';
   }
   while (trimmed.endsWith('/')) {
     trimmed = trimmed.substring(0, trimmed.length - 1);
   }
   return trimmed;
+}
+
+/// 当地址为非本机回环的明文 `http://` 时返回 `true`，供界面提示 TLS 风险。
+bool isInsecureRemoteCloudUrl(String raw) {
+  final parsed = Uri.tryParse(raw.trim());
+  if (parsed == null || parsed.scheme.toLowerCase() != 'http') return false;
+  final host = parsed.host.trim().toLowerCase();
+  return host != 'localhost' && host != '127.0.0.1' && host != '::1';
 }
 
 class MobileCloudException implements Exception {
@@ -306,6 +314,7 @@ class MobileCloudClient {
         '/api/episodes/${Uri.encodeComponent(episodeId)}/audio',
       );
       final req = await client.getUrl(uri).timeout(const Duration(seconds: 25));
+      req.followRedirects = false;
       if (cancelToken?.isCancelled == true) {
         throw const MobileDownloadCancelledException();
       }
@@ -313,6 +322,13 @@ class MobileCloudClient {
       final resp = await req.close().timeout(const Duration(minutes: 5));
       if (cancelToken?.isCancelled == true) {
         throw const MobileDownloadCancelledException();
+      }
+      if (resp.statusCode >= 300 && resp.statusCode < 400) {
+        await resp.drain<void>();
+        throw MobileCloudException(
+          '音频下载返回重定向（HTTP ${resp.statusCode}），为保护凭据安全已中止。',
+          statusCode: resp.statusCode,
+        );
       }
       if (resp.statusCode < 200 || resp.statusCode >= 300) {
         final bytes = await _collectBytes(resp);
@@ -372,6 +388,7 @@ class MobileCloudClient {
     final client = _httpClientFactory();
     try {
       final req = await client.openUrl(method, uri).timeout(timeout);
+      req.followRedirects = false;
       if (token != null && token.trim().isNotEmpty) {
         req.headers.set(HttpHeaders.authorizationHeader, 'Bearer ${token.trim()}');
       }
@@ -386,6 +403,13 @@ class MobileCloudClient {
         req.add(encoded);
       }
       final resp = await req.close().timeout(timeout);
+      if (resp.statusCode >= 300 && resp.statusCode < 400) {
+        await resp.drain<void>();
+        throw MobileCloudException(
+          '服务器返回重定向（HTTP ${resp.statusCode}），为保护凭据安全已中止，请直接配置最终 HTTPS 地址。',
+          statusCode: resp.statusCode,
+        );
+      }
       final data = await _collectBytes(resp, timeout: timeout);
       if (resp.statusCode >= 200 && resp.statusCode < 300) {
         final decoded = jsonDecode(utf8.decode(data));

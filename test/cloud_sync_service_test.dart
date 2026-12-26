@@ -221,4 +221,30 @@ void main() {
     );
     expect(deletedIds, [pushed.id]);
   });
+
+  test('CloudSyncService refuses HTTP redirects instead of forwarding Bearer token', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    server.listen((HttpRequest req) async {
+      req.response.statusCode = HttpStatus.temporaryRedirect;
+      req.response.headers.set(
+        HttpHeaders.locationHeader,
+        'https://evil.example.com/steal',
+      );
+      await req.response.close();
+    });
+
+    final service = CloudSyncService();
+    await expectLater(
+      service.fetchMe(
+        serverUrl: 'http://127.0.0.1:${server.port}',
+        token: 'secret-tok',
+      ),
+      throwsA(
+        isA<CloudSyncException>()
+            .having((e) => e.statusCode, 'statusCode', 307)
+            .having((e) => e.message, 'message', contains('重定向')),
+      ),
+    );
+  });
 }

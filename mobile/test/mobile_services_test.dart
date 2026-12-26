@@ -20,6 +20,64 @@ void main() {
     databaseFactory = databaseFactoryFfi;
   });
 
+  test('normalizeServerUrl defaults bare hosts to https and detects insecure http', () {
+    expect(normalizeServerUrl('sync.example.com/'), 'https://sync.example.com');
+    expect(normalizeServerUrl('http://47.93.63.138:8765/'), 'http://47.93.63.138:8765');
+    expect(isInsecureRemoteCloudUrl('http://47.93.63.138:8765'), isTrue);
+    expect(isInsecureRemoteCloudUrl('https://sync.example.com'), isFalse);
+    expect(isInsecureRemoteCloudUrl('http://127.0.0.1:8765'), isFalse);
+  });
+
+  test('MobileCloudClient refuses HTTP redirects', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final sub = server.listen((req) async {
+      req.response.statusCode = HttpStatus.temporaryRedirect;
+      req.response.headers.set(
+        HttpHeaders.locationHeader,
+        'https://evil.example/steal',
+      );
+      await req.response.close();
+    });
+    try {
+      final client = MobileCloudClient();
+      await expectLater(
+        client.fetchMe(
+          serverUrl: 'http://127.0.0.1:${server.port}',
+          token: 'tok-secret',
+        ),
+        throwsA(
+          isA<MobileCloudException>()
+              .having((e) => e.statusCode, 'statusCode', 307),
+        ),
+      );
+    } finally {
+      await sub.cancel();
+    }
+  });
+
+  test('MobileUrlArticleFetcher blocks loopback and private IPs', () async {
+    final fetcher = MobileUrlArticleFetcher(
+      hostLookup: (host) async => [InternetAddress('10.0.0.8')],
+    );
+    await expectLater(
+      fetcher.fetchArticle('http://127.0.0.1/secret'),
+      throwsA(isA<MobileArticleFetchException>()),
+    );
+    await expectLater(
+      fetcher.fetchArticle('https://internal.example.com/page'),
+      throwsA(isA<MobileArticleFetchException>()),
+    );
+    expect(
+      isBlockedMobilePrivateAddress(InternetAddress('169.254.169.254')),
+      isTrue,
+    );
+    expect(
+      isBlockedMobilePrivateAddress(InternetAddress('8.8.8.8')),
+      isFalse,
+    );
+  });
+
   test('MobileCloudClient auth, sync, and episodes against local HttpServer', () async {
     final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     final baseUrl = 'http://127.0.0.1:${server.port}';

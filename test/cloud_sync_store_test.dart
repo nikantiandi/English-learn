@@ -34,6 +34,10 @@ void main() {
     expect(() => normalizeCloudServerUrl(''), throwsFormatException);
     expect(() => normalizeCloudServerUrl('ftp://1.2.3.4:8765'), throwsFormatException);
     expect(() => normalizeCloudServerUrl('not-a-url'), throwsFormatException);
+    expect(isInsecureRemoteCloudUrl('http://47.93.63.138:8765'), isTrue);
+    expect(isInsecureRemoteCloudUrl('https://sync.example.com'), isFalse);
+    expect(isInsecureRemoteCloudUrl('http://127.0.0.1:8765'), isFalse);
+    expect(isInsecureRemoteCloudUrl('http://localhost:8765'), isFalse);
   });
 
   test('CloudSyncStore keeps session token exclusively in SecretStore and tracks boundUserId', () async {

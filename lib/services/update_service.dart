@@ -91,7 +91,7 @@ class UpdateService {
     final opened = await _openFollowingSecureRedirects(
       manifestUri,
       requestTimeout: const Duration(seconds: 15),
-      validateDownloadHost: false,
+      validateDownloadHost: true,
     );
     final response = opened.response;
     final builder = BytesBuilder(copy: false);
@@ -220,7 +220,8 @@ class UpdateService {
       }
 
       final digest = digestSink.value;
-      if (digest == null || digest.toString() != info.sha256) {
+      if (digest == null ||
+          digest.toString().toLowerCase() != info.sha256.toLowerCase()) {
         throw const UpdateServiceException('安装包校验失败，可能已损坏或被篡改。');
       }
       await partial.rename(destination.path);
@@ -357,9 +358,7 @@ class UpdateService {
     if (allowInsecureLocalhost && _isLocalhost(uri)) {
       return true;
     }
-    return _allowedDownloadHosts.any(
-      (allowed) => host == allowed || host.endsWith('.$allowed'),
-    );
+    return _allowedDownloadHosts.contains(host);
   }
 
   bool _isSecureUri(Uri uri) {

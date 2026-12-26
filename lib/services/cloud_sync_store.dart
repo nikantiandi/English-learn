@@ -25,6 +25,14 @@ String normalizeCloudServerUrl(String raw) {
   return normalized;
 }
 
+/// 当地址为非本机回环的明文 `http://` 时返回 `true`，供界面提示 TLS 风险。
+bool isInsecureRemoteCloudUrl(String raw) {
+  final parsed = Uri.tryParse(raw.trim());
+  if (parsed == null || parsed.scheme.toLowerCase() != 'http') return false;
+  final host = parsed.host.trim().toLowerCase();
+  return host != 'localhost' && host != '127.0.0.1' && host != '::1';
+}
+
 class CloudSyncSettings {
   const CloudSyncSettings({
     this.serverUrl = '',

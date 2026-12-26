@@ -80,14 +80,33 @@ class MobileDownloadCancelToken {
 
 class MobileCloudClient {
   MobileCloudClient({HttpClient Function()? httpClientFactory})
-      : _httpClientFactory = httpClientFactory ?? _defaultClient;
+      : _customHttpClientFactory = httpClientFactory;
 
-  final HttpClient Function() _httpClientFactory;
+  final HttpClient Function()? _customHttpClientFactory;
+  HttpClient? _sharedClient;
 
   static HttpClient _defaultClient() {
     return HttpClient()
       ..connectionTimeout = const Duration(seconds: 15)
-      ..idleTimeout = const Duration(seconds: 15);
+      ..idleTimeout = const Duration(seconds: 15)
+      ..maxConnectionsPerHost = 6;
+  }
+
+  HttpClient _acquireJsonClient() {
+    if (_customHttpClientFactory != null) {
+      return _customHttpClientFactory();
+    }
+    return _sharedClient ??= _defaultClient();
+  }
+
+  HttpClient _createDownloadClient() {
+    return (_customHttpClientFactory ?? _defaultClient)();
+  }
+
+  void close({bool force = false}) {
+    final client = _sharedClient;
+    _sharedClient = null;
+    client?.close(force: force);
   }
 
   Uri _uri(String serverUrl, String path) {
@@ -306,7 +325,7 @@ class MobileCloudClient {
     if (cancelToken?.isCancelled == true) {
       throw const MobileDownloadCancelledException();
     }
-    final client = _httpClientFactory();
+    final client = _createDownloadClient();
     void handleCancel() => client.close(force: true);
     cancelToken?.onCancel(handleCancel);
     IOSink? sink;
@@ -387,7 +406,8 @@ class MobileCloudClient {
     Map<String, dynamic>? jsonBody,
     Duration timeout = const Duration(seconds: 25),
   }) async {
-    final client = _httpClientFactory();
+    final client = _acquireJsonClient();
+    final ownsClient = _customHttpClientFactory != null;
     try {
       final req = await client.openUrl(method, uri).timeout(timeout);
       req.followRedirects = false;
@@ -438,7 +458,9 @@ class MobileCloudClient {
     } catch (e) {
       throw MobileCloudException('请求异常：$e');
     } finally {
-      client.close(force: true);
+      if (ownsClient) {
+        client.close(force: true);
+      }
     }
   }
 

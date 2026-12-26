@@ -742,6 +742,15 @@ class MobileAppState extends ChangeNotifier {
       _audioCache = MobileAudioCache(cacheDir);
     }
     _audioCacheBytes = await _audioCache!.totalCacheBytes();
+    // Clean up orphaned .part files from interrupted downloads asynchronously.
+    unawaited(
+      _audioCache!.pruneOrphanedPartFiles().then((removed) async {
+        if (removed > 0 && _audioCache != null) {
+          _audioCacheBytes = await _audioCache!.totalCacheBytes();
+          notifyListeners();
+        }
+      }).catchError((_) {}),
+    );
 
     final savedSession = await authStore.loadSession();
     if (savedSession != null) {
@@ -1091,6 +1100,15 @@ class MobileAppState extends ChangeNotifier {
     await _audioCache?.deleteForEpisode(ep.id);
     if (_audioCache != null) {
       _audioCacheBytes = await _audioCache!.totalCacheBytes();
+    // Clean up orphaned .part files from interrupted downloads asynchronously.
+    unawaited(
+      _audioCache!.pruneOrphanedPartFiles().then((removed) async {
+        if (removed > 0 && _audioCache != null) {
+          _audioCacheBytes = await _audioCache!.totalCacheBytes();
+          notifyListeners();
+        }
+      }).catchError((_) {}),
+    );
     }
     _cachedEpisodeIds = {..._cachedEpisodeIds}..remove(ep.id);
     notifyListeners();
@@ -1179,6 +1197,10 @@ class MobileAppState extends ChangeNotifier {
   // Reading & Vocab Helpers
   // ------------------------------------------------------------------
 
+  bool _isActiveStore(MobileLocalStore? st) {
+    return st != null && identical(st, _store) && st.db.isOpen;
+  }
+
   Future<MobileReadingArticle> createArticle({
     required String title,
     required String content,
@@ -1188,7 +1210,11 @@ class MobileAppState extends ChangeNotifier {
     String siteName = '',
     String summary = '',
   }) async {
-    final st = _store!;
+    final st = _store;
+    if (!_isActiveStore(st)) {
+      throw StateError('尚未初始化本地存储，无法创建文章。');
+    }
+    final activeStore = st!;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final cleanContent = content.trim();
     final wc = cleanContent
@@ -1208,7 +1234,8 @@ class MobileAppState extends ChangeNotifier {
       createdAt: nowIso,
       updatedAt: nowIso,
     );
-    await st.upsertArticle(article);
+    await activeStore.upsertArticle(article);
+    if (!_isActiveStore(activeStore)) return article;
     await reloadLocalData();
     syncNow().catchError((_) => null);
     return article;
@@ -1326,9 +1353,10 @@ class MobileAppState extends ChangeNotifier {
       completedUpdatedAt: completedUpdatedAt,
     );
     await st.upsertProgress(prog);
-    if (!st.db.isOpen) return;
+    if (!_isActiveStore(st)) return;
     _readingProgress = {..._readingProgress, articleId: prog};
     _pendingSyncCount = await st.countPendingDirtyItems();
+    if (!_isActiveStore(st)) return;
     notifyListeners();
   }
 
@@ -1340,7 +1368,11 @@ class MobileAppState extends ChangeNotifier {
     String kind = 'note',
     String color = 'yellow',
   }) async {
-    final st = _store!;
+    final st = _store;
+    if (!_isActiveStore(st)) {
+      throw StateError('尚未初始化本地存储，无法添加批注。');
+    }
+    final activeStore = st!;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final ann = MobileReadingAnnotation(
       id: _uuid.v4(),
@@ -1353,9 +1385,12 @@ class MobileAppState extends ChangeNotifier {
       createdAt: nowIso,
       updatedAt: nowIso,
     );
-    await st.upsertAnnotation(ann);
-    _annotationCounts = await st.getAnnotationCountsByArticle();
-    _pendingSyncCount = await st.countPendingDirtyItems();
+    await activeStore.upsertAnnotation(ann);
+    if (!_isActiveStore(activeStore)) return ann;
+    _annotationCounts = await activeStore.getAnnotationCountsByArticle();
+    if (!_isActiveStore(activeStore)) return ann;
+    _pendingSyncCount = await activeStore.countPendingDirtyItems();
+    if (!_isActiveStore(activeStore)) return ann;
     notifyListeners();
     syncNow().catchError((_) => null);
     return ann;
@@ -1439,7 +1474,11 @@ class MobileAppState extends ChangeNotifier {
     int paragraphIndex = 0,
     String? existingId,
   }) async {
-    final st = _store!;
+    final st = _store;
+    if (!_isActiveStore(st)) {
+      throw StateError('尚未初始化本地存储，无法收藏生词。');
+    }
+    final activeStore = st!;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     MobileSavedWord? existing;
     if (existingId != null && existingId.isNotEmpty) {
@@ -1500,8 +1539,8 @@ class MobileAppState extends ChangeNotifier {
             createdAt: nowIso,
             updatedAt: nowIso,
           );
-    await st.upsertSavedWord(word);
-    if (!st.db.isOpen) return word;
+    await activeStore.upsertSavedWord(word);
+    if (!_isActiveStore(activeStore)) return word;
     await reloadLocalData();
     syncNow().catchError((_) => null);
     return word;
@@ -1545,9 +1584,10 @@ class MobileAppState extends ChangeNotifier {
       now: now,
     );
     await st.upsertVocabReviewState(next);
-    if (!st.db.isOpen) return next;
+    if (!_isActiveStore(st)) return next;
     _vocabReviewStates = {..._vocabReviewStates, wordId: next};
     _pendingSyncCount = await st.countPendingDirtyItems();
+    if (!_isActiveStore(st)) return next;
     notifyListeners();
     return next;
   }
@@ -1594,6 +1634,7 @@ class MobileAppState extends ChangeNotifier {
     if (ownsPlayback && playback is ListeningAudioHandler) {
       unawaited((playback as ListeningAudioHandler).disposeHandler());
     }
+    cloudClient.close();
     super.dispose();
   }
 }

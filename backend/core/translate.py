@@ -5,6 +5,7 @@
 """
 from __future__ import annotations
 
+import email.utils
 import json
 import re
 import time
@@ -36,6 +37,34 @@ _FATAL_HTTP_STATUSES = {400, 401, 402, 403, 404, 422}
 
 class FatalTranslationError(RuntimeError):
     """认证、配额或接口配置类致命错误，不应继续重试或写入空译文。"""
+
+
+class _RetryableTranslationError(RuntimeError):
+    def __init__(self, message: str, *, retry_after: float | None = None) -> None:
+        super().__init__(message)
+        self.retry_after = retry_after
+
+
+def _parse_retry_after(headers: object) -> float | None:
+    if not headers or not hasattr(headers, "get"):
+        return None
+    raw = headers.get("retry-after") or headers.get("Retry-After")
+    if not raw:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    try:
+        secs = float(text)
+        return max(0.0, min(60.0, secs))
+    except ValueError:
+        pass
+    try:
+        dt = email.utils.parsedate_to_datetime(text)
+        delay = dt.timestamp() - time.time()
+        return max(0.0, min(60.0, delay))
+    except Exception:  # noqa: BLE001
+        return None
 
 
 def _endpoint_url(base_url: str) -> str:
@@ -91,8 +120,10 @@ def _call(prompt: str, cfg: dict, download_cfg: dict | None = None) -> str:
             )
         raise FatalTranslationError(f"翻译接口配置或请求错误（HTTP {r.status_code}）：{detail}")
     if r.status_code != 200:
-        raise RuntimeError(
-            f"HTTP {r.status_code}: {fetch.sanitize_sensitive_text(r.text[:300])}"
+        retry_after = _parse_retry_after(getattr(r, "headers", None))
+        raise _RetryableTranslationError(
+            f"HTTP {r.status_code}: {fetch.sanitize_sensitive_text(r.text[:300])}",
+            retry_after=retry_after,
         )
     try:
         payload = r.json()
@@ -129,6 +160,8 @@ def _translate_batch(
     prev: list[str],
     cfg: dict,
     download_cfg: dict | None = None,
+    *,
+    depth: int = 0,
 ) -> list[str]:
     body = "\n".join(f"{j + 1}. {s['text']}" for j, s in enumerate(batch))
     ctx = ""
@@ -136,27 +169,35 @@ def _translate_batch(
         ctx = "上文（仅供理解语境，不必翻译）：\n" + "\n".join(f"· {p}" for p in prev) + "\n\n"
     prompt = PROMPT_TMPL.format(context=ctx, body=body)
 
-    for attempt in range(3):
+    max_attempts = 3 if depth == 0 else 2
+    for attempt in range(max_attempts):
         try:
             raw = _call(prompt, cfg, download_cfg=download_cfg)
             parsed = _parse(raw, len(batch))
             if parsed:
                 return parsed
-            if len(batch) > 1:
+            if len(batch) > 1 and depth < 4:
                 mid = len(batch) // 2
                 print(f"\n    [拆分] 批次返回 {len(batch)} 句不完整，拆成两半重试")
-                left = _translate_batch(batch[:mid], prev, cfg, download_cfg=download_cfg)
+                left = _translate_batch(
+                    batch[:mid], prev, cfg, download_cfg=download_cfg, depth=depth + 1
+                )
                 right = _translate_batch(
                     batch[mid:],
                     prev + [s["text"] for s in batch[:mid]],
                     cfg,
                     download_cfg=download_cfg,
+                    depth=depth + 1,
                 )
                 return left + right
         except FatalTranslationError:
             raise
+        except _RetryableTranslationError as e:
+            delay = max(float(2 * (attempt + 1)), float(e.retry_after or 0.0))
+            print(f"\n    [重试 {attempt + 1}/{max_attempts}] {fetch.sanitize_sensitive_text(str(e))}")
+            time.sleep(delay)
         except Exception as e:  # noqa: BLE001
-            print(f"\n    [重试 {attempt + 1}/3] {fetch.sanitize_sensitive_text(str(e))}")
+            print(f"\n    [重试 {attempt + 1}/{max_attempts}] {fetch.sanitize_sensitive_text(str(e))}")
             time.sleep(2 * (attempt + 1))
 
     out: list[str] = []

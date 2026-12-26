@@ -86,6 +86,8 @@ def clipboard_text() -> str:
             ["powershell", "-NoProfile", "-Command", "Get-Clipboard"],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=5,
         )
         return (out.stdout or "").strip()
@@ -252,9 +254,10 @@ def run_pipeline(
     log("[3/5] 语音转写（首次运行需下载模型，约 3GB）...")
     transcript_path = out_dir / "transcript.json"
     sents_path = out_dir / "sentences.json"
-    transcript_cache_ready = transcribe.can_reuse_transcript_cache(
+    preloaded_transcript = transcribe.load_reusable_transcript_cache(
         transcript_path, cfg["whisper"], resume=resume
     )
+    transcript_cache_ready = preloaded_transcript is not None
     cached_sentences: list[dict] | None = None
     if transcript_cache_ready and sents_path.exists():
         try:
@@ -280,6 +283,9 @@ def run_pipeline(
     transcript_mtime_before = (
         transcript_path.stat().st_mtime_ns if transcript_path.exists() else None
     )
+    tr_kwargs: dict = {"resume": resume, "pcm": pcm}
+    if preloaded_transcript is not None:
+        tr_kwargs["preloaded_cache"] = preloaded_transcript
     tr = transcribe.transcribe(
         audio,
         cfg["whisper"],
@@ -287,8 +293,7 @@ def run_pipeline(
         rms,
         hop or 0.01,
         thr,
-        resume=resume,
-        pcm=pcm,
+        **tr_kwargs,
     )
     transcript_mtime_after = (
         transcript_path.stat().st_mtime_ns if transcript_path.exists() else None

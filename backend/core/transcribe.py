@@ -81,17 +81,14 @@ def _patch_av() -> None:
 
 def _prepare_cuda() -> None:
     """ctranslate2 用 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR 加载依赖，只认自身包目录。
-    因此把 nvidia-cublas / nvidia-cudnn 的 DLL 放到 ctranslate2/ 下即可，
-    不要再往 python.exe 目录（Scripts）复制——那是早期误判，会多占约 1.8GB。"""
+    因此把 nvidia-cublas / nvidia-cudnn 的 DLL 原子复制到 ctranslate2/ 下，
+    逐个检查避免部分复制遗漏，且绝不往 python.exe 目录（Scripts）重复复制。"""
     if os.name != "nt":
         return
     try:
         import ctranslate2
 
         ct_dir = Path(ctranslate2.__file__).resolve().parent
-        if (ct_dir / "cublas64_12.dll").exists():
-            return
-
         site_pkgs = ct_dir.parent
         for sub in ("cublas/bin", "cudnn/bin"):
             src = site_pkgs / "nvidia" / sub
@@ -101,10 +98,15 @@ def _prepare_cuda() -> None:
                 dst = ct_dir / dll.name
                 if dst.exists():
                     continue
+                tmp = ct_dir / f".{dll.name}.{os.getpid()}.tmp"
                 try:
-                    shutil.copy2(dll, dst)
+                    shutil.copy2(dll, tmp)
+                    os.replace(tmp, dst)
                 except Exception:  # noqa: BLE001
-                    pass
+                    try:
+                        tmp.unlink(missing_ok=True)
+                    except OSError:
+                        pass
     except Exception:  # noqa: BLE001
         pass
 
@@ -1079,30 +1081,37 @@ def _find_uncovered_speech_gaps(
     return recover_clips
 
 
-def can_reuse_transcript_cache(
+def load_reusable_transcript_cache(
     cache_path: Path, cfg: dict, *, resume: bool = False
-) -> bool:
-    """只读判断 transcript.json 是否可直接复用，供 main.py 跳过不必要的音频解码。"""
+) -> dict | None:
+    """读取并校验可复用的 v4 transcript.json，避免调用方二次解析。"""
     if not cache_path.exists():
-        return False
+        return None
     try:
         parsed = json.loads(cache_path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
-        return False
+        return None
     if not isinstance(parsed, dict) or not parsed.get("segments") or parsed.get("version") != 4:
-        return False
+        return None
 
     requested_model = str(cfg.get("model") or "").strip()
     requested_language = str(cfg.get("language", "en") or "en").strip()
     cached_model = str(parsed.get("model") or "").strip()
     cached_lang = str(parsed.get("language") or "").strip()
     if requested_model and cached_model and cached_model != requested_model:
-        return False
+        return None
     if requested_model and not cached_model and not resume:
-        return False
+        return None
     if requested_language and cached_lang and cached_lang != requested_language:
-        return False
-    return True
+        return None
+    return parsed
+
+
+def can_reuse_transcript_cache(
+    cache_path: Path, cfg: dict, *, resume: bool = False
+) -> bool:
+    """只读判断 transcript.json 是否可直接复用，供 main.py 跳过不必要的音频解码。"""
+    return load_reusable_transcript_cache(cache_path, cfg, resume=resume) is not None
 
 
 def transcribe(
@@ -1115,7 +1124,11 @@ def transcribe(
     *,
     resume: bool = False,
     pcm=None,
+    preloaded_cache: dict | None = None,
 ) -> dict:
+    if preloaded_cache is not None:
+        print("  [缓存] 复用已有转写与词级对齐结果")
+        return preloaded_cache
     requested_model = str(cfg.get("model") or "").strip()
     requested_language = str(cfg.get("language", "en") or "en").strip()
     cached_v3 = None
@@ -1156,6 +1169,7 @@ def transcribe(
                     return data
             elif data.get("segments") and data.get("version") == 3:
                 cached_model = str(data.get("model") or "").strip()
+                cached_lang = str(data.get("language") or "").strip()
                 if (
                     requested_model
                     and cached_model
@@ -1166,6 +1180,14 @@ def transcribe(
                     )
                 elif requested_model and not cached_model and not resume:
                     print("  [缓存] 旧版转写缓存缺少模型信息，重新转写")
+                elif (
+                    requested_language
+                    and cached_lang
+                    and cached_lang != requested_language
+                ):
+                    print(
+                        f"  [缓存] 转写语言已变更（{cached_lang} -> {requested_language}），重新转写"
+                    )
                 else:
                     cached_v3 = data
                     print("  [缓存] 复用已有转写文本，补充词级强制对齐 ...")

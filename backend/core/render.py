@@ -10,7 +10,9 @@ from __future__ import annotations
 import base64
 import html
 import json
+import os
 import re
+import tempfile
 from pathlib import Path
 
 from core.io_utils import atomic_write_text
@@ -513,14 +515,43 @@ def render_phone(
     out_html: Path,
     duration: float = 0.0,
 ) -> Path:
-    """音频以 base64 内嵌，产出单个 HTML 文件，便于直接发到手机打开。"""
+    """音频以 base64 流式内嵌，产出单个 HTML 文件，恒定低内存占用。"""
     audio_path = Path(audio_path)
+    out_html = Path(out_html)
+    out_html.parent.mkdir(parents=True, exist_ok=True)
     mime = _MIME.get(audio_path.suffix.lower(), "audio/mp4")
-    b64 = base64.b64encode(audio_path.read_bytes()).decode("ascii")
-    src = f"data:{mime};base64,{b64}"
-    html = _build_html(sentences, title, src, duration)
-    atomic_write_text(out_html, html, encoding="utf-8")
-    return out_html
+    sentinel = "__BILISUB_STREAMED_AUDIO_DATA__"
+    shell_html = _build_html(sentences, title, sentinel, duration)
+    prefix, suffix = shell_html.split(sentinel, 1)
+
+    fd, tmp_name = tempfile.mkstemp(
+        prefix=f".{out_html.name}.",
+        suffix=".tmp",
+        dir=str(out_html.parent),
+    )
+    tmp_path = Path(tmp_name)
+    # 3 * 64 KiB = 192 KiB (exact multiple of 3 bytes so base64 chunks never emit mid-stream '=')
+    chunk_bytes = 3 * 64 * 1024
+    try:
+        with os.fdopen(fd, "wb") as out_fh, audio_path.open("rb") as in_fh:
+            out_fh.write(prefix.encode("utf-8"))
+            out_fh.write(f"data:{mime};base64,".encode("ascii"))
+            while True:
+                chunk = in_fh.read(chunk_bytes)
+                if not chunk:
+                    break
+                out_fh.write(base64.b64encode(chunk))
+            out_fh.write(suffix.encode("utf-8"))
+            out_fh.flush()
+            os.fsync(out_fh.fileno())
+        os.replace(tmp_path, out_html)
+        return out_html
+    except Exception:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+        raise
 
 
 def _esc_html(s: str) -> str:

@@ -72,6 +72,10 @@ class FakePlaybackController extends ChangeNotifier
   Set<int> starredIndices = <int>{};
   @override
   Duration? sleepTimerRemaining;
+  final ValueNotifier<Duration?> _sleepTimerNotifier =
+      ValueNotifier<Duration?>(null);
+  @override
+  ValueNotifier<Duration?> get sleepTimerListenable => _sleepTimerNotifier;
   @override
   bool sleepAtEpisodeEnd = false;
 
@@ -226,6 +230,7 @@ class FakePlaybackController extends ChangeNotifier
   @override
   void setSleepTimer(Duration? duration, {bool stopAtEpisodeEnd = false}) {
     sleepTimerRemaining = duration;
+    _sleepTimerNotifier.value = duration;
     sleepAtEpisodeEnd = stopAtEpisodeEnd;
     notifyListeners();
   }

@@ -1110,8 +1110,6 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     final displayPos = _draggingSliderFraction != null
         ? Duration(milliseconds: (_draggingSliderFraction! * durMs).round())
         : _playback.position;
-    final sleepRem = _playback.sleepTimerRemaining;
-    final hasSleep = sleepRem != null || _playback.sleepAtEpisodeEnd;
     final abStart = _playback.abLoopStartIndex;
     final abEnd = _playback.abLoopEndIndex;
     final hasAb = abStart != null;
@@ -1255,15 +1253,19 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     color: palette.inkSoft,
                   ),
                 ),
-                FilledButton(
-                  onPressed: isLoaded ? _playback.togglePlayPause : null,
-                  style: FilledButton.styleFrom(
-                    shape: const CircleBorder(),
-                    padding: const EdgeInsets.all(13),
-                  ),
-                  child: Icon(
-                    _playback.isPlaying ? Icons.pause : Icons.play_arrow,
-                    size: 28,
+                Semantics(
+                  button: true,
+                  label: _playback.isPlaying ? '暂停播放' : '开始播放',
+                  child: FilledButton(
+                    onPressed: isLoaded ? _playback.togglePlayPause : null,
+                    style: FilledButton.styleFrom(
+                      shape: const CircleBorder(),
+                      padding: const EdgeInsets.all(13),
+                    ),
+                    child: Icon(
+                      _playback.isPlaying ? Icons.pause : Icons.play_arrow,
+                      size: 28,
+                    ),
                   ),
                 ),
                 IconButton(
@@ -1537,65 +1539,75 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                 ),
                 const SizedBox(width: 3),
                 Expanded(
-                  child: Tooltip(
-                    message: '睡眠定时暂停',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: _openSleepTimerSheet,
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: hasSleep
-                              ? palette.highlight
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: hasSleep
-                              ? Border.all(color: palette.highlightBorder)
-                              : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.bedtime_outlined,
-                              size: 15,
-                              color: hasSleep
-                                  ? palette.starActive
-                                  : palette.muted,
-                            ),
-                            const SizedBox(width: 2),
-                            Flexible(
-                              child: Text(
-                                hasSleep
-                                    ? (sleepRem != null
-                                        ? _clockText(sleepRem)
-                                        : '本集完')
-                                    : '定时',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: hasSleep
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  fontFeatures: const [
-                                    FontFeature.tabularFigures(),
-                                  ],
-                                  color: hasSleep
-                                      ? palette.starActive
-                                      : palette.muted,
-                                ),
+                  child: ValueListenableBuilder<Duration?>(
+                    valueListenable: _playback.sleepTimerListenable,
+                    builder: (context, sleepRem, _) {
+                      final hasSleep =
+                          sleepRem != null || _playback.sleepAtEpisodeEnd;
+                      final sleepLabel = hasSleep
+                          ? (sleepRem != null ? _clockText(sleepRem) : '本集完')
+                          : '定时';
+                      return Semantics(
+                        button: true,
+                        label: hasSleep ? '睡眠定时已开启：$sleepLabel' : '设置睡眠定时暂停',
+                        child: Tooltip(
+                          message: '睡眠定时暂停',
+                          child: InkWell(
+                            borderRadius: BorderRadius.circular(10),
+                            onTap: _openSleepTimerSheet,
+                            child: Container(
+                              constraints: const BoxConstraints(minHeight: 40),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 3,
+                                vertical: 6,
+                              ),
+                              decoration: BoxDecoration(
+                                color: hasSleep
+                                    ? palette.highlight
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(10),
+                                border: hasSleep
+                                    ? Border.all(color: palette.highlightBorder)
+                                    : null,
+                              ),
+                              child: Row(
+                                mainAxisAlignment: MainAxisAlignment.center,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    Icons.bedtime_outlined,
+                                    size: 15,
+                                    color: hasSleep
+                                        ? palette.starActive
+                                        : palette.muted,
+                                  ),
+                                  const SizedBox(width: 2),
+                                  Flexible(
+                                    child: Text(
+                                      sleepLabel,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        fontSize: 11.5,
+                                        fontWeight: hasSleep
+                                            ? FontWeight.w700
+                                            : FontWeight.w500,
+                                        fontFeatures: const [
+                                          FontFeature.tabularFigures(),
+                                        ],
+                                        color: hasSleep
+                                            ? palette.starActive
+                                            : palette.muted,
+                                      ),
+                                    ),
+                                  ),
+                                ],
                               ),
                             ),
-                          ],
+                          ),
                         ),
-                      ),
-                    ),
+                      );
+                    },
                   ),
                 ),
               ],

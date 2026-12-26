@@ -282,7 +282,24 @@ class CloudStorage:
         self.data_dir = Path(settings.data_dir)
         self.users_root = self.data_dir / "users"
         self.users_root.mkdir(parents=True, exist_ok=True)
-        self._lock = threading.RLock()
+        self._locks_guard = threading.Lock()
+        self._user_locks: dict[str, threading.RLock] = {}
+
+    def _lock_for_user(self, user_id: str) -> threading.RLock:
+        with self._locks_guard:
+            lock = self._user_locks.get(user_id)
+            if lock is None:
+                lock = threading.RLock()
+                self._user_locks[user_id] = lock
+            return lock
+
+    def delete_user_storage(self, user_id: str) -> None:
+        with self._lock_for_user(user_id):
+            root = self.users_root / user_id
+            if root.exists():
+                shutil.rmtree(root, ignore_errors=True)
+        with self._locks_guard:
+            self._user_locks.pop(user_id, None)
 
     def _user_dir(self, user_id: str) -> Path:
         root = self.users_root / user_id
@@ -301,7 +318,7 @@ class CloudStorage:
 
     def user_storage_usage_bytes(self, user_id: str) -> int:
         root = self.users_root / user_id
-        return _dir_size_bytes(root)
+        return _dir_size_bytes(root) + self.db.estimate_user_db_bytes(user_id)
 
     def _check_free_disk_floor(self, incoming_bytes: int) -> None:
         if self.settings.min_free_disk_mb <= 0:
@@ -463,7 +480,7 @@ class CloudStorage:
                 "counts": counts,
             }
 
-            with self._lock:
+            with self._lock_for_user(user_id):
                 backups_dir = self._user_backups_dir(user_id)
                 history_dir = backups_dir / "history"
                 latest_zip = backups_dir / "latest.zip"
@@ -536,6 +553,7 @@ class CloudStorage:
                     "aiCache": (reading_data.get("aiCache") or []) if isinstance(reading_data, dict) else [],
                     "vocabReviews": vocab_reviews_list,
                 },
+                return_changes=False,
             )
         if isinstance(listening_raw, dict):
             ep_map = listening_raw.get("episodes")
@@ -550,14 +568,19 @@ class CloudStorage:
                         continue
                     progress_list.append({**item, "episodeId": candidate_id})
                 if progress_list:
-                    self.db.sync_listening(user_id, {"since": None, "progress": progress_list})
+                    self.db.sync_listening(
+                        user_id,
+                        {"since": None, "progress": progress_list},
+                        return_changes=False,
+                    )
 
         return meta
 
     def get_latest_backup_meta(self, user_id: str) -> dict[str, Any] | None:
-        meta_path = self.users_root / user_id / "backups" / "latest_meta.json"
-        data = _read_json(meta_path)
-        return data if isinstance(data, dict) else None
+        with self._lock_for_user(user_id):
+            meta_path = self.users_root / user_id / "backups" / "latest_meta.json"
+            data = _read_json(meta_path)
+            return data if isinstance(data, dict) else None
 
     def get_latest_backup_path(self, user_id: str) -> Path | None:
         path = self.users_root / user_id / "backups" / "latest.zip"
@@ -741,7 +764,7 @@ class CloudStorage:
             "pushedAt": pushed_at,
         }
 
-        with self._lock:
+        with self._lock_for_user(user_id):
             episodes_dir = self._user_episodes_dir(user_id)
             target = episodes_dir / clean_id
             prev_size = _dir_size_bytes(target) if target.exists() else 0
@@ -802,14 +825,15 @@ class CloudStorage:
         db_ep = self.db.get_episode(user_id, clean_id)
         if db_ep is None:
             return None
-        ep_dir = self.users_root / user_id / "episodes" / clean_id
-        sentences = _read_json(ep_dir / "sentences.json")
-        if sentences is None:
-            sentences = _read_json(ep_dir / "subtitles.json")
+        with self._lock_for_user(user_id):
+            ep_dir = self.users_root / user_id / "episodes" / clean_id
+            sentences = _read_json(ep_dir / "sentences.json")
+            if sentences is None:
+                sentences = _read_json(ep_dir / "subtitles.json")
+            meta_disk = _read_json(ep_dir / "meta.json")
         if not isinstance(sentences, list):
             return None
         prog = self.db.get_listening_progress_map(user_id).get(clean_id)
-        meta_disk = _read_json(ep_dir / "meta.json")
         starred = (
             prog.get("starredIndices", [])
             if prog
@@ -856,7 +880,7 @@ class CloudStorage:
         if self._is_demo_id(clean_id):
             raise ForbiddenResourceError("公共示例精听音频为只读资源，不可删除。")
 
-        with self._lock:
+        with self._lock_for_user(user_id):
             deleted = self.db.soft_delete_episode(user_id, clean_id)
             ep_dir = self.users_root / user_id / "episodes" / clean_id
             if ep_dir.is_dir():
@@ -870,11 +894,12 @@ class CloudStorage:
 
     def read_overview_for_user(self, user: dict[str, Any]) -> dict[str, Any]:
         user_id = str(user["id"])
-        meta = self.get_latest_backup_meta(user_id)
-        snapshot_dir = self.users_root / user_id / "snapshot"
-        practice = _read_json(snapshot_dir / "practice.json")
-        check_ins_raw = _read_json(snapshot_dir / "state" / "check_ins.json")
-        reading_snap = _read_json(snapshot_dir / "reading.json")
+        with self._lock_for_user(user_id):
+            meta = self.get_latest_backup_meta(user_id)
+            snapshot_dir = self.users_root / user_id / "snapshot"
+            practice = _read_json(snapshot_dir / "practice.json")
+            check_ins_raw = _read_json(snapshot_dir / "state" / "check_ins.json")
+            reading_snap = _read_json(snapshot_dir / "reading.json")
 
         check_in_days = _parse_check_ins(check_ins_raw)
         latest_streak, longest_streak = _compute_streaks(list(check_in_days.keys()))
@@ -1009,7 +1034,8 @@ class CloudStorage:
         status: str = "active",
         exam_type: str = "all",
     ) -> dict[str, Any]:
-        practice = _read_json(self.users_root / user_id / "snapshot" / "practice.json")
+        with self._lock_for_user(user_id):
+            practice = _read_json(self.users_root / user_id / "snapshot" / "practice.json")
         if not isinstance(practice, dict):
             return {"items": [], "totalCount": 0, "activeCount": 0}
 

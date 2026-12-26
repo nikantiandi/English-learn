@@ -69,6 +69,10 @@ class _StageCPlayback extends ChangeNotifier
   Set<int> starredIndices = {};
   @override
   Duration? sleepTimerRemaining;
+  final ValueNotifier<Duration?> _sleepTimerNotifier =
+      ValueNotifier<Duration?>(null);
+  @override
+  ValueNotifier<Duration?> get sleepTimerListenable => _sleepTimerNotifier;
   @override
   bool sleepAtEpisodeEnd = false;
 

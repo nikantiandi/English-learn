@@ -20,9 +20,15 @@ typedef AudioDownloadFn = Future<void> Function(
 );
 
 class MobileAudioCache {
-  MobileAudioCache(this.cacheRoot);
+  MobileAudioCache(
+    this.cacheRoot, {
+    this.maxCacheBytes = defaultMaxCacheBytes,
+  });
+
+  static const int defaultMaxCacheBytes = 512 * 1024 * 1024;
 
   final Directory cacheRoot;
+  final int maxCacheBytes;
 
   Directory get _episodesDir => Directory(p.join(cacheRoot.path, 'episodes'));
 
@@ -59,6 +65,9 @@ class MobileAudioCache {
       p.join(_episodesDir.path, _cacheFilename(episodeId, sha256Hex, ext)),
     );
     if (await file.exists() && await file.length() > 0) {
+      try {
+        await file.setLastModified(DateTime.now());
+      } catch (_) {}
       return file;
     }
     return null;
@@ -104,7 +113,9 @@ class MobileAudioCache {
       }
       // Remove any older hash versions of the same episode (never the active partFile)
       await deleteForEpisode(episode.id, excludePath: partFile.path);
-      return await partFile.rename(finalPath);
+      final renamed = await partFile.rename(finalPath);
+      await evictIfNeeded(protectPath: renamed.path);
+      return renamed;
     } catch (_) {
       try {
         if (await partFile.exists()) {
@@ -167,6 +178,54 @@ class MobileAudioCache {
         } catch (_) {}
       }
     }
+  }
+
+  Future<int> pruneOrphanedPartFiles({
+    Duration maxAge = const Duration(hours: 1),
+  }) async {
+    if (!await _episodesDir.exists()) return 0;
+    final cutoff = DateTime.now().subtract(maxAge);
+    var removed = 0;
+    await for (final entity in _episodesDir.list()) {
+      if (entity is! File) continue;
+      if (!entity.path.endsWith('.part')) continue;
+      try {
+        final stat = await entity.stat();
+        if (stat.modified.isBefore(cutoff)) {
+          await entity.delete();
+          removed++;
+        }
+      } catch (_) {}
+    }
+    return removed;
+  }
+
+  Future<int> evictIfNeeded({String? protectPath}) async {
+    if (maxCacheBytes <= 0 || !await _episodesDir.exists()) return 0;
+    final entries = <({File file, int size, DateTime modified})>[];
+    var total = 0;
+    await for (final entity in _episodesDir.list()) {
+      if (entity is! File) continue;
+      if (entity.path.endsWith('.part')) continue;
+      try {
+        final stat = await entity.stat();
+        total += stat.size;
+        entries.add((file: entity, size: stat.size, modified: stat.modified));
+      } catch (_) {}
+    }
+    if (total <= maxCacheBytes) return 0;
+    entries.sort((a, b) => a.modified.compareTo(b.modified));
+    var evicted = 0;
+    for (final entry in entries) {
+      if (total <= maxCacheBytes) break;
+      if (protectPath != null && entry.file.path == protectPath) continue;
+      try {
+        await entry.file.delete();
+        total -= entry.size;
+        evicted++;
+      } catch (_) {}
+    }
+    return evicted;
   }
 
   Future<void> clearAll() async {

@@ -1007,3 +1007,244 @@ def test_streaming_backup_and_episode_uploads_cleanup_temp_files(tmp_path: Path)
 
         tmp_uploads = tmp_path / ".tmp-uploads"
         assert not tmp_uploads.exists() or list(tmp_uploads.iterdir()) == []
+
+
+def test_sync_normalizes_clamps_timestamps_and_skips_noop_seq_bumps(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="normuser",
+            password="password123",
+            settings=settings,
+        )
+        uid = user["id"]
+
+        # 1. Non-UTC offset is normalized to UTC Z, and far-future clock skew is clamped
+        res = db.sync_reading(
+            uid,
+            {
+                "savedWords": [
+                    {
+                        "id": "w-tz",
+                        "lemma": "epoch",
+                        "definition": "era",
+                        "createdAt": "2026-12-26T09:00:00+08:00",
+                        "updatedAt": "2026-12-26T09:00:00+08:00",
+                    },
+                    {
+                        "id": "w-future",
+                        "lemma": "chronos",
+                        "definition": "time",
+                        "createdAt": "2099-01-01T00:00:00Z",
+                        "updatedAt": "2099-01-01T00:00:00Z",
+                    },
+                ]
+            },
+        )
+        by_id = {w["id"]: w for w in res["savedWords"]}
+        assert by_id["w-tz"]["updatedAt"] == "2026-12-26T01:00:00Z"
+        assert not by_id["w-future"]["updatedAt"].startswith("2099-")
+
+        # 2. Idempotent re-sync of identical data must not advance server_seq
+        seq_after_first = res["serverSeq"]
+        res_dup = db.sync_reading(
+            uid,
+            {
+                "sinceSeq": seq_after_first,
+                "savedWords": [
+                    {
+                        "id": "w-tz",
+                        "lemma": "epoch",
+                        "definition": "era",
+                        "createdAt": "2026-12-26T01:00:00Z",
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ],
+            },
+        )
+        assert res_dup["serverSeq"] == seq_after_first
+        assert res_dup["savedWords"] == []
+
+        # 3. Same idempotent check for sync_listening
+        l1 = db.sync_listening(
+            uid,
+            {
+                "progress": [
+                    {
+                        "episodeId": "ep-noop",
+                        "positionMs": 5000,
+                        "durationMs": 60000,
+                        "activeSentenceIndex": 2,
+                        "totalSentences": 10,
+                        "maxReachedIndex": 3,
+                        "starredIndices": [1],
+                        "listenedSeconds": 20,
+                        "completed": False,
+                        "lastStudiedAt": "2026-12-26T01:00:00Z",
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ]
+            },
+        )
+        l_seq = l1["serverSeq"]
+        l2 = db.sync_listening(
+            uid,
+            {
+                "sinceSeq": l_seq,
+                "progress": [
+                    {
+                        "episodeId": "ep-noop",
+                        "positionMs": 5000,
+                        "durationMs": 60000,
+                        "activeSentenceIndex": 2,
+                        "totalSentences": 10,
+                        "maxReachedIndex": 3,
+                        "starredIndices": [1],
+                        "listenedSeconds": 20,
+                        "completed": False,
+                        "lastStudiedAt": "2026-12-26T01:00:00Z",
+                        "updatedAt": "2026-12-26T01:00:00Z",
+                    }
+                ],
+            },
+        )
+        assert l2["serverSeq"] == l_seq
+        assert l2["progress"] == []
+    finally:
+        db.close()
+
+
+def test_sync_handles_over_400_stale_ids_via_chunking_and_prunes_tombstones(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="chunkuser",
+            password="password123",
+            settings=settings,
+        )
+        uid = user["id"]
+
+        # Seed 450 words at T2
+        words_t2 = [
+            {
+                "id": f"w-{i}",
+                "lemma": f"word{i}",
+                "definition": "v2",
+                "createdAt": "2026-12-26T01:00:00Z",
+                "updatedAt": "2026-12-26T02:00:00Z",
+            }
+            for i in range(450)
+        ]
+        r1 = db.sync_reading(uid, {"savedWords": words_t2})
+        seq = r1["serverSeq"]
+
+        # Send 450 stale words at T1 with high sinceSeq -> must chunk query and return all 450 canonical rows
+        words_t1 = [
+            {
+                "id": f"w-{i}",
+                "lemma": f"word{i}",
+                "definition": "stale-v1",
+                "createdAt": "2026-12-26T01:00:00Z",
+                "updatedAt": "2026-12-26T01:00:00Z",
+            }
+            for i in range(450)
+        ]
+        r2 = db.sync_reading(uid, {"sinceSeq": seq, "savedWords": words_t1})
+        assert len(r2["savedWords"]) == 450
+        assert all(w["definition"] == "v2" for w in r2["savedWords"])
+
+        # Soft-delete one word with an old tombstone and verify prune_old_tombstones removes it
+        db.sync_reading(
+            uid,
+            {
+                "savedWords": [
+                    {
+                        "id": "w-old-tomb",
+                        "lemma": "ancient",
+                        "definition": "old",
+                        "createdAt": "2025-01-01T00:00:00Z",
+                        "updatedAt": "2025-01-02T00:00:00Z",
+                        "deletedAt": "2025-01-02T00:00:00Z",
+                    }
+                ]
+            },
+        )
+        removed = db.prune_old_tombstones(retention_days=90)
+        assert removed >= 1
+    finally:
+        db.close()
+
+
+def test_session_management_and_account_deletion_endpoints(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    settings = CloudSettings(data_dir=tmp_path, allow_register=True)
+    app = create_app(settings)
+    with TestClient(app) as client:
+        r1 = client.post(
+            "/api/auth/register",
+            json={"username": "sessuser", "password": "password123", "deviceName": "Desktop"},
+        )
+        assert r1.status_code == 201
+        token1 = r1.json()["accessToken"]
+        user_id = r1.json()["user"]["id"]
+        h1 = {"Authorization": f"Bearer {token1}"}
+
+        r2 = client.post(
+            "/api/auth/login",
+            json={"username": "sessuser", "password": "password123", "deviceName": "Android"},
+        )
+        assert r2.status_code == 200
+        token2 = r2.json()["accessToken"]
+        h2 = {"Authorization": f"Bearer {token2}"}
+
+        r3 = client.post(
+            "/api/auth/login",
+            json={"username": "sessuser", "password": "password123", "deviceName": "Web"},
+        )
+        assert r3.status_code == 200
+        token3 = r3.json()["accessToken"]
+        h3 = {"Authorization": f"Bearer {token3}"}
+
+        listed = client.get("/api/auth/sessions", headers=h1)
+        assert listed.status_code == 200
+        sessions = listed.json()["sessions"]
+        assert len(sessions) == 3
+        assert sum(1 for s in sessions if s["isCurrent"]) == 1
+
+        # Revoke single non-current session (Web)
+        web_sess = next(s for s in sessions if s["deviceName"] == "Web")
+        del_one = client.delete(f"/api/auth/sessions/{web_sess['id']}", headers=h1)
+        assert del_one.status_code == 200
+        assert client.get("/api/auth/me", headers=h3).status_code == 401
+        assert client.get("/api/auth/me", headers=h2).status_code == 200
+
+        # Revoke all other sessions from h1
+        del_others = client.delete("/api/auth/sessions/others", headers=h1)
+        assert del_others.status_code == 200
+        assert del_others.json()["revokedCount"] == 1
+        assert client.get("/api/auth/me", headers=h2).status_code == 401
+        assert client.get("/api/auth/me", headers=h1).status_code == 200
+
+        # Account deletion requires correct password
+        bad_del = client.request(
+            "DELETE",
+            "/api/auth/account",
+            headers=h1,
+            json={"password": "wrongpassword"},
+        )
+        assert bad_del.status_code == 401
+
+        ok_del = client.request(
+            "DELETE",
+            "/api/auth/account",
+            headers=h1,
+            json={"password": "password123"},
+        )
+        assert ok_del.status_code == 200
+        assert client.get("/api/auth/me", headers=h1).status_code == 401
+        assert not (tmp_path / "users" / user_id).exists()

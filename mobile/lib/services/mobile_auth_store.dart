@@ -42,6 +42,13 @@ class MobileAuthStore {
       if (token == null || token.trim().isEmpty || userRaw == null) {
         return null;
       }
+      if (expiresAt.trim().isNotEmpty) {
+        final expDt = DateTime.tryParse(expiresAt.trim())?.toUtc();
+        if (expDt != null && !expDt.isAfter(DateTime.now().toUtc())) {
+          await clearSession();
+          return null;
+        }
+      }
       final decoded = jsonDecode(userRaw);
       if (decoded is! Map) return null;
       final user = MobileUser.fromJson(Map<String, dynamic>.from(decoded));

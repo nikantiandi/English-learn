@@ -54,6 +54,10 @@ class ChangePasswordRequest(BaseModel):
     newPassword: str
 
 
+class DeleteAccountRequest(BaseModel):
+    password: str
+
+
 class SyncReadingRequest(BaseModel):
     since: str | None = None
     sinceSeq: int | None = None
@@ -324,6 +328,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     cfg = settings or CloudSettings.from_env()
     cfg.data_dir.mkdir(parents=True, exist_ok=True)
     db = CloudDatabase(cfg.data_dir / "cloud.db")
+    db.prune_expired_sessions()
+    db.prune_old_tombstones()
     storage = CloudStorage(settings=cfg, db=db)
     login_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
     login_user_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
@@ -516,6 +522,49 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         except (DatabaseError, ValueError) as exc:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=str(exc)) from exc
         return {"updated": True, "user": user}
+
+    @app.get("/api/auth/sessions")
+    def list_sessions(session: dict[str, Any] = Depends(require_session)) -> dict[str, Any]:
+        sessions = db.list_sessions(
+            session["user"]["id"],
+            current_token_hash=session["tokenHash"],
+        )
+        return {"sessions": sessions}
+
+    @app.delete("/api/auth/sessions/others")
+    def revoke_other_sessions(
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        revoked = db.revoke_other_sessions(
+            session["user"]["id"],
+            keep_token_hash=session["tokenHash"],
+        )
+        return {"revokedCount": revoked}
+
+    @app.delete("/api/auth/sessions/{session_id}")
+    def revoke_session_by_id(
+        session_id: str,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        revoked = db.revoke_session_by_id(session["user"]["id"], session_id)
+        if not revoked:
+            raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="找不到指定的活跃会话。")
+        return {"revoked": True, "id": session_id}
+
+    @app.delete("/api/auth/account")
+    def delete_account(
+        payload: DeleteAccountRequest,
+        response: Response,
+        session: dict[str, Any] = Depends(require_session),
+    ) -> dict[str, Any]:
+        user_id = session["user"]["id"]
+        try:
+            db.delete_user(user_id, password=payload.password)
+        except AuthError as exc:
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail=str(exc)) from exc
+        storage.delete_user_storage(user_id)
+        response.delete_cookie(key=SESSION_COOKIE_NAME, path="/")
+        return {"deleted": True}
 
     # ------------------------------------------------------------------
     # Bidirectional LWW Sync Endpoints (Reading & Listening)

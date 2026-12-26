@@ -18,7 +18,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Callable, Literal
 
@@ -267,9 +267,29 @@ def _has_pysocks() -> bool:
 class HttpPostResponse:
     status_code: int
     text: str
+    headers: dict[str, str] = field(default_factory=dict)
 
     def json(self) -> object:
         return json.loads(self.text)
+
+
+_HTTP_SESSION_LOCAL = threading.local()
+
+
+def _get_pooled_session(*, trust_env: bool):
+    import requests
+    from requests.adapters import HTTPAdapter
+
+    attr = "session_env" if trust_env else "session_direct"
+    sess = getattr(_HTTP_SESSION_LOCAL, attr, None)
+    if sess is None:
+        sess = requests.Session()
+        sess.trust_env = trust_env
+        adapter = HTTPAdapter(pool_connections=16, pool_maxsize=32)
+        sess.mount("http://", adapter)
+        sess.mount("https://", adapter)
+        setattr(_HTTP_SESSION_LOCAL, attr, sess)
+    return sess
 
 
 def http_post_json(
@@ -300,17 +320,26 @@ def http_post_json(
             }
         )
         try:
+            resp_headers: dict[str, str] = {}
             try:
                 resp = ydl.urlopen(Request(url, data=body, headers=req_headers))
                 try:
                     status = int(getattr(resp, "status", 200) or 200)
                     raw = resp.read()
+                    resp_headers = {
+                        str(k).lower(): str(v) for k, v in (getattr(resp, "headers", None) or {}).items()
+                    }
                 finally:
                     resp.close()
             except YdlHttpError as e:
                 status = int(getattr(e, "status", 500) or 500)
                 try:
-                    raw = e.response.read() if getattr(e, "response", None) is not None else b""
+                    err_resp = getattr(e, "response", None)
+                    raw = err_resp.read() if err_resp is not None else b""
+                    if err_resp is not None and getattr(err_resp, "headers", None):
+                        resp_headers = {
+                            str(k).lower(): str(v) for k, v in err_resp.headers.items()
+                        }
                 except Exception:  # noqa: BLE001
                     raw = b""
                 finally:
@@ -321,31 +350,31 @@ def http_post_json(
             return HttpPostResponse(
                 status_code=status,
                 text=raw.decode("utf-8", errors="replace"),
+                headers=resp_headers,
             )
         finally:
             ydl.close()
 
-    import requests
-
-    session = requests.Session()
+    session = _get_pooled_session(trust_env=(proxy != ""))
     proxies: dict[str, str | None] | None = None
     if proxy == "":
-        session.trust_env = False
         proxies = {"http": None, "https": None}
     elif proxy:
         proxies = {"http": proxy, "https": proxy}
 
-    try:
-        resp = session.post(
-            url,
-            headers=req_headers,
-            json=payload,
-            proxies=proxies,  # type: ignore[arg-type]
-            timeout=timeout,
-        )
-        return HttpPostResponse(status_code=resp.status_code, text=resp.text)
-    finally:
-        session.close()
+    resp = session.post(
+        url,
+        headers=req_headers,
+        json=payload,
+        proxies=proxies,  # type: ignore[arg-type]
+        timeout=timeout,
+    )
+    resp_headers = {str(k).lower(): str(v) for k, v in (resp.headers or {}).items()}
+    return HttpPostResponse(
+        status_code=resp.status_code,
+        text=resp.text,
+        headers=resp_headers,
+    )
 
 
 def is_cn_direct_host(url: str) -> bool:
@@ -551,13 +580,19 @@ def resolve_source(
 
     douyin = _normalize_douyin_url(url)
     if douyin:
-        return SourceSpec(kind="url", raw=raw, url=douyin, is_bilibili=False)
+        proxy = resolve_proxy(douyin, download_cfg)
+        safe = validate_public_http_url(douyin, label="视频链接", check_dns=not bool(proxy))
+        return SourceSpec(kind="url", raw=raw, url=safe, is_bilibili=False)
 
     if _BV_RE.search(url) or _host_matches(host, ("bilibili.com", "b23.tv")):
         normalized = normalize_url(url, page)
-        return SourceSpec(kind="url", raw=raw, url=normalized, is_bilibili=True)
+        proxy = resolve_proxy(normalized, download_cfg)
+        safe = validate_public_http_url(normalized, label="视频链接", check_dns=not bool(proxy))
+        return SourceSpec(kind="url", raw=raw, url=safe, is_bilibili=True)
 
-    return SourceSpec(kind="url", raw=raw, url=url, is_bilibili=False)
+    proxy = resolve_proxy(url, download_cfg)
+    safe = validate_public_http_url(url, label="视频链接", check_dns=not bool(proxy))
+    return SourceSpec(kind="url", raw=raw, url=safe, is_bilibili=False)
 
 
 def _prepare_cookie_file(cookie_files: list[str]) -> str:
@@ -999,8 +1034,8 @@ def _platform_label(extractor_key: str, url: str) -> str:
     return host or "网页视频"
 
 
-def _probe_media_streams(path: Path) -> tuple[float, bool, bool]:
-    """返回 (duration_seconds, has_audio, has_video)。优先 ffprobe，失败回退 PyAV。"""
+def _probe_media_info(path: Path) -> tuple[float, bool, bool, str | None]:
+    """单次 ffprobe 探测媒体时长、音/视频轨及首个音轨编码，避免重复启动子进程。"""
     ffprobe = shutil.which("ffprobe")
     if ffprobe:
         try:
@@ -1010,7 +1045,7 @@ def _probe_media_streams(path: Path) -> tuple[float, bool, bool]:
                     "-v",
                     "error",
                     "-show_entries",
-                    "format=duration:stream=codec_type",
+                    "format=duration:stream=codec_type,codec_name",
                     "-of",
                     "json",
                     str(path),
@@ -1026,8 +1061,18 @@ def _probe_media_streams(path: Path) -> tuple[float, bool, bool]:
                 fmt = data.get("format") or {}
                 dur = float(fmt.get("duration") or 0.0)
                 streams = data.get("streams") or []
-                types = {str(s.get("codec_type") or "").lower() for s in streams}
-                return dur, ("audio" in types), ("video" in types)
+                has_audio = False
+                has_video = False
+                audio_codec: str | None = None
+                for s in streams:
+                    ctype = str(s.get("codec_type") or "").lower()
+                    if ctype == "audio":
+                        has_audio = True
+                        if audio_codec is None and s.get("codec_name"):
+                            audio_codec = str(s["codec_name"]).strip().lower()
+                    elif ctype == "video":
+                        has_video = True
+                return dur, has_audio, has_video, audio_codec
         except Exception:  # noqa: BLE001
             pass
 
@@ -1038,60 +1083,44 @@ def _probe_media_streams(path: Path) -> tuple[float, bool, bool]:
             dur = float(container.duration / 1_000_000) if container.duration else 0.0
             has_audio = len(container.streams.audio) > 0
             has_video = len(container.streams.video) > 0
-            return dur, has_audio, has_video
+            audio_codec = None
+            if has_audio:
+                codec = getattr(container.streams.audio[0].codec_context, "name", None)
+                if codec:
+                    audio_codec = str(codec).strip().lower()
+            return dur, has_audio, has_video, audio_codec
     except Exception as e:  # noqa: BLE001
         raise RuntimeError(f"无法读取媒体文件信息（请确认文件未损坏）：{e}") from e
 
 
+def _probe_media_streams(path: Path) -> tuple[float, bool, bool]:
+    dur, has_audio, has_video, _ = _probe_media_info(path)
+    return dur, has_audio, has_video
+
+
 def _probe_audio_codec(path: Path) -> str | None:
     """探测媒体文件首个音轨的编码格式（如 aac / mp3 / opus），失败返回 None。"""
-    ffprobe = shutil.which("ffprobe")
-    if ffprobe:
-        try:
-            res = subprocess.run(
-                [
-                    ffprobe,
-                    "-v",
-                    "error",
-                    "-select_streams",
-                    "a:0",
-                    "-show_entries",
-                    "stream=codec_name",
-                    "-of",
-                    "default=noprint_wrappers=1:nokey=1",
-                    str(path),
-                ],
-                capture_output=True,
-                text=True,
-                encoding="utf-8",
-                errors="replace",
-                timeout=15,
-            )
-            if res.returncode == 0 and res.stdout.strip():
-                return res.stdout.strip().splitlines()[0].strip().lower()
-        except Exception:  # noqa: BLE001
-            pass
     try:
-        import av
-
-        with av.open(str(path)) as container:
-            if container.streams.audio:
-                codec = getattr(container.streams.audio[0].codec_context, "name", None)
-                if codec:
-                    return str(codec).strip().lower()
+        _, _, _, audio_codec = _probe_media_info(path)
+        return audio_codec
     except Exception:  # noqa: BLE001
-        pass
-    return None
+        return None
 
 
-def _extract_audio_with_ffmpeg(src: Path, dst: Path) -> Path:
+def _extract_audio_with_ffmpeg(
+    src: Path, dst: Path, *, audio_codec: str | None = None
+) -> Path:
     ffmpeg = shutil.which("ffmpeg")
     if not ffmpeg:
         raise RuntimeError(
             "需要 ffmpeg 提取视频音轨，但本机未找到 ffmpeg。请安装 ffmpeg 并加入 PATH。"
         )
     tmp_dst = dst.with_name(f"{dst.stem}.converting{dst.suffix}")
-    codec = _probe_audio_codec(src) if dst.suffix.lower() == ".m4a" else None
+    codec = (
+        audio_codec
+        if audio_codec is not None
+        else (_probe_audio_codec(src) if dst.suffix.lower() == ".m4a" else None)
+    )
     try:
         # 若源视频音轨本身已是 AAC，直接无损流拷贝到 m4a（秒级完成且零二次压缩损耗），
         # 失败时再平滑回退到重新编码，兼容 ADTS/畸形时间戳等容器。
@@ -1282,9 +1311,10 @@ def ensure_audio_file(media_path: Path, out_dir: Path) -> Path:
     media_path = Path(media_path)
     ext = media_path.suffix.lower()
     needs_extract = ext in VIDEO_CONTAINER_EXTS or ext not in AUDIO_DIRECT_EXTS
+    probed_codec: str | None = None
     if not needs_extract:
         try:
-            _, has_audio, has_video = _probe_media_streams(media_path)
+            _, has_audio, has_video, probed_codec = _probe_media_info(media_path)
             if has_video:
                 needs_extract = True
             elif not has_audio:
@@ -1298,7 +1328,9 @@ def ensure_audio_file(media_path: Path, out_dir: Path) -> Path:
         return media_path
 
     target = Path(out_dir) / "audio.m4a"
-    extracted = _extract_audio_with_ffmpeg(media_path, target)
+    extracted = _extract_audio_with_ffmpeg(
+        media_path, target, audio_codec=probed_codec
+    )
     if media_path.resolve() != extracted.resolve() and media_path.exists():
         try:
             media_path.unlink()
@@ -1311,6 +1343,8 @@ def probe(url: str, download_cfg: dict | None = None) -> dict:
     """不下载，只取标题、来源和时长。"""
     import yt_dlp
 
+    proxy = resolve_proxy(url, download_cfg)
+    url = validate_public_http_url(url, label="视频链接", check_dns=not bool(proxy))
     opts = build_ydl_opts(url, download_cfg, for_download=False)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -1643,6 +1677,8 @@ def download_audio(
     if effective_cfg is None and cookies_browser:
         effective_cfg = load_download_config({"cookies_from_browser": cookies_browser})
 
+    proxy = resolve_proxy(url, effective_cfg)
+    url = validate_public_http_url(url, label="视频链接", check_dns=not bool(proxy))
     opts = build_ydl_opts(url, effective_cfg, for_download=True, out_dir=out_dir)
     try:
         with yt_dlp.YoutubeDL(opts) as ydl:
@@ -1881,6 +1917,8 @@ def list_episodes(
     if "list" in parsed_qs:
         import yt_dlp
 
+        proxy = resolve_proxy(url, download_cfg)
+        url = validate_public_http_url(url, label="播放列表链接", check_dns=not bool(proxy))
         opts = build_ydl_opts(url, download_cfg, for_download=False)
         opts["extract_flat"] = "in_playlist"
         opts["noplaylist"] = False

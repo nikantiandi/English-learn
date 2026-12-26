@@ -640,4 +640,77 @@ void main() {
       throwsA(isA<MobileArticleFetchException>()),
     );
   });
+
+  test('MobileAudioCache evicts oldest files beyond maxCacheBytes and prunes stale .part files', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_lru_cache_');
+    try {
+      final cache = MobileAudioCache(tempDir, maxCacheBytes: 120);
+      final epDir = Directory(p.join(tempDir.path, 'episodes'))
+        ..createSync(recursive: true);
+
+      // Stale orphaned .part file older than maxAge should be pruned
+      final stalePart = File(p.join(epDir.path, 'ep-old_deadbeef.mp3.123.part'))
+        ..writeAsBytesSync(List<int>.filled(32, 1));
+      stalePart.setLastModifiedSync(
+        DateTime.now().subtract(const Duration(hours: 2)),
+      );
+      expect(await cache.pruneOrphanedPartFiles(), 1);
+      expect(stalePart.existsSync(), isFalse);
+
+      // Seed 3 cached episodes totaling 180 bytes (> 120 byte cap)
+      const ep1 = MobileListeningEpisode(
+        id: 'ep-1',
+        series: 'S',
+        title: 'One',
+        duration: 10,
+        sentenceCount: 1,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 60,
+        audioSha256: '',
+      );
+      const ep2 = MobileListeningEpisode(
+        id: 'ep-2',
+        series: 'S',
+        title: 'Two',
+        duration: 10,
+        sentenceCount: 1,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 60,
+        audioSha256: '',
+      );
+      const ep3 = MobileListeningEpisode(
+        id: 'ep-3',
+        series: 'S',
+        title: 'Three',
+        duration: 10,
+        sentenceCount: 1,
+        audioFile: 'audio.mp3',
+        audioExt: '.mp3',
+        audioSizeBytes: 60,
+        audioSha256: '',
+      );
+
+      final f1 = await cache.ensureCached(ep1, (part, _) async {
+        await part.writeAsBytes(List<int>.filled(60, 1));
+      });
+      await f1.setLastModified(DateTime.now().subtract(const Duration(minutes: 20)));
+      final f2 = await cache.ensureCached(ep2, (part, _) async {
+        await part.writeAsBytes(List<int>.filled(60, 2));
+      });
+      await f2.setLastModified(DateTime.now().subtract(const Duration(minutes: 10)));
+      final f3 = await cache.ensureCached(ep3, (part, _) async {
+        await part.writeAsBytes(List<int>.filled(60, 3));
+      });
+
+      // Oldest (ep-1) must be evicted; ep-2 and ep-3 remain within 120B cap
+      expect(f1.existsSync(), isFalse);
+      expect(f2.existsSync(), isTrue);
+      expect(f3.existsSync(), isTrue);
+      expect(await cache.totalCacheBytes(), lessThanOrEqualTo(120));
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

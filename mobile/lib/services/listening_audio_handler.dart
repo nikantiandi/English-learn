@@ -181,6 +181,7 @@ abstract class ListeningPlaybackController extends ChangeNotifier {
   bool get onlyStarredPlayback;
   Set<int> get starredIndices;
   Duration? get sleepTimerRemaining;
+  ValueListenable<Duration?> get sleepTimerListenable;
   bool get sleepAtEpisodeEnd;
 
   Future<void> loadEpisode({
@@ -248,6 +249,8 @@ class ListeningAudioHandler extends BaseAudioHandler
   bool _rewindingSingleLoop = false;
   bool _wasPlayingBeforeInterruption = false;
   DateTime? _sleepDeadline;
+  final ValueNotifier<Duration?> _sleepRemainingNotifier =
+      ValueNotifier<Duration?>(null);
   bool _sleepAtEpisodeEnd = false;
   Set<int> _starredIndices = <int>{};
   Map<int, MobileStarredChange> _starredChanges = <int, MobileStarredChange>{};
@@ -289,6 +292,10 @@ class ListeningAudioHandler extends BaseAudioHandler
     final rem = deadline.difference(DateTime.now());
     return rem.isNegative ? Duration.zero : rem;
   }
+
+  @override
+  ValueListenable<Duration?> get sleepTimerListenable =>
+      _sleepRemainingNotifier;
 
   @override
   bool get sleepAtEpisodeEnd => _sleepAtEpisodeEnd;
@@ -880,6 +887,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     _sleepTimer?.cancel();
     _sleepTimer = null;
     _sleepDeadline = null;
+    _sleepRemainingNotifier.value = null;
     _sleepAtEpisodeEnd = stopAtEpisodeEnd;
     if (stopAtEpisodeEnd && _singleSentenceLoop) {
       _singleSentenceLoop = false;
@@ -887,22 +895,28 @@ class ListeningAudioHandler extends BaseAudioHandler
 
     if (duration != null && duration > Duration.zero) {
       _sleepDeadline = DateTime.now().add(duration);
+      _sleepRemainingNotifier.value = duration;
       _sleepTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
         final deadline = _sleepDeadline;
         if (deadline == null) {
           timer.cancel();
+          _sleepRemainingNotifier.value = null;
           return;
         }
-        if (!DateTime.now().isBefore(deadline)) {
+        final rem = deadline.difference(DateTime.now());
+        if (rem <= Duration.zero) {
           timer.cancel();
           _sleepTimer = null;
           _sleepDeadline = null;
+          _sleepRemainingNotifier.value = null;
           if (_player.playing) {
             pause();
           }
           notifyListeners();
         } else {
-          notifyListeners();
+          // Only notify the sleep timer widget at 1Hz instead of rebuilding
+          // the entire subtitle list and player screen every second.
+          _sleepRemainingNotifier.value = rem;
         }
       });
     }
@@ -932,6 +946,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     _sleepTimer?.cancel();
     _sleepTimer = null;
     _sleepDeadline = null;
+    _sleepRemainingNotifier.value = null;
     _sleepAtEpisodeEnd = false;
     _wasPlayingBeforeInterruption = false;
     await _persistNow();
@@ -1003,6 +1018,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     _persistTimer = null;
     _sleepTimer?.cancel();
     _sleepTimer = null;
+    _sleepRemainingNotifier.dispose();
     await _interruptionSub?.cancel();
     await _noisySub?.cancel();
     await _eventSub?.cancel();

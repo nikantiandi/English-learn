@@ -421,6 +421,69 @@ _MAX_HTTP_REDIRECTS = 5
 _MAX_NON_STREAM_BODY_BYTES = 20 * 1024 * 1024
 
 
+def _install_safe_ydl_redirects(ydl: object) -> None:
+    """在 yt-dlp UrllibRH 跟随重定向前逐跳校验目标 URL，防止 SOCKS 路径 SSRF。"""
+    director = getattr(ydl, "_request_director", None)
+    handlers = getattr(director, "handlers", None)
+    if not isinstance(handlers, dict):
+        return
+    try:
+        from yt_dlp.networking._urllib import RedirectHandler as YdlRedirectHandler
+    except Exception:  # noqa: BLE001
+        return
+
+    class _SafeYdlRedirectHandler(YdlRedirectHandler):
+        def __init__(self) -> None:
+            super().__init__()
+            self._hops = 0
+
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            self._hops += 1
+            if self._hops > _MAX_HTTP_REDIRECTS:
+                raise ValueError("外部链接重定向次数过多，已中止。")
+            resolved = urllib.parse.urljoin(req.full_url, newurl)
+            _validate_http_url(resolved, label="重定向链接", check_dns=False)
+            return super().redirect_request(req, fp, code, msg, headers, resolved)
+
+    for rh in handlers.values():
+        orig_create = getattr(rh, "_create_instance", None)
+        if not callable(orig_create) or getattr(orig_create, "_bili_safe_redir", False):
+            continue
+
+        def _make_wrapped(fn):
+            def _wrapped(*args, **kwargs):
+                opener = fn(*args, **kwargs)
+                if hasattr(opener, "handlers"):
+                    new_handlers = []
+                    replaced = False
+                    for h in opener.handlers:
+                        if isinstance(h, YdlRedirectHandler):
+                            new_handlers.append(_SafeYdlRedirectHandler())
+                            replaced = True
+                        else:
+                            new_handlers.append(h)
+                    if replaced:
+                        opener.handlers = new_handlers
+                        for mapping in (
+                            getattr(opener, "handle_error", None),
+                            getattr(opener, "handle_open", None),
+                        ):
+                            if isinstance(mapping, dict):
+                                for key, lst in mapping.items():
+                                    mapping[key] = [
+                                        _SafeYdlRedirectHandler()
+                                        if isinstance(item, YdlRedirectHandler)
+                                        else item
+                                        for item in lst
+                                    ]
+                return opener
+
+            _wrapped._bili_safe_redir = True  # type: ignore[attr-defined]
+            return _wrapped
+
+        rh._create_instance = _make_wrapped(orig_create)
+
+
 def _http_get(
     url: str,
     download_cfg: dict | None = None,
@@ -450,6 +513,7 @@ def _http_get(
                 "logger": fetch._SanitizingYdlLogger(),
             }
         )
+        _install_safe_ydl_redirects(ydl)
         try:
             resp = ydl.urlopen(Request(url, headers=req_headers))
         except YdlHttpError as e:
@@ -514,10 +578,9 @@ def _http_get(
             content=body,
         )
 
-    session = requests.Session()
+    session = fetch._get_pooled_session(trust_env=(proxy != ""))
     proxies: dict[str, str | None] | None = None
     if proxy == "":
-        session.trust_env = False
         proxies = {"http": None, "https": None}
     elif proxy:
         proxies = {"http": proxy, "https": proxy}
@@ -562,14 +625,12 @@ def _http_get(
     except Exception:
         if resp is not None:
             resp.close()
-        session.close()
         raise
 
     assert resp is not None
     if resp.status_code >= 400:
         status = resp.status_code
         resp.close()
-        session.close()
         raise RuntimeError(f"HTTP {status}：无法访问该外部链接。")
 
     resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
@@ -582,10 +643,7 @@ def _http_get(
                     yield chunk
 
         def _req_close() -> None:
-            try:
-                resp.close()
-            finally:
-                session.close()
+            resp.close()
 
         return _HttpResponse(
             url=final_url,
@@ -608,7 +666,6 @@ def _http_get(
         body = b"".join(chunks)
     finally:
         resp.close()
-        session.close()
     return _HttpResponse(
         url=final_url,
         status_code=resp.status_code,

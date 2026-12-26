@@ -416,6 +416,104 @@ class TestBiliSubHardening(unittest.TestCase):
             # 重试时 resolve_output_dir 应命中同一目录，不生成 (2)
             self.assertTrue(fetch._meta_matches_source(saved_meta, meta))
 
+    def test_yt_dlp_entry_points_reject_private_and_non_http_urls(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            out_dir = Path(tmp) / "ep"
+            for bad in (
+                "http://127.0.0.1:8080/video",
+                "http://169.254.169.254/latest/meta-data",
+                "file:///etc/passwd",
+            ):
+                with self.assertRaises(ValueError):
+                    fetch.resolve_source(bad)
+                with mock.patch(
+                    "yt_dlp.YoutubeDL",
+                    side_effect=AssertionError("yt-dlp must not be invoked for blocked URL"),
+                ):
+                    with self.assertRaises(ValueError):
+                        fetch.probe(bad)
+                    with self.assertRaises(ValueError):
+                        fetch.download_audio(bad, out_dir)
+
+    def test_render_phone_streams_base64_identically_across_multi_chunks(self) -> None:
+        import base64
+        from core import render
+
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            # > 192 KiB and not divisible by 3 to exercise multi-chunk boundary + final padding
+            raw_audio = bytes((i * 37) % 256 for i in range(250_001))
+            audio_path = root / "sample.mp3"
+            audio_path.write_bytes(raw_audio)
+            out_html = root / "phone.html"
+            sentences = [{"index": 1, "start": 0.0, "end": 2.0, "text": "Hello", "zh": "你好"}]
+
+            render.render_phone(sentences, "Stream Test", audio_path, out_html, duration=2.0)
+            html_text = out_html.read_text(encoding="utf-8")
+            expected_b64 = base64.b64encode(raw_audio).decode("ascii")
+            self.assertIn(f"data:audio/mpeg;base64,{expected_b64}", html_text)
+
+    def test_transcribe_v3_cache_checks_language_before_reuse(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            cache = Path(tmp) / "transcript.json"
+            audio = Path(tmp) / "audio.wav"
+            audio.write_bytes(b"fake")
+
+            atomic_write_json(
+                cache,
+                {
+                    "version": 3,
+                    "model": "tiny",
+                    "duration": 1.5,
+                    "language": "ja",
+                    "segments": [{"start": 0.0, "end": 1.5, "text": "こんにちは"}],
+                },
+            )
+
+            fake_seg = SimpleNamespace(start=0.0, end=1.5, text="Hello English.")
+            fake_info = SimpleNamespace(duration=1.5, language="en")
+            fake_model = mock.MagicMock()
+            fake_model.transcribe.return_value = ([fake_seg], fake_info)
+
+            with (
+                mock.patch("core.transcribe._load_model", return_value=fake_model),
+                mock.patch(
+                    "core.transcribe.align_words_to_audio",
+                    side_effect=lambda _a, segs, _m, **_kw: segs,
+                ),
+            ):
+                data = transcribe.transcribe(
+                    audio, {"model": "tiny", "language": "en"}, cache
+                )
+            self.assertEqual(data["language"], "en")
+            self.assertEqual(data["segments"][0]["text"], "Hello English.")
+            self.assertTrue(fake_model.transcribe.called)
+
+    def test_translate_respects_retry_after_header(self) -> None:
+        self.assertEqual(translate._parse_retry_after({"Retry-After": "5"}), 5.0)
+        self.assertEqual(translate._parse_retry_after({"retry-after": "999"}), 60.0)
+        self.assertIsNone(translate._parse_retry_after({}))
+
+        fake_429 = SimpleNamespace(status_code=429, text="rate limited", headers={"Retry-After": "7"})
+        fake_200 = SimpleNamespace(
+            status_code=200,
+            text='{"choices":[{"message":{"content":"1. 你好"}}]}',
+            headers={},
+            json=lambda: {"choices": [{"message": {"content": "1. 你好"}}]},
+        )
+        slept: list[float] = []
+        with (
+            mock.patch("core.translate.requests.post", side_effect=[fake_429, fake_200]),
+            mock.patch("core.translate.time.sleep", side_effect=lambda s: slept.append(s)),
+        ):
+            out = translate._translate_batch(
+                [{"text": "Hello"}],
+                [],
+                {"base_url": "https://api.example.com/v1", "model": "test", "api_key": "k"},
+            )
+        self.assertEqual(out, ["你好"])
+        self.assertEqual(slept, [7.0])
+
 
 if __name__ == "__main__":
     unittest.main()

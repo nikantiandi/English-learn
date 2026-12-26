@@ -293,8 +293,22 @@ class MainActivity : AudioServiceActivity() {
                         }
                     }
                 }
+                val maxTextBytes = 2 * 1024 * 1024
                 val content = contentResolver.openInputStream(uri)?.use { stream ->
-                    BufferedReader(InputStreamReader(stream, Charsets.UTF_8)).readText()
+                    val out = java.io.ByteArrayOutputStream()
+                    val buf = ByteArray(16 * 1024)
+                    var total = 0
+                    while (true) {
+                        val read = stream.read(buf)
+                        if (read <= 0) break
+                        total += read
+                        if (total > maxTextBytes) {
+                            res.error("TOO_LARGE", "文本文件过大（上限 2 MB），请拆分后导入", null)
+                            return
+                        }
+                        out.write(buf, 0, read)
+                    }
+                    out.toString(Charsets.UTF_8.name())
                 } ?: ""
                 res.success(mapOf("name" to displayName, "content" to content))
             } catch (e: Throwable) {

@@ -63,6 +63,17 @@ def _safe_float(value: Any, default: float = 0.0) -> float:
     return parsed if math.isfinite(parsed) else default
 
 
+_SQL_IN_CHUNK_SIZE = 400
+_MAX_FUTURE_SKEW_SECONDS = 300
+
+
+def _format_utc_iso(dt: datetime) -> str:
+    utc_dt = dt.astimezone(timezone.utc)
+    if utc_dt.microsecond == 0:
+        return utc_dt.isoformat(timespec="seconds").replace("+00:00", "Z")
+    return utc_dt.isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
 def utc_now_iso() -> str:
     return (
         datetime.now(timezone.utc)
@@ -88,6 +99,66 @@ def parse_iso_utc(raw: str | None) -> datetime:
     return dt.astimezone(timezone.utc)
 
 
+def _try_parse_iso_utc(raw: Any) -> datetime | None:
+    if not raw or not isinstance(raw, str):
+        return None
+    text = raw.strip()
+    if not text:
+        return None
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        dt = datetime.fromisoformat(text)
+    except ValueError:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=timezone.utc)
+    return dt.astimezone(timezone.utc)
+
+
+def _normalize_client_iso(
+    raw: Any,
+    *,
+    fallback: str | None = None,
+    clamp_future: bool = True,
+    now_dt: datetime | None = None,
+) -> str:
+    dt = _try_parse_iso_utc(raw)
+    if dt is None:
+        if fallback is not None:
+            fb_dt = _try_parse_iso_utc(fallback)
+            if fb_dt is not None:
+                dt = fb_dt
+            else:
+                return fallback
+        else:
+            dt = now_dt or datetime.now(timezone.utc)
+    if clamp_future:
+        ref = now_dt or datetime.now(timezone.utc)
+        max_dt = ref + timedelta(seconds=_MAX_FUTURE_SKEW_SECONDS)
+        if dt > max_dt:
+            dt = max_dt
+    return _format_utc_iso(dt)
+
+
+def _normalize_optional_client_iso(
+    raw: Any,
+    *,
+    clamp_future: bool = True,
+    now_dt: datetime | None = None,
+) -> str | None:
+    if raw is None:
+        return None
+    text = str(raw).strip()
+    if not text:
+        return None
+    return _normalize_client_iso(
+        text,
+        clamp_future=clamp_future,
+        now_dt=now_dt,
+    )
+
+
 def _newer_or_equal(incoming: str | None, existing: str | None) -> bool:
     return parse_iso_utc(incoming) >= parse_iso_utc(existing)
 
@@ -96,7 +167,12 @@ def _strictly_newer(incoming: str | None, existing: str | None) -> bool:
     return parse_iso_utc(incoming) > parse_iso_utc(existing)
 
 
-def _normalize_starred_changes(raw: Any) -> dict[str, dict[str, Any]]:
+def _normalize_starred_changes(
+    raw: Any,
+    *,
+    clamp_future: bool = True,
+    now_dt: datetime | None = None,
+) -> dict[str, dict[str, Any]]:
     if not isinstance(raw, dict):
         return {}
     normalized: dict[str, dict[str, Any]] = {}
@@ -112,9 +188,14 @@ def _normalize_starred_changes(raw: Any) -> dict[str, dict[str, Any]]:
         starred = value.get("starred")
         if not isinstance(starred, bool):
             continue
-        updated_at = str(value.get("updatedAt") or "").strip()
-        if not updated_at:
+        raw_ts = str(value.get("updatedAt") or "").strip()
+        if not raw_ts:
             continue
+        updated_at = _normalize_client_iso(
+            raw_ts,
+            clamp_future=clamp_future,
+            now_dt=now_dt,
+        )
         normalized[str(idx)] = {"starred": starred, "updatedAt": updated_at}
     return normalized
 
@@ -708,6 +789,167 @@ class CloudDatabase:
                 (now_iso, token_hash),
             )
 
+    def list_sessions(
+        self,
+        user_id: str,
+        *,
+        current_token_hash: str | None = None,
+    ) -> list[dict[str, Any]]:
+        now_dt = datetime.now(timezone.utc)
+        with self._lock:
+            rows = self._conn.execute(
+                """
+                SELECT token_hash, device_name, created_at, last_seen_at, expires_at
+                FROM sessions
+                WHERE user_id = ? AND revoked_at IS NULL
+                ORDER BY last_seen_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        active: list[dict[str, Any]] = []
+        for row in rows:
+            if parse_iso_utc(row["expires_at"]) <= now_dt:
+                continue
+            th = str(row["token_hash"])
+            active.append(
+                {
+                    "id": th[:16],
+                    "deviceName": row["device_name"],
+                    "createdAt": row["created_at"],
+                    "lastSeenAt": row["last_seen_at"],
+                    "expiresAt": row["expires_at"],
+                    "isCurrent": bool(current_token_hash and th == current_token_hash),
+                }
+            )
+        return active
+
+    def revoke_session_by_id(self, user_id: str, session_id: str) -> bool:
+        clean_id = session_id.strip().lower()
+        if len(clean_id) < 16 or not re.fullmatch(r"[0-9a-f]+", clean_id):
+            return False
+        now_iso = utc_now_iso()
+        with self._transaction():
+            cur = self._conn.execute(
+                """
+                UPDATE sessions
+                SET revoked_at = ?
+                WHERE user_id = ? AND revoked_at IS NULL
+                  AND (token_hash = ? OR substr(token_hash, 1, ?) = ?)
+                """,
+                (now_iso, user_id, clean_id, len(clean_id), clean_id),
+            )
+            return cur.rowcount > 0
+
+    def revoke_other_sessions(self, user_id: str, *, keep_token_hash: str) -> int:
+        now_iso = utc_now_iso()
+        with self._transaction():
+            cur = self._conn.execute(
+                """
+                UPDATE sessions
+                SET revoked_at = ?
+                WHERE user_id = ? AND token_hash != ? AND revoked_at IS NULL
+                """,
+                (now_iso, user_id, keep_token_hash),
+            )
+            return int(cur.rowcount)
+
+    def delete_user(self, user_id: str, *, password: str) -> bool:
+        with self._lock:
+            row = self._conn.execute(
+                "SELECT password_hash FROM users WHERE id = ?",
+                (user_id,),
+            ).fetchone()
+            stored_hash = row["password_hash"] if row is not None else None
+        if stored_hash is None:
+            raise AuthError("用户不存在。")
+        if not verify_password(password, stored_hash):
+            raise AuthError("当前密码不正确。")
+        with self._transaction():
+            self._conn.execute(
+                "DELETE FROM user_sync_counters WHERE user_id = ?",
+                (user_id,),
+            )
+            cur = self._conn.execute(
+                "DELETE FROM users WHERE id = ? AND password_hash = ?",
+                (user_id, stored_hash),
+            )
+            if cur.rowcount == 0:
+                raise AuthError("当前密码不正确。")
+            return True
+
+    def prune_old_tombstones(
+        self,
+        *,
+        retention_days: int = 90,
+        now_dt: datetime | None = None,
+    ) -> int:
+        ref = now_dt or datetime.now(timezone.utc)
+        cutoff_iso = _format_utc_iso(ref - timedelta(days=max(1, int(retention_days))))
+        removed = 0
+        with self._transaction():
+            for table in (
+                "user_articles",
+                "user_annotations",
+                "user_saved_words",
+                "user_episodes",
+            ):
+                cur = self._conn.execute(
+                    f"DELETE FROM {table} WHERE deleted_at IS NOT NULL AND deleted_at < ?",
+                    (cutoff_iso,),
+                )
+                removed += int(cur.rowcount)
+        return removed
+
+    def estimate_user_db_bytes(self, user_id: str) -> int:
+        with self._lock:
+            queries = (
+                (
+                    "SELECT COALESCE(SUM(length(title) + length(content) + length(summary)), 0) "
+                    "FROM user_articles WHERE user_id = ?"
+                ),
+                (
+                    "SELECT COALESCE(SUM(length(selected_text) + length(note) + length(meaning)), 0) "
+                    "FROM user_annotations WHERE user_id = ?"
+                ),
+                (
+                    "SELECT COALESCE(SUM(length(lemma) + length(definition) + length(context_meaning) "
+                    "+ length(note) + length(sentence) + length(sentence_translation)), 0) "
+                    "FROM user_saved_words WHERE user_id = ?"
+                ),
+                (
+                    "SELECT COALESCE(SUM(length(cache_key) + length(content)), 0) "
+                    "FROM user_ai_cache WHERE user_id = ?"
+                ),
+            )
+            total = 0
+            for sql in queries:
+                row = self._conn.execute(sql, (user_id,)).fetchone()
+                if row and row[0]:
+                    total += int(row[0])
+            return total
+
+    def _fetch_rows_by_ids(
+        self,
+        table: str,
+        id_col: str,
+        user_id: str,
+        ids: list[str] | set[str],
+    ) -> dict[str, sqlite3.Row]:
+        unique_ids = sorted({str(x) for x in ids if x})
+        if not unique_ids:
+            return {}
+        found: dict[str, sqlite3.Row] = {}
+        for start in range(0, len(unique_ids), _SQL_IN_CHUNK_SIZE):
+            chunk = unique_ids[start : start + _SQL_IN_CHUNK_SIZE]
+            placeholders = ", ".join("?" for _ in chunk)
+            rows = self._conn.execute(
+                f"SELECT * FROM {table} WHERE user_id = ? AND {id_col} IN ({placeholders})",
+                (user_id, *chunk),
+            ).fetchall()
+            for row in rows:
+                found[str(row[id_col])] = row
+        return found
+
     def change_password(
         self,
         user_id: str,
@@ -908,7 +1150,13 @@ class CloudDatabase:
             "deletedAt": row["deleted_at"],
         }
 
-    def sync_reading(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def sync_reading(
+        self,
+        user_id: str,
+        payload: dict[str, Any],
+        *,
+        return_changes: bool = True,
+    ) -> dict[str, Any]:
         since_raw = payload.get("since")
         since_dt = parse_iso_utc(since_raw) if isinstance(since_raw, str) and since_raw.strip() else None
         since_seq_raw = payload.get("sinceSeq")
@@ -926,19 +1174,67 @@ class CloudDatabase:
         stale_ann_ids: set[str] = set()
         stale_progress_ids: set[str] = set()
         stale_vocab_review_ids: set[str] = set()
+        now_dt = datetime.now(timezone.utc)
+
+        raw_articles = [a for a in (payload.get("articles") or []) if isinstance(a, dict) and a.get("id")]
+        raw_progress = [p for p in (payload.get("progress") or []) if isinstance(p, dict) and p.get("articleId")]
+        raw_annotations = [a for a in (payload.get("annotations") or []) if isinstance(a, dict) and a.get("id")]
+        raw_words = [w for w in (payload.get("savedWords") or []) if isinstance(w, dict) and w.get("id")]
+        raw_ai_cache = [c for c in (payload.get("aiCache") or []) if isinstance(c, dict) and c.get("key")]
+        raw_vocab_reviews = [
+            v
+            for v in (payload.get("vocabReviews") or [])
+            if isinstance(v, dict) and str(v.get("wordId") or "").strip()
+        ]
 
         with self._transaction():
+            # Batch-prefetch existing rows to eliminate per-item SELECT N+1
+            ex_articles = self._fetch_rows_by_ids(
+                "user_articles", "id", user_id, [str(a["id"]) for a in raw_articles]
+            )
+            ex_progress = self._fetch_rows_by_ids(
+                "user_reading_progress", "article_id", user_id, [str(p["articleId"]) for p in raw_progress]
+            )
+            ex_annotations = self._fetch_rows_by_ids(
+                "user_annotations", "id", user_id, [str(a["id"]) for a in raw_annotations]
+            )
+            ex_words = self._fetch_rows_by_ids(
+                "user_saved_words", "id", user_id, [str(w["id"]) for w in raw_words]
+            )
+            ex_ai_cache = self._fetch_rows_by_ids(
+                "user_ai_cache", "cache_key", user_id, [str(c["key"]) for c in raw_ai_cache]
+            )
+            ex_vocab_reviews = self._fetch_rows_by_ids(
+                "user_vocab_reviews",
+                "word_id",
+                user_id,
+                [str(v["wordId"]).strip() for v in raw_vocab_reviews],
+            )
+
             # 1. Articles (LWW with tombstone protection)
-            for art in payload.get("articles") or []:
-                if not isinstance(art, dict) or not art.get("id"):
-                    continue
+            for art in raw_articles:
                 art_id = str(art["id"])
-                inc_updated = str(art.get("updatedAt") or art.get("createdAt") or utc_now_iso())
-                inc_deleted = art.get("deletedAt")
-                existing = self._conn.execute(
-                    "SELECT updated_at, deleted_at FROM user_articles WHERE user_id = ? AND id = ?",
-                    (user_id, art_id),
-                ).fetchone()
+                created_at = _normalize_client_iso(art.get("createdAt"), now_dt=now_dt)
+                inc_updated = _normalize_client_iso(
+                    art.get("updatedAt") or art.get("createdAt"),
+                    fallback=created_at,
+                    now_dt=now_dt,
+                )
+                inc_deleted = _normalize_optional_client_iso(art.get("deletedAt"), now_dt=now_dt)
+                content = str(art.get("content") or "")
+                word_count = max(0, _safe_int(art.get("wordCount"), len(content.split())))
+                title = str(art.get("title") or "Untitled")
+                source_type = str(art.get("sourceType") or "manual")
+                source_name = str(art.get("sourceName") or "")
+                author = str(art.get("author") or "")
+                published_at = str(art.get("publishedAt") or "")
+                summary = str(art.get("summary") or "")
+                site_name = str(art.get("siteName") or "")
+                difficulty = str(art.get("difficulty") or "")
+                folder = str(art.get("folder") or "")
+                tags = str(art.get("tags") or "")
+
+                existing = ex_articles.get(art_id)
                 if existing is not None:
                     ex_updated = existing["updated_at"]
                     ex_deleted = existing["deleted_at"]
@@ -952,24 +1248,64 @@ class CloudDatabase:
                     ):
                         stale_article_ids.add(art_id)
                         continue
-                self._insert_article_row(user_id, {**art, "updatedAt": inc_updated})
-
-            # 2. Reading Progress (LWW + explicit completedUpdatedAt support)
-            for prog in payload.get("progress") or []:
-                if not isinstance(prog, dict) or not prog.get("articleId"):
-                    continue
-                art_id = str(prog["articleId"])
-                inc_updated = str(prog.get("updatedAt") or utc_now_iso())
-                inc_completed = prog.get("completedAt")
-                if inc_completed is not None:
-                    inc_completed = str(inc_completed).strip() or None
-                inc_completed_updated = prog.get("completedUpdatedAt")
-                if inc_completed_updated is not None:
-                    inc_completed_updated = str(inc_completed_updated).strip() or None
-                existing = self._conn.execute(
-                    "SELECT * FROM user_reading_progress WHERE user_id = ? AND article_id = ?",
+                    if (
+                        existing["title"] == title
+                        and existing["content"] == content
+                        and existing["source_type"] == source_type
+                        and existing["source_name"] == source_name
+                        and existing["author"] == author
+                        and existing["published_at"] == published_at
+                        and existing["summary"] == summary
+                        and existing["site_name"] == site_name
+                        and int(existing["word_count"]) == word_count
+                        and existing["difficulty"] == difficulty
+                        and existing["folder"] == folder
+                        and existing["tags"] == tags
+                        and existing["created_at"] == created_at
+                        and existing["updated_at"] == inc_updated
+                        and existing["deleted_at"] == inc_deleted
+                    ):
+                        continue
+                self._insert_article_row(
+                    user_id,
+                    {
+                        **art,
+                        "title": title,
+                        "content": content,
+                        "sourceType": source_type,
+                        "sourceName": source_name,
+                        "author": author,
+                        "publishedAt": published_at,
+                        "summary": summary,
+                        "siteName": site_name,
+                        "wordCount": word_count,
+                        "difficulty": difficulty,
+                        "folder": folder,
+                        "tags": tags,
+                        "createdAt": created_at,
+                        "updatedAt": inc_updated,
+                        "deletedAt": inc_deleted,
+                    },
+                )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_articles WHERE user_id = ? AND id = ?",
                     (user_id, art_id),
                 ).fetchone()
+                if refreshed is not None:
+                    ex_articles[art_id] = refreshed
+
+            # 2. Reading Progress (LWW + explicit completedUpdatedAt support)
+            for prog in raw_progress:
+                art_id = str(prog["articleId"])
+                inc_updated = _normalize_client_iso(prog.get("updatedAt"), now_dt=now_dt)
+                inc_completed = _normalize_optional_client_iso(prog.get("completedAt"), now_dt=now_dt)
+                inc_completed_updated = _normalize_optional_client_iso(
+                    prog.get("completedUpdatedAt"),
+                    now_dt=now_dt,
+                )
+                inc_para = _safe_int(prog.get("paragraphIndex"))
+                inc_pct = _safe_float(prog.get("percent"))
+                existing = ex_progress.get(art_id)
                 if existing is not None:
                     merged_completed, merged_completed_updated = _merge_completed_at(
                         existing["completed_at"],
@@ -978,6 +1314,14 @@ class CloudDatabase:
                         inc_completed_updated,
                     )
                     if _newer_or_equal(inc_updated, existing["updated_at"]):
+                        if (
+                            int(existing["paragraph_index"]) == inc_para
+                            and float(existing["percent"]) == inc_pct
+                            and existing["updated_at"] == inc_updated
+                            and existing["completed_at"] == merged_completed
+                            and existing["completed_updated_at"] == merged_completed_updated
+                        ):
+                            continue
                         seq = self._next_server_seq(user_id, "reading")
                         self._conn.execute(
                             """
@@ -987,8 +1331,8 @@ class CloudDatabase:
                             WHERE user_id = ? AND article_id = ?
                             """,
                             (
-                                _safe_int(prog.get("paragraphIndex")),
-                                _safe_float(prog.get("percent")),
+                                inc_para,
+                                inc_pct,
                                 inc_updated,
                                 merged_completed,
                                 merged_completed_updated,
@@ -1024,29 +1368,42 @@ class CloudDatabase:
                         (
                             user_id,
                             art_id,
-                            _safe_int(prog.get("paragraphIndex")),
-                            _safe_float(prog.get("percent")),
+                            inc_para,
+                            inc_pct,
                             inc_updated,
                             inc_completed,
                             inc_completed_updated,
                             seq,
                         ),
                     )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_reading_progress WHERE user_id = ? AND article_id = ?",
+                    (user_id, art_id),
+                ).fetchone()
+                if refreshed is not None:
+                    ex_progress[art_id] = refreshed
 
             # 3. Annotations (LWW with tombstone protection)
-            for ann in payload.get("annotations") or []:
-                if not isinstance(ann, dict) or not ann.get("id"):
-                    continue
+            for ann in raw_annotations:
                 ann_id = str(ann["id"])
-                created_at = str(ann.get("createdAt") or utc_now_iso())
-                inc_updated = str(ann.get("updatedAt") or created_at)
-                inc_deleted = ann.get("deletedAt")
-                if inc_deleted is not None:
-                    inc_deleted = str(inc_deleted) or None
-                existing = self._conn.execute(
-                    "SELECT updated_at, deleted_at FROM user_annotations WHERE user_id = ? AND id = ?",
-                    (user_id, ann_id),
-                ).fetchone()
+                created_at = _normalize_client_iso(ann.get("createdAt"), now_dt=now_dt)
+                inc_updated = _normalize_client_iso(
+                    ann.get("updatedAt") or ann.get("createdAt"),
+                    fallback=created_at,
+                    now_dt=now_dt,
+                )
+                inc_deleted = _normalize_optional_client_iso(ann.get("deletedAt"), now_dt=now_dt)
+                art_id = str(ann.get("articleId") or "")
+                para_idx = _safe_int(ann.get("paragraphIndex"))
+                kind = str(ann.get("kind") or "highlight")
+                selected_text = str(ann.get("selectedText") or "")
+                note = str(ann.get("note") or "")
+                meaning = str(ann.get("meaning") or "")
+                color = str(ann.get("color") or "yellow")
+                start_offset = _safe_int(ann.get("startOffset"))
+                end_offset = _safe_int(ann.get("endOffset"))
+
+                existing = ex_annotations.get(ann_id)
                 if existing is not None:
                     if not _newer_or_equal(inc_updated, existing["updated_at"]):
                         stale_ann_ids.add(ann_id)
@@ -1057,6 +1414,20 @@ class CloudDatabase:
                         and not inc_deleted
                     ):
                         stale_ann_ids.add(ann_id)
+                        continue
+                    if (
+                        existing["article_id"] == art_id
+                        and int(existing["paragraph_index"]) == para_idx
+                        and existing["kind"] == kind
+                        and existing["selected_text"] == selected_text
+                        and existing["note"] == note
+                        and existing["meaning"] == meaning
+                        and existing["color"] == color
+                        and int(existing["start_offset"]) == start_offset
+                        and int(existing["end_offset"]) == end_offset
+                        and existing["updated_at"] == inc_updated
+                        and existing["deleted_at"] == inc_deleted
+                    ):
                         continue
                 seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
@@ -1082,36 +1453,53 @@ class CloudDatabase:
                     (
                         user_id,
                         ann_id,
-                        str(ann.get("articleId") or ""),
-                        _safe_int(ann.get("paragraphIndex")),
-                        str(ann.get("kind") or "highlight"),
-                        str(ann.get("selectedText") or ""),
-                        str(ann.get("note") or ""),
-                        str(ann.get("meaning") or ""),
-                        str(ann.get("color") or "yellow"),
-                        _safe_int(ann.get("startOffset")),
-                        _safe_int(ann.get("endOffset")),
+                        art_id,
+                        para_idx,
+                        kind,
+                        selected_text,
+                        note,
+                        meaning,
+                        color,
+                        start_offset,
+                        end_offset,
                         created_at,
                         inc_updated,
                         inc_deleted,
                         seq,
                     ),
                 )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_annotations WHERE user_id = ? AND id = ?",
+                    (user_id, ann_id),
+                ).fetchone()
+                if refreshed is not None:
+                    ex_annotations[ann_id] = refreshed
 
             # 4. Saved Words (LWW with tombstone protection)
-            for word in payload.get("savedWords") or []:
-                if not isinstance(word, dict) or not word.get("id"):
-                    continue
+            for word in raw_words:
                 word_id = str(word["id"])
-                created_at = str(word.get("createdAt") or utc_now_iso())
-                inc_updated = str(word.get("updatedAt") or created_at)
-                inc_deleted = word.get("deletedAt")
-                if inc_deleted is not None:
-                    inc_deleted = str(inc_deleted) or None
-                existing = self._conn.execute(
-                    "SELECT updated_at, deleted_at FROM user_saved_words WHERE user_id = ? AND id = ?",
-                    (user_id, word_id),
-                ).fetchone()
+                created_at = _normalize_client_iso(word.get("createdAt"), now_dt=now_dt)
+                inc_updated = _normalize_client_iso(
+                    word.get("updatedAt") or word.get("createdAt"),
+                    fallback=created_at,
+                    now_dt=now_dt,
+                )
+                inc_deleted = _normalize_optional_client_iso(word.get("deletedAt"), now_dt=now_dt)
+                art_id = str(word.get("articleId") or "")
+                source_type = str(word.get("sourceType") or "reading")
+                source_id = str(word.get("sourceId") or "")
+                source_title = str(word.get("sourceTitle") or "")
+                ref_word_id = str(word.get("wordId") or "")
+                lemma = str(word.get("lemma") or "")
+                definition = str(word.get("definition") or "")
+                pronunciation = str(word.get("pronunciation") or "")
+                context_meaning = str(word.get("contextMeaning") or "")
+                note = str(word.get("note") or "")
+                sentence = str(word.get("sentence") or "")
+                sentence_translation = str(word.get("sentenceTranslation") or "")
+                para_idx = _safe_int(word.get("paragraphIndex"))
+
+                existing = ex_words.get(word_id)
                 if existing is not None:
                     if not _newer_or_equal(inc_updated, existing["updated_at"]):
                         stale_word_ids.add(word_id)
@@ -1122,6 +1510,24 @@ class CloudDatabase:
                         and not inc_deleted
                     ):
                         stale_word_ids.add(word_id)
+                        continue
+                    if (
+                        existing["article_id"] == art_id
+                        and existing["source_type"] == source_type
+                        and existing["source_id"] == source_id
+                        and existing["source_title"] == source_title
+                        and existing["word_id"] == ref_word_id
+                        and existing["lemma"] == lemma
+                        and existing["definition"] == definition
+                        and existing["pronunciation"] == pronunciation
+                        and existing["context_meaning"] == context_meaning
+                        and existing["note"] == note
+                        and existing["sentence"] == sentence
+                        and existing["sentence_translation"] == sentence_translation
+                        and int(existing["paragraph_index"]) == para_idx
+                        and existing["updated_at"] == inc_updated
+                        and existing["deleted_at"] == inc_deleted
+                    ):
                         continue
                 seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
@@ -1153,38 +1559,48 @@ class CloudDatabase:
                     (
                         user_id,
                         word_id,
-                        str(word.get("articleId") or ""),
-                        str(word.get("sourceType") or "reading"),
-                        str(word.get("sourceId") or ""),
-                        str(word.get("sourceTitle") or ""),
-                        str(word.get("wordId") or ""),
-                        str(word.get("lemma") or ""),
-                        str(word.get("definition") or ""),
-                        str(word.get("pronunciation") or ""),
-                        str(word.get("contextMeaning") or ""),
-                        str(word.get("note") or ""),
-                        str(word.get("sentence") or ""),
-                        str(word.get("sentenceTranslation") or ""),
-                        _safe_int(word.get("paragraphIndex")),
+                        art_id,
+                        source_type,
+                        source_id,
+                        source_title,
+                        ref_word_id,
+                        lemma,
+                        definition,
+                        pronunciation,
+                        context_meaning,
+                        note,
+                        sentence,
+                        sentence_translation,
+                        para_idx,
                         created_at,
                         inc_updated,
                         inc_deleted,
                         seq,
                     ),
                 )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_saved_words WHERE user_id = ? AND id = ?",
+                    (user_id, word_id),
+                ).fetchone()
+                if refreshed is not None:
+                    ex_words[word_id] = refreshed
 
             # 5. AI Cache (LWW by createdAt)
-            for item in payload.get("aiCache") or []:
-                if not isinstance(item, dict) or not item.get("key"):
-                    continue
+            for item in raw_ai_cache:
                 cache_key = str(item["key"])
-                inc_created = str(item.get("createdAt") or utc_now_iso())
-                existing = self._conn.execute(
-                    "SELECT created_at FROM user_ai_cache WHERE user_id = ? AND cache_key = ?",
-                    (user_id, cache_key),
-                ).fetchone()
-                if existing is not None and not _newer_or_equal(inc_created, existing["created_at"]):
-                    continue
+                inc_created = _normalize_client_iso(item.get("createdAt"), now_dt=now_dt)
+                kind = str(item.get("kind") or "")
+                content = str(item.get("content") or "")
+                existing = ex_ai_cache.get(cache_key)
+                if existing is not None:
+                    if not _newer_or_equal(inc_created, existing["created_at"]):
+                        continue
+                    if (
+                        existing["kind"] == kind
+                        and existing["content"] == content
+                        and existing["created_at"] == inc_created
+                    ):
+                        continue
                 seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
                     """
@@ -1199,27 +1615,46 @@ class CloudDatabase:
                     (
                         user_id,
                         cache_key,
-                        str(item.get("kind") or ""),
-                        str(item.get("content") or ""),
+                        kind,
+                        content,
                         inc_created,
                         seq,
                     ),
                 )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_ai_cache WHERE user_id = ? AND cache_key = ?",
+                    (user_id, cache_key),
+                ).fetchone()
+                if refreshed is not None:
+                    ex_ai_cache[cache_key] = refreshed
 
             # 6. Vocab SM-2 Review States (LWW by updatedAt/lastReviewedAt, tie-break reviewCount)
-            for item in payload.get("vocabReviews") or []:
-                if not isinstance(item, dict) or not item.get("wordId"):
-                    continue
+            for item in raw_vocab_reviews:
                 word_id = str(item["wordId"]).strip()
-                if not word_id:
-                    continue
-                last_reviewed = str(item.get("lastReviewedAt") or "").strip()
-                inc_updated = str(item.get("updatedAt") or last_reviewed or utc_now_iso()).strip()
+                raw_last_reviewed = str(item.get("lastReviewedAt") or "").strip()
+                inc_updated = _normalize_client_iso(
+                    item.get("updatedAt") or raw_last_reviewed,
+                    now_dt=now_dt,
+                )
+                last_reviewed = (
+                    _normalize_client_iso(raw_last_reviewed, fallback=inc_updated, now_dt=now_dt)
+                    if raw_last_reviewed
+                    else inc_updated
+                )
+                # nextReviewAt is a scheduled future date; normalize format only without future clamping.
+                raw_next_review = str(item.get("nextReviewAt") or "").strip()
+                next_review = (
+                    _normalize_client_iso(raw_next_review, fallback=raw_next_review, clamp_future=False)
+                    if raw_next_review
+                    else ""
+                )
                 inc_review_count = max(0, _safe_int(item.get("reviewCount")))
-                existing = self._conn.execute(
-                    "SELECT updated_at, review_count FROM user_vocab_reviews WHERE user_id = ? AND word_id = ?",
-                    (user_id, word_id),
-                ).fetchone()
+                reps = max(0, _safe_int(item.get("repetitions")))
+                interval_days = max(0, _safe_int(item.get("intervalDays")))
+                ease = max(1.3, min(3.0, _safe_float(item.get("easeFactor"), 2.5)))
+                lapse_count = max(0, _safe_int(item.get("lapseCount")))
+
+                existing = ex_vocab_reviews.get(word_id)
                 if existing is not None:
                     inc_dt = parse_iso_utc(inc_updated)
                     ex_dt = parse_iso_utc(existing["updated_at"])
@@ -1228,7 +1663,17 @@ class CloudDatabase:
                     ):
                         stale_vocab_review_ids.add(word_id)
                         continue
-                ease = max(1.3, min(3.0, _safe_float(item.get("easeFactor"), 2.5)))
+                    if (
+                        int(existing["repetitions"]) == reps
+                        and int(existing["interval_days"]) == interval_days
+                        and float(existing["ease_factor"]) == ease
+                        and existing["next_review_at"] == next_review
+                        and existing["last_reviewed_at"] == last_reviewed
+                        and int(existing["review_count"]) == inc_review_count
+                        and int(existing["lapse_count"]) == lapse_count
+                        and existing["updated_at"] == inc_updated
+                    ):
+                        continue
                 seq = self._next_server_seq(user_id, "reading")
                 self._conn.execute(
                     """
@@ -1251,17 +1696,31 @@ class CloudDatabase:
                     (
                         user_id,
                         word_id,
-                        max(0, _safe_int(item.get("repetitions"))),
-                        max(0, _safe_int(item.get("intervalDays"))),
+                        reps,
+                        interval_days,
                         ease,
-                        str(item.get("nextReviewAt") or ""),
-                        last_reviewed or inc_updated,
+                        next_review,
+                        last_reviewed,
                         inc_review_count,
-                        max(0, _safe_int(item.get("lapseCount"))),
+                        lapse_count,
                         inc_updated,
                         seq,
                     ),
                 )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_vocab_reviews WHERE user_id = ? AND word_id = ?",
+                    (user_id, word_id),
+                ).fetchone()
+                if refreshed is not None:
+                    ex_vocab_reviews[word_id] = refreshed
+
+        if not return_changes:
+            with self._lock:
+                server_seq = self._current_server_seq(user_id, "reading")
+            return {
+                "serverTime": utc_now_iso(),
+                "serverSeq": server_seq,
+            }
 
         with self._lock:
             server_seq = self._current_server_seq(user_id, "reading")
@@ -1276,13 +1735,29 @@ class CloudDatabase:
                 order_sql = f" ORDER BY {order_by}" if order_by else ""
                 if since_seq is not None:
                     if stale_ids:
-                        ordered_stale = sorted(stale_ids)
-                        placeholders = ", ".join("?" for _ in ordered_stale)
-                        return self._conn.execute(
-                            f"SELECT * FROM {table} WHERE user_id = ? "
-                            f"AND (server_seq > ? OR {id_col} IN ({placeholders})){order_sql}",
-                            (user_id, since_seq, *ordered_stale),
-                        ).fetchall()
+                        if len(stale_ids) <= _SQL_IN_CHUNK_SIZE:
+                            ordered_stale = sorted(stale_ids)
+                            placeholders = ", ".join("?" for _ in ordered_stale)
+                            return self._conn.execute(
+                                f"SELECT * FROM {table} WHERE user_id = ? "
+                                f"AND (server_seq > ? OR {id_col} IN ({placeholders})){order_sql}",
+                                (user_id, since_seq, *ordered_stale),
+                            ).fetchall()
+                        # Chunked union to stay well under SQLite SQL parameter limits
+                        merged_by_id: dict[str, sqlite3.Row] = {}
+                        for row in self._conn.execute(
+                            f"SELECT * FROM {table} WHERE user_id = ? AND server_seq > ?",
+                            (user_id, since_seq),
+                        ).fetchall():
+                            merged_by_id[str(row[id_col])] = row
+                        for row_id, row in self._fetch_rows_by_ids(
+                            table, id_col, user_id, stale_ids
+                        ).items():
+                            merged_by_id[row_id] = row
+                        rows = list(merged_by_id.values())
+                        if order_by == "updated_at DESC":
+                            rows.sort(key=lambda r: str(r["updated_at"]), reverse=True)
+                        return rows
                     return self._conn.execute(
                         f"SELECT * FROM {table} WHERE user_id = ? AND server_seq > ?{order_sql}",
                         (user_id, since_seq),
@@ -1447,7 +1922,13 @@ class CloudDatabase:
             result["starredChanges"] = starred_changes
         return result
 
-    def sync_listening(self, user_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+    def sync_listening(
+        self,
+        user_id: str,
+        payload: dict[str, Any],
+        *,
+        return_changes: bool = True,
+    ) -> dict[str, Any]:
         since_raw = payload.get("since")
         since_dt = parse_iso_utc(since_raw) if isinstance(since_raw, str) and since_raw.strip() else None
         since_seq_raw = payload.get("sinceSeq")
@@ -1460,13 +1941,31 @@ class CloudDatabase:
             except (TypeError, ValueError):
                 since_seq = None
         stale_ids: set[str] = set()
+        now_dt = datetime.now(timezone.utc)
+        raw_progress = [
+            item
+            for item in (payload.get("progress") or [])
+            if isinstance(item, dict) and item.get("episodeId")
+        ]
 
         with self._transaction():
-            for item in payload.get("progress") or []:
-                if not isinstance(item, dict) or not item.get("episodeId"):
-                    continue
+            ex_map = self._fetch_rows_by_ids(
+                "user_listening_progress",
+                "episode_id",
+                user_id,
+                [str(item["episodeId"]) for item in raw_progress],
+            )
+            for item in raw_progress:
                 ep_id = str(item["episodeId"])
-                inc_updated = str(item.get("updatedAt") or item.get("lastStudiedAt") or utc_now_iso())
+                inc_updated = _normalize_client_iso(
+                    item.get("updatedAt") or item.get("lastStudiedAt"),
+                    now_dt=now_dt,
+                )
+                inc_last_studied = _normalize_client_iso(
+                    item.get("lastStudiedAt") or inc_updated,
+                    fallback=inc_updated,
+                    now_dt=now_dt,
+                )
                 inc_starred = item.get("starredIndices")
                 norm_starred = (
                     sorted(
@@ -1479,11 +1978,8 @@ class CloudDatabase:
                     if isinstance(inc_starred, list)
                     else []
                 )
-                inc_changes = _normalize_starred_changes(item.get("starredChanges"))
-                existing = self._conn.execute(
-                    "SELECT * FROM user_listening_progress WHERE user_id = ? AND episode_id = ?",
-                    (user_id, ep_id),
-                ).fetchone()
+                inc_changes = _normalize_starred_changes(item.get("starredChanges"), now_dt=now_dt)
+                existing = ex_map.get(ep_id)
                 if existing is not None:
                     inc_is_newer = _newer_or_equal(inc_updated, existing["updated_at"])
                     try:
@@ -1501,7 +1997,7 @@ class CloudDatabase:
                         ex_starred = set()
                     try:
                         ex_changes_raw = json.loads(existing["starred_changes_json"] or "{}")
-                        ex_changes = _normalize_starred_changes(ex_changes_raw)
+                        ex_changes = _normalize_starred_changes(ex_changes_raw, clamp_future=False)
                     except json.JSONDecodeError:
                         ex_changes = {}
 
@@ -1534,7 +2030,7 @@ class CloudDatabase:
                     if inc_is_newer:
                         pos_ms = _safe_int(item.get("positionMs"))
                         active_idx = _safe_int(item.get("activeSentenceIndex"))
-                        last_studied = str(item.get("lastStudiedAt") or inc_updated)
+                        last_studied = inc_last_studied
                         updated_at = inc_updated
                     else:
                         pos_ms = int(existing["position_ms"])
@@ -1542,6 +2038,21 @@ class CloudDatabase:
                         last_studied = existing["last_studied_at"]
                         updated_at = existing["updated_at"]
                         stale_ids.add(ep_id)
+
+                    if (
+                        int(existing["position_ms"]) == pos_ms
+                        and int(existing["duration_ms"]) == merged_duration
+                        and int(existing["active_sentence_index"]) == active_idx
+                        and int(existing["total_sentences"]) == merged_total
+                        and int(existing["max_reached_index"]) == merged_max_reached
+                        and existing["starred_indices_json"] == starred_json
+                        and existing["starred_changes_json"] == changes_json
+                        and int(existing["listened_seconds"]) == merged_listened
+                        and int(existing["completed"]) == merged_completed
+                        and existing["last_studied_at"] == last_studied
+                        and existing["updated_at"] == updated_at
+                    ):
+                        continue
 
                     seq = self._next_server_seq(user_id, "listening")
                     self._conn.execute(
@@ -1599,24 +2110,51 @@ class CloudDatabase:
                             json.dumps(merged_changes, sort_keys=True),
                             _safe_int(item.get("listenedSeconds")),
                             1 if item.get("completed") else 0,
-                            str(item.get("lastStudiedAt") or inc_updated),
+                            inc_last_studied,
                             inc_updated,
                             seq,
                         ),
                     )
+                refreshed = self._conn.execute(
+                    "SELECT * FROM user_listening_progress WHERE user_id = ? AND episode_id = ?",
+                    (user_id, ep_id),
+                ).fetchone()
+                if refreshed is not None:
+                    ex_map[ep_id] = refreshed
+
+        if not return_changes:
+            with self._lock:
+                server_seq = self._current_server_seq(user_id, "listening")
+            return {
+                "serverTime": utc_now_iso(),
+                "serverSeq": server_seq,
+            }
 
         with self._lock:
             server_seq = self._current_server_seq(user_id, "listening")
 
             if since_seq is not None:
                 if stale_ids:
-                    ordered_stale = sorted(stale_ids)
-                    placeholders = ", ".join("?" for _ in ordered_stale)
-                    rows = self._conn.execute(
-                        "SELECT * FROM user_listening_progress WHERE user_id = ? "
-                        f"AND (server_seq > ? OR episode_id IN ({placeholders}))",
-                        (user_id, since_seq, *ordered_stale),
-                    ).fetchall()
+                    if len(stale_ids) <= _SQL_IN_CHUNK_SIZE:
+                        ordered_stale = sorted(stale_ids)
+                        placeholders = ", ".join("?" for _ in ordered_stale)
+                        rows = self._conn.execute(
+                            "SELECT * FROM user_listening_progress WHERE user_id = ? "
+                            f"AND (server_seq > ? OR episode_id IN ({placeholders}))",
+                            (user_id, since_seq, *ordered_stale),
+                        ).fetchall()
+                    else:
+                        merged_by_id: dict[str, sqlite3.Row] = {}
+                        for row in self._conn.execute(
+                            "SELECT * FROM user_listening_progress WHERE user_id = ? AND server_seq > ?",
+                            (user_id, since_seq),
+                        ).fetchall():
+                            merged_by_id[str(row["episode_id"])] = row
+                        for row_id, row in self._fetch_rows_by_ids(
+                            "user_listening_progress", "episode_id", user_id, stale_ids
+                        ).items():
+                            merged_by_id[row_id] = row
+                        rows = list(merged_by_id.values())
                 else:
                     rows = self._conn.execute(
                         "SELECT * FROM user_listening_progress WHERE user_id = ? AND server_seq > ?",

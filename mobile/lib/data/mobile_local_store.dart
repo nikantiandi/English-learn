@@ -37,7 +37,7 @@ class MobileLocalStore {
     final dbPath = p.join(baseDir, 'mobile_local_$safeId.db');
     final db = await openDatabase(
       dbPath,
-      version: 5,
+      version: 6,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE articles (
@@ -115,6 +115,7 @@ class MobileLocalStore {
           CREATE TABLE ai_cache (
             cache_key TEXT PRIMARY KEY,
             kind TEXT NOT NULL DEFAULT '',
+            article_id TEXT NOT NULL DEFAULT '',
             content TEXT NOT NULL DEFAULT '',
             created_at TEXT NOT NULL
           )
@@ -214,6 +215,37 @@ class MobileLocalStore {
             "UPDATE vocab_review_state SET updated_at = last_reviewed_at WHERE updated_at = ''",
           );
         }
+        if (oldVersion < 6) {
+          try {
+            await db.execute(
+              "ALTER TABLE ai_cache ADD COLUMN article_id TEXT NOT NULL DEFAULT ''",
+            );
+          } catch (_) {}
+          final rows = await db.query(
+            'ai_cache',
+            columns: ['cache_key', 'kind'],
+          );
+          final batch = db.batch();
+          for (final r in rows) {
+            final key = r['cache_key'] as String? ?? '';
+            final rawKind = (r['kind'] as String? ?? '').trim();
+            final sep = key.indexOf('|');
+            final kind = rawKind.isNotEmpty
+                ? rawKind
+                : (sep > 0 ? key.substring(0, sep) : '');
+            final artId = extractAiCacheArticleId(key, kind);
+            if (kind != rawKind || artId.isNotEmpty) {
+              batch.update(
+                'ai_cache',
+                {'kind': kind, 'article_id': artId},
+                where: 'cache_key = ?',
+                whereArgs: [key],
+              );
+            }
+          }
+          await batch.commit(noResult: true);
+          await _createIndexes(db);
+        }
       },
     );
     return MobileLocalStore(db, userId: userId);
@@ -257,6 +289,37 @@ class MobileLocalStore {
       'CREATE INDEX IF NOT EXISTS idx_ai_cache_kind '
       'ON ai_cache(kind, created_at DESC)',
     );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ai_cache_article_id '
+      'ON ai_cache(article_id, created_at DESC)',
+    );
+  }
+
+  /// Extracts `articleId` from article-scoped AI cache keys such as
+  /// `guide|<articleId>|<updatedAt>`, avoiding full-table `%id%` LIKE scans.
+  static String extractAiCacheArticleId(String cacheKey, String kind) {
+    final cleanKey = cacheKey.trim();
+    if (cleanKey.isEmpty) return '';
+    final sep = cleanKey.indexOf('|');
+    if (sep <= 0) return '';
+    final resolvedKind =
+        kind.trim().isNotEmpty ? kind.trim() : cleanKey.substring(0, sep);
+    if (resolvedKind == 'translate' ||
+        resolvedKind == 'paragraph-study-v1' ||
+        resolvedKind == 'analyze' ||
+        resolvedKind == 'context-v2' ||
+        resolvedKind.startsWith('organize')) {
+      return '';
+    }
+    final rest = cleanKey.substring(sep + 1);
+    final secondSep = rest.indexOf('|');
+    final candidate =
+        (secondSep >= 0 ? rest.substring(0, secondSep) : rest).trim();
+    // Guard against accidentally indexing free-text sentences with spaces.
+    if (candidate.isEmpty || candidate.contains(' ') || candidate.length > 128) {
+      return '';
+    }
+    return candidate;
   }
 
   static String _escapeSqlLike(String raw) {
@@ -693,12 +756,12 @@ class MobileLocalStore {
   }) async {
     final byKey = <String, MobileAiCacheEntry>{};
 
-    // 1. Direct articleId matches (e.g. guide|<articleId>|<updatedAt>),
-    // excluding internal organize-v2 drafts and keeping only the latest guide.
+    // 1. Direct articleId matches via indexed article_id column or primary-key prefix
+    // (e.g. guide|<articleId>|<updatedAt>), avoiding leading-wildcard LIKE table scans.
     final directRows = await db.query(
       'ai_cache',
-      where: "cache_key LIKE ? ESCAPE '\\'",
-      whereArgs: ['%${_escapeSqlLike(articleId)}%'],
+      where: "article_id = ? OR cache_key LIKE ? ESCAPE '\\'",
+      whereArgs: [articleId, 'guide|${_escapeSqlLike(articleId)}|%'],
       orderBy: 'created_at DESC',
     );
     var hasLatestGuide = false;
@@ -758,12 +821,10 @@ class MobileLocalStore {
         for (final p in normalizedParas) ...p.split(' '),
       };
 
-      // Match sentence-level analyze & context-v2 entries belonging to this article.
+      // Match sentence-level analyze & context-v2 entries via idx_ai_cache_kind index.
       final sentRows = await db.query(
         'ai_cache',
-        where: "kind IN ('analyze', 'context-v2') "
-            "OR cache_key LIKE 'analyze|%' "
-            "OR cache_key LIKE 'context-v2|%'",
+        where: "kind IN ('analyze', 'context-v2')",
         orderBy: 'created_at DESC',
       );
       for (final r in sentRows) {
@@ -1427,11 +1488,16 @@ class MobileLocalStore {
             Map<String, dynamic>.from(item),
           );
           if (entry.key.isEmpty) continue;
+          final sep = entry.key.indexOf('|');
+          final resolvedKind = entry.kind.trim().isNotEmpty
+              ? entry.kind.trim()
+              : (sep > 0 ? entry.key.substring(0, sep) : '');
           await txn.insert(
             'ai_cache',
             {
               'cache_key': entry.key,
-              'kind': entry.kind,
+              'kind': resolvedKind,
+              'article_id': extractAiCacheArticleId(entry.key, resolvedKind),
               'content': entry.content,
               'created_at': entry.createdAt,
             },

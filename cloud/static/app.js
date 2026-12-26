@@ -19,6 +19,10 @@
     studyMode: "bilingual", // bilingual | en | blind
     onlyStarred: false,
     speedIndex: 1,
+    vocabReqSeq: 0,
+    wrongReqSeq: 0,
+    overviewReqSeq: 0,
+    episodesReqSeq: 0,
   };
 
   const SPEEDS = [0.75, 1.0, 1.15, 1.25, 1.5];
@@ -171,9 +175,19 @@
     $("#login-error").classList.add("hidden");
   }
 
+  function syncTopbarHeightVar() {
+    const bar = $(".topbar");
+    if (!bar) return;
+    const h = Math.ceil(bar.getBoundingClientRect().height);
+    if (h > 0) {
+      document.documentElement.style.setProperty("--topbar-height", `${h}px`);
+    }
+  }
+
   function showApp() {
     $("#login-view").classList.add("hidden");
     $("#app-shell").classList.remove("hidden");
+    syncTopbarHeightVar();
   }
 
   function switchTab(tabName) {
@@ -191,8 +205,10 @@
   // ------------------------------------------------------------------
   async function loadOverview() {
     const container = $("#tab-overview");
+    const reqSeq = ++state.overviewReqSeq;
     try {
       const data = await apiFetch("/api/review/overview");
+      if (reqSeq !== state.overviewReqSeq) return;
       state.overview = data;
       const syncText = data.backup
         ? `上次同步：${formatIsoLocal(data.backup.uploadedAt)} · 云端已用 ${formatBytes(data.storageUsageBytes)}`
@@ -260,12 +276,14 @@
   // ------------------------------------------------------------------
   async function loadVocab() {
     const listEl = $("#vocab-list");
+    const reqSeq = ++state.vocabReqSeq;
     try {
       const qs = new URLSearchParams({
         q: state.vocabQuery,
         source_type: state.vocabSource,
       });
       const data = await apiFetch(`/api/review/vocabulary?${qs.toString()}`);
+      if (reqSeq !== state.vocabReqSeq) return;
 
       if (state.vocabKind === "annotations") {
         const items = data.annotations || [];
@@ -317,9 +335,20 @@
       }
 
       $$("#vocab-list .word-body.masked").forEach((el) => {
-        el.addEventListener("click", () => el.classList.toggle("masked"));
+        el.setAttribute("role", "button");
+        el.setAttribute("tabindex", "0");
+        el.setAttribute("aria-label", "点击或按回车切换显示释义");
+        const toggleMask = () => el.classList.toggle("masked");
+        el.addEventListener("click", toggleMask);
+        el.addEventListener("keydown", (e) => {
+          if (e.key === "Enter" || e.key === " ") {
+            e.preventDefault();
+            toggleMask();
+          }
+        });
       });
     } catch (err) {
+      if (reqSeq !== state.vocabReqSeq) return;
       if (err.message !== "UNAUTHORIZED") {
         listEl.innerHTML = `<div class="empty-state">加载生词本失败：${escapeHtml(err.message)}</div>`;
       }
@@ -331,9 +360,11 @@
   // ------------------------------------------------------------------
   async function loadWrongBook() {
     const listEl = $("#wrong-list");
+    const reqSeq = ++state.wrongReqSeq;
     try {
       const qs = new URLSearchParams({ status: state.wrongStatus });
       const data = await apiFetch(`/api/review/wrong-book?${qs.toString()}`);
+      if (reqSeq !== state.wrongReqSeq) return;
       const items = data.items || [];
       if (!items.length) {
         listEl.innerHTML = `<div class="empty-state">当前筛选下暂无错题</div>`;
@@ -382,8 +413,10 @@
   async function loadEpisodes() {
     if (state.currentEpisode) return;
     const listEl = $("#episodes-list");
+    const reqSeq = ++state.episodesReqSeq;
     try {
       const data = await apiFetch("/api/episodes");
+      if (reqSeq !== state.episodesReqSeq) return;
       state.episodes = data.episodes || [];
       if (!state.episodes.length) {
         listEl.innerHTML = `<div class="empty-state">云端还没有推送精听素材。<br/>请在电脑端打开任意精听集，点击顶部「推送手机」按钮。</div>`;
@@ -480,7 +513,7 @@
         const isBlind = state.studyMode === "blind";
         const showZh = state.studyMode === "bilingual" && s.zh;
         return `
-          <div class="sent-row ${idx === state.activeSentenceIdx ? "active" : ""}" data-sent-idx="${idx}">
+          <div class="sent-row ${idx === state.activeSentenceIdx ? "active" : ""}" data-sent-idx="${idx}" role="button" tabindex="0"${idx === state.activeSentenceIdx ? ' aria-current="true"' : ""}>
             <div class="sent-idx">
               <span>#${s.index} · ${formatClock(s.start)}</span>
               ${starred ? '<span class="star-mark">★ 难句</span>' : ""}
@@ -492,9 +525,16 @@
       .join("");
     listEl.innerHTML = html || `<div class="empty-state">没有可显示的句子</div>`;
     $$(".sent-row").forEach((row) => {
-      row.addEventListener("click", () => {
+      const activate = () => {
         const idx = Number(row.dataset.sentIdx);
         jumpToSentence(idx, true);
+      };
+      row.addEventListener("click", activate);
+      row.addEventListener("keydown", (e) => {
+        if (e.key === "Enter" || e.key === " ") {
+          e.preventDefault();
+          activate();
+        }
       });
     });
   }
@@ -534,12 +574,16 @@
     state.activeSentenceIdx = idx;
     if (prevIdx >= 0) {
       const prevEl = document.querySelector(`.sent-row[data-sent-idx="${prevIdx}"]`);
-      if (prevEl) prevEl.classList.remove("active");
+      if (prevEl) {
+        prevEl.classList.remove("active");
+        prevEl.removeAttribute("aria-current");
+      }
     }
     if (idx >= 0) {
       const nextEl = document.querySelector(`.sent-row[data-sent-idx="${idx}"]`);
       if (nextEl) {
         nextEl.classList.add("active");
+        nextEl.setAttribute("aria-current", "true");
         if (shouldScroll) {
           nextEl.scrollIntoView({ behavior: "smooth", block: "center" });
         }
@@ -605,9 +649,27 @@
     });
 
     $("#btn-logout").addEventListener("click", async () => {
-      await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
-      showLogin();
+      const audio = $("#audio-el");
+      if (audio) {
+        audio.pause();
+        audio.removeAttribute("src");
+        audio.load();
+      }
+      state.currentEpisode = null;
+      state.user = null;
+      try {
+        await fetch("/api/auth/logout", { method: "POST", credentials: "same-origin" });
+      } catch (_) {
+        showToast("已本地退出，云端登出请求未能送达");
+      } finally {
+        showLogin();
+      }
     });
+
+    window.addEventListener("resize", syncTopbarHeightVar);
+    if (typeof ResizeObserver === "function" && $(".topbar")) {
+      new ResizeObserver(syncTopbarHeightVar).observe($(".topbar"));
+    }
 
     $$(".nav-item").forEach((btn) =>
       btn.addEventListener("click", () => {

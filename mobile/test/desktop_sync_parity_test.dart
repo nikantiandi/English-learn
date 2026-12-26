@@ -47,6 +47,10 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   List<MobileSubtitleItem> subtitles = const [];
   @override
   Duration? sleepTimerRemaining;
+  final ValueNotifier<Duration?> _sleepTimerNotifier =
+      ValueNotifier<Duration?>(null);
+  @override
+  ValueNotifier<Duration?> get sleepTimerListenable => _sleepTimerNotifier;
   @override
   bool sleepAtEpisodeEnd = false;
 

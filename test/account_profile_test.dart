@@ -87,11 +87,15 @@ class _InMemoryCloudSyncStore extends CloudSyncStore {
   Future<CloudSyncSettings> recordSyncSuccess({
     required String boundUserId,
     required DateTime syncedAt,
+    int? readingSinceSeq,
+    int? listeningSinceSeq,
   }) async {
     _current = _current.copyWith(
       boundUserId: boundUserId,
       lastReadingSyncAt: syncedAt.toUtc(),
       lastListeningSyncAt: syncedAt.toUtc(),
+      readingSinceSeq: readingSinceSeq,
+      listeningSinceSeq: listeningSinceSeq,
     );
     return _current;
   }
@@ -118,10 +122,19 @@ class _FakeDesktopSyncCoordinator extends DesktopSyncCoordinator {
   Future<DesktopSyncResult> syncNow({
     bool allowAccountRebind = false,
     bool emitLocalTombstones = true,
+    bool Function()? isStillCurrent,
     Future<String> Function()? exportReading,
     Future<void> Function(String raw)? importReading,
+    Future<({
+      bool updated,
+      int articleCount,
+      int savedWordCount,
+      Set<String> activeWordIds,
+      Set<String> activeAnnotationIds,
+    })> Function(Map<String, dynamic> normalizedRemote)? applyRemoteReading,
     List<Episode> localEpisodes = const [],
     ListeningProgressData? localListening,
+    EpisodeProgress? Function(String dirPath)? getLatestListeningProgress,
     Future<void> Function(String dirPath, EpisodeProgress progress)?
         onUpdateListeningProgress,
   }) async {

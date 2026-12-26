@@ -54,6 +54,7 @@ class ChangePasswordRequest(BaseModel):
 
 class SyncReadingRequest(BaseModel):
     since: str | None = None
+    sinceSeq: int | None = None
     articles: list[dict[str, Any]] = Field(default_factory=list)
     progress: list[dict[str, Any]] = Field(default_factory=list)
     annotations: list[dict[str, Any]] = Field(default_factory=list)
@@ -63,6 +64,7 @@ class SyncReadingRequest(BaseModel):
 
 class SyncListeningRequest(BaseModel):
     since: str | None = None
+    sinceSeq: int | None = None
     progress: list[dict[str, Any]] = Field(default_factory=list)
 
 

@@ -65,6 +65,17 @@ android {
             )
         }
     }
+
+    packaging {
+        resources {
+            excludes += setOf(
+                "META-INF/LICENSE*",
+                "META-INF/NOTICE*",
+                "META-INF/*.kotlin_module",
+                "DebugProbesKt.bin",
+            )
+        }
+    }
 }
 
 kotlin {

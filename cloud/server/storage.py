@@ -859,14 +859,12 @@ class CloudStorage:
         query: str = "",
         source_type: str = "all",
     ) -> dict[str, Any]:
-        synced = self.db.sync_reading(user_id, {"since": None})
-        article_titles = {
-            a["id"]: a["title"] for a in synced["articles"] if not a.get("deletedAt")
-        }
+        snapshot = self.db.get_reading_review_snapshot(user_id)
+        article_titles = snapshot["articleTitles"]
         q = query.strip().lower()
         src_filter = source_type.strip().lower() or "all"
 
-        active_words = [w for w in synced["savedWords"] if not w.get("deletedAt")]
+        active_words = snapshot["savedWords"]
         filtered_words: list[dict[str, Any]] = []
         for word in active_words:
             w_src = str(word.get("sourceType") or "reading").lower()
@@ -888,7 +886,7 @@ class CloudStorage:
             )
         filtered_words.sort(key=lambda item: str(item.get("createdAt") or ""), reverse=True)
 
-        active_anns = [a for a in synced["annotations"] if not a.get("deletedAt")]
+        active_anns = snapshot["annotations"]
         filtered_anns: list[dict[str, Any]] = []
         for ann in active_anns:
             title = article_titles.get(str(ann.get("articleId") or ""), "")

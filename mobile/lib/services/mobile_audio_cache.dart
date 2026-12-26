@@ -50,12 +50,26 @@ class MobileAudioCache {
     return null;
   }
 
+  Future<File?> getCachedFileAsync(
+    String episodeId,
+    String sha256Hex,
+    String ext,
+  ) async {
+    final file = File(
+      p.join(_episodesDir.path, _cacheFilename(episodeId, sha256Hex, ext)),
+    );
+    if (await file.exists() && await file.length() > 0) {
+      return file;
+    }
+    return null;
+  }
+
   Future<File> ensureCached(
     MobileListeningEpisode episode,
     AudioDownloadFn downloadFn, {
     void Function(int received, int total)? onProgress,
   }) async {
-    final existing = getCachedFile(
+    final existing = await getCachedFileAsync(
       episode.id,
       episode.audioSha256,
       episode.audioExt,
@@ -156,8 +170,8 @@ class MobileAudioCache {
   }
 
   Future<void> clearAll() async {
-    if (_episodesDir.existsSync()) {
-      _episodesDir.deleteSync(recursive: true);
+    if (await _episodesDir.exists()) {
+      await _episodesDir.delete(recursive: true);
     }
   }
 }

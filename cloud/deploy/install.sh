@@ -26,17 +26,51 @@ fi
 
 echo "==> 2/5 同步服务端代码与公共示例至 ${INSTALL_DIR}..."
 mkdir -p "${INSTALL_DIR}/data"
-rm -rf "${INSTALL_DIR}/server" "${INSTALL_DIR}/static" "${INSTALL_DIR}/deploy" "${INSTALL_DIR}/demo"
-cp -r "${SRC_DIR}/server" "${INSTALL_DIR}/server"
-cp -r "${SRC_DIR}/static" "${INSTALL_DIR}/static"
-cp -r "${SRC_DIR}/deploy" "${INSTALL_DIR}/deploy"
+STAGE_DIR="$(mktemp -d "${INSTALL_DIR}/.stage.XXXXXX")"
+cleanup_stage() {
+  rm -rf "${STAGE_DIR}"
+}
+trap cleanup_stage EXIT
+
+cp -r "${SRC_DIR}/server" "${STAGE_DIR}/server"
+cp -r "${SRC_DIR}/static" "${STAGE_DIR}/static"
+cp -r "${SRC_DIR}/deploy" "${STAGE_DIR}/deploy"
+cp "${SRC_DIR}/main.py" "${STAGE_DIR}/main.py"
+cp "${SRC_DIR}/requirements.txt" "${STAGE_DIR}/requirements.txt"
 if [[ -d "${SRC_DIR}/demo" ]]; then
-  cp -r "${SRC_DIR}/demo" "${INSTALL_DIR}/demo"
-  rm -rf "${INSTALL_DIR}/data/shared_demo"
-  cp -r "${SRC_DIR}/demo" "${INSTALL_DIR}/data/shared_demo"
+  cp -r "${SRC_DIR}/demo" "${STAGE_DIR}/demo"
 fi
-cp "${SRC_DIR}/main.py" "${INSTALL_DIR}/main.py"
-cp "${SRC_DIR}/requirements.txt" "${INSTALL_DIR}/requirements.txt"
+
+swap_dir() {
+  local src="$1"
+  local dst="$2"
+  local backup="${dst}.old.$$"
+  rm -rf "${backup}"
+  if [[ -e "${dst}" ]]; then
+    mv "${dst}" "${backup}"
+  fi
+  if mv "${src}" "${dst}"; then
+    rm -rf "${backup}"
+  else
+    if [[ -e "${backup}" && ! -e "${dst}" ]]; then
+      mv "${backup}" "${dst}"
+    fi
+    return 1
+  fi
+}
+
+swap_dir "${STAGE_DIR}/server" "${INSTALL_DIR}/server"
+swap_dir "${STAGE_DIR}/static" "${INSTALL_DIR}/static"
+swap_dir "${STAGE_DIR}/deploy" "${INSTALL_DIR}/deploy"
+if [[ -d "${STAGE_DIR}/demo" ]]; then
+  cp -r "${STAGE_DIR}/demo" "${STAGE_DIR}/shared_demo"
+  swap_dir "${STAGE_DIR}/demo" "${INSTALL_DIR}/demo"
+  swap_dir "${STAGE_DIR}/shared_demo" "${INSTALL_DIR}/data/shared_demo"
+fi
+mv -f "${STAGE_DIR}/main.py" "${INSTALL_DIR}/main.py"
+mv -f "${STAGE_DIR}/requirements.txt" "${INSTALL_DIR}/requirements.txt"
+cleanup_stage
+trap - EXIT
 
 echo "==> 3/5 创建虚拟环境并安装依赖..."
 if [[ ! -x "${INSTALL_DIR}/.venv/bin/pip" ]]; then

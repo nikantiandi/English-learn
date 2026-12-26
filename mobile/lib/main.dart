@@ -42,6 +42,7 @@ Future<MobileAppState> _defaultInitializeAppState() async {
     dictionary: MobileOfflineDictionary(),
     urlFetcher: MobileUrlArticleFetcher(),
     playback: audioHandler,
+    ownsPlayback: true,
   );
   await appState.initialize();
   return appState;
@@ -66,6 +67,14 @@ class _MobileBootstrapAppState extends State<MobileBootstrapApp> {
   void initState() {
     super.initState();
     _bootstrap();
+  }
+
+  @override
+  void dispose() {
+    if (widget.initializer == null) {
+      _appState?.dispose();
+    }
+    super.dispose();
   }
 
   Future<void> _bootstrap() async {

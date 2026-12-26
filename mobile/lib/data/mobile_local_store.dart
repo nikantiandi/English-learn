@@ -37,7 +37,7 @@ class MobileLocalStore {
     final dbPath = p.join(baseDir, 'mobile_local_$safeId.db');
     final db = await openDatabase(
       dbPath,
-      version: 3,
+      version: 4,
       onCreate: (db, version) async {
         await db.execute('''
           CREATE TABLE articles (
@@ -184,6 +184,9 @@ class MobileLocalStore {
         if (oldVersion < 3) {
           await _createVocabReviewTable(db);
         }
+        if (oldVersion < 4) {
+          await _createIndexes(db);
+        }
       },
     );
     return MobileLocalStore(db, userId: userId);
@@ -221,6 +224,17 @@ class MobileLocalStore {
       'CREATE INDEX IF NOT EXISTS idx_saved_words_article '
       'ON saved_words(article_id, deleted_at)',
     );
+    await db.execute(
+      'CREATE INDEX IF NOT EXISTS idx_ai_cache_kind '
+      'ON ai_cache(kind, created_at DESC)',
+    );
+  }
+
+  static String _escapeSqlLike(String raw) {
+    return raw
+        .replaceAll('\\', '\\\\')
+        .replaceAll('%', '\\%')
+        .replaceAll('_', '\\_');
   }
 
   Future<void> close() => db.close();
@@ -298,23 +312,28 @@ class MobileLocalStore {
       };
 
   Future<List<MobileReadingArticle>> listArticles({String? query}) async {
+    final q = query?.trim().toLowerCase() ?? '';
+    if (q.isEmpty) {
+      final rows = await db.query(
+        'articles',
+        where: 'deleted_at IS NULL',
+        orderBy: 'updated_at DESC',
+      );
+      return rows.map(_rowToArticle).toList();
+    }
+    final pattern = '%${_escapeSqlLike(q)}%';
     final rows = await db.query(
       'articles',
-      where: 'deleted_at IS NULL',
+      where: "deleted_at IS NULL AND ("
+          "LOWER(title) LIKE ? ESCAPE '\\' OR "
+          "LOWER(content) LIKE ? ESCAPE '\\' OR "
+          "LOWER(source_name) LIKE ? ESCAPE '\\' OR "
+          "LOWER(tags) LIKE ? ESCAPE '\\'"
+          ")",
+      whereArgs: [pattern, pattern, pattern, pattern],
       orderBy: 'updated_at DESC',
     );
-    final list = rows.map(_rowToArticle).toList();
-    final q = query?.trim().toLowerCase() ?? '';
-    if (q.isEmpty) return list;
-    return list
-        .where(
-          (a) =>
-              a.title.toLowerCase().contains(q) ||
-              a.content.toLowerCase().contains(q) ||
-              a.sourceName.toLowerCase().contains(q) ||
-              a.tags.toLowerCase().contains(q),
-        )
-        .toList();
+    return rows.map(_rowToArticle).toList();
   }
 
   Future<MobileReadingArticle?> getArticle(String id) async {
@@ -496,30 +515,34 @@ class MobileLocalStore {
     String? sourceType,
     String? query,
   }) async {
-    final rows = await db.query(
-      'saved_words',
-      where: 'deleted_at IS NULL',
-      orderBy: 'created_at DESC',
-    );
-    var list = rows.map(_rowToSavedWord).toList();
+    final clauses = <String>['deleted_at IS NULL'];
+    final args = <Object?>[];
     final src = sourceType?.trim().toLowerCase() ?? '';
     if (src.isNotEmpty && src != 'all') {
-      list = list.where((w) => w.sourceType.toLowerCase() == src).toList();
+      clauses.add('LOWER(source_type) = ?');
+      args.add(src);
     }
     final q = query?.trim().toLowerCase() ?? '';
     if (q.isNotEmpty) {
-      list = list
-          .where(
-            (w) =>
-                w.lemma.toLowerCase().contains(q) ||
-                w.definition.toLowerCase().contains(q) ||
-                w.contextMeaning.toLowerCase().contains(q) ||
-                w.note.toLowerCase().contains(q) ||
-                w.sentence.toLowerCase().contains(q),
-          )
-          .toList();
+      final pattern = '%${_escapeSqlLike(q)}%';
+      clauses.add(
+        "("
+        "LOWER(lemma) LIKE ? ESCAPE '\\' OR "
+        "LOWER(definition) LIKE ? ESCAPE '\\' OR "
+        "LOWER(context_meaning) LIKE ? ESCAPE '\\' OR "
+        "LOWER(note) LIKE ? ESCAPE '\\' OR "
+        "LOWER(sentence) LIKE ? ESCAPE '\\'"
+        ")",
+      );
+      args.addAll([pattern, pattern, pattern, pattern, pattern]);
     }
-    return list;
+    final rows = await db.query(
+      'saved_words',
+      where: clauses.join(' AND '),
+      whereArgs: args.isEmpty ? null : args,
+      orderBy: 'created_at DESC',
+    );
+    return rows.map(_rowToSavedWord).toList();
   }
 
   Future<void> upsertSavedWord(MobileSavedWord word) async {
@@ -632,8 +655,8 @@ class MobileLocalStore {
     // excluding internal organize-v2 drafts and keeping only the latest guide.
     final directRows = await db.query(
       'ai_cache',
-      where: 'cache_key LIKE ?',
-      whereArgs: ['%$articleId%'],
+      where: "cache_key LIKE ? ESCAPE '\\'",
+      whereArgs: ['%${_escapeSqlLike(articleId)}%'],
       orderBy: 'created_at DESC',
     );
     var hasLatestGuide = false;
@@ -686,6 +709,13 @@ class MobileLocalStore {
         }
       }
 
+      // Precompute single joined body + token set for O(1) rejection of
+      // sentences from other articles before exact substring check.
+      final combinedParas = normalizedParas.join('\n');
+      final articleTokens = <String>{
+        for (final p in normalizedParas) ...p.split(' '),
+      };
+
       // Match sentence-level analyze & context-v2 entries belonging to this article.
       final sentRows = await db.query(
         'ai_cache',
@@ -715,8 +745,21 @@ class MobileLocalStore {
         }
         final normSent = _normalizeForAiMatch(sentence);
         if (normSent.length < 4) continue;
-        final belongs = normalizedParas.any((p) => p.contains(normSent));
-        if (belongs) {
+        // Interior whitespace-delimited tokens must exist verbatim in articleTokens
+        // whenever normSent is a substring of any normalized paragraph.
+        final tokens = normSent.split(' ');
+        if (tokens.length >= 3) {
+          var interiorMatch = true;
+          final probeEnd = math.min(tokens.length - 1, 4);
+          for (var i = 1; i < probeEnd; i++) {
+            if (!articleTokens.contains(tokens[i])) {
+              interiorMatch = false;
+              break;
+            }
+          }
+          if (!interiorMatch) continue;
+        }
+        if (combinedParas.contains(normSent)) {
           byKey[entry.key] = entry;
         }
       }

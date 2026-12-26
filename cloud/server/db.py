@@ -116,6 +116,7 @@ CREATE TABLE IF NOT EXISTS sessions (
     revoked_at TEXT
 );
 CREATE INDEX IF NOT EXISTS idx_sessions_user ON sessions(user_id);
+CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at);
 
 CREATE TABLE IF NOT EXISTS user_sync_counters (
     user_id TEXT NOT NULL,
@@ -287,6 +288,9 @@ class CloudDatabase:
             self._conn.execute(
                 f"CREATE INDEX IF NOT EXISTS idx_{table}_server_seq ON {table}(user_id, server_seq)"
             )
+        self._conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_sessions_expires ON sessions(expires_at)"
+        )
         for scope in migrated_scopes:
             tables = [t for t, s in sync_tables if s == scope]
             user_ids: set[str] = set()
@@ -462,6 +466,27 @@ class CloudDatabase:
                 return None
             return self._row_to_user(row)
 
+    SESSION_TOUCH_INTERVAL_SECONDS = 300
+    SESSION_RETENTION_DAYS = 7
+
+    def prune_expired_sessions(self, *, now_dt: datetime | None = None) -> int:
+        ref = now_dt or datetime.now(timezone.utc)
+        cutoff_iso = (
+            (ref - timedelta(days=self.SESSION_RETENTION_DAYS))
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        )
+        with self._lock:
+            cur = self._conn.execute(
+                """
+                DELETE FROM sessions
+                WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)
+                """,
+                (cutoff_iso, cutoff_iso),
+            )
+            self._conn.commit()
+            return int(cur.rowcount)
+
     def create_session(
         self,
         user_id: str,
@@ -477,7 +502,19 @@ class CloudDatabase:
             .isoformat(timespec="milliseconds")
             .replace("+00:00", "Z")
         )
+        cutoff_iso = (
+            (now_dt - timedelta(days=self.SESSION_RETENTION_DAYS))
+            .isoformat(timespec="milliseconds")
+            .replace("+00:00", "Z")
+        )
         with self._lock:
+            self._conn.execute(
+                """
+                DELETE FROM sessions
+                WHERE expires_at < ? OR (revoked_at IS NOT NULL AND revoked_at < ?)
+                """,
+                (cutoff_iso, cutoff_iso),
+            )
             self._conn.execute(
                 """
                 INSERT INTO sessions (
@@ -502,7 +539,7 @@ class CloudDatabase:
         with self._lock:
             row = self._conn.execute(
                 """
-                SELECT s.token_hash, s.user_id, s.device_name, s.expires_at, s.revoked_at,
+                SELECT s.token_hash, s.user_id, s.device_name, s.expires_at, s.last_seen_at, s.revoked_at,
                        u.id, u.username, u.display_name, u.role, u.storage_quota_bytes,
                        u.max_backups, u.created_at
                 FROM sessions s
@@ -515,11 +552,13 @@ class CloudDatabase:
                 return None
             if parse_iso_utc(row["expires_at"]) <= now_dt:
                 return None
-            self._conn.execute(
-                "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
-                (now_iso, token_hash),
-            )
-            self._conn.commit()
+            last_seen_dt = parse_iso_utc(row["last_seen_at"])
+            if (now_dt - last_seen_dt).total_seconds() >= self.SESSION_TOUCH_INTERVAL_SECONDS:
+                self._conn.execute(
+                    "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
+                    (now_iso, token_hash),
+                )
+                self._conn.commit()
             return {
                 "tokenHash": row["token_hash"],
                 "deviceName": row["device_name"],
@@ -1011,61 +1050,94 @@ class CloudDatabase:
             self._conn.commit()
             server_seq = self._current_server_seq(user_id, "reading")
 
-            # Read canonical state filtered by sinceSeq (monotonic server cursor)
-            # or legacy since timestamp (plus any stale-rejected IDs).
-            def _matches_reading_cursor(row: sqlite3.Row, ts_col: str, row_id: str, stale_ids: set[str]) -> bool:
-                if row_id in stale_ids:
-                    return True
+            def _query_since_seq_rows(
+                table: str,
+                id_col: str,
+                stale_ids: set[str],
+                *,
+                order_by: str = "",
+            ) -> list[sqlite3.Row]:
+                order_sql = f" ORDER BY {order_by}" if order_by else ""
                 if since_seq is not None:
-                    return int(row["server_seq"]) > since_seq
-                return since_dt is None or parse_iso_utc(row[ts_col]) > since_dt
+                    if stale_ids:
+                        ordered_stale = sorted(stale_ids)
+                        placeholders = ", ".join("?" for _ in ordered_stale)
+                        return self._conn.execute(
+                            f"SELECT * FROM {table} WHERE user_id = ? "
+                            f"AND (server_seq > ? OR {id_col} IN ({placeholders})){order_sql}",
+                            (user_id, since_seq, *ordered_stale),
+                        ).fetchall()
+                    return self._conn.execute(
+                        f"SELECT * FROM {table} WHERE user_id = ? AND server_seq > ?{order_sql}",
+                        (user_id, since_seq),
+                    ).fetchall()
+                return self._conn.execute(
+                    f"SELECT * FROM {table} WHERE user_id = ?{order_sql}",
+                    (user_id,),
+                ).fetchall()
 
-            articles = []
-            for row in self._conn.execute(
-                "SELECT * FROM user_articles WHERE user_id = ? ORDER BY updated_at DESC",
-                (user_id,),
-            ):
-                if _matches_reading_cursor(row, "updated_at", row["id"], stale_article_ids):
-                    articles.append(self._row_to_article(row))
+            def _matches_legacy_since(row: sqlite3.Row, ts_col: str, row_id: str, stale_ids: set[str]) -> bool:
+                if since_seq is not None or since_dt is None:
+                    return True
+                return row_id in stale_ids or parse_iso_utc(row[ts_col]) > since_dt
 
-            progress = []
-            for row in self._conn.execute(
-                "SELECT * FROM user_reading_progress WHERE user_id = ?",
-                (user_id,),
-            ):
-                if _matches_reading_cursor(row, "updated_at", row["article_id"], stale_progress_ids):
-                    progress.append(self._row_to_progress(row))
+            articles = [
+                self._row_to_article(row)
+                for row in _query_since_seq_rows(
+                    "user_articles",
+                    "id",
+                    stale_article_ids,
+                    order_by="updated_at DESC",
+                )
+                if _matches_legacy_since(row, "updated_at", row["id"], stale_article_ids)
+            ]
 
-            annotations = []
-            for row in self._conn.execute(
-                "SELECT * FROM user_annotations WHERE user_id = ? ORDER BY updated_at DESC",
-                (user_id,),
-            ):
-                if _matches_reading_cursor(row, "updated_at", row["id"], stale_ann_ids):
-                    annotations.append(self._row_to_annotation(row))
+            progress = [
+                self._row_to_progress(row)
+                for row in _query_since_seq_rows(
+                    "user_reading_progress",
+                    "article_id",
+                    stale_progress_ids,
+                )
+                if _matches_legacy_since(row, "updated_at", row["article_id"], stale_progress_ids)
+            ]
 
-            saved_words = []
-            for row in self._conn.execute(
-                "SELECT * FROM user_saved_words WHERE user_id = ? ORDER BY updated_at DESC",
-                (user_id,),
-            ):
-                if _matches_reading_cursor(row, "updated_at", row["id"], stale_word_ids):
-                    saved_words.append(self._row_to_saved_word(row))
+            annotations = [
+                self._row_to_annotation(row)
+                for row in _query_since_seq_rows(
+                    "user_annotations",
+                    "id",
+                    stale_ann_ids,
+                    order_by="updated_at DESC",
+                )
+                if _matches_legacy_since(row, "updated_at", row["id"], stale_ann_ids)
+            ]
 
-            ai_cache = []
-            for row in self._conn.execute(
-                "SELECT * FROM user_ai_cache WHERE user_id = ?",
-                (user_id,),
-            ):
-                if _matches_reading_cursor(row, "created_at", row["cache_key"], set()):
-                    ai_cache.append(
-                        {
-                            "key": row["cache_key"],
-                            "kind": row["kind"],
-                            "content": row["content"],
-                            "createdAt": row["created_at"],
-                        }
-                    )
+            saved_words = [
+                self._row_to_saved_word(row)
+                for row in _query_since_seq_rows(
+                    "user_saved_words",
+                    "id",
+                    stale_word_ids,
+                    order_by="updated_at DESC",
+                )
+                if _matches_legacy_since(row, "updated_at", row["id"], stale_word_ids)
+            ]
+
+            ai_cache = [
+                {
+                    "key": row["cache_key"],
+                    "kind": row["kind"],
+                    "content": row["content"],
+                    "createdAt": row["created_at"],
+                }
+                for row in _query_since_seq_rows(
+                    "user_ai_cache",
+                    "cache_key",
+                    set(),
+                )
+                if _matches_legacy_since(row, "created_at", row["cache_key"], set())
+            ]
 
         return {
             "articles": articles,
@@ -1075,6 +1147,35 @@ class CloudDatabase:
             "aiCache": ai_cache,
             "serverTime": utc_now_iso(),
             "serverSeq": server_seq,
+        }
+
+    def get_reading_review_snapshot(self, user_id: str) -> dict[str, Any]:
+        """Read-only projection of active article titles, saved words, and annotations."""
+        with self._lock:
+            title_rows = self._conn.execute(
+                "SELECT id, title FROM user_articles WHERE user_id = ? AND deleted_at IS NULL",
+                (user_id,),
+            ).fetchall()
+            word_rows = self._conn.execute(
+                """
+                SELECT * FROM user_saved_words
+                WHERE user_id = ? AND deleted_at IS NULL
+                ORDER BY created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+            ann_rows = self._conn.execute(
+                """
+                SELECT * FROM user_annotations
+                WHERE user_id = ? AND deleted_at IS NULL
+                ORDER BY created_at DESC
+                """,
+                (user_id,),
+            ).fetchall()
+        return {
+            "articleTitles": {str(r["id"]): str(r["title"]) for r in title_rows},
+            "savedWords": [self._row_to_saved_word(r) for r in word_rows],
+            "annotations": [self._row_to_annotation(r) for r in ann_rows],
         }
 
     # ------------------------------------------------------------------
@@ -1242,18 +1343,32 @@ class CloudDatabase:
             self._conn.commit()
             server_seq = self._current_server_seq(user_id, "listening")
 
-            results = []
-            for row in self._conn.execute(
-                "SELECT * FROM user_listening_progress WHERE user_id = ?",
-                (user_id,),
-            ):
-                if row["episode_id"] in stale_ids:
-                    results.append(self._row_to_listening_progress(row))
-                elif since_seq is not None:
-                    if int(row["server_seq"]) > since_seq:
-                        results.append(self._row_to_listening_progress(row))
-                elif since_dt is None or parse_iso_utc(row["updated_at"]) > since_dt:
-                    results.append(self._row_to_listening_progress(row))
+            if since_seq is not None:
+                if stale_ids:
+                    ordered_stale = sorted(stale_ids)
+                    placeholders = ", ".join("?" for _ in ordered_stale)
+                    rows = self._conn.execute(
+                        "SELECT * FROM user_listening_progress WHERE user_id = ? "
+                        f"AND (server_seq > ? OR episode_id IN ({placeholders}))",
+                        (user_id, since_seq, *ordered_stale),
+                    ).fetchall()
+                else:
+                    rows = self._conn.execute(
+                        "SELECT * FROM user_listening_progress WHERE user_id = ? AND server_seq > ?",
+                        (user_id, since_seq),
+                    ).fetchall()
+                results = [self._row_to_listening_progress(row) for row in rows]
+            else:
+                results = [
+                    self._row_to_listening_progress(row)
+                    for row in self._conn.execute(
+                        "SELECT * FROM user_listening_progress WHERE user_id = ?",
+                        (user_id,),
+                    )
+                    if row["episode_id"] in stale_ids
+                    or since_dt is None
+                    or parse_iso_utc(row["updated_at"]) > since_dt
+                ]
 
         return {
             "progress": results,

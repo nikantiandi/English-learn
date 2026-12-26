@@ -219,12 +219,17 @@ class ListeningAudioHandler extends BaseAudioHandler
   }
 
   final AudioPlayer _player = AudioPlayer();
+  StreamSubscription<AudioInterruptionEvent>? _interruptionSub;
+  StreamSubscription<void>? _noisySub;
   StreamSubscription<PlaybackEvent>? _eventSub;
   StreamSubscription<Duration>? _posSub;
   StreamSubscription<Duration?>? _durSub;
   StreamSubscription<PlayerState>? _stateSub;
   Timer? _persistTimer;
   Timer? _sleepTimer;
+  bool _disposed = false;
+  DateTime? _lastPositionNotifyAt;
+  Duration _lastNotifiedPosition = Duration.zero;
 
   MobileListeningEpisode? _currentEpisode;
   List<MobileSubtitleItem> _subtitles = const [];
@@ -290,8 +295,10 @@ class ListeningAudioHandler extends BaseAudioHandler
   Future<void> _initSessionAndListeners() async {
     try {
       final session = await AudioSession.instance;
+      if (_disposed) return;
       await session.configure(const AudioSessionConfiguration.speech());
-      session.interruptionEventStream.listen((event) {
+      if (_disposed) return;
+      _interruptionSub = session.interruptionEventStream.listen((event) {
         if (event.begin) {
           if (_player.playing) {
             _wasPlayingBeforeInterruption = true;
@@ -308,7 +315,7 @@ class ListeningAudioHandler extends BaseAudioHandler
           }
         }
       });
-      session.becomingNoisyEventStream.listen((_) {
+      _noisySub = session.becomingNoisyEventStream.listen((_) {
         _wasPlayingBeforeInterruption = false;
         if (_player.playing) {
           pause();
@@ -317,6 +324,7 @@ class ListeningAudioHandler extends BaseAudioHandler
     } catch (_) {
       // Ignore in non-platform test environments
     }
+    if (_disposed) return;
 
     _eventSub = _player.playbackEventStream.listen(_broadcastState);
     _durSub = _player.durationStream.listen((dur) {
@@ -510,10 +518,12 @@ class ListeningAudioHandler extends BaseAudioHandler
       }
     }
 
+    var sentenceChanged = false;
     if (_subtitles.isNotEmpty) {
       final idx = resolveActiveSubtitleIndex(_subtitles, sec);
       if (idx != _activeSentenceIndex) {
         _activeSentenceIndex = idx;
+        sentenceChanged = true;
         if (idx > _maxReachedIndex) {
           _maxReachedIndex = idx;
         }
@@ -523,7 +533,19 @@ class ListeningAudioHandler extends BaseAudioHandler
         _schedulePersist();
       }
     }
-    notifyListeners();
+    final now = DateTime.now();
+    final posDeltaMs = (pos - _lastNotifiedPosition).inMilliseconds.abs();
+    final elapsedMs = _lastPositionNotifyAt == null
+        ? 9999
+        : now.difference(_lastPositionNotifyAt!).inMilliseconds;
+    final secondChanged = pos.inSeconds != _lastNotifiedPosition.inSeconds;
+    if (sentenceChanged ||
+        secondChanged ||
+        (posDeltaMs >= 250 && elapsedMs >= 250)) {
+      _lastPositionNotifyAt = now;
+      _lastNotifiedPosition = pos;
+      notifyListeners();
+    }
   }
 
   void _broadcastState(PlaybackEvent event) {
@@ -579,10 +601,13 @@ class ListeningAudioHandler extends BaseAudioHandler
     _completed = initialProgress?.completed ?? false;
     _duration = Duration(milliseconds: (episode.duration * 1000).round());
     _onlyStarredPlayback = false;
+    _pauseAfterEachSentence = false;
     _shadowPausedSentenceIndex = null;
     _abLoopStartIndex = null;
     _abLoopEndIndex = null;
     _rewindingSingleLoop = false;
+    _lastPositionNotifyAt = null;
+    _lastNotifiedPosition = Duration.zero;
 
     mediaItem.add(
       MediaItem(
@@ -950,9 +975,21 @@ class ListeningAudioHandler extends BaseAudioHandler
     } catch (_) {}
   }
 
+  @override
+  Future<void> onTaskRemoved() async {
+    await stopAndClear();
+    await super.onTaskRemoved();
+  }
+
   Future<void> disposeHandler() async {
+    if (_disposed) return;
+    _disposed = true;
     _persistTimer?.cancel();
+    _persistTimer = null;
     _sleepTimer?.cancel();
+    _sleepTimer = null;
+    await _interruptionSub?.cancel();
+    await _noisySub?.cancel();
     await _eventSub?.cancel();
     await _posSub?.cancel();
     await _durSub?.cancel();

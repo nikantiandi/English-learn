@@ -452,8 +452,178 @@ def test_sync_reading_monotonic_server_seq_catches_backdated_client_writes(tmp_p
         assert any(w["id"] == "backdated-word" for w in pull2["savedWords"])
         # Seeded sample article had seq <= seq1, so not re-sent
         assert all(a["id"] != "sample-science-sleep" for a in pull2["articles"])
+
+        # Stale edit sent with high sinceSeq still gets canonical server copy back
+        db.sync_reading(
+            uid,
+            {
+                "sinceSeq": pull2["serverSeq"],
+                "savedWords": [
+                    {
+                        "id": "backdated-word",
+                        "lemma": "resilient",
+                        "definition": "updated canonical",
+                        "createdAt": "2020-01-01T00:00:00Z",
+                        "updatedAt": "2026-12-24T05:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+            },
+        )
+        seq_after_update = db._current_server_seq(uid, "reading")
+        pull_stale = db.sync_reading(
+            uid,
+            {
+                "sinceSeq": seq_after_update,
+                "savedWords": [
+                    {
+                        "id": "backdated-word",
+                        "lemma": "resilient",
+                        "definition": "stale overwrite",
+                        "createdAt": "2020-01-01T00:00:00Z",
+                        "updatedAt": "2021-01-01T00:00:00Z",
+                        "deletedAt": None,
+                    }
+                ],
+            },
+        )
+        canon = next(w for w in pull_stale["savedWords"] if w["id"] == "backdated-word")
+        assert canon["definition"] == "updated canonical"
     finally:
         db.close()
+
+
+def test_resolve_session_throttles_last_seen_and_prunes_old_sessions(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="sessionopt",
+            password="password123",
+            display_name="SessionOpt",
+            settings=settings,
+        )
+        session = db.create_session(user["id"], device_name="Phone")
+        token_hash = session["tokenHash"]
+
+        # Fresh session: immediate resolve should NOT rewrite last_seen_at
+        before = db._conn.execute(
+            "SELECT last_seen_at FROM sessions WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()["last_seen_at"]
+        assert db.resolve_session(session["accessToken"]) is not None
+        after_fast = db._conn.execute(
+            "SELECT last_seen_at FROM sessions WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()["last_seen_at"]
+        assert after_fast == before
+
+        # Backdate last_seen_at past throttle window -> resolve updates last_seen_at
+        old_seen = "2020-01-01T00:00:00.000Z"
+        db._conn.execute(
+            "UPDATE sessions SET last_seen_at = ? WHERE token_hash = ?",
+            (old_seen, token_hash),
+        )
+        db._conn.commit()
+        assert db.resolve_session(session["accessToken"]) is not None
+        after_stale = db._conn.execute(
+            "SELECT last_seen_at FROM sessions WHERE token_hash = ?",
+            (token_hash,),
+        ).fetchone()["last_seen_at"]
+        assert after_stale != old_seen
+
+        # Insert an expired session older than retention window; creating a new session prunes it
+        db._conn.execute(
+            """
+            INSERT INTO sessions (token_hash, user_id, device_name, created_at, expires_at, last_seen_at, revoked_at)
+            VALUES (?, ?, 'Old', '2020-01-01T00:00:00Z', '2020-01-02T00:00:00Z', '2020-01-01T00:00:00Z', NULL)
+            """,
+            ("expired-hash-old", user["id"]),
+        )
+        db._conn.commit()
+        db.create_session(user["id"], device_name="Desktop")
+        leftover = db._conn.execute(
+            "SELECT 1 FROM sessions WHERE token_hash = ?",
+            ("expired-hash-old",),
+        ).fetchone()
+        assert leftover is None
+    finally:
+        db.close()
+
+
+def test_reading_review_snapshot_is_read_only(tmp_path: Path) -> None:
+    settings = CloudSettings(data_dir=tmp_path)
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="reviewro",
+            password="password123",
+            display_name="ReviewRO",
+            settings=settings,
+        )
+        uid = user["id"]
+        db.sync_reading(
+            uid,
+            {
+                "since": None,
+                "savedWords": [
+                    {
+                        "id": "w-active",
+                        "articleId": "sample-science-sleep",
+                        "lemma": "consolidate",
+                        "definition": "strengthen",
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T01:00:00Z",
+                        "deletedAt": None,
+                    },
+                    {
+                        "id": "w-deleted",
+                        "articleId": "sample-science-sleep",
+                        "lemma": "obsolete",
+                        "definition": "outdated",
+                        "createdAt": "2026-12-24T01:00:00Z",
+                        "updatedAt": "2026-12-24T02:00:00Z",
+                        "deletedAt": "2026-12-24T02:00:00Z",
+                    },
+                ],
+            },
+        )
+        seq_before = db._current_server_seq(uid, "reading")
+        snap = db.get_reading_review_snapshot(uid)
+        assert db._current_server_seq(uid, "reading") == seq_before
+        assert "sample-science-sleep" in snap["articleTitles"]
+        assert [w["id"] for w in snap["savedWords"]] == ["w-active"]
+    finally:
+        db.close()
+
+
+def test_http_sync_reading_preserves_since_seq(tmp_path: Path) -> None:
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    settings = CloudSettings(data_dir=tmp_path, allow_register=True)
+    app = create_app(settings)
+    with TestClient(app) as client:
+        reg = client.post(
+            "/api/auth/register",
+            json={"username": "httpseq", "password": "password123"},
+        )
+        assert reg.status_code == 201
+        token = reg.json()["accessToken"]
+        headers = {"Authorization": f"Bearer {token}"}
+
+        r1 = client.post("/api/sync/reading", json={"sinceSeq": 0}, headers=headers)
+        assert r1.status_code == 200
+        seq1 = r1.json()["serverSeq"]
+        assert seq1 >= 1
+        assert len(r1.json()["articles"]) >= 1
+
+        # Second incremental call with sinceSeq=seq1 should return zero unchanged articles
+        r2 = client.post("/api/sync/reading", json={"sinceSeq": seq1}, headers=headers)
+        assert r2.status_code == 200
+        assert r2.json()["articles"] == []
+        assert r2.json()["serverSeq"] == seq1
 
 
 def test_sample_article_builder_structure() -> None:

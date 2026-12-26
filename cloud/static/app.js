@@ -509,16 +509,42 @@
     if (autoPlay) audio.play().catch(() => {});
   }
 
+  function findSentenceIndexAtTime(sentences, t) {
+    let lo = 0;
+    let hi = sentences.length - 1;
+    let candidate = -1;
+    while (lo <= hi) {
+      const mid = (lo + hi) >> 1;
+      if (sentences[mid].start <= t) {
+        candidate = mid;
+        lo = mid + 1;
+      } else {
+        hi = mid - 1;
+      }
+    }
+    if (candidate >= 0 && t < sentences[candidate].end) {
+      return candidate;
+    }
+    return -1;
+  }
+
   function setActiveSentence(idx, shouldScroll = true) {
     if (state.activeSentenceIdx === idx) return;
+    const prevIdx = state.activeSentenceIdx;
     state.activeSentenceIdx = idx;
-    $$(".sent-row").forEach((el) => {
-      const match = Number(el.dataset.sentIdx) === idx;
-      el.classList.toggle("active", match);
-      if (match && shouldScroll) {
-        el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (prevIdx >= 0) {
+      const prevEl = document.querySelector(`.sent-row[data-sent-idx="${prevIdx}"]`);
+      if (prevEl) prevEl.classList.remove("active");
+    }
+    if (idx >= 0) {
+      const nextEl = document.querySelector(`.sent-row[data-sent-idx="${idx}"]`);
+      if (nextEl) {
+        nextEl.classList.add("active");
+        if (shouldScroll) {
+          nextEl.scrollIntoView({ behavior: "smooth", block: "center" });
+        }
       }
-    });
+    }
   }
 
   function bindEvents() {
@@ -679,12 +705,9 @@
           return;
         }
       }
-      for (let i = 0; i < ep.sentences.length; i++) {
-        const s = ep.sentences[i];
-        if (t >= s.start && t < s.end) {
-          setActiveSentence(i, true);
-          break;
-        }
+      const hit = findSentenceIndexAtTime(ep.sentences, t);
+      if (hit >= 0) {
+        setActiveSentence(hit, true);
       }
     });
   }

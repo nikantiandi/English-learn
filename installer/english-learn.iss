@@ -59,7 +59,7 @@ var
   Decoded: String;
   LineEnd: Integer;
 begin
-  Result := 'D:\BiliSub';
+  Result := ExpandConstant('{localappdata}\BiliSub');
   PointerFile := ExpandConstant('{userappdata}\English-learn\backend_path.txt');
   if FileExists(PointerFile) and LoadStringFromFile(PointerFile, RawBytes) then
   begin

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import difflib
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -82,6 +83,8 @@ def _prepare_cuda() -> None:
     """ctranslate2 用 LOAD_LIBRARY_SEARCH_DLL_LOAD_DIR 加载依赖，只认自身包目录。
     因此把 nvidia-cublas / nvidia-cudnn 的 DLL 放到 ctranslate2/ 下即可，
     不要再往 python.exe 目录（Scripts）复制——那是早期误判，会多占约 1.8GB。"""
+    if os.name != "nt":
+        return
     try:
         import ctranslate2
 

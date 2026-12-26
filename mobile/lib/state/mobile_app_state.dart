@@ -47,6 +47,7 @@ class MobileAppState extends ChangeNotifier {
     required this.dictionary,
     required this.urlFetcher,
     required this.playback,
+    this.ownsPlayback = false,
     MobileTtsService? tts,
     this.audioCacheOverride,
     this.dbBaseDirOverride,
@@ -123,6 +124,7 @@ class MobileAppState extends ChangeNotifier {
   final MobileOfflineDictionary dictionary;
   final MobileUrlArticleFetcher urlFetcher;
   final ListeningPlaybackController playback;
+  final bool ownsPlayback;
   final MobileTtsService tts;
   final MobileAudioCache? audioCacheOverride;
   final String? dbBaseDirOverride;
@@ -1583,6 +1585,9 @@ class MobileAppState extends ChangeNotifier {
       _shareChannelBound = false;
     }
     playback.removeListener(_onPlaybackChanged);
+    if (ownsPlayback && playback is ListeningAudioHandler) {
+      unawaited((playback as ListeningAudioHandler).disposeHandler());
+    }
     super.dispose();
   }
 }

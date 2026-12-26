@@ -536,4 +536,61 @@ void main() {
       await tempDir.delete(recursive: true);
     }
   });
+
+  test('SQL-pushed listArticles and listSavedWords escape LIKE wildcards accurately', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_sql_filter_');
+    try {
+      final store = await MobileLocalStore.openForUser(tempDir.path, 'u-filter');
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'a-pct',
+          title: 'Growth 50% Report',
+          content: 'Detailed economic analysis.',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'a-other',
+          title: 'Growth 500 Report',
+          content: 'Different headline.',
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+      final matchedArticles = await store.listArticles(query: '50%');
+      expect(matchedArticles.map((a) => a.id).toList(), ['a-pct']);
+
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-read',
+          sourceType: 'reading',
+          lemma: 'under_score',
+          definition: 'literal underscore term',
+          createdAt: '2026-12-24T01:00:00Z',
+          updatedAt: '2026-12-24T01:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-listen',
+          sourceType: 'listening',
+          lemma: 'underXscore',
+          definition: 'should not match underscore wildcard',
+          createdAt: '2026-12-24T02:00:00Z',
+          updatedAt: '2026-12-24T02:00:00Z',
+        ),
+      );
+
+      final exactUnderscore = await store.listSavedWords(query: 'under_score');
+      expect(exactUnderscore.map((w) => w.id).toList(), ['w-read']);
+
+      final listeningOnly = await store.listSavedWords(sourceType: 'listening');
+      expect(listeningOnly.map((w) => w.id).toList(), ['w-listen']);
+      await store.close();
+    } finally {
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

@@ -63,11 +63,15 @@ class _InMemoryCloudSyncStore extends CloudSyncStore {
   Future<CloudSyncSettings> recordSyncSuccess({
     required String boundUserId,
     required DateTime syncedAt,
+    int? readingSinceSeq,
+    int? listeningSinceSeq,
   }) async {
     _current = _current.copyWith(
       boundUserId: boundUserId,
       lastReadingSyncAt: syncedAt.toUtc(),
       lastListeningSyncAt: syncedAt.toUtc(),
+      readingSinceSeq: readingSinceSeq,
+      listeningSinceSeq: listeningSinceSeq,
     );
     return _current;
   }

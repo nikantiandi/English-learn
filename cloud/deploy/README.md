@@ -15,7 +15,19 @@ sudo bash /tmp/English-learn/cloud/deploy/install.sh
 cd /tmp/English-learn && git pull && sudo bash cloud/deploy/install.sh
 ```
 
-> 首次运行会自动生成一个高强度随机访问密钥并写入 `/opt/english-learn-cloud/.env`（权限 `600`），终端会打印一次供你复制到 Windows 桌面端和手机浏览器。再次运行升级脚本会**保留原有密钥和所有备份数据**。
+> 首次运行会创建专用低权限系统用户 `english-learn`，默认仅监听 `127.0.0.1:8765`，并自动生成高强度随机注册邀请码写入 `/opt/english-learn-cloud/.env`（权限 `640`，属组 `english-learn`），终端会打印一次供你注册首个账号。再次运行升级脚本会**保留原有配置、邀请码和所有备份数据**。
+
+## 配置 HTTPS 反向代理（强烈建议）
+
+密码、Token 与学习数据**禁止在公网走明文 HTTP**。推荐用 Caddy 自动申请并续期 TLS 证书：
+
+```caddyfile
+sync.your-domain.example {
+    reverse_proxy 127.0.0.1:8765
+}
+```
+
+如果使用 Nginx，请转发 `X-Forwarded-Proto` 与 `X-Forwarded-For`（`.env` 中需设 `ENGLISH_LEARN_CLOUD_TRUST_PROXY=true`），并确保仅通过 `443` 端口对外暴露，关闭公网直接访问 `8765`。
 
 ## 常用运维命令
 
@@ -29,11 +41,13 @@ journalctl -u english-learn-cloud -f
 # 重启服务
 sudo systemctl restart english-learn-cloud
 
-# 查看个人访问密钥
+# 查看服务端配置与邀请码
 sudo cat /opt/english-learn-cloud/.env
 ```
 
 ## 安全建议
 
-- 阿里云安全组仅需放行 `22`（SSH）和 `8765`（本服务），后续若绑定域名加 HTTPS 可改由 Nginx/Caddy 反向代理 `127.0.0.1:8765`。
-- 建议在阿里云费用中心设置月度预算告警（如 20 元），避免按量带宽出现异常扣费。
+- 仅放行 `22`（SSH）和 `443`（HTTPS，反向代理入口）；完成反向代理前不要对公网放行明文 `8765`。
+- 公开部署务必保持 `ENGLISH_LEARN_CLOUD_ALLOW_REGISTER=false`，或设置强随机 `ENGLISH_LEARN_CLOUD_INVITE_CODE`。
+- 建议注册完管理员账号后关闭注册或立即轮换邀请码，避免账号抢注与配额滥用。
+- 建议在云厂商费用中心设置月度预算告警，避免按量带宽异常扣费。

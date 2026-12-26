@@ -23,15 +23,28 @@ from server.seed_data import build_sample_article_for_user
 
 
 def test_password_scrypt_roundtrip_and_wrong_password_rejected() -> None:
+    import base64
+    import hashlib
+
     h1 = hash_password("MyStrongPass123!")
     h2 = hash_password("MyStrongPass123!")
-    assert h1.startswith("scrypt$")
+    assert h1.startswith("scrypt$16384$8$1$")
     assert h1 != h2  # distinct random salts
     assert verify_password("MyStrongPass123!", h1) is True
     assert verify_password("MyStrongPass123!", h2) is True
     assert verify_password("WrongPass123!", h1) is False
     assert verify_password("", h1) is False
     assert verify_password("MyStrongPass123!", "invalid-hash") is False
+
+    # Backward compatibility with legacy 3-part hashes
+    legacy_salt = b"0123456789abcdef"
+    legacy_digest = hashlib.scrypt(b"LegacyPass123!", salt=legacy_salt, n=16384, r=8, p=1, dklen=32)
+    legacy_hash = f"scrypt${base64.b64encode(legacy_salt).decode()}${base64.b64encode(legacy_digest).decode()}"
+    assert verify_password("LegacyPass123!", legacy_hash) is True
+    assert verify_password("WrongPass123!", legacy_hash) is False
+
+    with pytest.raises(ValueError):
+        hash_password("short")
 
     raw_token, token_hash = generate_session_token()
     assert len(raw_token) >= 32
@@ -42,7 +55,7 @@ def test_password_scrypt_roundtrip_and_wrong_password_rejected() -> None:
 
 
 def test_sliding_rate_limiter() -> None:
-    limiter = SlidingRateLimiter(max_attempts=2, window_seconds=60)
+    limiter = SlidingRateLimiter(max_attempts=2, window_seconds=60, max_keys=20)
     assert limiter.is_blocked("1.2.3.4", now=100.0) is False
     limiter.record("1.2.3.4", now=100.0)
     assert limiter.is_blocked("1.2.3.4", now=110.0) is False
@@ -52,10 +65,40 @@ def test_sliding_rate_limiter() -> None:
     limiter.reset("1.2.3.4")
     assert limiter.is_blocked("1.2.3.4", now=120.0) is False
 
+    # Evicts expired keys and respects max_keys cap
+    for i in range(40):
+        limiter.record(f"10.0.0.{i}", now=200.0 + i)
+    assert limiter.tracked_keys <= 20
+    assert limiter.is_blocked("10.0.0.39", now=300.0) is False
+    assert limiter.tracked_keys == 0
+
+
+def test_open_registration_without_invite_cannot_hijack_admin_role(tmp_path: Path) -> None:
+    settings = CloudSettings(
+        data_dir=tmp_path,
+        allow_register=True,
+        invite_code="",
+        admin_users=frozenset({"owner"}),
+        max_users=5,
+    )
+    db = CloudDatabase(tmp_path / "cloud.db")
+    try:
+        user = db.create_user(
+            username="owner",
+            password="password123",
+            display_name="Attacker",
+            settings=settings,
+        )
+        assert user["role"] == "user"
+        assert user["storageQuotaBytes"] == settings.user_quota_bytes
+    finally:
+        db.close()
+
 
 def test_register_seeds_one_sample_article_and_respects_admin_and_max_users(tmp_path: Path) -> None:
     settings = CloudSettings(
         data_dir=tmp_path,
+        invite_code="OWNER-INVITE",
         admin_users=frozenset({"owner"}),
         max_users=2,
     )

@@ -15,10 +15,13 @@ if [[ "$(id -u)" -ne 0 ]]; then
   exit 1
 fi
 
-echo "==> 1/5 检查 Python 虚拟环境依赖..."
+echo "==> 1/5 检查 Python 虚拟环境依赖与专用运行用户..."
 if ! python3 -c "import venv, ensurepip" >/dev/null 2>&1; then
   apt-get update -qq
   apt-get install -y python3-venv python3-pip
+fi
+if ! id -u english-learn >/dev/null 2>&1; then
+  useradd --system --no-create-home --shell /usr/sbin/nologin english-learn
 fi
 
 echo "==> 2/5 同步服务端代码与公共示例至 ${INSTALL_DIR}..."
@@ -46,13 +49,16 @@ fi
 
 echo "==> 4/5 初始化/补全配置文件 ${INSTALL_DIR}/.env..."
 ENV_FILE="${INSTALL_DIR}/.env"
+GENERATED_INVITE=""
 if [[ ! -f "${ENV_FILE}" ]]; then
+  GENERATED_INVITE="$(python3 -c 'import secrets; print(secrets.token_urlsafe(18))')"
   cat > "${ENV_FILE}" <<EOF
 ENGLISH_LEARN_CLOUD_DATA_DIR=${INSTALL_DIR}/data
-ENGLISH_LEARN_CLOUD_HOST=0.0.0.0
+ENGLISH_LEARN_CLOUD_HOST=127.0.0.1
 ENGLISH_LEARN_CLOUD_PORT=${PORT}
+ENGLISH_LEARN_CLOUD_TRUST_PROXY=true
 ENGLISH_LEARN_CLOUD_ALLOW_REGISTER=true
-ENGLISH_LEARN_CLOUD_INVITE_CODE=
+ENGLISH_LEARN_CLOUD_INVITE_CODE=${GENERATED_INVITE}
 ENGLISH_LEARN_CLOUD_MAX_USERS=50
 ENGLISH_LEARN_CLOUD_MIN_FREE_DISK_MB=3072
 ENGLISH_LEARN_CLOUD_USER_QUOTA_MB=300
@@ -70,7 +76,8 @@ else
       echo "${key}=${val}" >> "${ENV_FILE}"
     fi
   }
-  ensure_env_key "ENGLISH_LEARN_CLOUD_ALLOW_REGISTER" "true"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_TRUST_PROXY" "false"
+  ensure_env_key "ENGLISH_LEARN_CLOUD_ALLOW_REGISTER" "false"
   ensure_env_key "ENGLISH_LEARN_CLOUD_INVITE_CODE" ""
   ensure_env_key "ENGLISH_LEARN_CLOUD_MAX_USERS" "50"
   ensure_env_key "ENGLISH_LEARN_CLOUD_MIN_FREE_DISK_MB" "3072"
@@ -79,7 +86,13 @@ else
   ensure_env_key "ENGLISH_LEARN_CLOUD_USER_MAX_BACKUPS" "3"
   ensure_env_key "ENGLISH_LEARN_CLOUD_ADMIN_MAX_BACKUPS" "10"
   ensure_env_key "ENGLISH_LEARN_CLOUD_ADMIN_USERS" ""
+  chmod 600 "${ENV_FILE}"
 fi
+
+chown -R root:english-learn "${INSTALL_DIR}"
+chown -R english-learn:english-learn "${INSTALL_DIR}/data"
+chmod 750 "${INSTALL_DIR}"
+chmod 640 "${ENV_FILE}"
 
 echo "==> 5/5 注册并启动 systemd 服务..."
 cp "${INSTALL_DIR}/deploy/${SERVICE_NAME}" "/etc/systemd/system/${SERVICE_NAME}"
@@ -96,7 +109,10 @@ if curl -fsS "http://127.0.0.1:${PORT}/api/health" >/dev/null 2>&1; then
   echo "查看服务状态：systemctl status ${SERVICE_NAME}"
   echo "查看实时日志：journalctl -u ${SERVICE_NAME} -f"
   echo ""
-  echo "提示：现在可以直接在安卓 App 或电脑端注册账号密码登录。"
+  echo "提示：首次部署默认仅监听 127.0.0.1:${PORT}，请配置 Caddy/Nginx HTTPS 反向代理对外暴露。"
+  if [[ -n "${GENERATED_INVITE}" ]]; then
+    echo "首次注册邀请码（请妥善保存，也可见于 ${ENV_FILE}）：${GENERATED_INVITE}"
+  fi
   echo "如需迁移旧版 v1 备份/精听至你的新账号并授予管理员配额，注册后运行："
   echo "  ${INSTALL_DIR}/.venv/bin/python ${INSTALL_DIR}/deploy/migrate_v1.py --username <你的用户名> --grant-admin"
   echo "=========================================="

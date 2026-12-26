@@ -412,3 +412,102 @@ def test_review_fixes_streaming_limits_winpath_filtering_xff_and_uncompressed_di
     )
     assert r_floor.status_code == 507
 
+
+def test_p0_security_headers_proxy_csrf_and_malformed_payloads(tmp_path: Path) -> None:
+    # Default config ignores X-Forwarded-Proto when trust_proxy=False
+    cfg = CloudSettings(data_dir=tmp_path, trust_proxy=False, min_free_disk_mb=0)
+    app = create_app(cfg)
+    client = TestClient(app)
+
+    health = client.get("/api/health", headers={"X-Forwarded-Proto": "https"})
+    assert health.status_code == 200
+    assert health.headers.get("x-content-type-options") == "nosniff"
+    assert health.headers.get("x-frame-options") == "DENY"
+    assert "default-src 'self'" in (health.headers.get("content-security-policy") or "")
+    assert "strict-transport-security" not in health.headers
+
+    reg = client.post(
+        "/api/auth/register",
+        headers={"X-Forwarded-Proto": "https"},
+        json={"username": "hardened", "password": "password123"},
+    )
+    assert reg.status_code == 201
+    set_cookie = reg.headers.get("set-cookie", "").lower()
+    assert "secure" not in set_cookie
+    bearer = {"Authorization": f"Bearer {reg.json()['accessToken']}"}
+
+    # Cross-origin cookie-authenticated mutation rejected with 403
+    csrf_resp = client.post(
+        "/api/sync/reading",
+        headers={"Origin": "https://evil.example"},
+        json={"since": None},
+    )
+    assert csrf_resp.status_code == 403
+
+    # Malformed numeric fields in sync payloads must not cause HTTP 500
+    bad_reading = client.post(
+        "/api/sync/reading",
+        headers=bearer,
+        json={
+            "articles": [{"id": "a1", "title": "T", "content": "hi", "wordCount": "not-a-num"}],
+            "progress": [{"articleId": "a1", "paragraphIndex": "bad", "percent": "NaN"}],
+            "annotations": [{"id": "n1", "articleId": "a1", "paragraphIndex": True, "startOffset": "x"}],
+            "savedWords": [{"id": "w1", "lemma": "test", "definition": "d", "paragraphIndex": "nope"}],
+        },
+    )
+    assert bad_reading.status_code == 200
+
+    bad_listening = client.post(
+        "/api/sync/listening",
+        headers=bearer,
+        json={
+            "progress": [
+                {
+                    "episodeId": "ep-1",
+                    "positionMs": "oops",
+                    "durationMs": "NaN",
+                    "starredIndices": [1, "bad", True],
+                }
+            ]
+        },
+    )
+    assert bad_listening.status_code == 200
+
+    # Unsupported manifest version rejected cleanly
+    bad_ver = io.BytesIO()
+    with zipfile.ZipFile(bad_ver, "w") as zf:
+        zf.writestr(
+            "manifest.json",
+            json.dumps({"format": "english-learn-full-backup", "version": 99}),
+        )
+    assert (
+        client.post(
+            "/api/backup",
+            headers=bearer,
+            files={"file": ("v99.zip", bad_ver.getvalue(), "application/zip")},
+        ).status_code
+        == 400
+    )
+
+    # With trust_proxy=True, rightmost X-Forwarded-For is used so spoofed leftmost cannot bypass limiter
+    cfg_proxy = CloudSettings(data_dir=tmp_path, trust_proxy=True, min_free_disk_mb=0)
+    app_proxy = create_app(cfg_proxy)
+    client_proxy = TestClient(app_proxy)
+    for i in range(10):
+        resp = client_proxy.post(
+            "/api/auth/login",
+            headers={
+                "X-Forwarded-Proto": "https",
+                "X-Forwarded-For": f"198.51.100.{i + 1}, 203.0.113.5",
+            },
+            json={"username": "hardened", "password": "wrongpassword"},
+        )
+        assert resp.status_code == 401
+        assert "strict-transport-security" in resp.headers
+    blocked = client_proxy.post(
+        "/api/auth/login",
+        headers={"X-Forwarded-For": "198.51.100.250, 203.0.113.5"},
+        json={"username": "hardened", "password": "password123"},
+    )
+    assert blocked.status_code == 429
+

@@ -5,6 +5,8 @@ Wants=network-online.target
 
 [Service]
 Type=simple
+User=english-learn
+Group=english-learn
 WorkingDirectory=/opt/english-learn-cloud
 EnvironmentFile=/opt/english-learn-cloud/.env
 ExecStart=/opt/english-learn-cloud/.venv/bin/python /opt/english-learn-cloud/main.py
@@ -13,6 +15,9 @@ RestartSec=3
 MemoryMax=512M
 NoNewPrivileges=true
 PrivateTmp=true
+ProtectSystem=strict
+ProtectHome=true
+ReadWritePaths=/opt/english-learn-cloud/data
 
 [Install]
 WantedBy=multi-user.target

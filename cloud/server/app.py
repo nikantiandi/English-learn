@@ -8,10 +8,13 @@ from collections.abc import Iterator
 from pathlib import Path
 from typing import Any
 
+from urllib.parse import urlparse
+
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Request, Response, UploadFile, status
 from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from server.auth import (
     DEFAULT_SESSION_TTL_SECONDS,
@@ -63,14 +66,169 @@ class SyncListeningRequest(BaseModel):
     progress: list[dict[str, Any]] = Field(default_factory=list)
 
 
+_CSP_HEADER = (
+    "default-src 'self'; "
+    "img-src 'self' data:; "
+    "media-src 'self' blob:; "
+    "style-src 'self' 'unsafe-inline'; "
+    "script-src 'self'; "
+    "connect-src 'self'; "
+    "frame-ancestors 'none'; "
+    "base-uri 'self'; "
+    "form-action 'self'"
+)
+_STATE_CHANGING_METHODS = frozenset({"POST", "PUT", "PATCH", "DELETE"})
+
+
+class _BodyTooLargeError(Exception):
+    """Sentinel raised when an incoming ASGI request body exceeds its limit."""
+
+
+class _SecurityAndBodyLimitMiddleware:
+    """Enforces upload size limits before multipart parsing and adds security headers."""
+
+    def __init__(self, app: Any, *, cfg: CloudSettings) -> None:
+        self.app = app
+        self.cfg = cfg
+
+    def _max_body_for(self, method: str, path: str) -> int | None:
+        if method != "POST":
+            return None
+        if path == "/api/backup":
+            return self.cfg.max_backup_bytes + (4 * 1024 * 1024)
+        if path.startswith("/api/episodes/") and not path.endswith("/audio"):
+            return self.cfg.max_episode_bytes + (8 * 1024 * 1024)
+        return 16 * 1024 * 1024
+
+    def _is_https_scope(self, scope: dict[str, Any], headers: dict[bytes, bytes]) -> bool:
+        if scope.get("scheme") == "https":
+            return True
+        if self.cfg.trust_proxy:
+            proto = headers.get(b"x-forwarded-proto", b"").decode("latin1").split(",")[0].strip().lower()
+            return proto == "https"
+        return False
+
+    async def __call__(self, scope: dict[str, Any], receive: Any, send: Any) -> None:
+        if scope["type"] != "http":
+            await self.app(scope, receive, send)
+            return
+
+        method = str(scope.get("method") or "").upper()
+        path = str(scope.get("path") or "")
+        headers = {k.lower(): v for k, v in (scope.get("headers") or [])}
+        is_https = self._is_https_scope(scope, headers)
+
+        def _append_security_headers(message: dict[str, Any]) -> None:
+            raw_headers = list(message.get("headers") or [])
+            existing = {k.lower() for k, _ in raw_headers}
+            defaults = [
+                (b"x-content-type-options", b"nosniff"),
+                (b"x-frame-options", b"DENY"),
+                (b"referrer-policy", b"same-origin"),
+                (b"content-security-policy", _CSP_HEADER.encode("ascii")),
+            ]
+            if is_https:
+                defaults.append((b"strict-transport-security", b"max-age=31536000; includeSubDomains"))
+            for key, val in defaults:
+                if key not in existing:
+                    raw_headers.append((key, val))
+            message["headers"] = raw_headers
+
+        limit = self._max_body_for(method, path)
+        if limit is not None:
+            cl_raw = headers.get(b"content-length", b"").decode("latin1").strip()
+            if cl_raw.isdigit() and int(cl_raw) > limit:
+                resp = JSONResponse(
+                    status_code=413,
+                    content={"detail": "上传内容超过大小限制。"},
+                )
+                await resp(scope, receive, _wrap_send(send, _append_security_headers))
+                return
+
+        received_total = 0
+        response_started = False
+
+        async def limited_receive() -> dict[str, Any]:
+            nonlocal received_total
+            message = await receive()
+            if limit is not None and message.get("type") == "http.request":
+                body = message.get("body") or b""
+                received_total += len(body)
+                if received_total > limit:
+                    raise _BodyTooLargeError()
+            return message
+
+        async def wrapped_send(message: dict[str, Any]) -> None:
+            nonlocal response_started
+            if message.get("type") == "http.response.start":
+                response_started = True
+                _append_security_headers(message)
+            await send(message)
+
+        try:
+            await self.app(scope, limited_receive, wrapped_send)
+        except _BodyTooLargeError:
+            if not response_started:
+                resp = JSONResponse(
+                    status_code=413,
+                    content={"detail": "上传内容超过大小限制。"},
+                )
+                await resp(scope, receive, wrapped_send)
+
+
+def _wrap_send(send: Any, header_hook: Any) -> Any:
+    async def inner(message: dict[str, Any]) -> None:
+        if message.get("type") == "http.response.start":
+            header_hook(message)
+        await send(message)
+
+    return inner
+
+
 def _client_ip(request: Request, *, trust_proxy: bool = False) -> str:
     if trust_proxy:
         forwarded = request.headers.get("x-forwarded-for", "").strip()
         if forwarded:
-            return forwarded.split(",")[0].strip()
+            # Behind an appending reverse proxy, the rightmost entry is the peer IP.
+            parts = [part.strip() for part in forwarded.split(",") if part.strip()]
+            if parts:
+                return parts[-1]
     if request.client and request.client.host:
         return request.client.host
     return "unknown"
+
+
+def _is_https_request(request: Request, *, trust_proxy: bool = False) -> bool:
+    if request.url.scheme == "https":
+        return True
+    if trust_proxy:
+        proto = request.headers.get("x-forwarded-proto", "").split(",")[0].strip().lower()
+        return proto == "https"
+    return False
+
+
+def _enforce_same_origin_for_cookie_csrf(request: Request, *, trust_proxy: bool = False) -> None:
+    """Block cross-site cookie-authenticated mutations when Origin mismatches Host."""
+    if request.method.upper() not in _STATE_CHANGING_METHODS:
+        return
+    if extract_bearer_token(request.headers.get("authorization")):
+        return
+    if not request.cookies.get(SESSION_COOKIE_NAME):
+        return
+    origin = request.headers.get("origin", "").strip()
+    if not origin:
+        return
+    parsed = urlparse(origin)
+    host = request.headers.get("host", "").strip().lower()
+    if trust_proxy:
+        forwarded_host = request.headers.get("x-forwarded-host", "").split(",")[0].strip().lower()
+        if forwarded_host:
+            host = forwarded_host
+    if not parsed.netloc or parsed.netloc.lower() != host:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="跨站请求被拒绝。",
+        )
 
 
 async def _read_upload_bounded(uploaded: Any, max_bytes: int, error_detail: str) -> bytes:
@@ -94,11 +252,14 @@ async def _read_request_body_bounded(request: Request, max_bytes: int, error_det
     return bytes(buf)
 
 
-def _set_session_cookie(response: Response, request: Request, raw_token: str) -> None:
-    is_https = (
-        request.url.scheme == "https"
-        or request.headers.get("x-forwarded-proto", "").lower() == "https"
-    )
+def _set_session_cookie(
+    response: Response,
+    request: Request,
+    raw_token: str,
+    *,
+    trust_proxy: bool = False,
+) -> None:
+    is_https = _is_https_request(request, trust_proxy=trust_proxy)
     response.set_cookie(
         key=SESSION_COOKIE_NAME,
         value=raw_token,
@@ -126,6 +287,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
     db = CloudDatabase(cfg.data_dir / "cloud.db")
     storage = CloudStorage(settings=cfg, db=db)
     login_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
+    login_user_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=300)
     register_limiter = SlidingRateLimiter(max_attempts=10, window_seconds=3600)
 
     app = FastAPI(
@@ -135,13 +297,16 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         redoc_url=None,
         openapi_url=None,
     )
+    app.add_middleware(_SecurityAndBodyLimitMiddleware, cfg=cfg)
     app.state.settings = cfg
     app.state.db = db
     app.state.storage = storage
     app.state.login_limiter = login_limiter
+    app.state.login_user_limiter = login_user_limiter
     app.state.register_limiter = register_limiter
 
     def require_session(request: Request) -> dict[str, Any]:
+        _enforce_same_origin_for_cookie_csrf(request, trust_proxy=cfg.trust_proxy)
         raw_token = _extract_request_token(request)
         if not raw_token:
             raise HTTPException(
@@ -216,7 +381,12 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             device_name=payload.deviceName or "Unknown Device",
             ttl_seconds=DEFAULT_SESSION_TTL_SECONDS,
         )
-        _set_session_cookie(response, request, session["accessToken"])
+        _set_session_cookie(
+            response,
+            request,
+            session["accessToken"],
+            trust_proxy=cfg.trust_proxy,
+        )
         return {
             "user": user,
             "accessToken": session["accessToken"],
@@ -230,7 +400,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         response: Response,
     ) -> dict[str, Any]:
         ip = _client_ip(request, trust_proxy=cfg.trust_proxy)
-        if login_limiter.is_blocked(ip):
+        user_key = f"{ip}:{payload.username.strip().lower()[:64]}"
+        if login_limiter.is_blocked(ip) or login_user_limiter.is_blocked(user_key):
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,
                 detail="登录失败次数过多，请 5 分钟后再试。",
@@ -238,17 +409,24 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
         user = db.authenticate_user(payload.username, payload.password)
         if user is None:
             login_limiter.record(ip)
+            login_user_limiter.record(user_key)
             raise HTTPException(
                 status_code=status.HTTP_401_UNAUTHORIZED,
                 detail="用户名或密码错误。",
             )
         login_limiter.reset(ip)
+        login_user_limiter.reset(user_key)
         session = db.create_session(
             user["id"],
             device_name=payload.deviceName or "Unknown Device",
             ttl_seconds=DEFAULT_SESSION_TTL_SECONDS,
         )
-        _set_session_cookie(response, request, session["accessToken"])
+        _set_session_cookie(
+            response,
+            request,
+            session["accessToken"],
+            trust_proxy=cfg.trust_proxy,
+        )
         return {
             "user": user,
             "accessToken": session["accessToken"],
@@ -257,6 +435,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
 
     @app.post("/api/auth/logout")
     def logout(request: Request, response: Response) -> dict[str, Any]:
+        _enforce_same_origin_for_cookie_csrf(request, trust_proxy=cfg.trust_proxy)
         raw_token = _extract_request_token(request)
         if raw_token:
             db.revoke_session(raw_token)
@@ -357,7 +536,7 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             )
 
         try:
-            meta = storage.save_backup(session["user"], raw_bytes)
+            meta = await run_in_threadpool(storage.save_backup, session["user"], raw_bytes)
         except DiskSpaceError as exc:
             raise HTTPException(status_code=507, detail=str(exc)) from exc
         except QuotaExceededError as exc:
@@ -459,7 +638,8 @@ def create_app(settings: CloudSettings | None = None) -> FastAPI:
             "音频文件超过单集大小限制。",
         )
         try:
-            saved = storage.save_episode(
+            saved = await run_in_threadpool(
+                storage.save_episode,
                 user=session["user"],
                 episode_id=episode_id,
                 meta=meta_obj,

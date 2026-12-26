@@ -3,6 +3,7 @@ from __future__ import annotations
 import hashlib
 import io
 import json
+import math
 import os
 import re
 import shutil
@@ -20,6 +21,8 @@ from server.db import CloudDatabase
 BACKUP_FORMAT = "english-learn-full-backup"
 MAX_ZIP_ENTRY_BYTES = 100 * 1024 * 1024
 MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES = 200 * 1024 * 1024
+MAX_ZIP_ENTRIES = 2000
+_ZIP_READ_CHUNK_BYTES = 64 * 1024
 
 EPISODE_ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$")
 DEMO_PREFIX = "demo-"
@@ -189,6 +192,27 @@ def _decode_json_bytes(raw: bytes | None) -> Any:
         return None
 
 
+def _safe_int(value: Any, default: int = 0) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        if isinstance(value, float) and not math.isfinite(value):
+            return default
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return parsed if math.isfinite(parsed) else default
+
+
 def _normalize_sentences(sentences: list[Any]) -> list[dict[str, Any]]:
     normalized: list[dict[str, Any]] = []
     for idx, item in enumerate(sentences, start=1):
@@ -197,11 +221,13 @@ def _normalize_sentences(sentences: list[Any]) -> list[dict[str, Any]]:
         text = str(item.get("text") or item.get("en") or "").strip()
         if not text:
             continue
-        start = float(item.get("start") or 0.0)
-        end = float(item.get("end") or (start + 0.5))
+        start = _safe_float(item.get("start"), 0.0)
+        if start < 0:
+            start = 0.0
+        end = _safe_float(item.get("end"), start + 0.5)
         normalized.append(
             {
-                "index": int(item.get("index") or idx),
+                "index": _safe_int(item.get("index"), idx),
                 "start": start,
                 "end": end if end > start else start + 0.5,
                 "text": text,
@@ -299,112 +325,122 @@ class CloudStorage:
         except zipfile.BadZipFile as exc:
             raise StorageValidationError("上传的文件不是有效的 ZIP 压缩包。") from exc
 
-        extracted: dict[str, bytes] = {}
+        staging = self._user_dir(user_id) / f".snapshot-staging-{uuid.uuid4().hex[:8]}"
+        staging.mkdir(parents=True, exist_ok=True)
+        staging_resolved = staging.resolve()
+        files_list: list[str] = []
         total_uncompressed = 0
-        with zf:
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                clean_name = _validate_zip_entry_name(info.filename)
-                if info.file_size > MAX_ZIP_ENTRY_BYTES:
-                    raise StorageValidationError(f"压缩包条目过大：{clean_name}")
-                total_uncompressed += info.file_size
-                if total_uncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES:
-                    raise StorageValidationError("压缩包解压后总大小超过限制。")
-                raw_entry = zf.read(info)
-                if len(raw_entry) > MAX_ZIP_ENTRY_BYTES:
-                    raise StorageValidationError(f"压缩包条目过大：{clean_name}")
-                extracted[clean_name] = raw_entry
-
-        if "manifest.json" not in extracted:
-            raise StorageValidationError("备份压缩包缺少 manifest.json。")
-
         try:
-            manifest = json.loads(extracted["manifest.json"].decode("utf-8"))
-        except (UnicodeDecodeError, json.JSONDecodeError) as exc:
-            raise StorageValidationError("manifest.json 不是有效的 JSON。") from exc
-
-        if not isinstance(manifest, dict) or manifest.get("format") != BACKUP_FORMAT:
-            raise StorageValidationError("不是受支持的 English-learn 全量备份格式。")
-
-        # Re-check disk floor accounting for actual uncompressed snapshot bytes
-        self._check_free_disk_floor(len(zip_bytes) + total_uncompressed)
-
-        sha256 = hashlib.sha256(zip_bytes).hexdigest()
-        uploaded_at = _utc_now_iso()
-        exported_at = str(manifest.get("exportedAt") or "")
-        files_list = sorted(extracted.keys())
-
-        reading_data = _decode_json_bytes(extracted.get("reading.json"))
-        practice_data = _decode_json_bytes(extracted.get("practice.json"))
-        check_ins_raw = _decode_json_bytes(extracted.get("state/check_ins.json"))
-        listening_raw = _decode_json_bytes(extracted.get("state/listening_progress.json"))
-        check_ins = _parse_check_ins(check_ins_raw)
-
-        counts = {
-            "savedWords": len(reading_data.get("savedWords", []))
-            if isinstance(reading_data, dict)
-            else 0,
-            "annotations": len(reading_data.get("annotations", []))
-            if isinstance(reading_data, dict)
-            else 0,
-            "wrongBook": len(practice_data.get("wrongBook", []))
-            if isinstance(practice_data, dict)
-            else 0,
-            "checkInDays": len(check_ins),
-        }
-
-        meta: dict[str, Any] = {
-            "uploadedAt": uploaded_at,
-            "exportedAt": exported_at,
-            "sha256": sha256,
-            "sizeBytes": len(zip_bytes),
-            "files": files_list,
-            "counts": counts,
-        }
-
-        with self._lock:
-            backups_dir = self._user_backups_dir(user_id)
-            history_dir = backups_dir / "history"
-            latest_zip = backups_dir / "latest.zip"
-            latest_meta = backups_dir / "latest_meta.json"
-            snapshot_dir = self._user_snapshot_dir(user_id)
-
-            # Estimate net growth: replacing latest.zip + snapshot, adding 1 history file
-            prev_latest_size = latest_zip.stat().st_size if latest_zip.is_file() else 0
-            prev_snapshot_size = _dir_size_bytes(snapshot_dir)
-            base_other_usage = max(
-                0,
-                self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
-            )
-            # Needed for latest.zip + snapshot (extracted) + optional history copy
-            needed_min = len(zip_bytes) + total_uncompressed
-            # Auto-prune oldest rolling history before rejecting
-            if base_other_usage + needed_min + len(zip_bytes) > quota_bytes:
-                self._prune_history_files(
-                    user_id,
-                    max_keep=max(0, max_backups - 1),
-                    target_free_bytes=needed_min + len(zip_bytes),
-                    quota_bytes=quota_bytes,
-                )
-            current_other_usage = max(
-                0,
-                self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
-            )
-            if current_other_usage + needed_min > quota_bytes:
-                raise QuotaExceededError("已超出当前账号的云端存储配额，请清理旧剧集或联系管理员扩容。")
-
-            keep_history_copy = (current_other_usage + needed_min + len(zip_bytes)) <= quota_bytes
-
-            staging = self._user_dir(user_id) / f".snapshot-staging-{uuid.uuid4().hex[:8]}"
-            staging.mkdir(parents=True, exist_ok=True)
-            try:
-                for rel_name, content in extracted.items():
-                    dest = (staging / rel_name).resolve()
-                    if staging.resolve() not in dest.parents:
-                        raise StorageValidationError(f"非法目标路径：{rel_name}")
+            with zf:
+                entry_count = 0
+                for info in zf.infolist():
+                    if info.is_dir():
+                        continue
+                    entry_count += 1
+                    if entry_count > MAX_ZIP_ENTRIES:
+                        raise StorageValidationError("压缩包条目数量超过限制。")
+                    clean_name = _validate_zip_entry_name(info.filename)
+                    dest = (staging / clean_name).resolve()
+                    if staging_resolved not in dest.parents:
+                        raise StorageValidationError(f"非法目标路径：{clean_name}")
                     dest.parent.mkdir(parents=True, exist_ok=True)
-                    dest.write_bytes(content)
+
+                    entry_bytes = 0
+                    with zf.open(info, "r") as src, dest.open("wb") as out:
+                        while True:
+                            chunk = src.read(_ZIP_READ_CHUNK_BYTES)
+                            if not chunk:
+                                break
+                            entry_bytes += len(chunk)
+                            total_uncompressed += len(chunk)
+                            if entry_bytes > MAX_ZIP_ENTRY_BYTES:
+                                raise StorageValidationError(f"压缩包条目过大：{clean_name}")
+                            if total_uncompressed > MAX_ZIP_TOTAL_UNCOMPRESSED_BYTES:
+                                raise StorageValidationError("压缩包解压后总大小超过限制。")
+                            out.write(chunk)
+                    files_list.append(clean_name)
+
+            manifest_path = staging / "manifest.json"
+            if not manifest_path.is_file():
+                raise StorageValidationError("备份压缩包缺少 manifest.json。")
+
+            try:
+                manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError) as exc:
+                raise StorageValidationError("manifest.json 不是有效的 JSON。") from exc
+
+            if not isinstance(manifest, dict) or manifest.get("format") != BACKUP_FORMAT:
+                raise StorageValidationError("不是受支持的 English-learn 全量备份格式。")
+            manifest_version = manifest.get("version")
+            if manifest_version is not None and manifest_version != 1:
+                raise StorageValidationError("不支持的备份版本号。")
+
+            # Re-check disk floor accounting for actual uncompressed snapshot bytes
+            self._check_free_disk_floor(len(zip_bytes) + total_uncompressed)
+
+            sha256 = hashlib.sha256(zip_bytes).hexdigest()
+            uploaded_at = _utc_now_iso()
+            exported_at = str(manifest.get("exportedAt") or "")
+            files_list.sort()
+
+            reading_data = _read_json(staging / "reading.json")
+            practice_data = _read_json(staging / "practice.json")
+            check_ins_raw = _read_json(staging / "state" / "check_ins.json")
+            listening_raw = _read_json(staging / "state" / "listening_progress.json")
+            check_ins = _parse_check_ins(check_ins_raw)
+
+            counts = {
+                "savedWords": len(reading_data.get("savedWords", []))
+                if isinstance(reading_data, dict)
+                else 0,
+                "annotations": len(reading_data.get("annotations", []))
+                if isinstance(reading_data, dict)
+                else 0,
+                "wrongBook": len(practice_data.get("wrongBook", []))
+                if isinstance(practice_data, dict)
+                else 0,
+                "checkInDays": len(check_ins),
+            }
+
+            meta: dict[str, Any] = {
+                "uploadedAt": uploaded_at,
+                "exportedAt": exported_at,
+                "sha256": sha256,
+                "sizeBytes": len(zip_bytes),
+                "files": files_list,
+                "counts": counts,
+            }
+
+            with self._lock:
+                backups_dir = self._user_backups_dir(user_id)
+                history_dir = backups_dir / "history"
+                latest_zip = backups_dir / "latest.zip"
+                latest_meta = backups_dir / "latest_meta.json"
+                snapshot_dir = self._user_snapshot_dir(user_id)
+
+                # Estimate net growth: replacing latest.zip + snapshot, adding 1 history file
+                prev_latest_size = latest_zip.stat().st_size if latest_zip.is_file() else 0
+                prev_snapshot_size = _dir_size_bytes(snapshot_dir)
+                base_other_usage = max(
+                    0,
+                    self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
+                )
+                needed_min = len(zip_bytes) + total_uncompressed
+                if base_other_usage + needed_min + len(zip_bytes) > quota_bytes:
+                    self._prune_history_files(
+                        user_id,
+                        max_keep=max(0, max_backups - 1),
+                        target_free_bytes=needed_min + len(zip_bytes),
+                        quota_bytes=quota_bytes,
+                    )
+                current_other_usage = max(
+                    0,
+                    self.user_storage_usage_bytes(user_id) - prev_latest_size - prev_snapshot_size,
+                )
+                if current_other_usage + needed_min > quota_bytes:
+                    raise QuotaExceededError("已超出当前账号的云端存储配额，请清理旧剧集或联系管理员扩容。")
+
+                keep_history_copy = (current_other_usage + needed_min + len(zip_bytes)) <= quota_bytes
 
                 if keep_history_copy:
                     stamp = datetime.now(timezone.utc).strftime("%Y%m%dT%H%M%S")
@@ -414,9 +450,9 @@ class CloudStorage:
                 _swap_directory(staging, snapshot_dir)
                 _atomic_write_json(latest_meta, meta)
                 self._prune_history_files(user_id, max_keep=max_backups)
-            except Exception:
-                shutil.rmtree(staging, ignore_errors=True)
-                raise
+        except Exception:
+            shutil.rmtree(staging, ignore_errors=True)
+            raise
 
         # LWW-merge structured reading & listening progress from backup into SQLite
         if isinstance(reading_data, dict):
@@ -514,8 +550,8 @@ class CloudStorage:
         if not isinstance(meta, dict) or not isinstance(raw_sentences, list):
             return None
         audio_file = str(meta.get("audioFile") or "audio.mp3")
-        audio_path = ep_dir / audio_file
-        if not audio_path.is_file():
+        audio_path = (ep_dir / audio_file).resolve()
+        if ep_dir not in audio_path.parents or not audio_path.is_file():
             return None
         sha = str(meta.get("audioSha256") or "") or hashlib.sha256(audio_path.read_bytes()).hexdigest()
         return {
@@ -580,12 +616,20 @@ class CloudStorage:
 
         raw_starred = meta.get("starredIndices")
         starred_indices = (
-            sorted({int(x) for x in raw_starred if isinstance(x, (int, float))})
+            sorted(
+                {
+                    _safe_int(x)
+                    for x in raw_starred
+                    if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))
+                }
+            )
             if isinstance(raw_starred, list)
             else []
         )
 
-        duration = float(meta.get("duration") or 0.0)
+        duration = _safe_float(meta.get("duration"), 0.0)
+        if duration < 0:
+            duration = 0.0
         if duration <= 0 and normalized_sentences:
             duration = float(normalized_sentences[-1]["end"])
 

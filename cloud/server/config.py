@@ -73,7 +73,7 @@ class CloudSettings:
         shared_demo_raw = os.environ.get("ENGLISH_LEARN_CLOUD_SHARED_DEMO_DIR", "").strip()
         shared_demo_dir = Path(shared_demo_raw).expanduser().resolve() if shared_demo_raw else None
 
-        allow_register = _env_bool("ENGLISH_LEARN_CLOUD_ALLOW_REGISTER", True)
+        allow_register = _env_bool("ENGLISH_LEARN_CLOUD_ALLOW_REGISTER", False)
         invite_code = os.environ.get("ENGLISH_LEARN_CLOUD_INVITE_CODE", "").strip()
         max_users = _env_int("ENGLISH_LEARN_CLOUD_MAX_USERS", 50, minimum=1)
         min_free_disk_mb = _env_int("ENGLISH_LEARN_CLOUD_MIN_FREE_DISK_MB", 3072, minimum=0)

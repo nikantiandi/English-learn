@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import sqlite3
 import threading
@@ -14,6 +15,7 @@ from server.auth import (
     generate_session_token,
     hash_password,
     hash_session_token,
+    verify_dummy_password,
     verify_password,
 )
 from server.config import CloudSettings
@@ -36,6 +38,27 @@ class QuotaLimitError(DatabaseError):
 
 class AuthError(DatabaseError):
     """Raised when credentials are invalid."""
+
+
+def _safe_int(value: Any, default: int = 0) -> int:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        if isinstance(value, float) and not math.isfinite(value):
+            return default
+        return int(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+
+
+def _safe_float(value: Any, default: float = 0.0) -> float:
+    if value is None or isinstance(value, bool):
+        return default
+    try:
+        parsed = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return parsed if math.isfinite(parsed) else default
 
 
 def utc_now_iso() -> str:
@@ -301,7 +324,8 @@ class CloudDatabase:
         pwd_hash = hash_password(password)
         clean_display = display_name.strip() or clean_username
 
-        is_admin = clean_username.lower() in settings.admin_users
+        allow_admin_auto_assign = (not settings.allow_register) or bool(settings.invite_code)
+        is_admin = allow_admin_auto_assign and (clean_username.lower() in settings.admin_users)
         role = "admin" if is_admin else "user"
         quota_bytes = settings.admin_quota_bytes if is_admin else settings.user_quota_bytes
         max_backups = settings.admin_max_backups if is_admin else settings.user_max_backups
@@ -355,6 +379,7 @@ class CloudDatabase:
                 (clean_username,),
             ).fetchone()
             if row is None:
+                verify_dummy_password(password)
                 return None
             if not verify_password(password, row["password_hash"]):
                 return None
@@ -485,7 +510,8 @@ class CloudDatabase:
                     (now_iso, user_id),
                 )
             self._conn.commit()
-            return self._row_to_user(row)
+            refreshed = self._conn.execute("SELECT * FROM users WHERE id = ?", (user_id,)).fetchone()
+            return self._row_to_user(refreshed if refreshed is not None else row)
 
     # ------------------------------------------------------------------
     # Reading LWW Sync
@@ -499,7 +525,9 @@ class CloudDatabase:
         if deleted_at is not None:
             deleted_at = str(deleted_at) or None
         content = str(art.get("content") or "")
-        word_count = int(art.get("wordCount") or len(content.split()))
+        word_count = _safe_int(art.get("wordCount"), len(content.split()))
+        if word_count < 0:
+            word_count = 0
         self._conn.execute(
             """
             INSERT INTO user_articles (
@@ -681,8 +709,8 @@ class CloudDatabase:
                             WHERE user_id = ? AND article_id = ?
                             """,
                             (
-                                int(prog.get("paragraphIndex") or 0),
-                                float(prog.get("percent") or 0.0),
+                                _safe_int(prog.get("paragraphIndex")),
+                                _safe_float(prog.get("percent")),
                                 inc_updated,
                                 merged_completed,
                                 user_id,
@@ -706,8 +734,8 @@ class CloudDatabase:
                         (
                             user_id,
                             art_id,
-                            int(prog.get("paragraphIndex") or 0),
-                            float(prog.get("percent") or 0.0),
+                            _safe_int(prog.get("paragraphIndex")),
+                            _safe_float(prog.get("percent")),
                             inc_updated,
                             inc_completed,
                         ),
@@ -761,14 +789,14 @@ class CloudDatabase:
                         user_id,
                         ann_id,
                         str(ann.get("articleId") or ""),
-                        int(ann.get("paragraphIndex") or 0),
+                        _safe_int(ann.get("paragraphIndex")),
                         str(ann.get("kind") or "highlight"),
                         str(ann.get("selectedText") or ""),
                         str(ann.get("note") or ""),
                         str(ann.get("meaning") or ""),
                         str(ann.get("color") or "yellow"),
-                        int(ann.get("startOffset") or 0),
-                        int(ann.get("endOffset") or 0),
+                        _safe_int(ann.get("startOffset")),
+                        _safe_int(ann.get("endOffset")),
                         created_at,
                         inc_updated,
                         inc_deleted,
@@ -840,7 +868,7 @@ class CloudDatabase:
                         str(word.get("note") or ""),
                         str(word.get("sentence") or ""),
                         str(word.get("sentenceTranslation") or ""),
-                        int(word.get("paragraphIndex") or 0),
+                        _safe_int(word.get("paragraphIndex")),
                         created_at,
                         inc_updated,
                         inc_deleted,
@@ -991,7 +1019,13 @@ class CloudDatabase:
                 inc_updated = str(item.get("updatedAt") or item.get("lastStudiedAt") or utc_now_iso())
                 inc_starred = item.get("starredIndices")
                 norm_starred = (
-                    sorted({int(x) for x in inc_starred if isinstance(x, (int, float))})
+                    sorted(
+                        {
+                            _safe_int(x)
+                            for x in inc_starred
+                            if isinstance(x, (int, float)) and not isinstance(x, bool) and math.isfinite(float(x))
+                        }
+                    )
                     if isinstance(inc_starred, list)
                     else []
                 )
@@ -1003,24 +1037,24 @@ class CloudDatabase:
                     inc_is_newer = _newer_or_equal(inc_updated, existing["updated_at"])
                     merged_max_reached = max(
                         int(existing["max_reached_index"]),
-                        int(item.get("maxReachedIndex") or 0),
+                        _safe_int(item.get("maxReachedIndex")),
                     )
                     merged_listened = max(
                         int(existing["listened_seconds"]),
-                        int(item.get("listenedSeconds") or 0),
+                        _safe_int(item.get("listenedSeconds")),
                     )
                     merged_completed = 1 if (bool(existing["completed"]) or bool(item.get("completed"))) else 0
                     merged_total = max(
                         int(existing["total_sentences"]),
-                        int(item.get("totalSentences") or 0),
+                        _safe_int(item.get("totalSentences")),
                     )
                     merged_duration = max(
                         int(existing["duration_ms"]),
-                        int(item.get("durationMs") or 0),
+                        _safe_int(item.get("durationMs")),
                     )
                     if inc_is_newer:
-                        pos_ms = int(item.get("positionMs") or 0)
-                        active_idx = int(item.get("activeSentenceIndex") or 0)
+                        pos_ms = _safe_int(item.get("positionMs"))
+                        active_idx = _safe_int(item.get("activeSentenceIndex"))
                         starred_json = json.dumps(norm_starred)
                         last_studied = str(item.get("lastStudiedAt") or inc_updated)
                         updated_at = inc_updated
@@ -1067,13 +1101,13 @@ class CloudDatabase:
                         (
                             user_id,
                             ep_id,
-                            int(item.get("positionMs") or 0),
-                            int(item.get("durationMs") or 0),
-                            int(item.get("activeSentenceIndex") or 0),
-                            int(item.get("totalSentences") or 0),
-                            int(item.get("maxReachedIndex") or 0),
+                            _safe_int(item.get("positionMs")),
+                            _safe_int(item.get("durationMs")),
+                            _safe_int(item.get("activeSentenceIndex")),
+                            _safe_int(item.get("totalSentences")),
+                            _safe_int(item.get("maxReachedIndex")),
                             json.dumps(norm_starred),
-                            int(item.get("listenedSeconds") or 0),
+                            _safe_int(item.get("listenedSeconds")),
                             1 if item.get("completed") else 0,
                             str(item.get("lastStudiedAt") or inc_updated),
                             inc_updated,

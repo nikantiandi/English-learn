@@ -40,6 +40,7 @@ class AppBackupService {
     'profile.json',
     'library_view.json',
     'task_history.json',
+    'local_source_history.json',
     'podcast_subscriptions.json',
   ];
 

@@ -13,6 +13,7 @@ import '../services/download_settings_store.dart';
 import '../services/library_service.dart';
 import '../services/library_view_service.dart';
 import '../services/listening_progress_service.dart';
+import '../services/local_source_history_store.dart';
 import '../services/pipeline_service.dart';
 import '../services/preferences_service.dart';
 import '../services/task_history_service.dart';
@@ -54,6 +55,7 @@ class AppState extends ChangeNotifier {
     ListeningProgressService? listeningProgressService,
     CheckInStore? checkInStore,
     TaskHistoryService? taskHistoryService,
+    LocalSourceHistoryStore? localSourceHistoryStore,
     StudyPreferences? initialPreferences,
   }) : _preferencesService = preferencesService ?? PreferencesService(),
        preferences = initialPreferences ?? const StudyPreferences(),
@@ -73,7 +75,9 @@ class AppState extends ChangeNotifier {
        _listeningProgressService =
            listeningProgressService ?? ListeningProgressService(),
        _checkInStore = checkInStore ?? CheckInStore(),
-       _taskHistoryService = taskHistoryService ?? TaskHistoryService();
+       _taskHistoryService = taskHistoryService ?? TaskHistoryService(),
+       _localSourceHistoryStore =
+           localSourceHistoryStore ?? LocalSourceHistoryStore();
 
   final AppConfig config;
   final PreferencesService _preferencesService;
@@ -84,6 +88,7 @@ class AppState extends ChangeNotifier {
   final ListeningProgressService _listeningProgressService;
   final CheckInStore _checkInStore;
   final TaskHistoryService _taskHistoryService;
+  final LocalSourceHistoryStore _localSourceHistoryStore;
   final PipelineService _pipelineService;
   late final LibraryService _libraryService = LibraryService(
     outputRoot: config.outputDir,
@@ -105,6 +110,8 @@ class AppState extends ChangeNotifier {
   List<TaskHistoryEntry> taskHistory = const [];
   Future<void> _taskHistorySaveChain = Future<void>.value();
   String? _activeTaskHistoryId;
+  List<LocalSourceHistoryEntry> localSourceHistory = const [];
+  Future<void> _localSourceHistorySaveChain = Future<void>.value();
   Map<DateTime, Set<CheckInSource>> _checkInRecords =
       <DateTime, Set<CheckInSource>>{};
   Map<DateTime, Set<CheckInSource>> _persistedCheckInRecords =
@@ -194,6 +201,7 @@ class AppState extends ChangeNotifier {
         _loadListeningProgress(notify: false),
         _loadCheckIns(notify: false),
         _loadTaskHistory(notify: false),
+        _loadLocalSourceHistory(notify: false),
       ]);
       await _syncListeningAutoCheckIn();
     } catch (error, stack) {
@@ -432,6 +440,68 @@ class AppState extends ChangeNotifier {
     taskHistory = const [];
     notifyListeners();
     await _persistTaskHistory();
+  }
+
+  Future<void> _loadLocalSourceHistory({bool notify = true}) async {
+    try {
+      localSourceHistory = await _localSourceHistoryStore.load();
+    } catch (_) {
+      localSourceHistory = const [];
+    } finally {
+      if (notify) notifyListeners();
+    }
+  }
+
+  Future<void> _persistLocalSourceHistory() {
+    final snapshot = List<LocalSourceHistoryEntry>.from(localSourceHistory);
+    _localSourceHistorySaveChain = _localSourceHistorySaveChain.then((_) async {
+      try {
+        await _localSourceHistoryStore.save(snapshot);
+      } catch (error, stack) {
+        AppLogger.write('AppState.saveLocalSourceHistory', error, stack);
+      }
+    });
+    return _localSourceHistorySaveChain;
+  }
+
+  void _recordLocalSourceHistory({
+    String? sourceUrl,
+    String? sourceGuid,
+    int? page,
+    String title = '',
+    DateTime? processedAt,
+    bool isClip = false,
+  }) {
+    final normalizedUrl = normalizeSourceUrl(sourceUrl ?? '', page: page);
+    final normalizedGuid = normalizeSourceGuid(sourceGuid ?? '');
+    if (normalizedUrl.isEmpty && normalizedGuid.isEmpty) return;
+    localSourceHistory = upsertLocalSourceHistory(
+      localSourceHistory,
+      LocalSourceHistoryEntry(
+        url: normalizedUrl,
+        guid: normalizedGuid,
+        title: title,
+        processedAt: processedAt ?? DateTime.now(),
+        isClip: isClip,
+      ),
+      maxEntries: LocalSourceHistoryStore.maxEntries,
+    );
+    unawaited(_persistLocalSourceHistory());
+  }
+
+  LocalSourceHistoryEntry? findLocalTranscriptionRecord({
+    String? sourceUrl,
+    String? sourceGuid,
+    int? page,
+    bool preferClip = false,
+  }) {
+    return findLocalSourceHistoryEntry(
+      localSourceHistory,
+      sourceUrl: sourceUrl,
+      sourceGuid: sourceGuid,
+      page: page,
+      preferClip: preferClip,
+    );
   }
 
   EpisodeProgress? progressForEpisode(String dirPath) {
@@ -953,6 +1023,20 @@ class AppState extends ChangeNotifier {
 
     await _removeOrderedEpisode(episode);
     await _removeProgressForEpisode(episode);
+    if (findLocalTranscriptionRecord(
+          sourceUrl: episode.sourceUrl,
+          sourceGuid: episode.sourceGuid,
+          preferClip: episode.isClip,
+        ) ==
+        null) {
+      _recordLocalSourceHistory(
+        sourceUrl: episode.sourceUrl,
+        sourceGuid: episode.sourceGuid,
+        title: episode.folder,
+        processedAt: episode.updatedAt,
+        isClip: episode.isClip,
+      );
+    }
     episodes = episodes
         .where((item) => item.dirPath != episode.dirPath)
         .toList();
@@ -1388,6 +1472,7 @@ class AppState extends ChangeNotifier {
       _progressSaveChain.catchError((_) {}),
       _checkInSaveChain.catchError((_) {}),
       _taskHistorySaveChain.catchError((_) {}),
+      _localSourceHistorySaveChain.catchError((_) {}),
     ]);
   }
 
@@ -1400,6 +1485,7 @@ class AppState extends ChangeNotifier {
       _loadListeningProgress(notify: false),
       _loadCheckIns(notify: false, replace: true),
       _loadTaskHistory(notify: false),
+      _loadLocalSourceHistory(notify: false),
     ]);
     await _syncListeningAutoCheckIn();
     notifyListeners();
@@ -1521,6 +1607,16 @@ class AppState extends ChangeNotifier {
                     (episodes.isNotEmpty ? episodes.first : null);
           stepIndex = steps.length - 1;
           phase = TaskPhase.success;
+          if (!taskIsLocal) {
+            _recordLocalSourceHistory(
+              sourceUrl: taskUrl,
+              sourceGuid: taskGuid,
+              page: taskPage,
+              title: lastGenerated?.folder ?? taskTitle ?? '',
+              processedAt: DateTime.now(),
+              isClip: isClipTask,
+            );
+          }
           _recordTaskFinished(TaskPhase.success);
           logs.add(const LogEntry('完成，已加入最近任务。', false));
         case PipelineStatus.cancelled:

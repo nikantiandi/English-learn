@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import '../models.dart';
 import '../podcast/podcast_models.dart';
+import '../services/local_source_history_store.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -63,6 +64,14 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
 
   Episode? _existingFor(ProbeEpisodeItem item) {
     return widget.app.findGeneratedEpisode(
+      sourceUrl: item.isDirectAudio ? item.audioUrl : item.url,
+      sourceGuid: item.guid,
+      page: item.isDirectAudio ? null : item.page,
+    );
+  }
+
+  LocalSourceHistoryEntry? _historyFor(ProbeEpisodeItem item) {
+    return widget.app.findLocalTranscriptionRecord(
       sourceUrl: item.isDirectAudio ? item.audioUrl : item.url,
       sourceGuid: item.guid,
       page: item.isDirectAudio ? null : item.page,
@@ -182,10 +191,12 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                           final item = filtered[index];
                           final isSelected = item.index == _selected.index;
                           final existing = _existingFor(item);
+                          final history = _historyFor(item);
                           return _EpisodePickerRow(
                             item: item,
                             isSelected: isSelected,
                             existing: existing,
+                            history: history,
                             onTap: () => setState(() => _selected = item),
                           );
                         },
@@ -248,12 +259,14 @@ class _EpisodePickerRow extends StatefulWidget {
     required this.item,
     required this.isSelected,
     required this.existing,
+    this.history,
     required this.onTap,
   });
 
   final ProbeEpisodeItem item;
   final bool isSelected;
   final Episode? existing;
+  final LocalSourceHistoryEntry? history;
   final VoidCallback onTap;
 
   @override
@@ -268,6 +281,7 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
     final item = widget.item;
     final isSelected = widget.isSelected;
     final existing = widget.existing;
+    final history = widget.history;
     final titleText = item.title.isNotEmpty ? item.title : '第 ${item.index} 集';
 
     return Semantics(
@@ -346,6 +360,41 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                       style: TextStyle(
                         fontSize: 11.5,
                         color: AppColors.greenDeep,
+                      ),
+                    ),
+                  ),
+                ] else if (history != null) ...[
+                  const SizedBox(width: 8),
+                  Tooltip(
+                    message:
+                        '曾于 ${formatSourceHistoryDate(history.processedAt)} 本地转写过，当前本地库已移除',
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 6,
+                        vertical: 2,
+                      ),
+                      decoration: BoxDecoration(
+                        color: AppColors.panelTint,
+                        borderRadius: BorderRadius.circular(5),
+                        border: Border.all(color: AppColors.cardBorder),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.history_rounded,
+                            size: 11.5,
+                            color: AppColors.muted,
+                          ),
+                          const SizedBox(width: 3),
+                          Text(
+                            history.isClip ? '曾转写片段' : '曾转写',
+                            style: TextStyle(
+                              fontSize: 11.5,
+                              color: AppColors.muted,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),

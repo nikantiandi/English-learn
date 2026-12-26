@@ -5,7 +5,10 @@ import '../application/reading_controller.dart';
 import '../domain/article_source.dart';
 import '../domain/models.dart';
 import '../services/article_fetch_service.dart';
+import '../../services/local_source_history_store.dart';
+import '../../source_identity.dart';
 import '../../theme.dart';
+import '../../widgets/source_status_caption.dart';
 import '../../widgets/ui_primitives.dart';
 import 'article_import_preview_dialog.dart';
 import 'widgets/article_source_badge.dart';
@@ -98,6 +101,14 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
           title: result.title,
           content: result.content,
         );
+        if (normalizeSourceUrl(item.link) !=
+            normalizeSourceUrl(article.sourceName ?? '')) {
+          await reading.recordImportedSourceUrl(
+            item.link,
+            title: article.title,
+            processedAt: article.createdAt,
+          );
+        }
         await reading.openArticle(article.id);
       }
     } catch (error) {
@@ -453,11 +464,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                 ),
                 const SizedBox(height: 10),
                 for (final item in feed.items)
-                  _FeedArticleCard(
-                    item: item,
-                    importing: _importingLink == item.link,
-                    onImport: () => _importItem(item),
-                  ),
+                  _buildFeedArticleCard(controller, item),
               ] else
                 _buildSourceBrowser(controller),
             ],
@@ -624,8 +631,37 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
     );
   }
 
+  Widget _buildFeedArticleCard(
+    ReadingController controller,
+    FetchedFeedItem item,
+  ) {
+    final status = controller.importStatusForUrl(item.link);
+    return _FeedArticleCard(
+      item: item,
+      importing: _importingLink == item.link,
+      existingArticle: status.article,
+      historyRecord: status.history,
+      onImport: () => _importItem(item),
+      onOpenExisting: status.article == null
+          ? null
+          : () => controller.openArticle(status.article!.article.id),
+    );
+  }
+
   Widget _buildSourceFeed(ReadingController controller, ArticleSource source) {
     final feed = controller.activeArticleFeed;
+    var activeImportedCount = 0;
+    var historyImportedCount = 0;
+    if (feed != null) {
+      for (final item in feed.items) {
+        final status = controller.importStatusForUrl(item.link);
+        if (status.article != null) {
+          activeImportedCount++;
+        } else if (status.history != null) {
+          historyImportedCount++;
+        }
+      }
+    }
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -698,6 +734,11 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                               source.title,
                               source.readingTag,
                               if (feed != null) '已加载 ${feed.items.length} 篇',
+                              if (activeImportedCount > 0)
+                                '已导入 $activeImportedCount 篇',
+                              if (activeImportedCount == 0 &&
+                                  historyImportedCount > 0)
+                                '曾导入 $historyImportedCount 篇',
                             ].join(' · '),
                             style: TextStyle(
                               fontSize: 12.5,
@@ -806,11 +847,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   separatorBuilder: (_, _) => const SizedBox(height: 10),
                   itemBuilder: (context, index) {
                     final item = feed.items[index];
-                    return _FeedArticleCard(
-                      item: item,
-                      importing: _importingLink == item.link,
-                      onImport: () => _importItem(item),
-                    );
+                    return _buildFeedArticleCard(controller, item);
                   },
                 ),
         ),
@@ -1088,22 +1125,36 @@ class _FeedArticleCard extends StatelessWidget {
   const _FeedArticleCard({
     required this.item,
     required this.importing,
+    this.existingArticle,
+    this.historyRecord,
     required this.onImport,
+    this.onOpenExisting,
   });
 
   final FetchedFeedItem item;
   final bool importing;
+  final ArticleListItem? existingArticle;
+  final LocalSourceHistoryEntry? historyRecord;
   final VoidCallback onImport;
+  final VoidCallback? onOpenExisting;
 
   @override
   Widget build(BuildContext context) {
+    final imported = existingArticle != null;
+    final previouslyImported = !imported && historyRecord != null;
+    final statusDate = imported
+        ? (historyRecord?.processedAt ?? existingArticle!.article.createdAt)
+        : historyRecord?.processedAt;
+
     return Container(
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
         color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(
+          color: imported ? AppColors.greenBorder : AppColors.border,
+        ),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -1152,13 +1203,48 @@ class _FeedArticleCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 12),
-          AppButton(
-            label: importing ? '导入中' : '导入阅读',
-            icon: Icons.download_outlined,
-            loading: importing,
-            variant: AppButtonVariant.secondary,
-            size: AppButtonSize.compact,
-            onPressed: importing ? null : onImport,
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (imported)
+                AppButton(
+                  label: '打开阅读',
+                  icon: Icons.menu_book_outlined,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.compact,
+                  backgroundColor: AppColors.greenSoft,
+                  borderColor: AppColors.greenBorder,
+                  foregroundColor: AppColors.greenDeep,
+                  onPressed: onOpenExisting,
+                )
+              else
+                AppButton(
+                  label: importing ? '导入中' : '导入阅读',
+                  icon: Icons.download_outlined,
+                  loading: importing,
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.compact,
+                  onPressed: importing ? null : onImport,
+                ),
+              if (imported) ...[
+                const SizedBox(height: 6),
+                SourceStatusCaption(
+                  label: '已导入',
+                  active: true,
+                  date: statusDate,
+                  tooltip: '已导入本地文章库，点击上方按钮可直接打开阅读',
+                ),
+              ] else if (previouslyImported) ...[
+                const SizedBox(height: 6),
+                SourceStatusCaption(
+                  label: '曾导入',
+                  active: false,
+                  date: statusDate,
+                  tooltip: '此前已导入过该文章（当前文章库中已移除），可再次导入',
+                ),
+              ],
+            ],
           ),
         ],
       ),

@@ -1,6 +1,7 @@
 // ignore_for_file: prefer_initializing_formals
 
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:flutter/foundation.dart';
@@ -23,7 +24,9 @@ import '../services/reading_sample_service.dart';
 import '../../domain/part_of_speech.dart';
 import '../../models.dart' show DownloadSettings;
 import '../../practice/services/practice_ai_service.dart';
+import '../../services/local_source_history_store.dart';
 import '../../services/word_lookup_service.dart';
+import '../../source_identity.dart';
 
 class ReadingController extends ChangeNotifier {
   ReadingController({
@@ -85,6 +88,10 @@ class ReadingController extends ChangeNotifier {
   List<ReadingCustomFeed> customFeeds = const [];
   Set<String> savedLemmaSet = const {};
   Map<String, SavedWordContext> savedWordMeanings = const {};
+  static const String _importedHistorySettingKey = 'imported_source_history';
+  static const int _maxImportedHistoryEntries = 1000;
+  List<LocalSourceHistoryEntry> importedSourceHistory = const [];
+  Map<String, ArticleListItem> _articlesBySourceUrl = const {};
 
   ReadingArticle? activeArticle;
   int? initialParagraphIndex;
@@ -158,6 +165,7 @@ class ReadingController extends ChangeNotifier {
     notifyListeners();
     try {
       settings = await _repository.loadSettings();
+      await _loadImportedSourceHistory();
       todayReadingStats = await _repository.getDailyStats(_clock());
       readingTrend = await _loadReadingTrend();
       _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
@@ -196,6 +204,7 @@ class ReadingController extends ChangeNotifier {
     try {
       if (loadArticles) {
         articles = await _repository.listArticleSummaries();
+        _rebuildArticleSourceIndex();
       }
       final articlesById = {for (final item in articles) item.article.id: item};
       if (loadSavedWords) {
@@ -284,6 +293,7 @@ class ReadingController extends ChangeNotifier {
     closeArticle();
     _feedCoordinator.clearCache();
     settings = await _repository.loadSettings();
+    await _loadImportedSourceHistory();
     todayReadingStats = await _repository.getDailyStats(_clock());
     _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
     await Future.wait([
@@ -300,6 +310,7 @@ class ReadingController extends ChangeNotifier {
     await _repository.importAllData(raw);
     _feedCoordinator.clearCache();
     settings = await _repository.loadSettings();
+    await _loadImportedSourceHistory();
     todayReadingStats = await _repository.getDailyStats(_clock());
     _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
     await Future.wait([
@@ -584,6 +595,122 @@ class ReadingController extends ChangeNotifier {
     _onSavedLemmasChanged = listener;
   }
 
+  void _rebuildArticleSourceIndex() {
+    final bySource = <String, ArticleListItem>{};
+    for (final item in articles) {
+      final raw = item.article.sourceName;
+      if (raw == null || raw.trim().isEmpty) continue;
+      final normalized = normalizeSourceUrl(raw);
+      if (normalized.isEmpty) continue;
+      bySource.putIfAbsent(normalized, () => item);
+    }
+    _articlesBySourceUrl = Map<String, ArticleListItem>.unmodifiable(bySource);
+  }
+
+  Future<void> _loadImportedSourceHistory() async {
+    try {
+      final raw = await _repository.getSetting(_importedHistorySettingKey);
+      if (raw == null || raw.trim().isEmpty) {
+        importedSourceHistory = const [];
+        return;
+      }
+      final decoded = jsonDecode(raw);
+      if (decoded is! List) {
+        importedSourceHistory = const [];
+        return;
+      }
+      final entries = <LocalSourceHistoryEntry>[];
+      for (final item in decoded) {
+        final entry = LocalSourceHistoryEntry.fromJson(item);
+        if (entry != null) entries.add(entry);
+      }
+      entries.sort((a, b) => b.processedAt.compareTo(a.processedAt));
+      importedSourceHistory = List<LocalSourceHistoryEntry>.unmodifiable(
+        entries.take(_maxImportedHistoryEntries),
+      );
+    } catch (_) {
+      importedSourceHistory = const [];
+    }
+  }
+
+  Future<void> _persistImportedSourceHistory() async {
+    final encoded = jsonEncode(
+      importedSourceHistory
+          .take(_maxImportedHistoryEntries)
+          .map((entry) => entry.toJson())
+          .toList(growable: false),
+    );
+    await _repository.setSetting(_importedHistorySettingKey, encoded);
+  }
+
+  bool _isTrackableSourceUrl(String? raw) {
+    if (raw == null) return false;
+    final trimmed = raw.trim();
+    return trimmed.startsWith('http://') || trimmed.startsWith('https://');
+  }
+
+  Future<void> _recordImportedSource({
+    required String? sourceUrl,
+    String title = '',
+    DateTime? processedAt,
+    bool onlyIfAbsent = false,
+  }) async {
+    if (!_isTrackableSourceUrl(sourceUrl)) return;
+    final normalized = normalizeSourceUrl(sourceUrl!);
+    if (normalized.isEmpty) return;
+    if (onlyIfAbsent && findImportHistoryRecord(normalized) != null) return;
+    importedSourceHistory = upsertLocalSourceHistory(
+      importedSourceHistory,
+      LocalSourceHistoryEntry(
+        url: normalized,
+        title: title,
+        processedAt: processedAt ?? _clock(),
+      ),
+      maxEntries: _maxImportedHistoryEntries,
+    );
+    await _persistImportedSourceHistory();
+  }
+
+  /// 查找当前文章库中是否已存在指定链接导入的文章。
+  ArticleListItem? findImportedArticle(String? sourceUrl) {
+    if (sourceUrl == null || sourceUrl.trim().isEmpty) return null;
+    final normalized = normalizeSourceUrl(sourceUrl);
+    if (normalized.isEmpty) return null;
+    return _articlesBySourceUrl[normalized];
+  }
+
+  /// 查找历史上是否曾从指定链接导入过文章（即便后续已删除）。
+  LocalSourceHistoryEntry? findImportHistoryRecord(String? sourceUrl) {
+    if (sourceUrl == null || sourceUrl.trim().isEmpty) return null;
+    return findLocalSourceHistoryEntry(
+      importedSourceHistory,
+      sourceUrl: sourceUrl,
+    );
+  }
+
+  /// 查找指定链接当前是否已导入，或曾经导入过。
+  ({ArticleListItem? article, LocalSourceHistoryEntry? history})
+  importStatusForUrl(String? sourceUrl) {
+    return (
+      article: findImportedArticle(sourceUrl),
+      history: findImportHistoryRecord(sourceUrl),
+    );
+  }
+
+  /// 补充记录发生重定向的订阅文章原始链接，确保发现页也能命中历史标记。
+  Future<void> recordImportedSourceUrl(
+    String? sourceUrl, {
+    String title = '',
+    DateTime? processedAt,
+  }) async {
+    await _recordImportedSource(
+      sourceUrl: sourceUrl,
+      title: title,
+      processedAt: processedAt,
+    );
+    notifyListeners();
+  }
+
   void _rebuildSavedWordIndex() {
     final previousLemmas = savedLemmaSet;
     final meanings = <String, SavedWordContext>{};
@@ -734,6 +861,11 @@ class ReadingController extends ChangeNotifier {
       updatedAt: now,
     );
     await _repository.insertArticle(article);
+    await _recordImportedSource(
+      sourceUrl: article.sourceName,
+      title: article.title,
+      processedAt: article.createdAt,
+    );
     _markSyncDirty();
     await refreshArticles();
     return article;
@@ -1056,6 +1188,17 @@ class ReadingController extends ChangeNotifier {
   }
 
   Future<void> deleteArticle(String id) async {
+    final existing = articles
+        .where((item) => item.article.id == id)
+        .firstOrNull;
+    if (existing != null) {
+      await _recordImportedSource(
+        sourceUrl: existing.article.sourceName,
+        title: existing.article.title,
+        processedAt: existing.article.createdAt,
+        onlyIfAbsent: true,
+      );
+    }
     await _repository.deleteArticle(id);
     if (activeArticle?.id == id) closeArticle();
     deletedArticles = await _repository.listDeletedArticles();
@@ -1070,6 +1213,18 @@ class ReadingController extends ChangeNotifier {
   }
 
   Future<void> permanentlyDeleteArticle(String id) async {
+    final existing = [
+      ...articles,
+      ...deletedArticles,
+    ].where((item) => item.article.id == id).firstOrNull;
+    if (existing != null) {
+      await _recordImportedSource(
+        sourceUrl: existing.article.sourceName,
+        title: existing.article.title,
+        processedAt: existing.article.createdAt,
+        onlyIfAbsent: true,
+      );
+    }
     await _repository.permanentlyDeleteArticle(id);
     await loadDeletedArticles();
   }
@@ -1077,6 +1232,16 @@ class ReadingController extends ChangeNotifier {
   Future<void> deleteArticles(Iterable<String> ids) async {
     final articleIds = ids.toSet().toList(growable: false);
     if (articleIds.isEmpty) return;
+    for (final item in articles) {
+      if (articleIds.contains(item.article.id)) {
+        await _recordImportedSource(
+          sourceUrl: item.article.sourceName,
+          title: item.article.title,
+          processedAt: item.article.createdAt,
+          onlyIfAbsent: true,
+        );
+      }
+    }
     await _repository.deleteArticles(articleIds);
     if (articleIds.contains(activeArticle?.id)) closeArticle();
     deletedArticles = await _repository.listDeletedArticles();

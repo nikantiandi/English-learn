@@ -7,6 +7,7 @@ import 'package:bilisub_studio/podcast/podcast_models.dart';
 import 'package:bilisub_studio/podcast/podcast_service.dart';
 import 'package:bilisub_studio/podcast/podcast_subscription_store.dart';
 import 'package:bilisub_studio/podcast/presentation/podcast_discover_view.dart';
+import 'package:bilisub_studio/services/local_source_history_store.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -208,5 +209,81 @@ void main() {
     await tester.pump();
     expect(app.view, AppView.study);
     expect(app.activeEpisode?.folder, 'Already Done Episode');
+  });
+
+  testWidgets('单集页在按钮下方标记本地已转写与曾转写记录', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    const config = AppConfig(
+      bilisubRoot: r'D:\__nonexistent__',
+      outputDir: r'D:\__nonexistent__\output',
+      whisperModel: 'large-v3',
+      chatModel: 'deepseek-chat',
+    );
+    final now = DateTime.now();
+    final app = AppState(config)
+      ..libraryLoading = false
+      ..checkInsLoading = false
+      ..episodes = [
+        Episode(
+          dirPath: r'D:\out\6Min\Done',
+          series: '6 Minute English',
+          folder: 'Already Done Episode',
+          sentencesPath: r'D:\out\6Min\Done\sentences.json',
+          translatedPath: r'D:\out\6Min\Done\translated.json',
+          audioPath: r'D:\out\6Min\Done\audio.mp3',
+          updatedAt: now,
+          sourceUrl: 'https://cdn.example.com/done.mp3',
+          sourceGuid: 'guid-generated',
+        ),
+      ]
+      ..localSourceHistory = [
+        LocalSourceHistoryEntry(
+          url: 'https://cdn.example.com/fresh.mp3',
+          guid: 'guid-new',
+          title: 'Fresh Episode To Learn',
+          processedAt: now,
+        ),
+      ];
+
+    final controller = PodcastController(
+      service: _FakeService(),
+      subscriptionStore: _MemSubStore(),
+      playerFactory: _FakePlayer.new,
+    );
+    addTearDown(controller.dispose);
+    await controller.init();
+    await controller.openShow(
+      const PodcastShow(
+        id: 'bbc',
+        title: '6 Minute English',
+        author: 'BBC Radio',
+        feedUrl: 'https://podcasts.files.bbci.co.uk/p02pc9tn.rss',
+      ),
+    );
+
+    await tester.pumpWidget(
+      MultiProvider(
+        providers: [
+          ChangeNotifierProvider<AppState>.value(value: app),
+          ChangeNotifierProvider<PodcastController>.value(value: controller),
+        ],
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: PodcastDiscoverView(onGenerateEpisode: (_) {}),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    final dateText = formatSourceHistoryDate(now);
+    expect(find.textContaining('已转写 1 集'), findsOneWidget);
+    expect(find.text('本地已转写 · $dateText'), findsOneWidget);
+    expect(find.text('曾转写 · $dateText'), findsOneWidget);
+    expect(find.text('生成精听'), findsOneWidget);
+    expect(find.text('已生成 · 去精听'), findsOneWidget);
   });
 }

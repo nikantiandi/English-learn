@@ -1,6 +1,7 @@
 import 'package:bilisub_studio/config.dart';
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/podcast/podcast_models.dart';
+import 'package:bilisub_studio/services/local_source_history_store.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/episode_picker_dialog.dart';
@@ -192,5 +193,68 @@ void main() {
     await tester.tap(find.text('确认重新生成'));
     await tester.pumpAndSettle();
     expect(picked?.regenerate, isTrue);
+  });
+
+  testWidgets('历史转写过的分集在删除后仍显示曾转写标记', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final app = AppState(
+      const AppConfig(
+        bilisubRoot: r'D:\__nonexistent__',
+        outputDir: r'D:\__nonexistent__\output',
+        whisperModel: 'large-v3',
+        chatModel: 'deepseek-chat',
+      ),
+    )..localSourceHistory = [
+      LocalSourceHistoryEntry(
+        url: 'https://www.bilibili.com/video/BV1xx411c7mD?p=2',
+        title: 'Second',
+        processedAt: DateTime(2026, 12, 20),
+      ),
+    ];
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: buildAppTheme(),
+        home: Scaffold(
+          body: Builder(
+            builder: (context) => ElevatedButton(
+              onPressed: () => showEpisodePickerDialog(
+                context,
+                result: const ProbeEpisodesResult(
+                  kind: 'bilibili',
+                  title: '合集',
+                  defaultIndex: 1,
+                  episodes: [
+                    ProbeEpisodeItem(
+                      index: 1,
+                      title: 'Intro',
+                      durationSeconds: 120,
+                      url: 'https://www.bilibili.com/video/BV1xx411c7mD',
+                      page: 1,
+                    ),
+                    ProbeEpisodeItem(
+                      index: 2,
+                      title: 'Second',
+                      durationSeconds: 120,
+                      url: 'https://www.bilibili.com/video/BV1xx411c7mD?p=2',
+                      page: 2,
+                    ),
+                  ],
+                ),
+                app: app,
+              ),
+              child: const Text('打开弹窗'),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    await tester.tap(find.text('打开弹窗'));
+    await tester.pumpAndSettle();
+    expect(find.text('曾转写'), findsOneWidget);
+    expect(find.text('已生成'), findsNothing);
   });
 }

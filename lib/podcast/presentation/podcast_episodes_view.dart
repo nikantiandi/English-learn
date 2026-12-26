@@ -5,9 +5,11 @@ import 'package:provider/provider.dart';
 
 import '../../models.dart';
 import '../../services/app_http_client.dart';
+import '../../services/local_source_history_store.dart';
 import '../../state/app_state.dart';
 import '../../theme.dart';
 import '../../utils.dart';
+import '../../widgets/source_status_caption.dart';
 import '../../widgets/ui_primitives.dart';
 import '../podcast_controller.dart';
 import '../podcast_filters.dart';
@@ -77,9 +79,30 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
   Widget build(BuildContext context) {
     final controller = context.watch<PodcastController>();
     final app = context.read<AppState>();
-    context.select((AppState state) => (state.episodes, state.downloadSettings));
+    context.select(
+      (AppState state) =>
+          (state.episodes, state.downloadSettings, state.localSourceHistory),
+    );
     final show = controller.activeShow;
     if (show == null) return const SizedBox.shrink();
+
+    var activeTranscribedCount = 0;
+    var historyTranscribedCount = 0;
+    for (final ep in controller.activeEpisodes) {
+      final generated = app.findGeneratedEpisode(
+        sourceUrl: ep.audioUrl,
+        sourceGuid: ep.guid,
+      );
+      if (generated != null) {
+        activeTranscribedCount++;
+      } else if (app.findLocalTranscriptionRecord(
+            sourceUrl: ep.audioUrl,
+            sourceGuid: ep.guid,
+          ) !=
+          null) {
+        historyTranscribedCount++;
+      }
+    }
 
     final subscribed = controller.isSubscribed(show.feedUrl);
     final query = _filterController.text.trim().toLowerCase();
@@ -205,6 +228,11 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                               if (controller.feedFromCache) '离线缓存',
                               if (controller.activeEpisodes.isNotEmpty)
                                 '已加载 ${controller.activeEpisodes.length} 集',
+                              if (activeTranscribedCount > 0)
+                                '已转写 $activeTranscribedCount 集',
+                              if (activeTranscribedCount == 0 &&
+                                  historyTranscribedCount > 0)
+                                '曾转写 $historyTranscribedCount 集',
                             ].join(' · '),
                             style: TextStyle(
                               fontSize: 12.5,
@@ -329,6 +357,10 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             sourceUrl: ep.audioUrl,
                             sourceGuid: ep.guid,
                           );
+                          final history = app.findLocalTranscriptionRecord(
+                            sourceUrl: ep.audioUrl,
+                            sourceGuid: ep.guid,
+                          );
                           final isCurrentPreview =
                               controller.previewEpisode?.guid == ep.guid &&
                               controller.previewEpisode?.audioUrl ==
@@ -339,6 +371,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                           return _EpisodeRowCard(
                             episode: ep,
                             generatedEpisode: generated,
+                            historyRecord: history,
                             isPlayingPreview: isPlayingThis,
                             onPreview: () => controller.togglePreview(
                               ep,
@@ -473,6 +506,7 @@ class _EpisodeRowCard extends StatelessWidget {
   const _EpisodeRowCard({
     required this.episode,
     required this.generatedEpisode,
+    this.historyRecord,
     required this.isPlayingPreview,
     required this.onPreview,
     required this.onGenerate,
@@ -481,6 +515,7 @@ class _EpisodeRowCard extends StatelessWidget {
 
   final PodcastEpisode episode;
   final Episode? generatedEpisode;
+  final LocalSourceHistoryEntry? historyRecord;
   final bool isPlayingPreview;
   final VoidCallback onPreview;
   final VoidCallback onGenerate;
@@ -493,6 +528,11 @@ class _EpisodeRowCard extends StatelessWidget {
       if (episode.publishedAt.isNotEmpty) episode.publishedAt,
       if (episode.durationSeconds > 0) formatClock(episode.duration),
     ];
+    final hasGenerated = generatedEpisode != null;
+    final hasHistory = !hasGenerated && historyRecord != null;
+    final statusDate = hasGenerated
+        ? (historyRecord?.processedAt ?? generatedEpisode!.updatedAt)
+        : historyRecord?.processedAt;
 
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
@@ -500,7 +540,9 @@ class _EpisodeRowCard extends StatelessWidget {
         color: AppColors.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isPlayingPreview ? AppColors.green : AppColors.cardBorder,
+          color: isPlayingPreview
+              ? AppColors.green
+              : (hasGenerated ? AppColors.greenBorder : AppColors.cardBorder),
         ),
       ),
       child: Row(
@@ -546,50 +588,75 @@ class _EpisodeRowCard extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 14),
-          Row(
+          Column(
+            crossAxisAlignment: CrossAxisAlignment.end,
             mainAxisSize: MainAxisSize.min,
             children: [
-              AppButton(
-                key: ValueKey('podcast-preview-${episode.guid}'),
-                label: isPlayingPreview ? '暂停' : '试听',
-                icon: isPlayingPreview
-                    ? Icons.pause_rounded
-                    : Icons.play_arrow_rounded,
-                variant: AppButtonVariant.secondary,
-                size: AppButtonSize.compact,
-                foregroundColor: isPlayingPreview
-                    ? AppColors.greenDeep
-                    : AppColors.inkSoft,
-                backgroundColor: isPlayingPreview
-                    ? AppColors.greenSoft
-                    : AppColors.panel,
-                borderColor: isPlayingPreview
-                    ? AppColors.greenBorder
-                    : AppColors.border,
-                onPressed: onPreview,
+              Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppButton(
+                    key: ValueKey('podcast-preview-${episode.guid}'),
+                    label: isPlayingPreview ? '暂停' : '试听',
+                    icon: isPlayingPreview
+                        ? Icons.pause_rounded
+                        : Icons.play_arrow_rounded,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    foregroundColor: isPlayingPreview
+                        ? AppColors.greenDeep
+                        : AppColors.inkSoft,
+                    backgroundColor: isPlayingPreview
+                        ? AppColors.greenSoft
+                        : AppColors.panel,
+                    borderColor: isPlayingPreview
+                        ? AppColors.greenBorder
+                        : AppColors.border,
+                    onPressed: onPreview,
+                  ),
+                  const SizedBox(width: 8),
+                  if (hasGenerated)
+                    AppButton(
+                      label: generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
+                      icon: Icons.headphones_outlined,
+                      variant: AppButtonVariant.secondary,
+                      size: AppButtonSize.compact,
+                      backgroundColor: AppColors.greenSoft,
+                      borderColor: AppColors.greenBorder,
+                      foregroundColor: AppColors.greenDeep,
+                      onPressed: generatedEpisode!.isClip
+                          ? onGenerate
+                          : onOpenGenerated,
+                    )
+                  else
+                    AppButton(
+                      label: '生成精听',
+                      icon: Icons.auto_awesome,
+                      variant: AppButtonVariant.primary,
+                      size: AppButtonSize.compact,
+                      onPressed: onGenerate,
+                    ),
+                ],
               ),
-              const SizedBox(width: 8),
-              if (generatedEpisode != null)
-                AppButton(
-                  label: generatedEpisode!.isClip ? '已有片段' : '已生成 · 去精听',
-                  icon: Icons.headphones_outlined,
-                  variant: AppButtonVariant.secondary,
-                  size: AppButtonSize.compact,
-                  backgroundColor: AppColors.greenSoft,
-                  borderColor: AppColors.greenBorder,
-                  foregroundColor: AppColors.greenDeep,
-                  onPressed: generatedEpisode!.isClip
-                      ? onGenerate
-                      : onOpenGenerated,
-                )
-              else
-                AppButton(
-                  label: '生成精听',
-                  icon: Icons.auto_awesome,
-                  variant: AppButtonVariant.primary,
-                  size: AppButtonSize.compact,
-                  onPressed: onGenerate,
+              if (hasGenerated) ...[
+                const SizedBox(height: 6),
+                SourceStatusCaption(
+                  label: generatedEpisode!.isClip ? '本地已有片段' : '本地已转写',
+                  active: true,
+                  date: statusDate,
+                  tooltip: generatedEpisode!.isClip
+                      ? '本地已生成该集片段，可继续生成完整版或新片段'
+                      : '本地已完成转写，点击上方按钮可直接进入精听',
                 ),
+              ] else if (hasHistory) ...[
+                const SizedBox(height: 6),
+                SourceStatusCaption(
+                  label: historyRecord!.isClip ? '曾转写片段' : '曾转写',
+                  active: false,
+                  date: statusDate,
+                  tooltip: '此前曾在本地转写过该集（当前精听库中已移除），可重新生成',
+                ),
+              ],
             ],
           ),
         ],

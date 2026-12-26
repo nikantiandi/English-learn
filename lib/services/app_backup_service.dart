@@ -85,6 +85,7 @@ class AppBackupService {
       'version': version,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'files': included,
+      'knownStateFiles': jsonStateFiles,
     });
     final manifestBytes = utf8.encode(manifest);
     archive.addFile(
@@ -177,20 +178,56 @@ class AppBackupService {
       }
     }
 
-    if (readingRaw != null && importReading != null) {
-      await importReading(readingRaw);
-    }
-    if (practiceRaw != null && importPractice != null) {
-      await importPractice(practiceRaw);
-    }
+    final rawKnownState = manifest['knownStateFiles'];
+    final Set<String>? knownStateFiles = rawKnownState is List
+        ? {
+            for (final item in rawKnownState)
+              if (item is String && item.isNotEmpty) item,
+          }
+        : null;
+
+    // 恢复前快照现有 JSON 状态文件，发生异常时回滚，避免留下半恢复状态。
+    final stateSnapshots = <String, Uint8List?>{};
     for (final fileName in jsonStateFiles) {
-      final target = p.join(dataDirectory, fileName);
-      final payload = statePayloads[fileName];
-      if (payload != null) {
-        await JsonStateFile(target).write(payload);
-      } else {
-        await JsonStateFile(target).delete();
+      final target = File(p.join(dataDirectory, fileName));
+      stateSnapshots[fileName] =
+          await target.exists() ? await target.readAsBytes() : null;
+    }
+
+    try {
+      if (readingRaw != null && importReading != null) {
+        await importReading(readingRaw);
       }
+      if (practiceRaw != null && importPractice != null) {
+        await importPractice(practiceRaw);
+      }
+      for (final fileName in jsonStateFiles) {
+        final target = p.join(dataDirectory, fileName);
+        final payload = statePayloads[fileName];
+        if (payload != null) {
+          await JsonStateFile(target).write(payload);
+        } else if (knownStateFiles != null &&
+            knownStateFiles.contains(fileName)) {
+          // 仅清理备份明确声明已知且为空的状态文件；旧版备份未知的新文件予以保留。
+          await JsonStateFile(target).delete();
+        }
+      }
+    } catch (_) {
+      for (final entry in stateSnapshots.entries) {
+        final target = File(p.join(dataDirectory, entry.key));
+        try {
+          final original = entry.value;
+          if (original != null) {
+            await target.parent.create(recursive: true);
+            await target.writeAsBytes(original, flush: true);
+          } else if (await target.exists()) {
+            await target.delete();
+          }
+        } catch (_) {
+          // Best-effort rollback for remaining files.
+        }
+      }
+      rethrow;
     }
   }
 

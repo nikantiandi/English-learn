@@ -77,6 +77,7 @@ class AccountSyncController extends ChangeNotifier {
 
   int _lastListeningRev = 0;
   int _lastReadingRev = 0;
+  int _sessionEpoch = 0;
 
   UserProfile profile = const UserProfile();
   CloudSyncSettings cloud = const CloudSyncSettings();
@@ -378,6 +379,7 @@ class AccountSyncController extends ChangeNotifier {
         displayName: auth.displayName,
       );
       if (_disposed) return;
+      _sessionEpoch++;
       cloud = saved;
       needsAccountRebindConfirmation = _hasUnboundAccountMismatch(saved);
       if (profile.isDefaultNickname && auth.displayName.trim().isNotEmpty) {
@@ -426,6 +428,7 @@ class AccountSyncController extends ChangeNotifier {
     }
     final cleared = await _cloudSyncStore.clearAccountSession();
     if (_disposed) return;
+    _sessionEpoch++;
     cloud = cleared;
     cloudStatus = null;
     needsAccountRebindConfirmation = false;
@@ -506,6 +509,13 @@ class AccountSyncController extends ChangeNotifier {
     }
     _safeNotify();
 
+    final expectedUserId = cloud.userId;
+    final expectedEpoch = _sessionEpoch;
+    bool isStillCurrent() =>
+        !_disposed &&
+        _sessionEpoch == expectedEpoch &&
+        cloud.userId == expectedUserId;
+
     try {
       final app = _appState;
       final reading = _reading;
@@ -514,17 +524,20 @@ class AccountSyncController extends ChangeNotifier {
       }
       final result = await _syncCoordinator.syncNow(
         allowAccountRebind: allowAccountRebind,
+        isStillCurrent: isStillCurrent,
         exportReading: reading?.exportAllData,
-        importReading: reading?.applySyncedData,
+        applyRemoteReading: reading?.applySyncedRemote,
         localEpisodes: app?.episodes ?? const [],
         localListening: app?.listeningProgress,
+        getLatestListeningProgress: app?.progressForEpisode,
         onUpdateListeningProgress: app == null
             ? null
             : (dirPath, progress) =>
                   app.saveEpisodeProgress(dirPath, progress, fromSync: true),
       );
+      if (!isStillCurrent()) return null;
       final reloaded = await _cloudSyncStore.load();
-      if (_disposed) return result;
+      if (!isStillCurrent()) return null;
       cloud = reloaded;
       needsAccountRebindConfirmation = false;
       if (!silent || statusIsError) {
@@ -681,12 +694,19 @@ class AccountSyncController extends ChangeNotifier {
     await reloadProfile();
 
     if (reconcileCloudAfterRestore && cloud.isLoggedIn) {
+      final expectedUserId = cloud.userId;
+      final expectedEpoch = _sessionEpoch;
       await _syncCoordinator.reconcileAfterBackupRestore(
         allowAccountRebind: true,
+        isStillCurrent: () =>
+            !_disposed &&
+            _sessionEpoch == expectedEpoch &&
+            cloud.userId == expectedUserId,
         exportReading: _reading?.exportAllData,
-        importReading: _reading?.applySyncedData,
+        applyRemoteReading: _reading?.applySyncedRemote,
         localEpisodes: app?.episodes ?? const [],
         localListening: app?.listeningProgress,
+        getLatestListeningProgress: app?.progressForEpisode,
         onUpdateListeningProgress: app == null
             ? null
             : (dirPath, progress) =>

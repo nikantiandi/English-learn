@@ -70,7 +70,7 @@ class ReadingSavedWords extends Table {
   TextColumn get articleId => text().nullable().references(
     ReadingArticles,
     #id,
-    onDelete: KeyAction.cascade,
+    onDelete: KeyAction.setNull,
   )();
   TextColumn get sourceType =>
       text().withDefault(const Constant('reading'))();

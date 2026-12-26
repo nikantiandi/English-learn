@@ -304,7 +304,47 @@ class ReadingController extends ChangeNotifier {
     ]);
   }
 
-  /// 非破坏性应用云端双向同步结果：不关闭当前阅读中的文章，原地刷新正文、标注与生词。
+  /// 非破坏性应用云端双向同步结果：事务内按 LWW 增量合并，不清空表也不关闭当前阅读中的文章。
+  Future<({
+    bool updated,
+    int articleCount,
+    int savedWordCount,
+    Set<String> activeWordIds,
+    Set<String> activeAnnotationIds,
+  })> applySyncedRemote(Map<String, dynamic> normalizedRemote) async {
+    final openId = activeArticle?.id;
+    final res = await _repository.mergeSyncedRemote(normalizedRemote);
+    if (!res.updated) return res;
+    _feedCoordinator.clearCache();
+    settings = await _repository.loadSettings();
+    await _loadImportedSourceHistory();
+    todayReadingStats = await _repository.getDailyStats(_clock());
+    _readingCheckInNotified = _isReadingCheckInSatisfied(todayReadingStats);
+    await Future.wait([
+      refresh(),
+      loadDeletedArticles(),
+      refreshReadingTrend(),
+      refreshAiCacheStats(),
+    ]);
+    if (openId != null && !_disposed) {
+      final refreshed = await _repository.getArticle(openId);
+      if (_disposed) return res;
+      if (refreshed == null) {
+        closeArticle();
+      } else {
+        activeArticle = refreshed;
+        activeProgress = await _repository.getProgress(openId);
+        activeAnnotations = await _repository.listAnnotations(openId);
+        activeSavedWords = await _repository.listSavedWords(openId);
+        if (!_disposed) {
+          notifyListeners();
+        }
+      }
+    }
+    return res;
+  }
+
+  /// 非破坏性应用云端双向同步结果（全量快照回退路径）：不关闭当前阅读中的文章，原地刷新正文、标注与生词。
   Future<void> applySyncedData(String raw) async {
     final openId = activeArticle?.id;
     await _repository.importAllData(raw);

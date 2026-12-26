@@ -19,7 +19,9 @@ part 'database.g.dart';
   ],
 )
 class PracticeDatabase extends _$PracticeDatabase {
-  PracticeDatabase(super.e);
+  PracticeDatabase(super.e, {this.filePath});
+
+  final String? filePath;
 
   @override
   int get schemaVersion => 1;
@@ -50,6 +52,10 @@ class PracticeDatabase extends _$PracticeDatabase {
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
+        if (filePath != null) {
+          await customStatement('PRAGMA journal_mode = WAL');
+        }
+        await _ensureIndexes();
       },
     );
   }
@@ -58,6 +64,9 @@ class PracticeDatabase extends _$PracticeDatabase {
     final base = AppPaths.resolveDataDirectory(override: directory);
     Directory(base).createSync(recursive: true);
     final file = File(p.join(base, 'practice.sqlite'));
-    return PracticeDatabase(NativeDatabase.createInBackground(file));
+    return PracticeDatabase(
+      NativeDatabase.createInBackground(file),
+      filePath: file.path,
+    );
   }
 }

@@ -334,7 +334,12 @@ class ReadingRepository {
     final deletedAt = DateTime.now().toUtc().toIso8601String();
     await (_db.update(_db.readingArticles)
           ..where((table) => table.id.equals(id) & table.deletedAt.isNull()))
-        .write(db.ReadingArticlesCompanion(deletedAt: Value(deletedAt)));
+        .write(
+          db.ReadingArticlesCompanion(
+            deletedAt: Value(deletedAt),
+            updatedAt: Value(deletedAt),
+          ),
+        );
   }
 
   Future<void> restoreArticle(String id) async {
@@ -362,7 +367,12 @@ class ReadingRepository {
     await (_db.update(_db.readingArticles)..where(
           (table) => table.id.isIn(articleIds) & table.deletedAt.isNull(),
         ))
-        .write(db.ReadingArticlesCompanion(deletedAt: Value(deletedAt)));
+        .write(
+          db.ReadingArticlesCompanion(
+            deletedAt: Value(deletedAt),
+            updatedAt: Value(deletedAt),
+          ),
+        );
   }
 
   Future<void> restoreArticles(Iterable<String> ids) async {
@@ -1593,6 +1603,307 @@ class ReadingRepository {
     createdAt: DateTime.parse(row.createdAt as String),
     updatedAt: DateTime.parse(row.updatedAt as String),
   );
+
+  /// 在单个 SQLite 事务内按 LWW 增量合并远端同步数据。
+  ///
+  /// 与 [importAllData] 不同，本方法不会先清空 8 张表，也不会覆盖事务期间
+  /// 的 `dailyStats`、`settings`、`customFeeds` 或未冲突的本地编辑。
+  Future<({
+    bool updated,
+    int articleCount,
+    int savedWordCount,
+    Set<String> activeWordIds,
+    Set<String> activeAnnotationIds,
+  })> mergeSyncedRemote(
+    Map<String, dynamic> normalizedRemote,
+  ) async {
+    final nowIso = DateTime.now().toUtc().toIso8601String();
+
+    DateTime parseUtc(Object? raw) {
+      if (raw is String && raw.trim().isNotEmpty) {
+        final dt = DateTime.tryParse(raw.trim());
+        if (dt != null) return dt.toUtc();
+      }
+      return DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    }
+
+    bool isNewerOrEqual(Object? incoming, Object? existing) {
+      return !parseUtc(incoming).isBefore(parseUtc(existing));
+    }
+
+    String? nullIfEmpty(Object? raw) {
+      if (raw is! String) return null;
+      final trimmed = raw.trim();
+      return trimmed.isEmpty ? null : trimmed;
+    }
+
+    List<Map<String, dynamic>> asMapList(Object? raw) {
+      if (raw is! List) return const [];
+      return [
+        for (final item in raw)
+          if (item is Map) Map<String, dynamic>.from(item),
+      ];
+    }
+
+    var updated = false;
+    return _db.transaction(() async {
+      // 1. Articles (LWW + preserve tombstone on timestamp tie)
+      final localArticles = {
+        for (final row in await _db.select(_db.readingArticles).get())
+          row.id: row,
+      };
+      final knownArticleIds = localArticles.keys.toSet();
+      for (final r in asMapList(normalizedRemote['articles'])) {
+        final id = r['id'] as String?;
+        if (id == null || id.isEmpty) continue;
+        final existing = localArticles[id];
+        final incUpdated = nullIfEmpty(r['updatedAt']) ?? nowIso;
+        final incDeleted = nullIfEmpty(r['deletedAt']);
+        if (existing != null) {
+          if (!isNewerOrEqual(incUpdated, existing.updatedAt)) continue;
+          if (parseUtc(incUpdated) == parseUtc(existing.updatedAt) &&
+              existing.deletedAt != null &&
+              incDeleted == null) {
+            continue;
+          }
+        }
+        final rawContent = (r['content'] as String?) ?? '';
+        final content = rawContent.isNotEmpty ? rawContent : ' ';
+        final title = (r['title'] as String?)?.isNotEmpty == true
+            ? r['title'] as String
+            : 'Untitled';
+        final companion = db.ReadingArticlesCompanion.insert(
+          id: id,
+          title: title,
+          content: content,
+          sourceType: (r['sourceType'] as String?)?.isNotEmpty == true
+              ? r['sourceType'] as String
+              : 'paste',
+          sourceName: Value(nullIfEmpty(r['sourceName'])),
+          author: Value(nullIfEmpty(r['author'])),
+          publishedAt: Value(nullIfEmpty(r['publishedAt'])),
+          summary: Value(nullIfEmpty(r['summary'])),
+          siteName: Value(nullIfEmpty(r['siteName'])),
+          wordCount: Value((r['wordCount'] as num?)?.toInt() ?? 0),
+          difficulty: Value(nullIfEmpty(r['difficulty'])),
+          folder: Value(nullIfEmpty(r['folder'])),
+          tags: Value(nullIfEmpty(r['tags'])),
+          createdAt: nullIfEmpty(r['createdAt']) ?? nowIso,
+          updatedAt: incUpdated,
+          deletedAt: Value(incDeleted),
+        );
+        await _db.into(_db.readingArticles).insertOnConflictUpdate(companion);
+        knownArticleIds.add(id);
+        updated = true;
+      }
+
+      // 2. Progress (LWW + preserve earliest completedAt; skip orphan FKs)
+      final localProgress = {
+        for (final row in await _db.select(_db.readingProgressRows).get())
+          row.articleId: row,
+      };
+      for (final r in asMapList(normalizedRemote['progress'])) {
+        final articleId = r['articleId'] as String?;
+        if (articleId == null ||
+            articleId.isEmpty ||
+            !knownArticleIds.contains(articleId)) {
+          continue;
+        }
+        final existing = localProgress[articleId];
+        final incUpdated = nullIfEmpty(r['updatedAt']) ?? nowIso;
+        final incCompleted = nullIfEmpty(r['completedAt']);
+        if (existing == null) {
+          await _db
+              .into(_db.readingProgressRows)
+              .insertOnConflictUpdate(
+                db.ReadingProgressRowsCompanion.insert(
+                  articleId: articleId,
+                  paragraphIndex: Value(
+                    (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+                  ),
+                  percent: Value((r['percent'] as num?)?.toDouble() ?? 0.0),
+                  updatedAt: incUpdated,
+                  completedAt: Value(incCompleted),
+                ),
+              );
+          updated = true;
+        } else {
+          final mergedCompleted = existing.completedAt ?? incCompleted;
+          if (isNewerOrEqual(incUpdated, existing.updatedAt)) {
+            await _db
+                .into(_db.readingProgressRows)
+                .insertOnConflictUpdate(
+                  db.ReadingProgressRowsCompanion.insert(
+                    articleId: articleId,
+                    paragraphIndex: Value(
+                      (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+                    ),
+                    percent: Value((r['percent'] as num?)?.toDouble() ?? 0.0),
+                    updatedAt: incUpdated,
+                    completedAt: Value(mergedCompleted),
+                  ),
+                );
+            updated = true;
+          } else if (mergedCompleted != existing.completedAt) {
+            await (_db.update(_db.readingProgressRows)
+                  ..where((t) => t.articleId.equals(articleId)))
+                .write(
+                  db.ReadingProgressRowsCompanion(
+                    completedAt: Value(mergedCompleted),
+                  ),
+                );
+            updated = true;
+          }
+        }
+      }
+
+      // 3. Annotations (LWW + tombstone delete; skip orphan FKs)
+      final localAnns = {
+        for (final row in await _db.select(_db.readingAnnotations).get())
+          row.id: row,
+      };
+      for (final r in asMapList(normalizedRemote['annotations'])) {
+        final id = r['id'] as String?;
+        if (id == null || id.isEmpty) continue;
+        final existing = localAnns[id];
+        final incTs = r['updatedAt'] ?? r['createdAt'];
+        final incDeleted = nullIfEmpty(r['deletedAt']);
+        if (incDeleted != null) {
+          if (existing != null &&
+              isNewerOrEqual(incTs, existing.updatedAt)) {
+            await (_db.delete(_db.readingAnnotations)
+                  ..where((t) => t.id.equals(id)))
+                .go();
+            localAnns.remove(id);
+            updated = true;
+          }
+          continue;
+        }
+        final articleId = r['articleId'] as String?;
+        if (articleId == null ||
+            articleId.isEmpty ||
+            !knownArticleIds.contains(articleId)) {
+          continue;
+        }
+        if (existing == null || isNewerOrEqual(incTs, existing.updatedAt)) {
+          await _db
+              .into(_db.readingAnnotations)
+              .insertOnConflictUpdate(
+                db.ReadingAnnotationsCompanion.insert(
+                  id: id,
+                  articleId: articleId,
+                  paragraphIndex: (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+                  kind: (r['kind'] as String?)?.isNotEmpty == true
+                      ? r['kind'] as String
+                      : 'highlight',
+                  selectedText: Value(nullIfEmpty(r['selectedText'])),
+                  note: Value(nullIfEmpty(r['note'])),
+                  meaning: Value(nullIfEmpty(r['meaning'])),
+                  color: Value(nullIfEmpty(r['color']) ?? 'yellow'),
+                  startOffset: Value((r['startOffset'] as num?)?.toInt()),
+                  endOffset: Value((r['endOffset'] as num?)?.toInt()),
+                  createdAt: nullIfEmpty(r['createdAt']) ?? nowIso,
+                  updatedAt: nullIfEmpty(r['updatedAt']) ?? nowIso,
+                ),
+              );
+          updated = true;
+        }
+      }
+
+      // 4. Saved Words (LWW + tombstone delete; detach missing articleId safely)
+      final localWords = {
+        for (final row in await _db.select(_db.readingSavedWords).get())
+          row.id: row,
+      };
+      for (final r in asMapList(normalizedRemote['savedWords'])) {
+        final id = r['id'] as String?;
+        if (id == null || id.isEmpty) continue;
+        final existing = localWords[id];
+        final incTs = r['updatedAt'] ?? r['createdAt'];
+        final incDeleted = nullIfEmpty(r['deletedAt']);
+        if (incDeleted != null) {
+          if (existing != null &&
+              isNewerOrEqual(incTs, existing.createdAt)) {
+            await (_db.delete(_db.readingSavedWords)
+                  ..where((t) => t.id.equals(id)))
+                .go();
+            localWords.remove(id);
+            updated = true;
+          }
+          continue;
+        }
+        if (existing == null || isNewerOrEqual(incTs, existing.createdAt)) {
+          final rawArticleId = nullIfEmpty(r['articleId']);
+          final safeArticleId =
+              (rawArticleId != null && knownArticleIds.contains(rawArticleId))
+              ? rawArticleId
+              : null;
+          await _db
+              .into(_db.readingSavedWords)
+              .insertOnConflictUpdate(
+                db.ReadingSavedWordsCompanion.insert(
+                  id: id,
+                  articleId: Value(safeArticleId),
+                  sourceType: Value(nullIfEmpty(r['sourceType']) ?? 'reading'),
+                  sourceId: Value(nullIfEmpty(r['sourceId']) ?? rawArticleId),
+                  sourceTitle: Value(nullIfEmpty(r['sourceTitle'])),
+                  wordId: Value(nullIfEmpty(r['wordId'])),
+                  lemma: (r['lemma'] as String?)?.isNotEmpty == true
+                      ? r['lemma'] as String
+                      : 'word',
+                  definition: (r['definition'] as String?) ?? '',
+                  pronunciation: Value(nullIfEmpty(r['pronunciation'])),
+                  contextMeaning: Value(nullIfEmpty(r['contextMeaning'])),
+                  note: Value(nullIfEmpty(r['note'])),
+                  sentence: (r['sentence'] as String?) ?? '',
+                  sentenceTranslation: Value(
+                    nullIfEmpty(r['sentenceTranslation']),
+                  ),
+                  paragraphIndex: (r['paragraphIndex'] as num?)?.toInt() ?? 0,
+                  createdAt: nullIfEmpty(r['createdAt']) ?? nowIso,
+                ),
+              );
+          updated = true;
+        }
+      }
+
+      // 5. AI Cache (LWW by createdAt)
+      final localAi = {
+        for (final row in await _db.select(_db.readingAiCacheRows).get())
+          row.key: row,
+      };
+      for (final r in asMapList(normalizedRemote['aiCache'])) {
+        final key = r['key'] as String?;
+        if (key == null || key.isEmpty) continue;
+        final existing = localAi[key];
+        final incCreated = nullIfEmpty(r['createdAt']) ?? nowIso;
+        if (existing == null || isNewerOrEqual(incCreated, existing.createdAt)) {
+          await _db
+              .into(_db.readingAiCacheRows)
+              .insertOnConflictUpdate(
+                db.ReadingAiCacheRowsCompanion.insert(
+                  key: key,
+                  kind: (r['kind'] as String?) ?? '',
+                  content: (r['content'] as String?) ?? '',
+                  createdAt: incCreated,
+                ),
+              );
+          updated = true;
+        }
+      }
+
+      final finalArticles = await _db.select(_db.readingArticles).get();
+      final finalWords = await _db.select(_db.readingSavedWords).get();
+      final finalAnns = await _db.select(_db.readingAnnotations).get();
+      return (
+        updated: updated,
+        articleCount: finalArticles.where((a) => a.deletedAt == null).length,
+        savedWordCount: finalWords.length,
+        activeWordIds: {for (final w in finalWords) w.id},
+        activeAnnotationIds: {for (final a in finalAnns) a.id},
+      );
+    });
+  }
 
   SavedWordContext _mapSavedWord(dynamic row) => SavedWordContext(
     id: row.id as String,

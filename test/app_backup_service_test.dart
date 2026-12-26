@@ -355,6 +355,32 @@ void main() {
     // 播客控制器必须刷新为恢复后的订阅
     expect(podcast.subscriptions.map((s) => s.id), ['show-restored']);
   });
+
+  test('恢复不含 knownStateFiles 的旧版备份时保留本地已有 JSON 状态文件', () async {
+    final targetDir = await Directory.systemTemp.createTemp('backup-legacy-');
+    addTearDown(() => targetDir.delete(recursive: true));
+
+    final listening = ListeningProgressService(baseDir: targetDir.path);
+    await listening.save(
+      const ListeningProgressData(dailySeconds: {'2026-12-20': 420}),
+    );
+
+    final archive = Archive();
+    final manifestBytes = utf8.encode(
+      jsonEncode({
+        'format': AppBackupService.format,
+        'version': AppBackupService.version,
+        'exportedAt': DateTime.utc(2026, 12, 1).toIso8601String(),
+        'files': const <String>[],
+      }),
+    );
+    archive.addFile(ArchiveFile('manifest.json', manifestBytes.length, manifestBytes));
+    final legacyZip = Uint8List.fromList(ZipEncoder().encode(archive));
+
+    await AppBackupService(baseDir: targetDir.path).restoreBackupBytes(legacyZip);
+    final preserved = await listening.load();
+    expect(preserved.dailySeconds['2026-12-20'], 420);
+  });
 }
 
 class _StubPodcastService extends PodcastService {

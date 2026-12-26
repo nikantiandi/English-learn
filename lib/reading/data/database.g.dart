@@ -2033,7 +2033,7 @@ class $ReadingSavedWordsTable extends ReadingSavedWords
     type: DriftSqlType.string,
     requiredDuringInsert: false,
     defaultConstraints: GeneratedColumn.constraintIsAlways(
-      'REFERENCES reading_articles (id) ON DELETE CASCADE',
+      'REFERENCES reading_articles (id) ON DELETE SET NULL',
     ),
   );
   static const VerificationMeta _sourceTypeMeta = const VerificationMeta(

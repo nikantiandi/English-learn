@@ -165,13 +165,24 @@ class DesktopSyncCoordinator {
   Future<DesktopSyncResult> syncNow({
     bool allowAccountRebind = false,
     bool emitLocalTombstones = true,
+    bool Function()? isStillCurrent,
     Future<String> Function()? exportReading,
     Future<void> Function(String raw)? importReading,
+    Future<({
+      bool updated,
+      int articleCount,
+      int savedWordCount,
+      Set<String> activeWordIds,
+      Set<String> activeAnnotationIds,
+    })> Function(Map<String, dynamic> normalizedRemote)? applyRemoteReading,
     List<Episode> localEpisodes = const [],
     ListeningProgressData? localListening,
+    EpisodeProgress? Function(String dirPath)? getLatestListeningProgress,
     Future<void> Function(String dirPath, EpisodeProgress progress)?
         onUpdateListeningProgress,
   }) async {
+    bool stillActive() => isStillCurrent?.call() ?? true;
+
     final settings = await store.load();
     final token = await store.readToken();
     if (!settings.isConfigured || token == null || token.isEmpty) {
@@ -198,17 +209,14 @@ class DesktopSyncCoordinator {
     var readingUpdated = false;
 
     // 1. Bidirectional Reading Sync
-    if (exportReading != null && importReading != null) {
+    if (exportReading != null &&
+        (applyRemoteReading != null || importReading != null)) {
       final rawLocal = await exportReading();
       final doc = ReadingBackupDocument.fromRaw(rawLocal);
       final localArticles = doc.rows('articles');
       final localProgress = doc.rows('progress');
       final localAnnotations = doc.rows('annotations');
       final localSavedWords = doc.rows('savedWords');
-      final localDailyStats = doc.rows('dailyStats');
-      final localAiCache = doc.rows('aiCache');
-      final localSettings = doc.rows('settings');
-      final localFeeds = doc.rows('customFeeds');
 
       final prevIds = emitLocalTombstones
           ? await tombstones.load()
@@ -268,72 +276,154 @@ class DesktopSyncCoordinator {
           'progress': localProgress,
           'annotations': outgoingAnns,
           'savedWords': outgoingWords,
-          'aiCache': localAiCache,
+          'aiCache': doc.rows('aiCache'),
         },
       );
 
-      // Merge remote canonical state into desktop ReadingBackupDocument
-      final mergedArticles = _mergeArticles(
-        localArticles,
-        _asMapList(remote['articles']),
-        nowIso,
-      );
-      final mergedProgress = _mergeProgress(
-        localProgress,
-        _asMapList(remote['progress']),
-        nowIso,
-      );
-      final mergedAnnotations = _mergeAnnotations(
-        localAnnotations,
-        _asMapList(remote['annotations']),
-        nowIso,
-      );
-      final mergedWords = _mergeSavedWords(
-        localSavedWords,
-        _asMapList(remote['savedWords']),
-        nowIso,
-      );
-      final mergedAiCache = _mergeAiCache(
-        localAiCache,
-        _asMapList(remote['aiCache']),
-        nowIso,
-      );
-
-      readingUpdated =
-          !_sameRows(localArticles, mergedArticles, 'id') ||
-          !_sameRows(localProgress, mergedProgress, 'articleId') ||
-          !_sameRows(localAnnotations, mergedAnnotations, 'id') ||
-          !_sameRows(localSavedWords, mergedWords, 'id') ||
-          !_sameRows(localAiCache, mergedAiCache, 'key');
-
-      if (readingUpdated) {
-        final mergedDoc = ReadingBackupDocument.fromRows(
-          articles: mergedArticles,
-          progress: mergedProgress,
-          annotations: mergedAnnotations,
-          savedWords: mergedWords,
-          dailyStats: localDailyStats,
-          aiCache: mergedAiCache,
-          settings: localSettings,
-          customFeeds: localFeeds,
-          exportedAt: nowUtc,
+      // Abort before mutating local state if user logged out / switched account mid-flight.
+      if (!stillActive()) {
+        return DesktopSyncResult(
+          articleCount: 0,
+          savedWordCount: 0,
+          syncedEpisodes: 0,
+          syncedAt: nowUtc,
+          readingUpdated: false,
         );
-        await importReading(mergedDoc.encode());
       }
 
-      await tombstones.save(
-        wordIds: {
-          for (final w in mergedWords)
-            if (w['id'] is String) w['id'] as String,
-        },
-        annIds: {
-          for (final a in mergedAnnotations)
-            if (a['id'] is String) a['id'] as String,
-        },
-      );
+      final remoteArticles = _asMapList(remote['articles']);
+      final remoteProgress = _asMapList(remote['progress']);
+      final remoteAnnotations = _asMapList(remote['annotations']);
+      final remoteSavedWords = _asMapList(remote['savedWords']);
+      final remoteAiCache = _asMapList(remote['aiCache']);
 
-      articleCount = mergedArticles.where((a) => a['deletedAt'] == null).length;
-      savedWordCount = mergedWords.length;
+      final remoteDeletedWordIds = {
+        for (final w in remoteSavedWords)
+          if (w['id'] is String && _nullIfEmpty(w['deletedAt']) != null)
+            w['id'] as String,
+      };
+      final remoteDeletedAnnIds = {
+        for (final a in remoteAnnotations)
+          if (a['id'] is String && _nullIfEmpty(a['deletedAt']) != null)
+            a['id'] as String,
+      };
+
+      if (applyRemoteReading != null) {
+        final normalizedRemote = <String, dynamic>{
+          'articles': [
+            for (final r in remoteArticles) _normalizeRemoteArticle(r, nowIso),
+          ],
+          'progress': remoteProgress,
+          'annotations': remoteAnnotations,
+          'savedWords': remoteSavedWords,
+          'aiCache': remoteAiCache,
+        };
+        final mergeRes = await applyRemoteReading(normalizedRemote);
+        readingUpdated = mergeRes.updated;
+        articleCount = mergeRes.articleCount;
+        savedWordCount = mergeRes.savedWordCount;
+
+        if (stillActive()) {
+          // Retain pre-flight IDs (excluding remote tombstones) so mid-flight
+          // local deletions still emit tombstones on the next sync.
+          await tombstones.save(
+            wordIds: {
+              ...mergeRes.activeWordIds,
+              ...currentWordIds.difference(remoteDeletedWordIds),
+            },
+            annIds: {
+              ...mergeRes.activeAnnotationIds,
+              ...currentAnnIds.difference(remoteDeletedAnnIds),
+            },
+          );
+        }
+      } else {
+        // Re-read the latest local snapshot right before merging so in-flight
+        // local edits during the HTTP request are preserved instead of wiped.
+        final latestRaw = await exportReading();
+        if (!stillActive()) {
+          return DesktopSyncResult(
+            articleCount: 0,
+            savedWordCount: 0,
+            syncedEpisodes: 0,
+            syncedAt: nowUtc,
+            readingUpdated: false,
+          );
+        }
+        final latestDoc = ReadingBackupDocument.fromRaw(latestRaw);
+        final latestArticles = latestDoc.rows('articles');
+        final latestProgress = latestDoc.rows('progress');
+        final latestAnnotations = latestDoc.rows('annotations');
+        final latestSavedWords = latestDoc.rows('savedWords');
+        final latestAiCache = latestDoc.rows('aiCache');
+
+        final mergedArticles = _mergeArticles(
+          latestArticles,
+          remoteArticles,
+          nowIso,
+        );
+        final mergedProgress = _mergeProgress(
+          latestProgress,
+          remoteProgress,
+          nowIso,
+        );
+        final mergedAnnotations = _mergeAnnotations(
+          latestAnnotations,
+          remoteAnnotations,
+          nowIso,
+        );
+        final mergedWords = _mergeSavedWords(
+          latestSavedWords,
+          remoteSavedWords,
+          nowIso,
+        );
+        final mergedAiCache = _mergeAiCache(
+          latestAiCache,
+          remoteAiCache,
+          nowIso,
+        );
+
+        readingUpdated =
+            !_sameRows(latestArticles, mergedArticles, 'id') ||
+            !_sameRows(latestProgress, mergedProgress, 'articleId') ||
+            !_sameRows(latestAnnotations, mergedAnnotations, 'id') ||
+            !_sameRows(latestSavedWords, mergedWords, 'id') ||
+            !_sameRows(latestAiCache, mergedAiCache, 'key');
+
+        if (readingUpdated) {
+          final mergedDoc = ReadingBackupDocument.fromRows(
+            articles: mergedArticles,
+            progress: mergedProgress,
+            annotations: mergedAnnotations,
+            savedWords: mergedWords,
+            dailyStats: latestDoc.rows('dailyStats'),
+            aiCache: mergedAiCache,
+            settings: latestDoc.rows('settings'),
+            customFeeds: latestDoc.rows('customFeeds'),
+            exportedAt: nowUtc,
+          );
+          await importReading!(mergedDoc.encode());
+        }
+
+        if (stillActive()) {
+          await tombstones.save(
+            wordIds: {
+              for (final w in mergedWords)
+                if (w['id'] is String) w['id'] as String,
+              ...currentWordIds.difference(remoteDeletedWordIds),
+            },
+            annIds: {
+              for (final a in mergedAnnotations)
+                if (a['id'] is String) a['id'] as String,
+              ...currentAnnIds.difference(remoteDeletedAnnIds),
+            },
+          );
+        }
+
+        articleCount =
+            mergedArticles.where((a) => a['deletedAt'] == null).length;
+        savedWordCount = mergedWords.length;
+      }
     }
 
     // 2. Bidirectional Listening Progress Sync
@@ -370,20 +460,37 @@ class DesktopSyncCoordinator {
         payload: {'since': null, 'progress': outgoingProgress},
       );
 
+      if (!stillActive()) {
+        return DesktopSyncResult(
+          articleCount: articleCount,
+          savedWordCount: savedWordCount,
+          syncedEpisodes: 0,
+          syncedAt: nowUtc,
+          readingUpdated: readingUpdated,
+        );
+      }
+
       for (final item in _asMapList(remoteListening['progress'])) {
+        if (!stillActive()) break;
         final epId = item['episodeId'] as String?;
         if (epId == null) continue;
         final ep = cloudIdToEpisode[epId];
         if (ep == null) continue;
-        final parsed = EpisodeProgress.fromJson(item);
-        if (parsed != null && onUpdateListeningProgress != null) {
-          await onUpdateListeningProgress(ep.dirPath, parsed);
+        final remoteParsed = EpisodeProgress.fromJson(item);
+        if (remoteParsed == null || onUpdateListeningProgress == null) continue;
+
+        final latestLocal = getLatestListeningProgress != null
+            ? getLatestListeningProgress(ep.dirPath)
+            : localListening.forEpisode(ep.dirPath);
+        final merged = _mergeEpisodeProgress(latestLocal, remoteParsed);
+        if (!_sameEpisodeProgress(latestLocal, merged)) {
+          await onUpdateListeningProgress(ep.dirPath, merged);
           syncedEpisodes++;
         }
       }
     }
 
-    if (currentUserId.isNotEmpty) {
+    if (currentUserId.isNotEmpty && stillActive()) {
       await store.recordSyncSuccess(
         boundUserId: currentUserId,
         syncedAt: nowUtc,
@@ -403,10 +510,19 @@ class DesktopSyncCoordinator {
   /// so a subsequent pull merges all newer mobile articles/words cleanly.
   Future<DesktopSyncResult> reconcileAfterBackupRestore({
     bool allowAccountRebind = false,
+    bool Function()? isStillCurrent,
     Future<String> Function()? exportReading,
     Future<void> Function(String raw)? importReading,
+    Future<({
+      bool updated,
+      int articleCount,
+      int savedWordCount,
+      Set<String> activeWordIds,
+      Set<String> activeAnnotationIds,
+    })> Function(Map<String, dynamic> normalizedRemote)? applyRemoteReading,
     List<Episode> localEpisodes = const [],
     ListeningProgressData? localListening,
+    EpisodeProgress? Function(String dirPath)? getLatestListeningProgress,
     Future<void> Function(String dirPath, EpisodeProgress progress)?
         onUpdateListeningProgress,
   }) async {
@@ -415,12 +531,91 @@ class DesktopSyncCoordinator {
     return syncNow(
       allowAccountRebind: allowAccountRebind,
       emitLocalTombstones: false,
+      isStillCurrent: isStillCurrent,
       exportReading: exportReading,
       importReading: importReading,
+      applyRemoteReading: applyRemoteReading,
       localEpisodes: localEpisodes,
       localListening: localListening,
+      getLatestListeningProgress: getLatestListeningProgress,
       onUpdateListeningProgress: onUpdateListeningProgress,
     );
+  }
+
+  Map<String, dynamic> _normalizeRemoteArticle(
+    Map<String, dynamic> r,
+    String nowIso,
+  ) {
+    final rawContent = (r['content'] as String?) ?? '';
+    return <String, dynamic>{
+      'id': r['id'],
+      'title': (r['title'] as String?)?.isNotEmpty == true
+          ? r['title']
+          : 'Untitled',
+      'content': rawContent.isNotEmpty ? rawContent : ' ',
+      'sourceType': _mapSourceTypeForDesktop(r['sourceType']),
+      'sourceName': _nullIfEmpty(r['sourceName']),
+      'author': _nullIfEmpty(r['author']),
+      'publishedAt': _nullIfEmpty(r['publishedAt']),
+      'summary': _nullIfEmpty(r['summary']),
+      'siteName': _nullIfEmpty(r['siteName']),
+      'wordCount': (r['wordCount'] as num?)?.toInt() ?? 0,
+      'difficulty': _nullIfEmpty(r['difficulty']),
+      'folder': _nullIfEmpty(r['folder']),
+      'tags': _nullIfEmpty(_encodeTagsForDesktop(r['tags'])),
+      'createdAt': _nullIfEmpty(r['createdAt']) ?? nowIso,
+      'updatedAt': _nullIfEmpty(r['updatedAt']) ?? nowIso,
+      'deletedAt': _nullIfEmpty(r['deletedAt']),
+    };
+  }
+
+  EpisodeProgress _mergeEpisodeProgress(
+    EpisodeProgress? local,
+    EpisodeProgress remote,
+  ) {
+    if (local == null) return remote;
+    final localTs =
+        local.lastStudiedAt?.toUtc() ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    final remoteTs =
+        remote.lastStudiedAt?.toUtc() ??
+        DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+    final remoteWins = !remoteTs.isBefore(localTs);
+    final mergedStars = <int>{...local.starredIndices, ...remote.starredIndices};
+    return EpisodeProgress(
+      positionMs: remoteWins ? remote.positionMs : local.positionMs,
+      durationMs: local.durationMs > remote.durationMs
+          ? local.durationMs
+          : remote.durationMs,
+      activeSentenceIndex: remoteWins
+          ? remote.activeSentenceIndex
+          : local.activeSentenceIndex,
+      totalSentences: local.totalSentences > remote.totalSentences
+          ? local.totalSentences
+          : remote.totalSentences,
+      maxReachedIndex: local.maxReachedIndex > remote.maxReachedIndex
+          ? local.maxReachedIndex
+          : remote.maxReachedIndex,
+      starredIndices: mergedStars,
+      listenedSeconds: local.listenedSeconds > remote.listenedSeconds
+          ? local.listenedSeconds
+          : remote.listenedSeconds,
+      completed: local.completed || remote.completed,
+      lastStudiedAt: remoteWins ? remote.lastStudiedAt : local.lastStudiedAt,
+    );
+  }
+
+  bool _sameEpisodeProgress(EpisodeProgress? a, EpisodeProgress b) {
+    if (a == null) return false;
+    return a.positionMs == b.positionMs &&
+        a.durationMs == b.durationMs &&
+        a.activeSentenceIndex == b.activeSentenceIndex &&
+        a.totalSentences == b.totalSentences &&
+        a.maxReachedIndex == b.maxReachedIndex &&
+        a.listenedSeconds == b.listenedSeconds &&
+        a.completed == b.completed &&
+        a.starredIndices.length == b.starredIndices.length &&
+        a.starredIndices.containsAll(b.starredIndices);
   }
 
   bool _sameRows(

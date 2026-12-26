@@ -28,7 +28,7 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 10;
+  int get schemaVersion => 11;
 
   static const _indexes = [
     'CREATE INDEX IF NOT EXISTS idx_reading_articles_updated '
@@ -124,9 +124,15 @@ class ReadingDatabase extends _$ReadingDatabase {
           await m.addColumn(wordLookupCacheRows, wordLookupCacheRows.wordForms);
           await m.addColumn(wordLookupCacheRows, wordLookupCacheRows.examples);
         }
+        if (from < 11) {
+          await _migrateSavedWordsFkSetNull();
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
+        if (filePath != null) {
+          await customStatement('PRAGMA journal_mode = WAL');
+        }
         await _ensureIndexes();
       },
     );
@@ -193,6 +199,73 @@ class ReadingDatabase extends _$ReadingDatabase {
     await customStatement(
       'ALTER TABLE reading_saved_words_v8 RENAME TO reading_saved_words',
     );
+  }
+
+  Future<void> _migrateSavedWordsFkSetNull() async {
+    await customStatement('PRAGMA foreign_keys = OFF');
+    try {
+      await customStatement('''
+        CREATE TABLE reading_saved_words_v11 (
+          id TEXT NOT NULL PRIMARY KEY,
+          article_id TEXT NULL REFERENCES reading_articles(id) ON DELETE SET NULL,
+          source_type TEXT NOT NULL DEFAULT 'reading',
+          source_id TEXT NULL,
+          source_title TEXT NULL,
+          word_id TEXT NULL,
+          lemma TEXT NOT NULL,
+          definition TEXT NOT NULL,
+          pronunciation TEXT NULL,
+          context_meaning TEXT NULL,
+          note TEXT NULL,
+          sentence TEXT NOT NULL,
+          sentence_translation TEXT NULL,
+          paragraph_index INTEGER NOT NULL,
+          created_at TEXT NOT NULL
+        )
+      ''');
+      await customStatement('''
+        INSERT INTO reading_saved_words_v11 (
+          id,
+          article_id,
+          source_type,
+          source_id,
+          source_title,
+          word_id,
+          lemma,
+          definition,
+          pronunciation,
+          context_meaning,
+          note,
+          sentence,
+          sentence_translation,
+          paragraph_index,
+          created_at
+        )
+        SELECT
+          id,
+          article_id,
+          source_type,
+          source_id,
+          source_title,
+          word_id,
+          lemma,
+          definition,
+          pronunciation,
+          context_meaning,
+          note,
+          sentence,
+          sentence_translation,
+          paragraph_index,
+          created_at
+        FROM reading_saved_words
+      ''');
+      await customStatement('DROP TABLE reading_saved_words');
+      await customStatement(
+        'ALTER TABLE reading_saved_words_v11 RENAME TO reading_saved_words',
+      );
+    } finally {
+      await customStatement('PRAGMA foreign_keys = ON');
+    }
   }
 
   static ReadingDatabase open({String? directory}) {

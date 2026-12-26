@@ -1,10 +1,12 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/reading/data/reading_backup.dart';
 import 'package:bilisub_studio/services/cloud_sync_service.dart';
 import 'package:bilisub_studio/services/cloud_sync_store.dart';
 import 'package:bilisub_studio/services/desktop_sync_coordinator.dart';
+import 'package:bilisub_studio/services/listening_progress_service.dart';
 import 'package:bilisub_studio/services/secret_store.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -35,6 +37,9 @@ class _FakeSyncService extends CloudSyncService {
     'serverTime': '2026-12-24T06:00:00Z',
   };
 
+  Future<void> Function()? onSyncReading;
+  Future<void> Function()? onSyncListening;
+
   @override
   Future<Map<String, dynamic>> syncReading({
     required String serverUrl,
@@ -42,6 +47,7 @@ class _FakeSyncService extends CloudSyncService {
     required Map<String, dynamic> payload,
   }) async {
     lastReadingPayload = payload;
+    if (onSyncReading != null) await onSyncReading!();
     return readingResponse;
   }
 
@@ -51,6 +57,7 @@ class _FakeSyncService extends CloudSyncService {
     required String token,
     required Map<String, dynamic> payload,
   }) async {
+    if (onSyncListening != null) await onSyncListening!();
     return listeningResponse;
   }
 }
@@ -369,4 +376,223 @@ void main() {
     expect(File('${temp.path}/cloud_sync_tombstones_user-a.json').existsSync(), isTrue);
     expect(File('${temp.path}/cloud_sync_tombstones.json').existsSync(), isFalse);
   });
+
+  test('in-flight local reading edit is preserved when syncReading returns', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-inflight-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-a',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+
+    var localJson = _sampleDesktopReadingJson();
+    final service = _FakeSyncService()
+      ..readingResponse = {
+        'articles': [
+          {
+            'id': 'remote-art-1',
+            'title': 'Remote Article',
+            'content': 'From mobile.',
+            'sourceType': 'url',
+            'wordCount': 2,
+            'createdAt': '2026-12-24T04:00:00Z',
+            'updatedAt': '2026-12-24T04:00:00Z',
+            'deletedAt': null,
+          },
+        ],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [],
+        'serverTime': '2026-12-24T04:05:00Z',
+      };
+
+    // Simulate user adding a brand-new local word WHILE syncReading is in flight.
+    service.onSyncReading = () async {
+      localJson = _sampleDesktopReadingJson(
+        savedWords: [
+          {
+            'id': 'pc-word-1',
+            'articleId': 'pc-art-1',
+            'sourceType': 'reading',
+            'sourceId': 'pc-art-1',
+            'sourceTitle': 'PC Article',
+            'wordId': null,
+            'lemma': 'lucid',
+            'definition': 'clear',
+            'pronunciation': null,
+            'contextMeaning': null,
+            'note': null,
+            'sentence': 'A lucid explanation.',
+            'sentenceTranslation': null,
+            'paragraphIndex': 0,
+            'createdAt': '2026-12-24T01:00:00Z',
+          },
+          {
+            'id': 'in-flight-word',
+            'articleId': 'pc-art-1',
+            'sourceType': 'reading',
+            'sourceId': 'pc-art-1',
+            'sourceTitle': 'PC Article',
+            'wordId': null,
+            'lemma': 'tenacious',
+            'definition': 'persistent',
+            'pronunciation': null,
+            'contextMeaning': null,
+            'note': null,
+            'sentence': 'A tenacious learner.',
+            'sentenceTranslation': null,
+            'paragraphIndex': 0,
+            'createdAt': '2026-12-24T04:02:00Z',
+          },
+        ],
+      );
+    };
+
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+    await coordinator.syncNow(
+      exportReading: () async => localJson,
+      importReading: (raw) async => localJson = raw,
+    );
+
+    final merged = jsonDecode(localJson) as Map<String, dynamic>;
+    final artIds = (merged['articles'] as List).map((a) => a['id']).toSet();
+    final wordIds = (merged['savedWords'] as List).map((w) => w['id']).toSet();
+    expect(artIds, containsAll(['pc-art-1', 'remote-art-1']));
+    expect(wordIds, containsAll(['pc-word-1', 'in-flight-word']));
+  });
+
+  test('listening merge respects lastStudiedAt, unions starredIndices, and aborts on session switch', () async {
+    final temp = await Directory.systemTemp.createTemp('el-desk-listen-');
+    addTearDown(() => temp.delete(recursive: true));
+
+    final store = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-a',
+      userId: 'user-a',
+      username: 'alice',
+      displayName: 'Alice',
+    );
+
+    final epDir = pJoin(temp.path, 'Ep1');
+    final ep = Episode(
+      dirPath: epDir,
+      series: 'BBC',
+      folder: 'Ep1',
+      sentencesPath: pJoin(epDir, 'sentences.json'),
+      translatedPath: pJoin(epDir, 'translated.json'),
+      audioPath: pJoin(epDir, 'audio.mp3'),
+      updatedAt: DateTime.utc(2026, 12, 24, 1),
+    );
+    final cloudId = deriveCloudEpisodeId(ep.series, ep.folder);
+    final localProg = EpisodeProgress(
+      positionMs: 15000,
+      durationMs: 60000,
+      activeSentenceIndex: 5,
+      totalSentences: 10,
+      maxReachedIndex: 6,
+      starredIndices: {1, 3},
+      listenedSeconds: 90,
+      completed: false,
+      lastStudiedAt: DateTime.utc(2026, 12, 24, 5, 0),
+    );
+
+    final service = _FakeSyncService()
+      ..listeningResponse = {
+        'progress': [
+          {
+            'episodeId': cloudId,
+            'positionMs': 4000,
+            'durationMs': 60000,
+            'activeSentenceIndex': 1,
+            'totalSentences': 10,
+            'maxReachedIndex': 8,
+            'starredIndices': [2, 3],
+            'listenedSeconds': 40,
+            'completed': true,
+            'lastStudiedAt': '2026-12-24T04:00:00Z',
+            'updatedAt': '2026-12-24T04:00:00Z',
+          },
+        ],
+      };
+
+    final updates = <EpisodeProgress>[];
+    final coordinator = DesktopSyncCoordinator(
+      store: store,
+      service: service,
+      baseDir: temp.path,
+    );
+    await coordinator.syncNow(
+      localEpisodes: [ep],
+      localListening: ListeningProgressData(episodes: {ep.dirPath: localProg}),
+      getLatestListeningProgress: (_) => localProg,
+      onUpdateListeningProgress: (_, merged) async => updates.add(merged),
+    );
+
+    expect(updates, hasLength(1));
+    final merged = updates.single;
+    // Newer local playback position wins, while monotonic fields & stars merge!
+    expect(merged.positionMs, 15000);
+    expect(merged.activeSentenceIndex, 5);
+    expect(merged.maxReachedIndex, 8);
+    expect(merged.listenedSeconds, 90);
+    expect(merged.completed, isTrue);
+    expect(merged.starredIndices, {1, 2, 3});
+
+    // Now test mid-flight session invalidation: must NOT mutate state or recordSyncSuccess
+    final store2 = CloudSyncStore(baseDir: temp.path, secretStore: _MemSecrets());
+    await store2.saveAccountSession(
+      serverUrl: 'http://47.93.63.138:8765',
+      accessToken: 'tok-b',
+      userId: 'user-b',
+      username: 'bob',
+      displayName: 'Bob',
+    );
+    var active = true;
+    final guardService = _FakeSyncService()
+      ..readingResponse = {
+        'articles': [
+          {
+            'id': 'should-not-write',
+            'title': 'X',
+            'content': 'Y',
+            'sourceType': 'manual',
+            'createdAt': '2026-12-24T04:00:00Z',
+            'updatedAt': '2026-12-24T04:00:00Z',
+          },
+        ],
+        'progress': [],
+        'annotations': [],
+        'savedWords': [],
+        'aiCache': [],
+      }
+      ..onSyncReading = () async => active = false;
+
+    var imported = false;
+    final guardCoordinator = DesktopSyncCoordinator(
+      store: store2,
+      service: guardService,
+      baseDir: temp.path,
+    );
+    await guardCoordinator.syncNow(
+      allowAccountRebind: true,
+      isStillCurrent: () => active,
+      exportReading: () async => _sampleDesktopReadingJson(),
+      importReading: (_) async => imported = true,
+    );
+    expect(imported, isFalse);
+    expect((await store2.load()).boundUserId, 'user-a');
+  });
 }
+
+String pJoin(String a, String b) => '$a${Platform.pathSeparator}$b';

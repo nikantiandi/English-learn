@@ -294,6 +294,7 @@ class _DailyCompanionCardState extends State<DailyCompanionCard>
                           : () => state.tts.speak(
                                 quote.english,
                                 rate: state.ttsRate,
+                                uk: state.preferUkAccent,
                               ),
                       icon: Icon(
                         Icons.volume_up_outlined,

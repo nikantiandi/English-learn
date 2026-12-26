@@ -824,8 +824,11 @@ class _WordLookupSheetState extends State<WordLookupSheet> {
                                   minHeight: 48,
                                 ),
                                 tooltip: '朗读例句',
-                                onPressed: () =>
-                                    state.tts.speak(ex.en, rate: 0.95),
+                                onPressed: () => state.tts.speak(
+                                  ex.en,
+                                  rate: 0.95,
+                                  uk: state.preferUkAccent,
+                                ),
                                 icon: Icon(
                                   Icons.volume_up_outlined,
                                   size: 20,

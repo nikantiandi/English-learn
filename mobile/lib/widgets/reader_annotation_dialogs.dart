@@ -84,13 +84,14 @@ Future<void> showParagraphActionsSheet({
   required VoidCallback onToggleBookmark,
   required VoidCallback onAddNote,
   required VoidCallback onCopyText,
+  VoidCallback? onSelectPhrase,
 }) {
   final palette = MobileAppPalette.of(context);
   return showModalBottomSheet<void>(
     context: context,
     showDragHandle: true,
     builder: (ctx) => SafeArea(
-      child: Padding(
+      child: SingleChildScrollView(
         padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -126,6 +127,16 @@ Future<void> showParagraphActionsSheet({
                 onToggleBookmark();
               },
             ),
+            if (onSelectPhrase != null)
+              ListTile(
+                leading: Icon(Icons.text_fields_rounded, color: palette.greenDeep),
+                title: const Text('自由划词 / 选短语'),
+                subtitle: const Text('拖选短语或句段，精准查词、高亮或写笔记'),
+                onTap: () {
+                  Navigator.pop(ctx);
+                  onSelectPhrase();
+                },
+              ),
             ListTile(
               leading: Icon(Icons.edit_note, color: palette.greenDeep),
               title: const Text('添加高亮与笔记'),
@@ -143,6 +154,126 @@ Future<void> showParagraphActionsSheet({
               },
             ),
           ],
+        ),
+      ),
+    ),
+  );
+}
+
+/// Opens a sheet with selectable paragraph text so learners can drag-select
+/// arbitrary phrases/clauses for lookup, highlighting, or note-taking.
+Future<void> showPhraseSelectionSheet({
+  required BuildContext context,
+  required int paragraphIndex,
+  required String paragraph,
+  required ValueChanged<String> onLookupPhrase,
+  required ValueChanged<String> onAnnotatePhrase,
+}) {
+  final palette = MobileAppPalette.of(context);
+  final plainText = paragraph
+      .replaceAll(RegExp(r'^#{1,4}\s+', multiLine: true), '')
+      .replaceAll(RegExp(r'^>\s?', multiLine: true), '')
+      .replaceAll(RegExp(r'\*\*([^*]+)\*\*'), r'$1')
+      .replaceAll(RegExp(r'\*([^*]+)\*'), r'$1')
+      .replaceAll('`', '')
+      .trim();
+
+  var selectedPhrase = '';
+  return showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    useSafeArea: true,
+    showDragHandle: true,
+    builder: (ctx) => StatefulBuilder(
+      builder: (ctx, setModalState) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 0, 20, 20),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Text(
+                '自由划词 · 第 ${paragraphIndex + 1} 段',
+                style: Theme.of(ctx).textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w700,
+                      color: palette.ink,
+                    ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                '长按并拖动选择词组或句子，再点击下方操作。',
+                style: TextStyle(fontSize: 12.5, color: palette.muted),
+              ),
+              const SizedBox(height: 12),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 280),
+                child: SingleChildScrollView(
+                  child: Container(
+                    width: double.infinity,
+                    padding: const EdgeInsets.all(14),
+                    decoration: BoxDecoration(
+                      color: palette.panelTint,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(color: palette.cardBorder),
+                    ),
+                    child: SelectableText(
+                      plainText,
+                      style: TextStyle(
+                        fontSize: 16.5,
+                        height: 1.65,
+                        color: palette.ink,
+                      ),
+                      onSelectionChanged: (selection, _) {
+                        final next = selection.isValid &&
+                                selection.start >= 0 &&
+                                selection.end <= plainText.length &&
+                                selection.start < selection.end
+                            ? plainText
+                                .substring(selection.start, selection.end)
+                                .trim()
+                            : '';
+                        if (next != selectedPhrase) {
+                          setModalState(() => selectedPhrase = next);
+                        }
+                      },
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: OutlinedButton.icon(
+                      onPressed: selectedPhrase.isEmpty
+                          ? null
+                          : () {
+                              final phrase = selectedPhrase;
+                              Navigator.pop(ctx);
+                              onLookupPhrase(phrase);
+                            },
+                      icon: const Icon(Icons.search, size: 18),
+                      label: const Text('查所选词/短语'),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: FilledButton.icon(
+                      onPressed: selectedPhrase.isEmpty
+                          ? null
+                          : () {
+                              final phrase = selectedPhrase;
+                              Navigator.pop(ctx);
+                              onAnnotatePhrase(phrase);
+                            },
+                      icon: const Icon(Icons.edit_note, size: 18),
+                      label: const Text('高亮 / 笔记'),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
         ),
       ),
     ),
@@ -326,6 +457,7 @@ Future<ParagraphNoteDialogResult?> showParagraphNoteDialog({
   required int paragraphIndex,
   required String paragraph,
   MobileReadingAnnotation? editing,
+  String? initialSnippet,
 }) {
   return showDialog<ParagraphNoteDialogResult>(
     context: context,
@@ -333,6 +465,7 @@ Future<ParagraphNoteDialogResult?> showParagraphNoteDialog({
       paragraphIndex: paragraphIndex,
       paragraph: paragraph,
       editing: editing,
+      initialSnippet: initialSnippet,
     ),
   );
 }
@@ -342,11 +475,13 @@ class _ParagraphNoteDialog extends StatefulWidget {
     required this.paragraphIndex,
     required this.paragraph,
     this.editing,
+    this.initialSnippet,
   });
 
   final int paragraphIndex;
   final String paragraph;
   final MobileReadingAnnotation? editing;
+  final String? initialSnippet;
 
   @override
   State<_ParagraphNoteDialog> createState() => _ParagraphNoteDialogState();
@@ -374,6 +509,8 @@ class _ParagraphNoteDialogState extends State<_ParagraphNoteDialog> {
     final String initialSnippet;
     if (editing?.selectedText.isNotEmpty == true) {
       initialSnippet = editing!.selectedText;
+    } else if (widget.initialSnippet?.trim().isNotEmpty == true) {
+      initialSnippet = widget.initialSnippet!.trim();
     } else if (_sentences.isNotEmpty) {
       initialSnippet = _sentences.first;
       _selectedChipIndex = 0;

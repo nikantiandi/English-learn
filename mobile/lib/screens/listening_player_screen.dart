@@ -81,6 +81,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
 
   late ListeningDisplayMode _mode;
   late bool _lookupEnabled;
+  late bool _autoFollow;
   bool _onlyStarred = false;
   bool _preparing = false;
   double? _downloadFraction;
@@ -107,6 +108,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     _playback = _appState.playback;
     _mode = ListeningDisplayMode.fromCode(_appState.listeningDisplayMode);
     _lookupEnabled = _appState.listeningLookupEnabled;
+    _autoFollow = _appState.listeningAutoFollow;
     _onlyStarred = _playback.currentEpisode?.id == widget.episode.id
         ? _playback.onlyStarredPlayback
         : false;
@@ -158,7 +160,7 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
       final userRecentlyScrolled = _lastUserScrollAt != null &&
           DateTime.now().difference(_lastUserScrollAt!) <
               const Duration(seconds: 4);
-      if (!userRecentlyScrolled) {
+      if (_autoFollow && !userRecentlyScrolled) {
         WidgetsBinding.instance.addPostFrameCallback((_) {
           if (mounted) _scrollToSentence(activeIdx, animate: true);
         });
@@ -407,6 +409,24 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
     }
   }
 
+  void _toggleAutoFollow() {
+    final next = !_autoFollow;
+    setState(() {
+      _autoFollow = next;
+      if (next) _lastUserScrollAt = null;
+    });
+    _appState.setListeningAutoFollow(next);
+    if (next) {
+      _scrollToSentence(_playback.activeSentenceIndex, animate: true);
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        duration: const Duration(milliseconds: 1400),
+        content: Text(next ? '已开启字幕自动跟随' : '已暂停自动跟随（可随时点击定位当前句）'),
+      ),
+    );
+  }
+
   void _toggleLookupEnabled() {
     final next = !_lookupEnabled;
     setState(() => _lookupEnabled = next);
@@ -592,6 +612,8 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                 _toggleSubtitleSearch();
               } else if (action == 'to_article') {
                 _convertTranscriptToArticle();
+              } else if (action == 'auto_follow') {
+                _toggleAutoFollow();
               } else if (action == 'lookup') {
                 _toggleLookupEnabled();
               } else if (action == 'delete') {
@@ -624,6 +646,20 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
                     ),
                     const SizedBox(width: 8),
                     const Text('转为精读文章'),
+                  ],
+                ),
+              ),
+              PopupMenuItem(
+                value: 'auto_follow',
+                child: Row(
+                  children: [
+                    Icon(
+                      _autoFollow ? Icons.my_location : Icons.location_disabled,
+                      size: 18,
+                      color: _autoFollow ? palette.greenDeep : palette.muted,
+                    ),
+                    const SizedBox(width: 8),
+                    Text(_autoFollow ? '关闭自动跟随' : '开启自动跟随'),
                   ],
                 ),
               ),
@@ -1289,328 +1325,367 @@ class _ListeningPlayerScreenState extends State<ListeningPlayerScreen> {
               ],
             ),
             const SizedBox(height: 4),
-            Row(
-              children: [
-                Expanded(
-                  child: Tooltip(
-                    message: '单句循环',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _playback.toggleSingleLoop();
-                      },
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _playback.singleSentenceLoop
-                              ? palette.greenSoft
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: _playback.singleSentenceLoop
-                              ? Border.all(color: palette.greenBorder)
-                              : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.repeat_one,
-                              size: 16,
-                              color: _playback.singleSentenceLoop
-                                  ? palette.greenDeep
-                                  : palette.muted,
-                            ),
-                            const SizedBox(width: 2),
-                            Flexible(
-                              child: Text(
-                                '单句',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: _playback.singleSentenceLoop
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: _playback.singleSentenceLoop
-                                      ? palette.greenDeep
-                                      : palette.muted,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
+            LayoutBuilder(
+              builder: (context, constraints) {
+                final textScale = MediaQuery.textScalerOf(context).scale(1.0);
+                final compactScroll =
+                    constraints.maxWidth < 360 || textScale > 1.15;
+
+                Widget wrapChip(Widget child) {
+                  if (compactScroll) {
+                    return Padding(
+                      padding: const EdgeInsets.only(right: 6),
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(minWidth: 66),
+                        child: child,
                       ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: Tooltip(
-                    message: 'A-B 区间循环',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: isLoaded
-                          ? () {
-                              HapticFeedback.selectionClick();
-                              _playback.cycleAbLoop();
-                            }
-                          : null,
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: hasAb
-                              ? palette.highlight
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: hasAb
-                              ? Border.all(color: palette.highlightBorder)
-                              : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.repeat,
-                              size: 15,
-                              color: hasAb ? palette.starActive : palette.muted,
-                            ),
-                            const SizedBox(width: 2),
-                            Flexible(
-                              child: Text(
-                                abLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: hasAb
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: hasAb
-                                      ? palette.starActive
-                                      : palette.muted,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: Tooltip(
-                    message: '逐句停顿跟读',
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(10),
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        _playback.togglePauseAfterEachSentence();
-                      },
-                      child: Container(
-                        constraints: const BoxConstraints(minHeight: 40),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 3,
-                          vertical: 6,
-                        ),
-                        decoration: BoxDecoration(
-                          color: _playback.pauseAfterEachSentence
-                              ? palette.greenSoft
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(10),
-                          border: _playback.pauseAfterEachSentence
-                              ? Border.all(color: palette.greenBorder)
-                              : null,
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Icon(
-                              Icons.pause_circle_outline,
-                              size: 15,
-                              color: _playback.pauseAfterEachSentence
-                                  ? palette.greenDeep
-                                  : palette.muted,
-                            ),
-                            const SizedBox(width: 2),
-                            Flexible(
-                              child: Text(
-                                '跟读',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  fontSize: 11.5,
-                                  fontWeight: _playback.pauseAfterEachSentence
-                                      ? FontWeight.w700
-                                      : FontWeight.w500,
-                                  color: _playback.pauseAfterEachSentence
-                                      ? palette.greenDeep
-                                      : palette.muted,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: PopupMenuButton<double>(
-                    tooltip: '调整语速',
-                    onSelected: (spd) => _appState.setListeningSpeed(spd),
-                    itemBuilder: (_) => [
-                      for (final spd in _speeds)
-                        PopupMenuItem(
-                          value: spd,
+                    );
+                  }
+                  return Expanded(child: child);
+                }
+
+                Widget gap() => compactScroll
+                    ? const SizedBox.shrink()
+                    : const SizedBox(width: 3);
+
+                final rowChildren = <Widget>[
+                  wrapChip(
+                    Tooltip(
+                      message: '单句循环',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _playback.toggleSingleLoop();
+                        },
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _playback.singleSentenceLoop
+                                ? palette.greenSoft
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            border: _playback.singleSentenceLoop
+                                ? Border.all(color: palette.greenBorder)
+                                : null,
+                          ),
                           child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
                             children: [
-                              if (_playback.speed == spd)
-                                Icon(
-                                  Icons.check,
-                                  size: 16,
-                                  color: palette.greenDeep,
-                                )
-                              else
-                                const SizedBox(width: 16),
-                              const SizedBox(width: 8),
-                              Text('${spd}x 语速'),
+                              Icon(
+                                Icons.repeat_one,
+                                size: 16,
+                                color: _playback.singleSentenceLoop
+                                    ? palette.greenDeep
+                                    : palette.muted,
+                              ),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  '单句',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: _playback.singleSentenceLoop
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: _playback.singleSentenceLoop
+                                        ? palette.greenDeep
+                                        : palette.muted,
+                                  ),
+                                ),
+                              ),
                             ],
                           ),
                         ),
-                    ],
-                    child: Container(
-                      constraints: const BoxConstraints(minHeight: 40),
-                      padding: const EdgeInsets.symmetric(
-                        horizontal: 3,
-                        vertical: 6,
-                      ),
-                      decoration: BoxDecoration(
-                        color: _playback.speed != 1.0
-                            ? palette.greenSoft
-                            : Colors.transparent,
-                        borderRadius: BorderRadius.circular(10),
-                        border: _playback.speed != 1.0
-                            ? Border.all(color: palette.greenBorder)
-                            : null,
-                      ),
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        mainAxisSize: MainAxisSize.min,
-                        children: [
-                          Icon(
-                            Icons.speed,
-                            size: 15,
-                            color: palette.greenDeep,
-                          ),
-                          const SizedBox(width: 2),
-                          Flexible(
-                            child: Text(
-                              '${_playback.speed}x',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                fontWeight: FontWeight.w700,
-                                fontFeatures: const [
-                                  FontFeature.tabularFigures(),
-                                ],
-                                color: palette.greenDeep,
-                              ),
-                            ),
-                          ),
-                        ],
                       ),
                     ),
                   ),
-                ),
-                const SizedBox(width: 3),
-                Expanded(
-                  child: ValueListenableBuilder<Duration?>(
-                    valueListenable: _playback.sleepTimerListenable,
-                    builder: (context, sleepRem, _) {
-                      final hasSleep =
-                          sleepRem != null || _playback.sleepAtEpisodeEnd;
-                      final sleepLabel = hasSleep
-                          ? (sleepRem != null ? _clockText(sleepRem) : '本集完')
-                          : '定时';
-                      return Semantics(
-                        button: true,
-                        label: hasSleep ? '睡眠定时已开启：$sleepLabel' : '设置睡眠定时暂停',
-                        child: Tooltip(
-                          message: '睡眠定时暂停',
-                          child: InkWell(
+                  gap(),
+                  wrapChip(
+                    Tooltip(
+                      message: 'A-B 区间循环',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: isLoaded
+                            ? () {
+                                HapticFeedback.selectionClick();
+                                _playback.cycleAbLoop();
+                              }
+                            : null,
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: hasAb
+                                ? palette.highlight
+                                : Colors.transparent,
                             borderRadius: BorderRadius.circular(10),
-                            onTap: _openSleepTimerSheet,
-                            child: Container(
-                              constraints: const BoxConstraints(minHeight: 40),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 3,
-                                vertical: 6,
+                            border: hasAb
+                                ? Border.all(color: palette.highlightBorder)
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.repeat,
+                                size: 15,
+                                color:
+                                    hasAb ? palette.starActive : palette.muted,
                               ),
-                              decoration: BoxDecoration(
-                                color: hasSleep
-                                    ? palette.highlight
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(10),
-                                border: hasSleep
-                                    ? Border.all(color: palette.highlightBorder)
-                                    : null,
-                              ),
-                              child: Row(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  Icon(
-                                    Icons.bedtime_outlined,
-                                    size: 15,
-                                    color: hasSleep
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  abLabel,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight: hasAb
+                                        ? FontWeight.w700
+                                        : FontWeight.w500,
+                                    color: hasAb
                                         ? palette.starActive
                                         : palette.muted,
                                   ),
-                                  const SizedBox(width: 2),
-                                  Flexible(
-                                    child: Text(
-                                      sleepLabel,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        fontSize: 11.5,
-                                        fontWeight: hasSleep
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  gap(),
+                  wrapChip(
+                    Tooltip(
+                      message: '逐句停顿跟读',
+                      child: InkWell(
+                        borderRadius: BorderRadius.circular(10),
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          _playback.togglePauseAfterEachSentence();
+                        },
+                        child: Container(
+                          constraints: const BoxConstraints(minHeight: 40),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 6,
+                          ),
+                          decoration: BoxDecoration(
+                            color: _playback.pauseAfterEachSentence
+                                ? palette.greenSoft
+                                : Colors.transparent,
+                            borderRadius: BorderRadius.circular(10),
+                            border: _playback.pauseAfterEachSentence
+                                ? Border.all(color: palette.greenBorder)
+                                : null,
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.pause_circle_outline,
+                                size: 15,
+                                color: _playback.pauseAfterEachSentence
+                                    ? palette.greenDeep
+                                    : palette.muted,
+                              ),
+                              const SizedBox(width: 2),
+                              Flexible(
+                                child: Text(
+                                  '跟读',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 11.5,
+                                    fontWeight:
+                                        _playback.pauseAfterEachSentence
                                             ? FontWeight.w700
                                             : FontWeight.w500,
-                                        fontFeatures: const [
-                                          FontFeature.tabularFigures(),
-                                        ],
-                                        color: hasSleep
-                                            ? palette.starActive
-                                            : palette.muted,
+                                    color: _playback.pauseAfterEachSentence
+                                        ? palette.greenDeep
+                                        : palette.muted,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  gap(),
+                  wrapChip(
+                    PopupMenuButton<double>(
+                      tooltip: '调整语速',
+                      onSelected: (spd) => _appState.setListeningSpeed(spd),
+                      itemBuilder: (_) => [
+                        for (final spd in _speeds)
+                          PopupMenuItem(
+                            value: spd,
+                            child: Row(
+                              children: [
+                                if (_playback.speed == spd)
+                                  Icon(
+                                    Icons.check,
+                                    size: 16,
+                                    color: palette.greenDeep,
+                                  )
+                                else
+                                  const SizedBox(width: 16),
+                                const SizedBox(width: 8),
+                                Text('${spd}x 语速'),
+                              ],
+                            ),
+                          ),
+                      ],
+                      child: Container(
+                        constraints: const BoxConstraints(minHeight: 40),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 6,
+                          vertical: 6,
+                        ),
+                        decoration: BoxDecoration(
+                          color: _playback.speed != 1.0
+                              ? palette.greenSoft
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(10),
+                          border: _playback.speed != 1.0
+                              ? Border.all(color: palette.greenBorder)
+                              : null,
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.speed,
+                              size: 15,
+                              color: palette.greenDeep,
+                            ),
+                            const SizedBox(width: 2),
+                            Flexible(
+                              child: Text(
+                                '${_playback.speed}x',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  fontFeatures: const [
+                                    FontFeature.tabularFigures(),
+                                  ],
+                                  color: palette.greenDeep,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                  gap(),
+                  wrapChip(
+                    ValueListenableBuilder<Duration?>(
+                      valueListenable: _playback.sleepTimerListenable,
+                      builder: (context, sleepRem, _) {
+                        final hasSleep =
+                            sleepRem != null || _playback.sleepAtEpisodeEnd;
+                        final sleepLabel = hasSleep
+                            ? (sleepRem != null
+                                ? _clockText(sleepRem)
+                                : '本集完')
+                            : '定时';
+                        return Semantics(
+                          button: true,
+                          label: hasSleep
+                              ? '睡眠定时已开启：$sleepLabel'
+                              : '设置睡眠定时暂停',
+                          child: Tooltip(
+                            message: '睡眠定时暂停',
+                            child: InkWell(
+                              borderRadius: BorderRadius.circular(10),
+                              onTap: _openSleepTimerSheet,
+                              child: Container(
+                                constraints: const BoxConstraints(minHeight: 40),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 6,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: hasSleep
+                                      ? palette.highlight
+                                      : Colors.transparent,
+                                  borderRadius: BorderRadius.circular(10),
+                                  border: hasSleep
+                                      ? Border.all(
+                                          color: palette.highlightBorder,
+                                        )
+                                      : null,
+                                ),
+                                child: Row(
+                                  mainAxisAlignment: MainAxisAlignment.center,
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.bedtime_outlined,
+                                      size: 15,
+                                      color: hasSleep
+                                          ? palette.starActive
+                                          : palette.muted,
+                                    ),
+                                    const SizedBox(width: 2),
+                                    Flexible(
+                                      child: Text(
+                                        sleepLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 11.5,
+                                          fontWeight: hasSleep
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          fontFeatures: const [
+                                            FontFeature.tabularFigures(),
+                                          ],
+                                          color: hasSleep
+                                              ? palette.starActive
+                                              : palette.muted,
+                                        ),
                                       ),
                                     ),
-                                  ),
-                                ],
+                                  ],
+                                ),
                               ),
                             ),
                           ),
-                        ),
-                      );
-                    },
+                        );
+                      },
+                    ),
                   ),
-                ),
-              ],
+                ];
+
+                if (compactScroll) {
+                  return SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(children: rowChildren),
+                  );
+                }
+                return Row(children: rowChildren);
+              },
             ),
           ],
         ),

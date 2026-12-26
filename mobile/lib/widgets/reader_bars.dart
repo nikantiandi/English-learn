@@ -200,6 +200,9 @@ class ReaderBottomBar extends StatelessWidget {
     required this.onOpenTools,
     required this.onOpenDisplaySettings,
     required this.onMarkCompleted,
+    this.hasTranslations = false,
+    this.bilingualMode = false,
+    this.onToggleBilingual,
   });
 
   final MobileReaderColors colors;
@@ -208,11 +211,14 @@ class ReaderBottomBar extends StatelessWidget {
   final bool ttsPlaying;
   final bool hasTools;
   final bool completed;
+  final bool hasTranslations;
+  final bool bilingualMode;
   final VoidCallback onOpenToc;
   final VoidCallback onToggleTts;
   final VoidCallback onOpenTools;
   final VoidCallback onOpenDisplaySettings;
   final VoidCallback? onMarkCompleted;
+  final VoidCallback? onToggleBilingual;
 
   @override
   Widget build(BuildContext context) {
@@ -245,6 +251,15 @@ class ReaderBottomBar extends StatelessWidget {
                 color: ttsActive ? colors.accent : colors.secondary,
               ),
             ),
+            if (hasTranslations && onToggleBilingual != null)
+              IconButton(
+                tooltip: bilingualMode ? '关闭段落双语' : '开启段落双语',
+                onPressed: onToggleBilingual,
+                icon: Icon(
+                  bilingualMode ? Icons.subtitles : Icons.subtitles_outlined,
+                  color: bilingualMode ? colors.accent : colors.secondary,
+                ),
+              ),
             IconButton(
               tooltip: '本篇笔记与生词',
               onPressed: onOpenTools,

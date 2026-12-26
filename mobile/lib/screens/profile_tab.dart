@@ -2,6 +2,7 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
+import '../models/models.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
@@ -9,6 +10,7 @@ import '../widgets/account_avatar.dart';
 import '../widgets/daily_companion_card.dart';
 import '../widgets/edit_profile_dialog.dart';
 import '../widgets/settings_primitives.dart';
+import 'wrong_book_screen.dart';
 
 String _formatBytes(int bytes) {
   if (bytes <= 0) return '0 B';
@@ -112,6 +114,24 @@ class _ProfileTabState extends State<ProfileTab> {
         ),
       );
     }
+  }
+
+  Future<void> _showSessionsSheet(BuildContext context) async {
+    await showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      useSafeArea: true,
+      showDragHandle: true,
+      builder: (_) => const _SessionsSheet(),
+    );
+  }
+
+  Future<void> _showDeleteAccountDialog(BuildContext context) async {
+    await showDialog<bool>(
+      context: context,
+      barrierDismissible: false,
+      builder: (_) => const _DeleteAccountDialog(),
+    );
   }
 
   Future<void> _confirmClearCache(BuildContext context) async {
@@ -411,6 +431,36 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
             ],
           ),
+          const SizedBox(height: 8),
+          Container(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
+            decoration: BoxDecoration(
+              color: palette.panel,
+              borderRadius: BorderRadius.circular(14),
+              border: Border.all(color: palette.cardBorder),
+            ),
+            child: Row(
+              children: [
+                Icon(Icons.menu_book_outlined,
+                    size: 16, color: palette.greenDeep),
+                const SizedBox(width: 8),
+                Expanded(
+                  child: Text(
+                    '精读时长：今日 ${_formatListenedDuration(state.todayReadingSeconds)} · '
+                    '近 7 天 ${_formatListenedDuration(state.last7DaysReadingSeconds)} · '
+                    '累计 ${_formatListenedDuration(state.totalReadingSeconds)}',
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.2,
+                      color: palette.inkSoft,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
           const SizedBox(height: 14),
 
           // 4. 界面风格（对齐电脑端 96cdce7 设置中心分组卡片）
@@ -585,8 +635,49 @@ class _ProfileTabState extends State<ProfileTab> {
                           ),
                       ],
                     ),
+                    const SizedBox(height: 12),
+                    Text(
+                      '默认发音口音',
+                      style: TextStyle(
+                        fontSize: 13.2,
+                        fontWeight: FontWeight.w600,
+                        color: palette.ink,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 6,
+                      children: [
+                        ChoiceChip(
+                          key: const ValueKey('profile_accent_us'),
+                          selected: !state.preferUkAccent,
+                          label: const Text('美音 (US)'),
+                          onSelected: (_) => state.setPreferUkAccent(false),
+                        ),
+                        ChoiceChip(
+                          key: const ValueKey('profile_accent_uk'),
+                          selected: state.preferUkAccent,
+                          label: const Text('英音 (UK)'),
+                          onSelected: (_) => state.setPreferUkAccent(true),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
+              ),
+              const Divider(height: 1),
+              SwitchListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 14, vertical: 2),
+                dense: true,
+                title: const Text('学习时自动打卡'),
+                subtitle: Text(
+                  '完成当日复习、读完文章或累计阅读达 30 秒后自动记录打卡',
+                  style: TextStyle(fontSize: 12, color: palette.muted),
+                ),
+                value: state.autoCheckInOnActivity,
+                onChanged: (v) => state.setAutoCheckInOnActivity(v),
               ),
             ],
           ),
@@ -817,10 +908,44 @@ class _ProfileTabState extends State<ProfileTab> {
               ),
               const Divider(height: 1),
               ListTile(
+                leading: Icon(Icons.assignment_late_outlined,
+                    color: palette.greenDeep),
+                title: const Text('真题错题本'),
+                subtitle: const Text('只读浏览电脑端同步的错题与 AI 解析'),
+                trailing: Icon(Icons.chevron_right, color: palette.muted),
+                onTap: () {
+                  Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const WrongBookScreen(),
+                    ),
+                  );
+                },
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading: Icon(Icons.devices_outlined, color: palette.inkSoft),
+                title: const Text('已登录设备管理'),
+                subtitle: const Text('查看并下线其他活跃会话'),
+                trailing: Icon(Icons.chevron_right, color: palette.muted),
+                onTap: () => _showSessionsSheet(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
                 leading: Icon(Icons.password_outlined, color: palette.inkSoft),
                 title: const Text('修改密码'),
                 trailing: Icon(Icons.chevron_right, color: palette.muted),
                 onTap: () => _showChangePasswordDialog(context),
+              ),
+              const Divider(height: 1),
+              ListTile(
+                leading:
+                    Icon(Icons.person_remove_outlined, color: palette.danger),
+                title: Text(
+                  '注销账号',
+                  style: TextStyle(color: palette.danger),
+                ),
+                subtitle: const Text('永久删除云端账号与全部同步数据'),
+                onTap: () => _showDeleteAccountDialog(context),
               ),
               const Divider(height: 1),
               ListTile(
@@ -1135,6 +1260,310 @@ class _ChangePasswordDialogState extends State<_ChangePasswordDialog> {
                     child: CircularProgressIndicator(strokeWidth: 2),
                   )
                 : const Text('保存'),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SessionsSheet extends StatefulWidget {
+  const _SessionsSheet();
+
+  @override
+  State<_SessionsSheet> createState() => _SessionsSheetState();
+}
+
+class _SessionsSheetState extends State<_SessionsSheet> {
+  List<CloudSessionInfo> _sessions = const [];
+  bool _loading = true;
+  bool _busy = false;
+  String? _error;
+
+  @override
+  void initState() {
+    super.initState();
+    _load();
+  }
+
+  Future<void> _load() async {
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    try {
+      final list = await context.read<MobileAppState>().listSessions();
+      if (!mounted) return;
+      setState(() {
+        _sessions = list;
+        _loading = false;
+      });
+    } catch (e) {
+      if (!mounted) return;
+      setState(() {
+        _error = '$e';
+        _loading = false;
+      });
+    }
+  }
+
+  Future<void> _revokeOne(CloudSessionInfo s) async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      await context.read<MobileAppState>().revokeSession(s.id);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已下线设备「${s.deviceName}」')),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('操作失败：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  Future<void> _revokeOthers() async {
+    if (_busy) return;
+    setState(() => _busy = true);
+    try {
+      final count = await context.read<MobileAppState>().revokeOtherSessions();
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(content: Text('已退出其他 $count 台设备')),
+      );
+      await _load();
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('操作失败：$e')),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _busy = false);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MobileAppPalette.of(context);
+    final hasOthers = _sessions.any((s) => !s.isCurrent);
+
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 0, 16, 16),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '已登录设备',
+                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                ),
+                const Spacer(),
+                if (hasOthers)
+                  TextButton(
+                    onPressed: _busy ? null : _revokeOthers,
+                    child: Text(
+                      '下线其他全部',
+                      style: TextStyle(color: palette.danger),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            if (_loading)
+              const Padding(
+                padding: EdgeInsets.all(24),
+                child: Center(child: CircularProgressIndicator()),
+              )
+            else if (_error != null)
+              Padding(
+                padding: const EdgeInsets.all(16),
+                child: Column(
+                  children: [
+                    Text(_error!, style: TextStyle(color: palette.danger)),
+                    const SizedBox(height: 10),
+                    FilledButton(onPressed: _load, child: const Text('重试')),
+                  ],
+                ),
+              )
+            else if (_sessions.isEmpty)
+              Padding(
+                padding: const EdgeInsets.all(20),
+                child: Text(
+                  '暂无活跃会话记录',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(color: palette.muted),
+                ),
+              )
+            else
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxHeight: 360),
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: _sessions.length,
+                  separatorBuilder: (_, _) => const Divider(height: 1),
+                  itemBuilder: (ctx, i) {
+                    final s = _sessions[i];
+                    return ListTile(
+                      contentPadding: EdgeInsets.zero,
+                      leading: Icon(
+                        s.isCurrent ? Icons.phone_android : Icons.devices,
+                        color: s.isCurrent ? palette.greenDeep : palette.muted,
+                      ),
+                      title: Row(
+                        children: [
+                          Flexible(
+                            child: Text(
+                              s.deviceName,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                            ),
+                          ),
+                          if (s.isCurrent) ...[
+                            const SizedBox(width: 6),
+                            const MobileStatusPill('当前设备', active: true),
+                          ],
+                        ],
+                      ),
+                      subtitle: Text(
+                        _formatLocalSyncTime(s.lastSeenAt)
+                            .replaceFirst('上次同步：', '最近活跃：'),
+                        style: TextStyle(fontSize: 12, color: palette.muted),
+                      ),
+                      trailing: s.isCurrent
+                          ? null
+                          : TextButton(
+                              onPressed: _busy ? null : () => _revokeOne(s),
+                              child: Text(
+                                '下线',
+                                style: TextStyle(color: palette.danger),
+                              ),
+                            ),
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _DeleteAccountDialog extends StatefulWidget {
+  const _DeleteAccountDialog();
+
+  @override
+  State<_DeleteAccountDialog> createState() => _DeleteAccountDialogState();
+}
+
+class _DeleteAccountDialogState extends State<_DeleteAccountDialog> {
+  final _pwdCtrl = TextEditingController();
+  bool _obscure = true;
+  bool _submitting = false;
+  String? _error;
+
+  @override
+  void dispose() {
+    _pwdCtrl.dispose();
+    super.dispose();
+  }
+
+  Future<void> _submit() async {
+    if (_submitting) return;
+    if (_pwdCtrl.text.isEmpty) {
+      setState(() => _error = '请输入当前登录密码以确认注销。');
+      return;
+    }
+    setState(() {
+      _submitting = true;
+      _error = null;
+    });
+    try {
+      await context.read<MobileAppState>().deleteAccount(_pwdCtrl.text);
+      if (mounted) Navigator.pop(context, true);
+    } catch (e) {
+      if (mounted) {
+        setState(() {
+          _submitting = false;
+          _error = '$e';
+        });
+      }
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = MobileAppPalette.of(context);
+    return PopScope(
+      canPop: !_submitting,
+      child: AlertDialog(
+        title: Text('注销账号', style: TextStyle(color: palette.danger)),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text(
+                '注销后将永久删除你的云端账号、精听剧集、文章、批注、生词与备份数据，且无法恢复。',
+                style: TextStyle(height: 1.45),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _pwdCtrl,
+                enabled: !_submitting,
+                obscureText: _obscure,
+                decoration: InputDecoration(
+                  labelText: '输入当前密码确认',
+                  suffixIcon: IconButton(
+                    tooltip: _obscure ? '显示密码' : '隐藏密码',
+                    onPressed: _submitting
+                        ? null
+                        : () => setState(() => _obscure = !_obscure),
+                    icon: Icon(
+                      _obscure
+                          ? Icons.visibility_outlined
+                          : Icons.visibility_off_outlined,
+                    ),
+                  ),
+                ),
+              ),
+              if (_error != null) ...[
+                const SizedBox(height: 8),
+                Text(
+                  _error!,
+                  style: TextStyle(color: palette.danger, fontSize: 12.5),
+                ),
+              ],
+            ],
+          ),
+        ),
+        actions: [
+          TextButton(
+            onPressed: _submitting ? null : () => Navigator.pop(context, false),
+            child: const Text('取消'),
+          ),
+          FilledButton(
+            onPressed: _submitting ? null : _submit,
+            style: FilledButton.styleFrom(backgroundColor: palette.danger),
+            child: _submitting
+                ? const SizedBox(
+                    width: 16,
+                    height: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Text('确认永久注销'),
           ),
         ],
       ),

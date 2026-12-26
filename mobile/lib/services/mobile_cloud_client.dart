@@ -220,6 +220,85 @@ class MobileCloudClient {
     );
   }
 
+  Future<List<CloudSessionInfo>> listSessions({
+    required String serverUrl,
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      method: 'GET',
+      uri: _uri(serverUrl, '/api/auth/sessions'),
+      token: token,
+    );
+    final raw = json['sessions'];
+    if (raw is! List) {
+      throw const MobileCloudException('会话列表响应格式异常');
+    }
+    return [
+      for (final item in raw)
+        if (item is Map)
+          CloudSessionInfo.fromJson(Map<String, dynamic>.from(item)),
+    ];
+  }
+
+  Future<int> revokeOtherSessions({
+    required String serverUrl,
+    required String token,
+  }) async {
+    final json = await _requestJson(
+      method: 'DELETE',
+      uri: _uri(serverUrl, '/api/auth/sessions/others'),
+      token: token,
+    );
+    return (json['revokedCount'] as num?)?.toInt() ?? 0;
+  }
+
+  Future<void> revokeSession({
+    required String serverUrl,
+    required String token,
+    required String sessionId,
+  }) async {
+    await _requestJson(
+      method: 'DELETE',
+      uri: _uri(
+        serverUrl,
+        '/api/auth/sessions/${Uri.encodeComponent(sessionId)}',
+      ),
+      token: token,
+    );
+  }
+
+  Future<void> deleteAccount({
+    required String serverUrl,
+    required String token,
+    required String password,
+  }) async {
+    await _requestJson(
+      method: 'DELETE',
+      uri: _uri(serverUrl, '/api/auth/account'),
+      token: token,
+      jsonBody: {'password': password},
+    );
+  }
+
+  Future<WrongBookResponse> fetchWrongBook({
+    required String serverUrl,
+    required String token,
+    String status = 'active',
+    String examType = 'all',
+  }) async {
+    final base = _uri(serverUrl, '/api/review/wrong-book');
+    final uri = base.replace(queryParameters: {
+      'status': status,
+      'exam_type': examType,
+    });
+    final json = await _requestJson(
+      method: 'GET',
+      uri: uri,
+      token: token,
+    );
+    return WrongBookResponse.fromJson(json);
+  }
+
   Future<CloudAccountStatus> fetchStatus({
     required String serverUrl,
     required String token,

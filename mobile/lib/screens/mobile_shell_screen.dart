@@ -2,13 +2,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
-import '../models/models.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 import '../widgets/mini_player_bar.dart';
 import '../widgets/word_lookup_sheet.dart';
-import 'article_reader_screen.dart';
-import 'import_article_sheet.dart';
 import 'listening_tab.dart';
 import 'profile_tab.dart';
 import 'reading_tab.dart';
@@ -26,7 +23,6 @@ class _MobileShellScreenState extends State<MobileShellScreen>
   int _tabIndex = 0;
   DateTime? _lastBackPressedAt;
   MobileAppState? _appState;
-  bool _handlingShare = false;
   bool _handlingProcessText = false;
 
   static const _pages = [
@@ -43,14 +39,14 @@ class _MobileShellScreenState extends State<MobileShellScreen>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _appState = context.read<MobileAppState>();
-      _appState!.addListener(_checkPendingShare);
-      _checkPendingShare();
+      _appState!.addListener(_checkPendingProcessText);
+      _checkPendingProcessText();
     });
   }
 
   @override
   void dispose() {
-    _appState?.removeListener(_checkPendingShare);
+    _appState?.removeListener(_checkPendingProcessText);
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -64,37 +60,17 @@ class _MobileShellScreenState extends State<MobileShellScreen>
     }
   }
 
-  void _checkPendingShare() {
-    if (!mounted) return;
-    if (!_handlingShare) {
-      final payload = _appState?.consumePendingShare();
-      if (payload != null) {
-        _handlingShare = true;
-        _openImportFromShare(payload.text, subject: payload.subject)
-            .whenComplete(() {
-          _handlingShare = false;
-          if (mounted &&
-              (_appState?.pendingShare != null ||
-                  _appState?.pendingProcessText != null)) {
-            _checkPendingShare();
-          }
-        });
-        return;
-      }
-    }
-    if (!_handlingProcessText) {
-      final lookupText = _appState?.consumePendingProcessText();
-      if (lookupText != null) {
-        _handlingProcessText = true;
-        _openLookupFromProcessText(lookupText).whenComplete(() {
-          _handlingProcessText = false;
-          if (mounted &&
-              (_appState?.pendingShare != null ||
-                  _appState?.pendingProcessText != null)) {
-            _checkPendingShare();
-          }
-        });
-      }
+  void _checkPendingProcessText() {
+    if (!mounted || _handlingProcessText) return;
+    final lookupText = _appState?.consumePendingProcessText();
+    if (lookupText != null) {
+      _handlingProcessText = true;
+      _openLookupFromProcessText(lookupText).whenComplete(() {
+        _handlingProcessText = false;
+        if (mounted && _appState?.pendingProcessText != null) {
+          _checkPendingProcessText();
+        }
+      });
     }
   }
 
@@ -108,35 +84,6 @@ class _MobileShellScreenState extends State<MobileShellScreen>
       sourceType: 'manual',
       sourceTitle: '系统划词查词',
     );
-  }
-
-  Future<void> _openImportFromShare(
-    String sharedText, {
-    String subject = '',
-  }) async {
-    if (!mounted) return;
-    setState(() => _tabIndex = 1);
-    final urlMatch = RegExp(r'https?://\S+').firstMatch(sharedText);
-    final isUrlShare = urlMatch != null &&
-        sharedText.trim().length <= urlMatch.group(0)!.length + 80;
-    final created = await showModalBottomSheet<MobileReadingArticle>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      showDragHandle: true,
-      builder: (_) => ImportArticleSheet(
-        initialUrl: isUrlShare ? urlMatch.group(0) : null,
-        initialText: isUrlShare ? null : sharedText,
-        initialTitle: subject.isNotEmpty ? subject : null,
-      ),
-    );
-    if (created != null && mounted) {
-      Navigator.of(context).push(
-        MaterialPageRoute<void>(
-          builder: (_) => ArticleReaderScreen(article: created),
-        ),
-      );
-    }
   }
 
   void _handlePopInvoked(bool didPop, Object? _) {
@@ -175,60 +122,124 @@ class _MobileShellScreenState extends State<MobileShellScreen>
       );
     }
 
+    final stack = IndexedStack(
+      index: _tabIndex,
+      children: [
+        for (var i = 0; i < _pages.length; i++)
+          RepaintBoundary(
+            child: TickerMode(
+              enabled: i == _tabIndex,
+              child: _pages[i],
+            ),
+          ),
+      ],
+    );
+
     return PopScope(
       canPop: false,
       onPopInvokedWithResult: _handlePopInvoked,
-      child: Scaffold(
-        body: IndexedStack(
-          index: _tabIndex,
-          children: [
-            for (var i = 0; i < _pages.length; i++)
-              RepaintBoundary(
-                child: TickerMode(
-                  enabled: i == _tabIndex,
-                  child: _pages[i],
-                ),
-              ),
-          ],
-        ),
-        bottomNavigationBar: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const MiniPlayerBar(),
-            DecoratedBox(
-              decoration: BoxDecoration(
-                color: palette.panel,
-                border: Border(top: BorderSide(color: palette.cardBorder)),
-              ),
-              child: NavigationBar(
-                selectedIndex: _tabIndex,
-                onDestinationSelected: (i) => setState(() => _tabIndex = i),
-                destinations: [
-                  const NavigationDestination(
-                    icon: Icon(Icons.headphones_outlined),
-                    selectedIcon: Icon(Icons.headphones),
-                    label: '精听',
+      child: LayoutBuilder(
+        builder: (context, constraints) {
+          final isWide = constraints.maxWidth >= 840;
+          if (isWide) {
+            return Scaffold(
+              body: Row(
+                children: [
+                  DecoratedBox(
+                    decoration: BoxDecoration(
+                      color: palette.panel,
+                      border: Border(
+                        right: BorderSide(color: palette.cardBorder),
+                      ),
+                    ),
+                    child: SafeArea(
+                      right: false,
+                      child: NavigationRail(
+                        backgroundColor: palette.panel,
+                        selectedIndex: _tabIndex,
+                        onDestinationSelected: (i) =>
+                            setState(() => _tabIndex = i),
+                        labelType: NavigationRailLabelType.all,
+                        destinations: [
+                          const NavigationRailDestination(
+                            icon: Icon(Icons.headphones_outlined),
+                            selectedIcon: Icon(Icons.headphones),
+                            label: Text('精听'),
+                          ),
+                          const NavigationRailDestination(
+                            icon: Icon(Icons.menu_book_outlined),
+                            selectedIcon: Icon(Icons.menu_book),
+                            label: Text('精读'),
+                          ),
+                          NavigationRailDestination(
+                            icon: vocabIcon(Icons.bookmark_border),
+                            selectedIcon: vocabIcon(Icons.bookmark),
+                            label: const Text('生词'),
+                          ),
+                          const NavigationRailDestination(
+                            icon: Icon(Icons.person_outline),
+                            selectedIcon: Icon(Icons.person),
+                            label: Text('我的'),
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.menu_book_outlined),
-                    selectedIcon: Icon(Icons.menu_book),
-                    label: '精读',
-                  ),
-                  NavigationDestination(
-                    icon: vocabIcon(Icons.bookmark_border),
-                    selectedIcon: vocabIcon(Icons.bookmark),
-                    label: '生词',
-                  ),
-                  const NavigationDestination(
-                    icon: Icon(Icons.person_outline),
-                    selectedIcon: Icon(Icons.person),
-                    label: '我的',
+                  Expanded(
+                    child: Column(
+                      children: [
+                        Expanded(child: stack),
+                        const MiniPlayerBar(),
+                      ],
+                    ),
                   ),
                 ],
               ),
+            );
+          }
+
+          return Scaffold(
+            body: stack,
+            bottomNavigationBar: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const MiniPlayerBar(),
+                DecoratedBox(
+                  decoration: BoxDecoration(
+                    color: palette.panel,
+                    border: Border(top: BorderSide(color: palette.cardBorder)),
+                  ),
+                  child: NavigationBar(
+                    selectedIndex: _tabIndex,
+                    onDestinationSelected: (i) => setState(() => _tabIndex = i),
+                    destinations: [
+                      const NavigationDestination(
+                        icon: Icon(Icons.headphones_outlined),
+                        selectedIcon: Icon(Icons.headphones),
+                        label: '精听',
+                      ),
+                      const NavigationDestination(
+                        icon: Icon(Icons.menu_book_outlined),
+                        selectedIcon: Icon(Icons.menu_book),
+                        label: '精读',
+                      ),
+                      NavigationDestination(
+                        icon: vocabIcon(Icons.bookmark_border),
+                        selectedIcon: vocabIcon(Icons.bookmark),
+                        label: '生词',
+                      ),
+                      const NavigationDestination(
+                        icon: Icon(Icons.person_outline),
+                        selectedIcon: Icon(Icons.person),
+                        label: '我的',
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
-          ],
-        ),
+          );
+        },
       ),
     );
   }

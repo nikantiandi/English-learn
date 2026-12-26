@@ -4,7 +4,6 @@ import 'dart:math' as math;
 import 'package:english_learn_mobile/data/mobile_local_store.dart';
 import 'package:english_learn_mobile/models/models.dart';
 import 'package:english_learn_mobile/screens/article_reader_screen.dart';
-import 'package:english_learn_mobile/screens/import_article_sheet.dart';
 import 'package:english_learn_mobile/screens/listening_player_screen.dart';
 import 'package:english_learn_mobile/screens/listening_tab.dart';
 import 'package:english_learn_mobile/screens/mobile_shell_screen.dart';
@@ -676,47 +675,6 @@ void main() {
           )
           .width;
       expect(headerWidth, lessThanOrEqualTo(680));
-
-      await tester.runAsync(() async {
-        await store.close();
-        await tempDir.delete(recursive: true);
-      });
-    });
-
-    testWidgets('ImportArticleSheet scales above legacy 540dp cap on tall screen', (tester) async {
-      tester.view.physicalSize = const Size(900, 1200);
-      tester.view.devicePixelRatio = 1.0;
-      addTearDown(tester.view.reset);
-
-      late Directory tempDir;
-      late MobileLocalStore store;
-      late MobileAppState state;
-      await tester.runAsync(() async {
-        tempDir = await Directory.systemTemp.createTemp('stage_c_sheet_');
-        store = await MobileLocalStore.openForUser(tempDir.path, 'u1');
-        state = MobileAppState.forTesting(
-          store: store,
-          audioCache: MobileAudioCache(tempDir),
-          cloudClient: MobileCloudClient(),
-          dictionary: _QuickDict(),
-          playback: _StageCPlayback(),
-        );
-      });
-
-      await tester.pumpWidget(
-        ChangeNotifierProvider<MobileAppState>.value(
-          value: state,
-          child: MaterialApp(
-            theme: buildMobileAppTheme(),
-            home: const Scaffold(body: ImportArticleSheet()),
-          ),
-        ),
-      );
-      await tester.pumpAndSettle();
-
-      final tabBarViewSize = tester.getSize(find.byType(TabBarView));
-      // On 1200dp screen, old 540dp total height left < 470dp for TabBarView.
-      expect(tabBarViewSize.height, greaterThan(600));
 
       await tester.runAsync(() async {
         await store.close();

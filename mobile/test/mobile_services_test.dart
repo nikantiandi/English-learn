@@ -9,7 +9,6 @@ import 'package:english_learn_mobile/services/mobile_audio_cache.dart';
 import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
 import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
 import 'package:english_learn_mobile/services/mobile_sync_coordinator.dart';
-import 'package:english_learn_mobile/services/mobile_url_article_fetcher.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -78,26 +77,115 @@ void main() {
     }
   });
 
-  test('MobileUrlArticleFetcher blocks loopback and private IPs', () async {
-    final fetcher = MobileUrlArticleFetcher(
-      hostLookup: (host) async => [InternetAddress('10.0.0.8')],
-    );
-    await expectLater(
-      fetcher.fetchArticle('http://127.0.0.1/secret'),
-      throwsA(isA<MobileArticleFetchException>()),
-    );
-    await expectLater(
-      fetcher.fetchArticle('https://internal.example.com/page'),
-      throwsA(isA<MobileArticleFetchException>()),
-    );
-    expect(
-      isBlockedMobilePrivateAddress(InternetAddress('169.254.169.254')),
-      isTrue,
-    );
-    expect(
-      isBlockedMobilePrivateAddress(InternetAddress('8.8.8.8')),
-      isFalse,
-    );
+  test('MobileCloudClient supports sessions, account deletion, and wrong book', () async {
+    final server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server.close(force: true));
+    final baseUrl = 'http://127.0.0.1:${server.port}';
+    final sub = server.listen((req) async {
+      req.response.headers.contentType = ContentType.json;
+      final path = req.uri.path;
+      if (path == '/api/auth/sessions' && req.method == 'GET') {
+        req.response.write(jsonEncode({
+          'sessions': [
+            {
+              'id': 's1',
+              'deviceName': 'Phone',
+              'createdAt': '2026-12-26T00:00:00Z',
+              'lastSeenAt': '2026-12-26T01:00:00Z',
+              'expiresAt': '2027-01-26T00:00:00Z',
+              'isCurrent': true,
+            },
+            {
+              'id': 's2',
+              'deviceName': 'Laptop',
+              'createdAt': '2026-12-25T00:00:00Z',
+              'lastSeenAt': '2026-12-25T12:00:00Z',
+              'expiresAt': '2027-01-25T00:00:00Z',
+              'isCurrent': false,
+            },
+          ],
+        }));
+      } else if (path == '/api/auth/sessions/others' && req.method == 'DELETE') {
+        req.response.write(jsonEncode({'revokedCount': 1}));
+      } else if (path == '/api/auth/sessions/s2' && req.method == 'DELETE') {
+        req.response.write(jsonEncode({'revoked': true, 'id': 's2'}));
+      } else if (path == '/api/auth/account' && req.method == 'DELETE') {
+        final body = jsonDecode(await utf8.decoder.bind(req).join()) as Map;
+        if (body['password'] != 'secret123') {
+          req.response.statusCode = 401;
+          req.response.write(jsonEncode({'detail': '密码错误'}));
+        } else {
+          req.response.write(jsonEncode({'deleted': true}));
+        }
+      } else if (path == '/api/review/wrong-book' && req.method == 'GET') {
+        req.response.write(jsonEncode({
+          'items': [
+            {
+              'questionKey': 'eng1_2025_r1_21',
+              'paperId': 'p1',
+              'unitId': 'u1',
+              'examType': 'english_1',
+              'year': 2025,
+              'sectionKind': 'reading_a',
+              'questionNumber': 21,
+              'wrongCount': 2,
+              'lastWrongAnswer': 'B',
+              'lastWrongAt': 1700000000,
+              'status': 'active',
+              'userNote': '注意转折词',
+              'explanations': [
+                {
+                  'cacheKey': 'k1',
+                  'kind': 'explain',
+                  'modelName': 'gpt-4o',
+                  'contentMarkdown': '正解是 C。',
+                  'createdAt': 1700000001,
+                },
+              ],
+            },
+          ],
+          'totalCount': 1,
+          'activeCount': 1,
+        }));
+      } else {
+        req.response.statusCode = 404;
+        req.response.write(jsonEncode({'detail': 'not found'}));
+      }
+      await req.response.close();
+    });
+
+    try {
+      final client = MobileCloudClient();
+      final sessions = await client.listSessions(
+        serverUrl: baseUrl,
+        token: 'tok',
+      );
+      expect(sessions, hasLength(2));
+      expect(sessions.first.isCurrent, isTrue);
+
+      expect(
+        await client.revokeOtherSessions(serverUrl: baseUrl, token: 'tok'),
+        1,
+      );
+      await client.revokeSession(
+        serverUrl: baseUrl,
+        token: 'tok',
+        sessionId: 's2',
+      );
+      await client.deleteAccount(
+        serverUrl: baseUrl,
+        token: 'tok',
+        password: 'secret123',
+      );
+      final wb = await client.fetchWrongBook(
+        serverUrl: baseUrl,
+        token: 'tok',
+      );
+      expect(wb.totalCount, 1);
+      expect(wb.items.first.explanations.first.contentMarkdown, '正解是 C。');
+    } finally {
+      await sub.cancel();
+    }
   });
 
   test('MobileCloudClient auth, sync, and episodes against local HttpServer', () async {
@@ -262,58 +350,6 @@ void main() {
     } finally {
       await tempDir.delete(recursive: true);
     }
-  });
-
-  test('MobileUrlArticleFetcher extracts title, headings, lists, and charset from HTML', () {
-    const sampleHtml = '''
-<!DOCTYPE html>
-<html>
-<head>
-  <title>How Deep Work Shapes Focus - Tech Daily</title>
-  <meta property="og:site_name" content="Tech Daily" />
-  <meta name="author" content="Jane Doe" />
-</head>
-<body>
-  <header><nav><a href="/">Home</a><a href="/about">About</a></nav></header>
-  <script>console.log("ignore this script");</script>
-  <article>
-    <h1>How Deep Work Shapes Focus</h1>
-    <h2>Why Attention Matters</h2>
-    <p>Focused attention has become one of the rarest resources in modern knowledge work. Constant notifications break complex thoughts into shallow fragments.</p>
-    <blockquote><p>Deep work is valuable, rare, and deeply meaningful in modern life.</p></blockquote>
-    <ul>
-      <li>Dedicate ninety uninterrupted minutes to active reading and listening each day.</li>
-    </ul>
-    <p>By dedicating uninterrupted blocks of sixty to ninety minutes to reading and listening, learners form stronger neural pathways and retain vocabulary much longer.</p>
-  </article>
-  <footer>Copyright 2026 Tech Daily</footer>
-</body>
-</html>
-''';
-
-    final fetcher = MobileUrlArticleFetcher();
-    final extracted = fetcher.extractArticleFromHtml(
-      sampleHtml,
-      Uri.parse('https://example.com/articles/deep-work'),
-    );
-    expect(extracted.title, 'How Deep Work Shapes Focus');
-    expect(extracted.siteName, 'Tech Daily');
-    expect(extracted.author, 'Jane Doe');
-    expect(extracted.content, contains('## Why Attention Matters'));
-    expect(extracted.content, contains('> Deep work is valuable'));
-    expect(extracted.content, contains('- Dedicate ninety uninterrupted minutes'));
-    expect(extracted.content, contains('Focused attention has become'));
-    expect(extracted.content, contains('stronger neural pathways'));
-    expect(extracted.content, isNot(contains('ignore this script')));
-    expect(extracted.content, isNot(contains('Copyright 2026')));
-    expect(extracted.wordCount, greaterThan(30));
-
-    // Verify ISO-8859-1 / Latin-1 charset decoding
-    final latin1Bytes = latin1.encode(
-      '<html><head><meta charset="iso-8859-1"></head><body>Café naïve</body></html>',
-    );
-    final decoded = fetcher.decodeHtmlBytes(latin1Bytes);
-    expect(decoded, contains('Café naïve'));
   });
 
   test('MobileSyncCoordinator propagates tombstones and merges remote changes', () async {
@@ -629,16 +665,6 @@ void main() {
       await server.close(force: true);
       await tempDir.delete(recursive: true);
     }
-  });
-
-  test('MobileUrlArticleFetcher rejects embedded userinfo credentials', () async {
-    final fetcher = MobileUrlArticleFetcher(
-      hostLookup: (_) async => [InternetAddress('93.184.216.34')],
-    );
-    await expectLater(
-      () => fetcher.fetchArticle('https://user:pass@example.com/article'),
-      throwsA(isA<MobileArticleFetchException>()),
-    );
   });
 
   test('MobileAudioCache evicts oldest files beyond maxCacheBytes and prunes stale .part files', () async {

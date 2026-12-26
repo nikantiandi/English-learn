@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math' as math;
 
 import 'package:material_ui/material_ui.dart';
@@ -31,7 +32,8 @@ class ArticleReaderScreen extends StatefulWidget {
   State<ArticleReaderScreen> createState() => _ArticleReaderScreenState();
 }
 
-class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
+class _ArticleReaderScreenState extends State<ArticleReaderScreen>
+    with WidgetsBindingObserver {
   final _scrollCtrl = ScrollController();
   final _searchCtrl = TextEditingController();
   late final MobileTtsService _tts;
@@ -43,11 +45,14 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
 
   List<MobileReadingAnnotation> _annotations = const [];
   List<MobileAiCacheEntry> _aiCache = const [];
+  Map<int, String> _paragraphTranslations = const {};
   double _scrollPercent = 0.0;
+  double _lastSavedScrollPercent = 0.0;
   bool _restoredPosition = false;
   bool _suppressScrollProgress = false;
   bool _progressDirty = false;
   bool _focusMode = false;
+  DateTime? _readingSessionStartedAt;
 
   // In-article search state
   bool _showSearch = false;
@@ -80,11 +85,57 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     );
     _tocEntries = buildMobileTocEntries(_paragraphs);
     _scrollCtrl.addListener(_onScroll);
+    WidgetsBinding.instance.addObserver(this);
+    _readingSessionStartedAt = DateTime.now();
     _loadExtras();
   }
 
   @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.inactive) {
+      _flushReadingDuration();
+      _flushPendingProgress();
+    } else if (state == AppLifecycleState.resumed) {
+      _readingSessionStartedAt ??= DateTime.now();
+    }
+  }
+
+  void _flushReadingDuration() {
+    final started = _readingSessionStartedAt;
+    _readingSessionStartedAt = null;
+    if (started == null) return;
+    final secs = DateTime.now().difference(started).inSeconds;
+    if (secs >= 5) {
+      // Cap single uninterrupted chunk to 30 minutes to guard idle wake-ups.
+      unawaited(_appState.recordReadingDuration(secs.clamp(5, 1800)));
+    }
+  }
+
+  void _flushPendingProgress() {
+    if (!_scrollCtrl.hasClients || _paragraphs.isEmpty) return;
+    final max = _scrollCtrl.position.maxScrollExtent;
+    if (max <= 0) return;
+    final pct = (_scrollCtrl.offset / max).clamp(0.0, 1.0);
+    if ((pct - _lastSavedScrollPercent).abs() < 0.002) return;
+    _lastSavedScrollPercent = pct;
+    _scrollPercent = pct;
+    _progressDirty = true;
+    final pIdx = (pct * (_paragraphs.length - 1)).round();
+    unawaited(
+      _appState.updateReadingProgress(
+        articleId: widget.article.id,
+        paragraphIndex: pIdx,
+        percent: pct,
+      ),
+    );
+  }
+
+  @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _flushReadingDuration();
+    _flushPendingProgress();
     _tts.onDone = null;
     _tts.onError = null;
     _tts.stop();
@@ -95,6 +146,38 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
       _appState.scheduleAutoSync();
     }
     super.dispose();
+  }
+
+  Map<int, String> _buildParagraphTranslations(
+    List<MobileAiCacheEntry> aiCache,
+    List<String> paragraphs,
+  ) {
+    final map = <int, String>{};
+    if (aiCache.isEmpty || paragraphs.isEmpty) return map;
+    String norm(String raw) => raw.replaceAll(RegExp(r'\s+'), ' ').trim().toLowerCase();
+    for (final entry in aiCache) {
+      final kind = entry.kind.trim().isNotEmpty
+          ? entry.kind.trim()
+          : (entry.key.contains('|') ? entry.key.split('|').first : '');
+      if (kind != 'translate') continue;
+      final content = entry.content.trim();
+      if (content.isEmpty) continue;
+      final sep = entry.key.indexOf('|');
+      final keyText = sep >= 0 && sep + 1 < entry.key.length
+          ? entry.key.substring(sep + 1).trim()
+          : '';
+      if (keyText.isEmpty) continue;
+      final normKey = norm(keyText);
+      for (var i = 0; i < paragraphs.length; i++) {
+        if (map.containsKey(i)) continue;
+        final pTrim = paragraphs[i].trim();
+        if (pTrim == keyText || norm(pTrim) == normKey) {
+          map[i] = content;
+          break;
+        }
+      }
+    }
+    return map;
   }
 
   Future<void> _loadExtras() async {
@@ -110,10 +193,13 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
       if (!mounted || !store.db.isOpen) return;
       final prog = await store.getProgress(widget.article.id);
       if (!mounted) return;
+      final initialPct = prog?.percent ?? 0.0;
       setState(() {
         _annotations = anns;
         _aiCache = ai;
-        _scrollPercent = prog?.percent ?? 0.0;
+        _paragraphTranslations = _buildParagraphTranslations(ai, _paragraphs);
+        _scrollPercent = initialPct;
+        _lastSavedScrollPercent = initialPct;
       });
       if (!_restoredPosition) {
         _restoredPosition = true;
@@ -135,7 +221,11 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
           });
         }
       }
-    } catch (_) {}
+    } catch (e, st) {
+      if (mounted && store.db.isOpen) {
+        debugPrint('[ArticleReaderScreen] loadExtras failed: $e\n$st');
+      }
+    }
   }
 
   void _onScroll() {
@@ -143,8 +233,10 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     final max = _scrollCtrl.position.maxScrollExtent;
     if (max <= 0) return;
     final pct = (_scrollCtrl.offset / max).clamp(0.0, 1.0);
-    if ((pct - _scrollPercent).abs() >= 0.03) {
+    if ((pct - _scrollPercent).abs() >= 0.03 ||
+        (pct >= 0.995 && _lastSavedScrollPercent < 0.995)) {
       setState(() => _scrollPercent = pct);
+      _lastSavedScrollPercent = pct;
       _progressDirty = true;
       final pIdx =
           _paragraphs.isNotEmpty ? (pct * (_paragraphs.length - 1)).round() : 0;
@@ -312,7 +404,11 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     });
     _jumpToParagraph(clamped);
     final text = _plainTextForTts(_paragraphs[clamped]);
-    final id = await tts.speak(text, rate: _ttsRate);
+    final id = await tts.speak(
+      text,
+      rate: _ttsRate,
+      uk: _appState.preferUkAccent,
+    );
     if (!mounted) return;
     if (id == null) {
       setState(() {
@@ -409,6 +505,26 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
       onSpeakFromHere: () => _startTtsFrom(pIdx),
       onToggleBookmark: () => _toggleBookmark(pIdx, para),
       onAddNote: () => _openParagraphNoteDialog(sheetContext, pIdx, para),
+      onSelectPhrase: () => showPhraseSelectionSheet(
+        context: sheetContext,
+        paragraphIndex: pIdx,
+        paragraph: para,
+        onLookupPhrase: (phrase) => showWordLookupSheet(
+          context: sheetContext,
+          word: phrase,
+          sourceType: 'reading',
+          sentence: para,
+          articleId: _article.id,
+          sourceTitle: _article.title,
+          paragraphIndex: pIdx,
+        ),
+        onAnnotatePhrase: (phrase) => _openParagraphNoteDialog(
+          sheetContext,
+          pIdx,
+          para,
+          initialSnippet: phrase,
+        ),
+      ),
       onCopyText: () {
         Clipboard.setData(ClipboardData(text: para));
         ScaffoldMessenger.of(context).showSnackBar(
@@ -423,12 +539,14 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
     int pIndex,
     String paragraph, {
     MobileReadingAnnotation? editing,
+    String? initialSnippet,
   }) async {
     final result = await showParagraphNoteDialog(
       context: dialogContext,
       paragraphIndex: pIndex,
       paragraph: paragraph,
       editing: editing,
+      initialSnippet: initialSnippet,
     );
     if (!mounted || result == null) return;
     if (result.action == 'save') {
@@ -498,6 +616,8 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
         (i) => GlobalKey(debugLabel: 'mobile-para-$i'),
       );
       _tocEntries = buildMobileTocEntries(nextParas);
+      _paragraphTranslations =
+          _buildParagraphTranslations(_aiCache, nextParas);
       if (_showSearch && _searchQuery.trim().isNotEmpty) {
         _searchMatches = findMobileSearchMatches(nextParas, _searchQuery);
         _searchMatchIndex = 0;
@@ -775,6 +895,13 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                           ttsPlaying: _ttsPlaying,
                           hasTools:
                               _annotations.isNotEmpty || _aiCache.isNotEmpty,
+                          hasTranslations: _paragraphTranslations.isNotEmpty,
+                          bilingualMode: settings.bilingualMode,
+                          onToggleBilingual: () => state.updateReaderSettings(
+                            settings.copyWith(
+                              bilingualMode: !settings.bilingualMode,
+                            ),
+                          ),
                           completed: prog?.isCompleted == true,
                           onOpenToc: () => showReaderTocSheet(
                             context: themedCtx,
@@ -1060,6 +1187,33 @@ class _ArticleReaderScreenState extends State<ArticleReaderScreen> {
                 }
               },
             ),
+            if (settings.bilingualMode &&
+                _paragraphTranslations[pIdx]?.isNotEmpty == true)
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                  decoration: BoxDecoration(
+                    color: colors.panelTint,
+                    borderRadius: BorderRadius.circular(8),
+                    border: Border(
+                      left: BorderSide(
+                        color: colors.accent.withValues(alpha: 0.55),
+                        width: 2.5,
+                      ),
+                    ),
+                  ),
+                  child: Text(
+                    _paragraphTranslations[pIdx]!,
+                    style: TextStyle(
+                      color: colors.secondary,
+                      fontSize: (settings.fontSize - 2.0).clamp(13.0, 20.0),
+                      height: 1.5,
+                    ),
+                  ),
+                ),
+              ),
             for (final ann in noteAnns)
               if (ann.note.isNotEmpty)
                 Padding(

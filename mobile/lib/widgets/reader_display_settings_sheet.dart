@@ -182,10 +182,19 @@ class _ReaderDisplaySettingsSheetState
                       SwitchListTile(
                         contentPadding: EdgeInsets.zero,
                         title: const Text('点词离线查词'),
-                        subtitle: const Text('关闭后可自由滑动阅读，避免误触'),
+                        subtitle: const Text('关闭后可长按自由划词选择短语或句子'),
                         value: settings.lookupEnabled,
                         onChanged: (v) => state.updateReaderSettings(
                           settings.copyWith(lookupEnabled: v),
+                        ),
+                      ),
+                      SwitchListTile(
+                        contentPadding: EdgeInsets.zero,
+                        title: const Text('段落双语对照'),
+                        subtitle: const Text('显示已同步的电脑端段落译文'),
+                        value: settings.bilingualMode,
+                        onChanged: (v) => state.updateReaderSettings(
+                          settings.copyWith(bilingualMode: v),
                         ),
                       ),
                       SwitchListTile(

@@ -404,6 +404,7 @@ class MobileReaderSettings {
     this.fontStyle = ReaderFontStyle.sans,
     this.lookupEnabled = true,
     this.highlightSavedWords = true,
+    this.bilingualMode = false,
     this.focusMode = false,
   });
 
@@ -413,6 +414,7 @@ class MobileReaderSettings {
   final ReaderFontStyle fontStyle;
   final bool lookupEnabled;
   final bool highlightSavedWords;
+  final bool bilingualMode;
   final bool focusMode;
 
   MobileReaderSettings copyWith({
@@ -422,6 +424,7 @@ class MobileReaderSettings {
     ReaderFontStyle? fontStyle,
     bool? lookupEnabled,
     bool? highlightSavedWords,
+    bool? bilingualMode,
     bool? focusMode,
   }) {
     return MobileReaderSettings(
@@ -431,6 +434,7 @@ class MobileReaderSettings {
       fontStyle: fontStyle ?? this.fontStyle,
       lookupEnabled: lookupEnabled ?? this.lookupEnabled,
       highlightSavedWords: highlightSavedWords ?? this.highlightSavedWords,
+      bilingualMode: bilingualMode ?? this.bilingualMode,
       focusMode: focusMode ?? this.focusMode,
     );
   }
@@ -442,6 +446,7 @@ class MobileReaderSettings {
         'fontStyle': fontStyle.code,
         'lookupEnabled': lookupEnabled,
         'highlightSavedWords': highlightSavedWords,
+        'bilingualMode': bilingualMode,
         // Focus mode is per-session only; never trap subsequent sessions without chrome.
         'focusMode': false,
       };
@@ -455,6 +460,7 @@ class MobileReaderSettings {
       fontStyle: ReaderFontStyle.fromCode(json['fontStyle'] as String?),
       lookupEnabled: json['lookupEnabled'] != false,
       highlightSavedWords: json['highlightSavedWords'] != false,
+      bilingualMode: json['bilingualMode'] == true,
       focusMode: false,
     );
   }

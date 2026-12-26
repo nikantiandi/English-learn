@@ -774,3 +774,145 @@ class CloudAccountStatus {
         'lastBackupUploadedAt': lastBackupUploadedAt,
       };
 }
+
+class CloudSessionInfo {
+  const CloudSessionInfo({
+    required this.id,
+    required this.deviceName,
+    required this.createdAt,
+    required this.lastSeenAt,
+    required this.expiresAt,
+    required this.isCurrent,
+  });
+
+  final String id;
+  final String deviceName;
+  final String createdAt;
+  final String lastSeenAt;
+  final String expiresAt;
+  final bool isCurrent;
+
+  factory CloudSessionInfo.fromJson(Map<String, dynamic> json) {
+    return CloudSessionInfo(
+      id: (json['id'] as String?) ?? '',
+      deviceName: (json['deviceName'] as String?) ?? '未知设备',
+      createdAt: (json['createdAt'] as String?) ?? '',
+      lastSeenAt: (json['lastSeenAt'] as String?) ?? '',
+      expiresAt: (json['expiresAt'] as String?) ?? '',
+      isCurrent: json['isCurrent'] == true,
+    );
+  }
+}
+
+class WrongBookExplanation {
+  const WrongBookExplanation({
+    required this.cacheKey,
+    required this.kind,
+    required this.modelName,
+    required this.contentMarkdown,
+    this.suggestedScore,
+    required this.createdAt,
+  });
+
+  final String cacheKey;
+  final String kind;
+  final String modelName;
+  final String contentMarkdown;
+  final double? suggestedScore;
+  final int createdAt;
+
+  factory WrongBookExplanation.fromJson(Map<String, dynamic> json) {
+    return WrongBookExplanation(
+      cacheKey: (json['cacheKey'] as String?) ?? '',
+      kind: (json['kind'] as String?) ?? '',
+      modelName: (json['modelName'] as String?) ?? '',
+      contentMarkdown: (json['contentMarkdown'] as String?) ?? '',
+      suggestedScore: (json['suggestedScore'] as num?)?.toDouble(),
+      createdAt: (json['createdAt'] as num?)?.toInt() ?? 0,
+    );
+  }
+}
+
+class WrongBookItem {
+  const WrongBookItem({
+    required this.questionKey,
+    required this.paperId,
+    required this.unitId,
+    required this.examType,
+    this.year,
+    required this.sectionKind,
+    this.questionNumber,
+    required this.wrongCount,
+    required this.lastWrongAnswer,
+    required this.lastWrongAt,
+    required this.status,
+    required this.userNote,
+    this.explanations = const [],
+  });
+
+  final String questionKey;
+  final String paperId;
+  final String unitId;
+  final String examType;
+  final int? year;
+  final String sectionKind;
+  final int? questionNumber;
+  final int wrongCount;
+  final String lastWrongAnswer;
+  final int lastWrongAt;
+  final String status;
+  final String userNote;
+  final List<WrongBookExplanation> explanations;
+
+  factory WrongBookItem.fromJson(Map<String, dynamic> json) {
+    final rawExps = json['explanations'];
+    return WrongBookItem(
+      questionKey: (json['questionKey'] as String?) ?? '',
+      paperId: (json['paperId'] as String?) ?? '',
+      unitId: (json['unitId'] as String?) ?? '',
+      examType: (json['examType'] as String?) ?? '',
+      year: (json['year'] as num?)?.toInt(),
+      sectionKind: (json['sectionKind'] as String?) ?? '',
+      questionNumber: (json['questionNumber'] as num?)?.toInt(),
+      wrongCount: (json['wrongCount'] as num?)?.toInt() ?? 1,
+      lastWrongAnswer: (json['lastWrongAnswer'] as String?) ?? '',
+      lastWrongAt: (json['lastWrongAt'] as num?)?.toInt() ?? 0,
+      status: (json['status'] as String?) ?? 'active',
+      userNote: (json['userNote'] as String?) ?? '',
+      explanations: rawExps is List
+          ? [
+              for (final e in rawExps)
+                if (e is Map)
+                  WrongBookExplanation.fromJson(Map<String, dynamic>.from(e)),
+            ]
+          : const [],
+    );
+  }
+}
+
+class WrongBookResponse {
+  const WrongBookResponse({
+    required this.items,
+    required this.totalCount,
+    required this.activeCount,
+  });
+
+  final List<WrongBookItem> items;
+  final int totalCount;
+  final int activeCount;
+
+  factory WrongBookResponse.fromJson(Map<String, dynamic> json) {
+    final rawItems = json['items'];
+    return WrongBookResponse(
+      items: rawItems is List
+          ? [
+              for (final e in rawItems)
+                if (e is Map)
+                  WrongBookItem.fromJson(Map<String, dynamic>.from(e)),
+            ]
+          : const [],
+      totalCount: (json['totalCount'] as num?)?.toInt() ?? 0,
+      activeCount: (json['activeCount'] as num?)?.toInt() ?? 0,
+    );
+  }
+}

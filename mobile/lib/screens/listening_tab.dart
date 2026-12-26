@@ -35,7 +35,7 @@ String _formatBytes(int bytes) {
 }
 
 enum _ListeningSort {
-  newest('默认排序'),
+  newest('最新推送'),
   recentStudied('最近学习'),
   duration('音频时长'),
   uncompleted('未完成优先');
@@ -302,7 +302,11 @@ class _ListeningTabState extends State<ListeningTab> {
       final pa = state.episodeProgress[a.id];
       final pb = state.episodeProgress[b.id];
       return switch (_sort) {
-        _ListeningSort.newest => 0,
+        _ListeningSort.newest => () {
+            final cmp = b.pushedAt.compareTo(a.pushedAt);
+            if (cmp != 0) return cmp;
+            return b.id.compareTo(a.id);
+          }(),
         _ListeningSort.recentStudied => (pb?.lastStudiedAt ?? pb?.updatedAt ?? '')
             .compareTo(pa?.lastStudiedAt ?? pa?.updatedAt ?? ''),
         _ListeningSort.duration => b.duration.compareTo(a.duration),

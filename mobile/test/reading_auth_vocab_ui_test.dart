@@ -8,7 +8,6 @@ import 'package:english_learn_mobile/main.dart';
 import 'package:english_learn_mobile/models/models.dart';
 import 'package:english_learn_mobile/screens/article_reader_screen.dart';
 import 'package:english_learn_mobile/screens/auth_screen.dart';
-import 'package:english_learn_mobile/screens/import_article_sheet.dart';
 import 'package:english_learn_mobile/screens/mobile_shell_screen.dart';
 import 'package:english_learn_mobile/screens/profile_tab.dart';
 import 'package:english_learn_mobile/screens/reading_tab.dart';
@@ -17,7 +16,6 @@ import 'package:english_learn_mobile/services/listening_audio_handler.dart';
 import 'package:english_learn_mobile/services/mobile_audio_cache.dart';
 import 'package:english_learn_mobile/services/mobile_cloud_client.dart';
 import 'package:english_learn_mobile/services/mobile_offline_dictionary.dart';
-import 'package:english_learn_mobile/services/mobile_url_article_fetcher.dart';
 import 'package:english_learn_mobile/state/mobile_app_state.dart';
 import 'package:english_learn_mobile/theme/mobile_theme.dart';
 import 'package:english_learn_mobile/widgets/reader_annotation_dialogs.dart';
@@ -106,19 +104,6 @@ class _StubPlayback extends ChangeNotifier implements ListeningPlaybackControlle
   void setOnlyStarredPlayback(bool enabled) {}
   @override
   Future<void> toggleStar(int sentenceIndex) async {}
-}
-
-class _FakeUrlFetcher extends MobileUrlArticleFetcher {
-  @override
-  Future<FetchedMobileArticle> fetchArticle(String rawUrl) async {
-    return FetchedMobileArticle(
-      title: 'Fetched Remote Article',
-      content: 'Paragraph one from remote webpage.\n\nParagraph two for study.',
-      sourceUrl: rawUrl,
-      siteName: 'Example News',
-      author: 'Alex',
-    );
-  }
 }
 
 class _FakeHealthCloudClient extends MobileCloudClient {
@@ -304,63 +289,6 @@ void main() {
     });
   });
 
-  testWidgets('ImportArticleSheet supports paste text and URL fetch preview', (tester) async {
-    late Directory tempDir;
-    late MobileLocalStore store;
-    late MobileAppState state;
-
-    await tester.runAsync(() async {
-      tempDir = await Directory.systemTemp.createTemp('el_import_ui_');
-      store = await MobileLocalStore.openForUser(tempDir.path, 'u-imp');
-      state = MobileAppState.forTesting(
-        store: store,
-        audioCache: MobileAudioCache(tempDir),
-        cloudClient: MobileCloudClient(),
-        dictionary: MobileOfflineDictionary(),
-        urlFetcher: _FakeUrlFetcher(),
-        playback: _StubPlayback(),
-      );
-    });
-
-    await tester.pumpWidget(
-      ChangeNotifierProvider<MobileAppState>.value(
-        value: state,
-        child: const MaterialApp(
-          home: Scaffold(body: ImportArticleSheet()),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    // Switch to URL tab and fetch
-    await tester.tap(find.text('粘贴网址'));
-    await tester.pumpAndSettle();
-
-    await tester.enterText(
-      find.byKey(const ValueKey('import_url_field')),
-      'https://example.com/news/1',
-    );
-    await tester.tap(find.text('抓取预览'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Fetched Remote Article'), findsOneWidget);
-
-    await _tapAndWaitForNotify(
-      tester,
-      find.text('保存并开始阅读'),
-      state,
-      () => state.articles.any((a) => a.title == 'Fetched Remote Article'),
-    );
-    await tester.pumpAndSettle();
-
-    expect(state.articles.any((a) => a.title == 'Fetched Remote Article'), isTrue);
-
-    await tester.runAsync(() async {
-      await store.close();
-      await tempDir.delete(recursive: true);
-    });
-  });
-
   testWidgets('ArticleReaderScreen switches theme and persists paragraph note', (tester) async {
     late Directory tempDir;
     late MobileLocalStore store;
@@ -531,6 +459,8 @@ void main() {
     expect(state.audioCacheBytes, 2048);
 
     // Switch theme style matching desktop options
+    await tester.ensureVisible(find.text('松纸亮色'));
+    await tester.pumpAndSettle();
     await tester.tap(find.text('松纸亮色'));
     await tester.pumpAndSettle();
     expect(state.themeStyle.code, 'pinePaper');
@@ -2543,99 +2473,6 @@ void main() {
     });
   });
 
-  testWidgets('ImportArticleSheet imports local txt/md file, guards unsaved draft, and buffers pre-login share intents', (tester) async {
-    late Directory tempDir;
-    late MobileLocalStore store;
-    late MobileAppState state;
-
-    await tester.runAsync(() async {
-      tempDir = await Directory.systemTemp.createTemp('el_imp_stageb_');
-      store = await MobileLocalStore.openForUser(tempDir.path, 'u-isb');
-      state = MobileAppState.forTesting(
-        store: store,
-        audioCache: MobileAudioCache(tempDir),
-        cloudClient: MobileCloudClient(),
-        dictionary: MobileOfflineDictionary(),
-        playback: _StubPlayback(),
-        filePickerOverride: () async => (
-          name: 'habit_loop.md',
-          content: '# Habit Loop\n\nCue, routine, and reward shape daily behavior.',
-        ),
-      );
-      await state.reloadLocalData();
-    });
-
-    // 1. Pre-login share intent buffered on MobileAppState is consumed by MobileShellScreen
-    state.enqueueSharedPayload(
-      'https://example.com/shared-before-login',
-      subject: 'Shared Link',
-    );
-    expect(state.pendingShare?.text, 'https://example.com/shared-before-login');
-    final consumed = state.consumePendingShare();
-    expect(consumed?.subject, 'Shared Link');
-    expect(state.pendingShare, isNull);
-
-    // 2. Import local .md file + unsaved draft pop guard
-    await tester.pumpWidget(
-      ChangeNotifierProvider<MobileAppState>.value(
-        value: state,
-        child: MaterialApp(
-          home: Builder(
-            builder: (ctx) => Scaffold(
-              body: ElevatedButton(
-                onPressed: () {
-                  showModalBottomSheet<void>(
-                    context: ctx,
-                    isScrollControlled: true,
-                    builder: (_) => const ImportArticleSheet(),
-                  );
-                },
-                child: const Text('Open Import'),
-              ),
-            ),
-          ),
-        ),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('Open Import'));
-    await tester.pumpAndSettle();
-
-    await tester.tap(find.text('导入 .txt / .md 文件'));
-    await tester.pumpAndSettle();
-    expect(find.text('habit_loop'), findsOneWidget);
-
-    // Back press with unsaved draft asks confirmation instead of silently discarding
-    await tester.binding.handlePopRoute();
-    await tester.pumpAndSettle();
-    expect(find.text('放弃草稿？'), findsOneWidget);
-    await tester.tap(find.text('继续编辑'));
-    await tester.pumpAndSettle();
-
-    // Save imported file -> persists with sourceType='file'
-    await _tapAndWaitForNotify(
-      tester,
-      find.text('保存并开始阅读'),
-      state,
-      () => state.articles.any(
-        (a) => a.title == 'habit_loop' && a.sourceType == 'file',
-      ),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      state.articles.any(
-        (a) => a.title == 'habit_loop' && a.sourceType == 'file',
-      ),
-      isTrue,
-    );
-
-    await tester.runAsync(() async {
-      await store.close();
-      await tempDir.delete(recursive: true);
-    });
-  });
-
   testWidgets('ProfileTab shows expanded stats, offline quota bar, pending dirty badge, follow-system pairing, server ping, and unsynced logout warning', (tester) async {
     late Directory tempDir;
     late MobileLocalStore store;
@@ -2714,6 +2551,8 @@ void main() {
 
     // Follow-system theme: tapping a swatch updates preferred light/dark WITHOUT disabling followSystemTheme
     await state.setFollowSystemTheme(true);
+    await tester.pumpAndSettle();
+    await tester.ensureVisible(find.text('松纸亮色'));
     await tester.pumpAndSettle();
     await tester.tap(find.text('松纸亮色'));
     await tester.pumpAndSettle();

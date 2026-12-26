@@ -7,6 +7,7 @@ import 'package:provider/provider.dart';
 
 import '../models/models.dart';
 import '../services/mobile_offline_dictionary.dart';
+import '../services/mobile_vocab_exporter.dart';
 import '../state/mobile_app_state.dart';
 import '../theme/mobile_theme.dart';
 import '../widgets/mascot_art.dart';
@@ -14,6 +15,15 @@ import '../widgets/sync_error_banner.dart';
 import '../widgets/word_lookup_sheet.dart';
 import 'article_reader_screen.dart';
 import 'listening_player_screen.dart';
+
+enum _VocabSort {
+  recent('最近添加'),
+  alpha('字母 A–Z'),
+  dueFirst('待复习优先');
+
+  const _VocabSort(this.label);
+  final String label;
+}
 
 class VocabTab extends StatefulWidget {
   const VocabTab({super.key});
@@ -27,6 +37,7 @@ class _VocabTabState extends State<VocabTab> {
   Timer? _searchDebounce;
   String _query = '';
   String _sourceFilter = 'all';
+  _VocabSort _sort = _VocabSort.recent;
   bool _onlyDueFlashcards = false;
   bool _flashcardMode = false;
   int _cardIndex = 0;
@@ -255,6 +266,43 @@ class _VocabTabState extends State<VocabTab> {
     }
   }
 
+  Future<void> _exportWords(
+    MobileAppState state,
+    List<MobileSavedWord> words,
+    MobileVocabExportFormat format,
+  ) async {
+    if (words.isEmpty) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('当前列表没有可导出的生词')),
+      );
+      return;
+    }
+    try {
+      final content = MobileVocabExporter.build(format, words);
+      final shared = await state.shareTextFile(
+        fileName: format.fileName,
+        content: content,
+        mimeType: format.mimeType,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            shared
+                ? '已生成 ${format.label}（共 ${words.length} 词）'
+                : '已将 ${format.label} 复制到剪贴板（共 ${words.length} 词）',
+          ),
+        ),
+      );
+    } catch (e) {
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(content: Text('导出失败：$e')),
+        );
+      }
+    }
+  }
+
   Future<void> _openSavedWordDetail(MobileSavedWord word) {
     return showWordLookupSheet(
       context: context,
@@ -281,7 +329,7 @@ class _VocabTabState extends State<VocabTab> {
           w.sourceType.toLowerCase() != _sourceFilter) {
         return false;
       }
-      if (!_flashcardMode && q.isNotEmpty) {
+      if (q.isNotEmpty) {
         return w.lemma.toLowerCase().contains(q) ||
             w.definition.toLowerCase().contains(q) ||
             w.sentence.toLowerCase().contains(q) ||
@@ -291,6 +339,24 @@ class _VocabTabState extends State<VocabTab> {
       }
       return true;
     }).toList();
+
+    filtered.sort((a, b) {
+      return switch (_sort) {
+        _VocabSort.recent => b.createdAt.compareTo(a.createdAt),
+        _VocabSort.alpha =>
+          a.lemma.toLowerCase().compareTo(b.lemma.toLowerCase()),
+        _VocabSort.dueFirst => () {
+            final aDue = state.isWordDueForReview(a.id) ? 0 : 1;
+            final bDue = state.isWordDueForReview(b.id) ? 0 : 1;
+            if (aDue != bDue) return aDue.compareTo(bDue);
+            final aNext = state.vocabReviewStates[a.id]?.nextReviewAt ?? '';
+            final bNext = state.vocabReviewStates[b.id]?.nextReviewAt ?? '';
+            final cmp = aNext.compareTo(bNext);
+            if (cmp != 0) return cmp;
+            return b.createdAt.compareTo(a.createdAt);
+          }(),
+      };
+    });
 
     final flashcardPool = _flashcardMode && _onlyDueFlashcards
         ? filtered
@@ -308,6 +374,50 @@ class _VocabTabState extends State<VocabTab> {
       appBar: AppBar(
         title: Text('生词本 (${filtered.length})'),
         actions: [
+          PopupMenuButton<_VocabSort>(
+            tooltip: '排序方式',
+            initialValue: _sort,
+            onSelected: (v) => setState(() {
+              _sort = v;
+              _deckIds = const [];
+              _cardIndex = 0;
+              _revealed = false;
+            }),
+            itemBuilder: (_) => [
+              for (final s in _VocabSort.values)
+                PopupMenuItem(
+                  value: s,
+                  child: Row(
+                    children: [
+                      if (_sort == s)
+                        Icon(Icons.check, size: 16, color: palette.greenDeep)
+                      else
+                        const SizedBox(width: 16),
+                      const SizedBox(width: 8),
+                      Text(s.label),
+                    ],
+                  ),
+                ),
+            ],
+            icon: Icon(Icons.sort, color: palette.inkSoft),
+          ),
+          PopupMenuButton<MobileVocabExportFormat>(
+            key: const ValueKey('vocab_export_button'),
+            tooltip: '导出词表',
+            enabled: filtered.isNotEmpty,
+            onSelected: (fmt) => _exportWords(state, filtered, fmt),
+            itemBuilder: (_) => [
+              for (final fmt in MobileVocabExportFormat.values)
+                PopupMenuItem(
+                  value: fmt,
+                  child: Text('导出 ${fmt.label}'),
+                ),
+            ],
+            icon: Icon(
+              Icons.ios_share_outlined,
+              color: filtered.isNotEmpty ? palette.inkSoft : palette.muted,
+            ),
+          ),
           IconButton(
             tooltip: '查词典',
             onPressed: () => _openStandaloneDictionaryDialog(_query.trim()),
@@ -428,6 +538,18 @@ class _VocabTabState extends State<VocabTab> {
                       }),
                     ),
                   ),
+                if (_flashcardMode && _query.trim().isNotEmpty) ...[
+                  Container(
+                    width: 1,
+                    height: 18,
+                    margin: const EdgeInsets.only(right: 8),
+                    color: palette.border,
+                  ),
+                  InputChip(
+                    label: Text('搜索：${_query.trim()}'),
+                    onDeleted: _clearSearch,
+                  ),
+                ],
                 if (_flashcardMode) ...[
                   Container(
                     width: 1,
@@ -764,7 +886,10 @@ class _VocabTabState extends State<VocabTab> {
                           minHeight: 48,
                         ),
                         tooltip: '朗读单词',
-                        onPressed: () => tts.speakWord(w.lemma),
+                        onPressed: () => tts.speakWord(
+                          w.lemma,
+                          uk: state.preferUkAccent,
+                        ),
                         icon: Icon(
                           Icons.volume_up_outlined,
                           size: 20,
@@ -1077,7 +1202,10 @@ class _VocabTabState extends State<VocabTab> {
                           ],
                           const SizedBox(height: 10),
                           OutlinedButton.icon(
-                            onPressed: () => tts.speakWord(word.lemma),
+                            onPressed: () => tts.speakWord(
+                              word.lemma,
+                              uk: state.preferUkAccent,
+                            ),
                             icon: const Icon(Icons.volume_up_outlined, size: 17),
                             label: const Text('发音'),
                           ),

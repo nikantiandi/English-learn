@@ -20,13 +20,12 @@ import android.speech.tts.TextToSpeech
 import android.speech.tts.UtteranceProgressListener
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
+import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.MethodChannel
-import java.io.BufferedReader
 import java.io.File
 import java.io.FileOutputStream
-import java.io.InputStreamReader
 import java.util.Locale
 
 class MainActivity : AudioServiceActivity() {
@@ -36,7 +35,6 @@ class MainActivity : AudioServiceActivity() {
         private const val SHARE_CHANNEL = "com.englishlearn.mobile/share"
         private const val SYSTEM_CHANNEL = "com.englishlearn.mobile/system"
         private const val REQ_POST_NOTIFICATIONS = 1001
-        private const val REQ_PICK_TEXT_FILE = 1002
         private const val REQ_PICK_IMAGE_FILE = 1003
     }
 
@@ -49,26 +47,22 @@ class MainActivity : AudioServiceActivity() {
     private var pendingSpeak: (() -> Unit)? = null
     private var pendingSpeakUtteranceId: String? = null
     private var activeFinalUtteranceId: String? = null
-    private var pendingFilePickResult: MethodChannel.Result? = null
     private var pendingImagePickResult: MethodChannel.Result? = null
 
     private var audioManager: AudioManager? = null
     private var audioFocusRequest: AudioFocusRequest? = null
 
-    private var pendingSharedPayload: Map<String, String>? = null
     private var pendingProcessText: String? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
-        captureShareIntent(intent, emitLive = false)
         captureProcessTextIntent(intent, emitLive = false)
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        captureShareIntent(intent, emitLive = true)
         captureProcessTextIntent(intent, emitLive = true)
     }
 
@@ -90,21 +84,32 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun captureShareIntent(intent: Intent?, emitLive: Boolean) {
-        if (intent == null) return
-        if (intent.action == Intent.ACTION_SEND && intent.type?.startsWith("text/") == true) {
-            val sharedText = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim().orEmpty()
-            val sharedSubject = intent.getStringExtra(Intent.EXTRA_SUBJECT)?.trim().orEmpty()
-            if (sharedText.isEmpty()) return
-            val payload = mapOf("text" to sharedText, "subject" to sharedSubject)
-            if (emitLive && shareChannel != null) {
-                mainHandler.post {
-                    shareChannel?.invokeMethod("onSharedText", payload)
-                }
-            } else {
-                pendingSharedPayload = payload
-            }
+    private fun shareTextFile(fileName: String, content: String, mimeType: String) {
+        val safeName = File(fileName).name
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .ifBlank { "vocabulary_export.txt" }
+        val exportDir = File(cacheDir, "exports")
+        if (!exportDir.exists()) exportDir.mkdirs()
+        // Keep export directory clean by dropping files older than 24 hours.
+        val cutoff = System.currentTimeMillis() - 24L * 60L * 60L * 1000L
+        exportDir.listFiles()?.forEach { f ->
+            if (f.lastModified() < cutoff) f.delete()
         }
+        val outFile = File(exportDir, safeName)
+        outFile.writeText(content, Charsets.UTF_8)
+        val uri = FileProvider.getUriForFile(
+            this,
+            "${applicationContext.packageName}.fileprovider",
+            outFile,
+        )
+        val sendIntent = Intent(Intent.ACTION_SEND).apply {
+            type = mimeType.ifBlank { "text/plain" }
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, safeName)
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(sendIntent, "导出词表")
+        startActivity(chooser)
     }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
@@ -137,11 +142,6 @@ class MainActivity : AudioServiceActivity() {
         shareChannel = shareCh
         shareCh.setMethodCallHandler { call, result ->
             when (call.method) {
-                "consumeInitialSharedText" -> {
-                    val payload = pendingSharedPayload
-                    pendingSharedPayload = null
-                    result.success(payload)
-                }
                 "consumeInitialProcessText" -> {
                     val text = pendingProcessText
                     pendingProcessText = null
@@ -188,26 +188,15 @@ class MainActivity : AudioServiceActivity() {
                     "getAppVersion" -> {
                         result.success(resolveAppVersion())
                     }
-                    "pickTextFile" -> {
-                        if (pendingFilePickResult != null) {
-                            result.error("BUSY", "文件选择窗口已打开", null)
-                            return@setMethodCallHandler
-                        }
-                        pendingFilePickResult = result
-                        val pickIntent = Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
-                            addCategory(Intent.CATEGORY_OPENABLE)
-                            type = "*/*"
-                            putExtra(
-                                Intent.EXTRA_MIME_TYPES,
-                                arrayOf("text/plain", "text/markdown", "text/*"),
-                            )
-                        }
+                    "shareTextFile" -> {
+                        val fileName = call.argument<String>("fileName") ?: "vocabulary_export.txt"
+                        val content = call.argument<String>("content") ?: ""
+                        val mimeType = call.argument<String>("mimeType") ?: "text/plain"
                         try {
-                            @Suppress("DEPRECATION")
-                            startActivityForResult(pickIntent, REQ_PICK_TEXT_FILE)
+                            shareTextFile(fileName, content, mimeType)
+                            result.success(true)
                         } catch (e: Throwable) {
-                            pendingFilePickResult = null
-                            result.error("PICK_FAILED", "无法打开系统文件选择器：${e.message}", null)
+                            result.error("SHARE_FAILED", "无法调起系统分享：${e.message}", null)
                         }
                     }
                     "pickImageFile" -> {
@@ -273,49 +262,6 @@ class MainActivity : AudioServiceActivity() {
 
     @Deprecated("Deprecated in Java")
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
-        if (requestCode == REQ_PICK_TEXT_FILE) {
-            val res = pendingFilePickResult
-            pendingFilePickResult = null
-            if (res == null) return
-            if (resultCode != Activity.RESULT_OK || data?.data == null) {
-                res.success(null)
-                return
-            }
-            val uri: Uri = data.data!!
-            try {
-                var displayName = "imported.txt"
-                contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
-                    if (cursor.moveToFirst()) {
-                        val idx = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-                        if (idx >= 0) {
-                            val name = cursor.getString(idx)
-                            if (!name.isNullOrBlank()) displayName = name
-                        }
-                    }
-                }
-                val maxTextBytes = 2 * 1024 * 1024
-                val content = contentResolver.openInputStream(uri)?.use { stream ->
-                    val out = java.io.ByteArrayOutputStream()
-                    val buf = ByteArray(16 * 1024)
-                    var total = 0
-                    while (true) {
-                        val read = stream.read(buf)
-                        if (read <= 0) break
-                        total += read
-                        if (total > maxTextBytes) {
-                            res.error("TOO_LARGE", "文本文件过大（上限 2 MB），请拆分后导入", null)
-                            return
-                        }
-                        out.write(buf, 0, read)
-                    }
-                    out.toString(Charsets.UTF_8.name())
-                } ?: ""
-                res.success(mapOf("name" to displayName, "content" to content))
-            } catch (e: Throwable) {
-                res.error("READ_FAILED", "读取本地文本文件失败：${e.message}", null)
-            }
-            return
-        }
         if (requestCode == REQ_PICK_IMAGE_FILE) {
             val res = pendingImagePickResult
             pendingImagePickResult = null

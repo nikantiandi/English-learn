@@ -10,7 +10,6 @@ import 'services/listening_audio_handler.dart';
 import 'services/mobile_auth_store.dart';
 import 'services/mobile_cloud_client.dart';
 import 'services/mobile_offline_dictionary.dart';
-import 'services/mobile_url_article_fetcher.dart';
 import 'state/mobile_app_state.dart';
 import 'theme/mobile_theme.dart';
 import 'widgets/mascot_art.dart';
@@ -40,7 +39,6 @@ Future<MobileAppState> _defaultInitializeAppState() async {
     cloudClient: MobileCloudClient(),
     authStore: MobileAuthStore(),
     dictionary: MobileOfflineDictionary(),
-    urlFetcher: MobileUrlArticleFetcher(),
     playback: audioHandler,
     ownsPlayback: true,
   );

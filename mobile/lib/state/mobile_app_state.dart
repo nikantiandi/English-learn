@@ -18,7 +18,6 @@ import '../services/mobile_cloud_client.dart';
 import '../services/mobile_offline_dictionary.dart';
 import '../services/mobile_sync_coordinator.dart';
 import '../services/mobile_tts_service.dart';
-import '../services/mobile_url_article_fetcher.dart';
 import '../theme/mobile_theme.dart';
 
 enum MobileAccountSyncState {
@@ -28,32 +27,19 @@ enum MobileAccountSyncState {
   error,
 }
 
-typedef LocalTextFilePickResult = ({String name, String content});
-
-class PendingSharePayload {
-  const PendingSharePayload({
-    required this.text,
-    this.subject = '',
-  });
-
-  final String text;
-  final String subject;
-}
-
 class MobileAppState extends ChangeNotifier {
   MobileAppState({
     required this.cloudClient,
     required this.authStore,
     required this.dictionary,
-    required this.urlFetcher,
     required this.playback,
     this.ownsPlayback = false,
     MobileTtsService? tts,
     this.audioCacheOverride,
     this.dbBaseDirOverride,
     this.cellularCheckOverride,
-    this.filePickerOverride,
     this.imagePickerOverride,
+    this.shareFileOverride,
   }) : tts = tts ?? MobileTtsService() {
     _lastPlaybackEpisodeId = playback.currentEpisode?.id;
     playback.addListener(_onPlaybackChanged);
@@ -70,26 +56,25 @@ class MobileAppState extends ChangeNotifier {
     required MobileCloudClient cloudClient,
     required MobileOfflineDictionary dictionary,
     required ListeningPlaybackController playback,
-    MobileUrlArticleFetcher? urlFetcher,
     MobileTtsService? tts,
     AuthSession? session,
     Future<bool> Function()? cellularCheckOverride,
-    Future<LocalTextFilePickResult?> Function()? filePickerOverride,
     Future<String?> Function()? imagePickerOverride,
+    Future<bool> Function(String fileName, String content, String mimeType)?
+        shareFileOverride,
     String? dbBaseDirOverride,
   }) {
     final state = MobileAppState(
       cloudClient: cloudClient,
       authStore: MobileAuthStore(),
       dictionary: dictionary,
-      urlFetcher: urlFetcher ?? MobileUrlArticleFetcher(),
       playback: playback,
       tts: tts,
       audioCacheOverride: audioCache,
       dbBaseDirOverride: dbBaseDirOverride,
       cellularCheckOverride: cellularCheckOverride,
-      filePickerOverride: filePickerOverride,
       imagePickerOverride: imagePickerOverride,
+      shareFileOverride: shareFileOverride,
     );
     state._store = store;
     state._audioCache = audioCache;
@@ -122,21 +107,20 @@ class MobileAppState extends ChangeNotifier {
   final MobileCloudClient cloudClient;
   final MobileAuthStore authStore;
   final MobileOfflineDictionary dictionary;
-  final MobileUrlArticleFetcher urlFetcher;
   final ListeningPlaybackController playback;
   final bool ownsPlayback;
   final MobileTtsService tts;
   final MobileAudioCache? audioCacheOverride;
   final String? dbBaseDirOverride;
   final Future<bool> Function()? cellularCheckOverride;
-  final Future<LocalTextFilePickResult?> Function()? filePickerOverride;
   final Future<String?> Function()? imagePickerOverride;
+  final Future<bool> Function(String fileName, String content, String mimeType)?
+      shareFileOverride;
 
   static const _systemChannel = MethodChannel('com.englishlearn.mobile/system');
   static const _shareChannel = MethodChannel('com.englishlearn.mobile/share');
   bool _cellularDownloadsApprovedThisSession = false;
   Uri? _cachedArtworkUri;
-  PendingSharePayload? _pendingShare;
   String? _pendingProcessText;
   bool _shareChannelBound = false;
 
@@ -171,7 +155,11 @@ class MobileAppState extends ChangeNotifier {
   double _listeningSpeed = 1.0;
   String _listeningDisplayMode = 'bilingual';
   bool _listeningLookupEnabled = true;
+  bool _listeningAutoFollow = true;
   double _ttsRate = 1.0;
+  bool _preferUkAccent = false;
+  bool _autoCheckInOnActivity = true;
+  Map<String, int> _readingSecondsByDay = const {};
   List<String> _recentLookupWords = const [];
   String? _prefsFilePath;
 
@@ -256,7 +244,32 @@ class MobileAppState extends ChangeNotifier {
   double get listeningSpeed => _listeningSpeed;
   String get listeningDisplayMode => _listeningDisplayMode;
   bool get listeningLookupEnabled => _listeningLookupEnabled;
+  bool get listeningAutoFollow => _listeningAutoFollow;
   double get ttsRate => _ttsRate;
+  bool get preferUkAccent => _preferUkAccent;
+  bool get autoCheckInOnActivity => _autoCheckInOnActivity;
+  Map<String, int> get readingSecondsByDay => _readingSecondsByDay;
+  int get totalReadingSeconds {
+    var sum = 0;
+    for (final v in _readingSecondsByDay.values) {
+      sum += v;
+    }
+    return sum;
+  }
+
+  int get todayReadingSeconds =>
+      _readingSecondsByDay[_dayKey(DateTime.now())] ?? 0;
+
+  int get last7DaysReadingSeconds {
+    final now = DateTime.now();
+    var sum = 0;
+    for (var i = 0; i < 7; i++) {
+      final d = now.subtract(Duration(days: i));
+      sum += _readingSecondsByDay[_dayKey(d)] ?? 0;
+    }
+    return sum;
+  }
+
   List<String> get recentLookupWords => _recentLookupWords;
 
   List<MobileListeningEpisode> get episodes => _episodes;
@@ -274,7 +287,6 @@ class MobileAppState extends ChangeNotifier {
   String get appVersion => _appVersion;
   bool get cellularDownloadsApprovedThisSession =>
       _cellularDownloadsApprovedThisSession;
-  PendingSharePayload? get pendingShare => _pendingShare;
   String? get pendingProcessText => _pendingProcessText;
 
   int get completedArticlesCount => _articles
@@ -297,23 +309,6 @@ class MobileAppState extends ChangeNotifier {
     return sum;
   }
 
-  void enqueueSharedPayload(String text, {String subject = ''}) {
-    final cleaned = text.trim();
-    if (cleaned.isEmpty) return;
-    _pendingShare = PendingSharePayload(
-      text: cleaned,
-      subject: subject.trim(),
-    );
-    notifyListeners();
-  }
-
-  PendingSharePayload? consumePendingShare() {
-    final payload = _pendingShare;
-    if (payload == null) return null;
-    _pendingShare = null;
-    return payload;
-  }
-
   void enqueueProcessText(String text) {
     final cleaned = text.trim();
     if (cleaned.isEmpty) return;
@@ -328,15 +323,25 @@ class MobileAppState extends ChangeNotifier {
     return text;
   }
 
-  Future<LocalTextFilePickResult?> pickLocalTextFile() async {
-    final override = filePickerOverride;
-    if (override != null) return override();
-    if (!Platform.isAndroid) return null;
-    final raw = await _systemChannel.invokeMethod<dynamic>('pickTextFile');
-    if (raw is! Map) return null;
-    final name = (raw['name'] as String?)?.trim() ?? 'imported.txt';
-    final content = (raw['content'] as String?) ?? '';
-    return (name: name, content: content);
+  Future<bool> shareTextFile({
+    required String fileName,
+    required String content,
+    String mimeType = 'text/plain',
+  }) async {
+    final override = shareFileOverride;
+    if (override != null) {
+      return override(fileName, content, mimeType);
+    }
+    if (!Platform.isAndroid) {
+      await Clipboard.setData(ClipboardData(text: content));
+      return false;
+    }
+    final ok = await _systemChannel.invokeMethod<bool>('shareTextFile', {
+      'fileName': fileName,
+      'content': content,
+      'mimeType': mimeType,
+    });
+    return ok == true;
   }
 
   Future<String?> pickLocalImageFile() async {
@@ -353,16 +358,6 @@ class MobileAppState extends ChangeNotifier {
     _shareChannelBound = true;
     try {
       _shareChannel.setMethodCallHandler((call) async {
-        if (call.method == 'onSharedText') {
-          final raw = call.arguments;
-          if (raw is! Map) return;
-          final text = (raw['text'] as String?)?.trim() ?? '';
-          final subject = (raw['subject'] as String?)?.trim() ?? '';
-          if (text.isNotEmpty) {
-            enqueueSharedPayload(text, subject: subject);
-          }
-          return;
-        }
         if (call.method == 'onProcessText') {
           final text = (call.arguments as String?)?.trim() ?? '';
           if (text.isNotEmpty) {
@@ -370,16 +365,6 @@ class MobileAppState extends ChangeNotifier {
           }
         }
       });
-      final initial = await _shareChannel.invokeMethod<dynamic>(
-        'consumeInitialSharedText',
-      );
-      if (initial is Map) {
-        final text = (initial['text'] as String?)?.trim() ?? '';
-        final subject = (initial['subject'] as String?)?.trim() ?? '';
-        if (text.isNotEmpty) {
-          enqueueSharedPayload(text, subject: subject);
-        }
-      }
       final initialProcessText = await _shareChannel.invokeMethod<dynamic>(
         'consumeInitialProcessText',
       );
@@ -519,12 +504,31 @@ class MobileAppState extends ChangeNotifier {
       if (map['listeningLookupEnabled'] is bool) {
         _listeningLookupEnabled = map['listeningLookupEnabled'] as bool;
       }
+      if (map['listeningAutoFollow'] is bool) {
+        _listeningAutoFollow = map['listeningAutoFollow'] as bool;
+      }
       final savedTtsRate = (map['ttsRate'] as num?)?.toDouble();
       if (savedTtsRate != null && savedTtsRate >= 0.5 && savedTtsRate <= 2.0) {
         _ttsRate = savedTtsRate;
       }
+      if (map['preferUkAccent'] is bool) {
+        _preferUkAccent = map['preferUkAccent'] as bool;
+      }
+      if (map['autoCheckInOnActivity'] is bool) {
+        _autoCheckInOnActivity = map['autoCheckInOnActivity'] as bool;
+      }
       if (map['autoSyncEnabled'] is bool) {
         _autoSyncEnabled = map['autoSyncEnabled'] as bool;
+      }
+      final rawReadingSecs = map['readingSecondsByDay'];
+      if (rawReadingSecs is Map) {
+        final next = <String, int>{};
+        for (final entry in rawReadingSecs.entries) {
+          final k = entry.key.toString().trim();
+          final v = (entry.value as num?)?.toInt() ?? 0;
+          if (k.isNotEmpty && v > 0) next[k] = v;
+        }
+        _readingSecondsByDay = next;
       }
       final rawCheckedDays = map['checkedDayKeys'];
       if (rawCheckedDays is List) {
@@ -559,8 +563,12 @@ class MobileAppState extends ChangeNotifier {
           'listeningSpeed': _listeningSpeed,
           'listeningDisplayMode': _listeningDisplayMode,
           'listeningLookupEnabled': _listeningLookupEnabled,
+          'listeningAutoFollow': _listeningAutoFollow,
           'ttsRate': _ttsRate,
+          'preferUkAccent': _preferUkAccent,
+          'autoCheckInOnActivity': _autoCheckInOnActivity,
           'autoSyncEnabled': _autoSyncEnabled,
+          'readingSecondsByDay': _readingSecondsByDay,
           'checkedDayKeys': _checkedDayKeys.toList()..sort(),
           'recentLookupWords': _recentLookupWords,
         }),
@@ -628,12 +636,60 @@ class MobileAppState extends ChangeNotifier {
     await _saveLocalPreferences();
   }
 
+  Future<void> setListeningAutoFollow(bool enabled) async {
+    if (_listeningAutoFollow == enabled) return;
+    _listeningAutoFollow = enabled;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
   Future<void> setTtsRate(double rate) async {
     final clamped = rate.clamp(0.5, 2.0);
     if (_ttsRate == clamped) return;
     _ttsRate = clamped;
     notifyListeners();
     await _saveLocalPreferences();
+  }
+
+  Future<void> setPreferUkAccent(bool uk) async {
+    if (_preferUkAccent == uk) return;
+    _preferUkAccent = uk;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> setAutoCheckInOnActivity(bool enabled) async {
+    if (_autoCheckInOnActivity == enabled) return;
+    _autoCheckInOnActivity = enabled;
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  Future<void> recordReadingDuration(int seconds) async {
+    if (seconds <= 0) return;
+    final key = _dayKey(DateTime.now());
+    final next = Map<String, int>.from(_readingSecondsByDay);
+    next[key] = (next[key] ?? 0) + seconds;
+    // Keep at most 365 days of local history to keep prefs compact.
+    if (next.length > 365) {
+      final sortedKeys = next.keys.toList()..sort();
+      for (final oldKey in sortedKeys.take(next.length - 365)) {
+        next.remove(oldKey);
+      }
+    }
+    _readingSecondsByDay = next;
+    if (_autoCheckInOnActivity && next[key]! >= 30) {
+      _maybeAutoCheckIn();
+    }
+    notifyListeners();
+    await _saveLocalPreferences();
+  }
+
+  void _maybeAutoCheckIn() {
+    if (!_autoCheckInOnActivity) return;
+    final key = _dayKey(DateTime.now());
+    if (_checkedDayKeys.contains(key)) return;
+    _checkedDayKeys = {..._checkedDayKeys, key};
   }
 
   Future<void> recordLookupHistory(String word) async {
@@ -873,6 +929,89 @@ class MobileAppState extends ChangeNotifier {
       token: s.accessToken,
       oldPassword: oldPassword,
       newPassword: newPassword,
+    );
+  }
+
+  Future<List<CloudSessionInfo>> listSessions() async {
+    final s = _session;
+    if (s == null) return const [];
+    return cloudClient.listSessions(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+    );
+  }
+
+  Future<int> revokeOtherSessions() async {
+    final s = _session;
+    if (s == null) return 0;
+    return cloudClient.revokeOtherSessions(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+    );
+  }
+
+  Future<void> revokeSession(String sessionId) async {
+    final s = _session;
+    if (s == null) return;
+    await cloudClient.revokeSession(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+      sessionId: sessionId,
+    );
+  }
+
+  Future<void> deleteAccount(String password) async {
+    final s = _session;
+    if (s == null) return;
+    await cloudClient.deleteAccount(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+      password: password,
+    );
+    await playback.stopAndClear();
+    await authStore.clearSession();
+    await _store?.close();
+    _periodicSyncTimer?.cancel();
+    _periodicSyncTimer = null;
+    _store = null;
+    _profileStore = null;
+    _profile = const MobileUserProfile();
+    _session = null;
+    _accountStatus = null;
+    _episodes = const [];
+    _episodeProgress = const {};
+    _articles = const [];
+    _readingProgress = const {};
+    _annotationCounts = const {};
+    _savedWords = const [];
+    _savedWordLemmas = const {};
+    _vocabReviewStates = const {};
+    _cachedEpisodeIds = const {};
+    _pendingSyncCount = 0;
+    _pendingSync = false;
+    _pendingForceFull = false;
+    _syncError = null;
+    _authNotice = '账号已注销，云端数据已永久删除。';
+    notifyListeners();
+  }
+
+  Future<WrongBookResponse> fetchWrongBook({
+    String status = 'active',
+    String examType = 'all',
+  }) async {
+    final s = _session;
+    if (s == null) {
+      return const WrongBookResponse(
+        items: [],
+        totalCount: 0,
+        activeCount: 0,
+      );
+    }
+    return cloudClient.fetchWrongBook(
+      serverUrl: s.serverUrl,
+      token: s.accessToken,
+      status: status,
+      examType: examType,
     );
   }
 
@@ -1357,6 +1496,10 @@ class MobileAppState extends ChangeNotifier {
     _readingProgress = {..._readingProgress, articleId: prog};
     _pendingSyncCount = await st.countPendingDirtyItems();
     if (!_isActiveStore(st)) return;
+    if (markCompleted) {
+      _maybeAutoCheckIn();
+      unawaited(_saveLocalPreferences());
+    }
     notifyListeners();
   }
 
@@ -1588,6 +1731,8 @@ class MobileAppState extends ChangeNotifier {
     _vocabReviewStates = {..._vocabReviewStates, wordId: next};
     _pendingSyncCount = await st.countPendingDirtyItems();
     if (!_isActiveStore(st)) return next;
+    _maybeAutoCheckIn();
+    unawaited(_saveLocalPreferences());
     notifyListeners();
     return next;
   }

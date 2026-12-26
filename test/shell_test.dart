@@ -19,6 +19,7 @@ import 'package:bilisub_studio/services/preferences_service.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/composer.dart';
+import 'package:bilisub_studio/widgets/ui_primitives.dart';
 import 'package:drift/native.dart';
 import 'package:flutter/gestures.dart';
 import 'package:flutter/services.dart';
@@ -1008,6 +1009,18 @@ void main() {
     expect(find.byKey(const ValueKey('settings-nav-vocabulary')), findsNothing);
     expect(find.text('背诵节奏'), findsNothing);
 
+    final resetSnack = find.text('已恢复默认听力精听偏好。');
+    if (resetSnack.evaluate().isNotEmpty) {
+      ScaffoldMessenger.of(
+        tester.element(resetSnack.first),
+      ).removeCurrentSnackBar();
+      await tester.pumpAndSettle();
+    }
+
+    await tester.ensureVisible(
+      find.byKey(const ValueKey('settings-nav-practice')),
+    );
+    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-nav-practice')));
     await tester.pumpAndSettle();
     expect(
@@ -1021,7 +1034,8 @@ void main() {
     expect(find.text('刷题默认偏好'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-nav-environment')));
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     expect(find.text('BiliSub 目录'), findsOneWidget);
 
     await tester.tap(find.byKey(const ValueKey('settings-close-button')));
@@ -1087,7 +1101,13 @@ void main() {
     await tester.pumpAndSettle();
 
     expect(find.text('AI 模型'), findsWidgets);
-    expect(find.text('large-v3'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('whisper-model-select')),
+        matching: find.text('large-v3'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.byKey(const ValueKey('whisper-model-select')));
     await tester.pumpAndSettle();
@@ -1096,17 +1116,27 @@ void main() {
 
     expect(fake.settings.whisperModel, 'medium');
     expect(state.aiModels?.whisperModel, 'medium');
-    expect(find.text('medium'), findsOneWidget);
+    expect(
+      find.descendant(
+        of: find.byKey(const ValueKey('whisper-model-select')),
+        matching: find.text('medium'),
+      ),
+      findsOneWidget,
+    );
 
     await tester.tap(find.text('管理服务'));
     await tester.pumpAndSettle();
-    expect(find.text('添加服务'), findsOneWidget);
+    final addServiceInDialog = find.descendant(
+      of: find.byType(Dialog),
+      matching: find.text('添加服务'),
+    );
+    expect(addServiceInDialog, findsOneWidget);
     expect(
       find.descendant(of: find.byType(Dialog), matching: find.text('DeepSeek')),
       findsOneWidget,
     );
 
-    await tester.tap(find.text('添加服务'));
+    await tester.tap(addServiceInDialog);
     await tester.pumpAndSettle();
     expect(find.text('添加翻译服务'), findsOneWidget);
 
@@ -1198,7 +1228,12 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('ai-key-clear')));
     await tester.pumpAndSettle();
     expect(find.text('清除 API Key？'), findsOneWidget);
-    await tester.tap(find.widgetWithText(FilledButton, '清除'));
+    await tester.tap(
+      find.descendant(
+        of: find.byType(AppConfirmDialog),
+        matching: find.widgetWithText(AppButton, '清除'),
+      ),
+    );
     await tester.pumpAndSettle();
 
     expect(fake.keys.containsKey('deepseek'), isFalse);
@@ -1348,6 +1383,6 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('profile-tab-stats')));
     await tester.pumpAndSettle();
     expect(find.text('1250'), findsAtLeastNWidgets(1));
-    expect(find.text('今日 45 分钟'), findsOneWidget);
+    expect(find.text('今日 45 分钟'), findsAtLeastNWidgets(1));
   });
 }

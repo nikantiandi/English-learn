@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:bilisub_studio/practice/data/database.dart';
 import 'package:bilisub_studio/reading/data/database.dart';
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
@@ -520,5 +521,30 @@ void main() {
 
     // 第二次调用应幂等跳过。
     expect(await repository.migrateLegacyVocabularySqlite(legacyPath), 0);
+  });
+
+  test('文件数据库打开后设置 PRAGMA busy_timeout = 5000', () async {
+    final directory = await Directory.systemTemp.createTemp(
+      'db-busy-timeout-',
+    );
+    addTearDown(() => directory.delete(recursive: true));
+    final file = File(p.join(directory.path, 'reading.sqlite'));
+    final db = ReadingDatabase(NativeDatabase(file), filePath: file.path);
+    addTearDown(db.close);
+
+    final row = await db.customSelect('PRAGMA busy_timeout').getSingle();
+    expect(row.data.values.single, 5000);
+
+    final practiceFile = File(p.join(directory.path, 'practice.sqlite'));
+    final practiceDb = PracticeDatabase(
+      NativeDatabase(practiceFile),
+      filePath: practiceFile.path,
+    );
+    addTearDown(practiceDb.close);
+
+    final practiceRow = await practiceDb
+        .customSelect('PRAGMA busy_timeout')
+        .getSingle();
+    expect(practiceRow.data.values.single, 5000);
   });
 }

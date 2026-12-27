@@ -148,6 +148,7 @@ class ReadingDatabase extends _$ReadingDatabase {
         await customStatement('PRAGMA foreign_keys = ON');
         if (filePath != null) {
           await customStatement('PRAGMA journal_mode = WAL');
+          await customStatement('PRAGMA busy_timeout = 5000');
         }
         await _ensureIndexes();
       },

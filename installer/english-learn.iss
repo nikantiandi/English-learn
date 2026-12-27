@@ -1,4 +1,4 @@
-#define MyAppName "English-learn"
+﻿#define MyAppName "English-learn"
 #ifndef MyAppVersion
   #define MyAppVersion "1.1.0"
 #endif

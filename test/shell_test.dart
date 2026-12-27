@@ -1499,4 +1499,50 @@ void main() {
       expect(state.preferences.sidebarCollapsed, initialCollapsed);
     });
   });
+
+  group('Shell close guard reason', () {
+    test('returns null when idle', () {
+      expect(
+        resolveShellCloseGuardReason(
+          hasRunningPipelineTask: false,
+          isCloudSyncBusy: false,
+        ),
+        isNull,
+      );
+    });
+
+    test('explains running pipeline task', () {
+      final reason = resolveShellCloseGuardReason(
+        hasRunningPipelineTask: true,
+        isCloudSyncBusy: false,
+      );
+      expect(reason, contains('音视频下载、转写或翻译任务'));
+    });
+
+    test('explains cloud sync, backup upload, and backup restore', () {
+      expect(
+        resolveShellCloseGuardReason(
+          hasRunningPipelineTask: false,
+          isCloudSyncBusy: true,
+        ),
+        contains('云端同步'),
+      );
+      expect(
+        resolveShellCloseGuardReason(
+          hasRunningPipelineTask: false,
+          isCloudSyncBusy: true,
+          isUploadingBackup: true,
+        ),
+        contains('上传全量备份'),
+      );
+      expect(
+        resolveShellCloseGuardReason(
+          hasRunningPipelineTask: false,
+          isCloudSyncBusy: true,
+          isRestoringBackup: true,
+        ),
+        contains('恢复备份'),
+      );
+    });
+  });
 }

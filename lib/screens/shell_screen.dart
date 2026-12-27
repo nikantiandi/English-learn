@@ -63,6 +63,28 @@ String formatShellWindowTitle({
   return 'English-learn · $suffix';
 }
 
+/// 解析窗口关闭前需要弹窗确认的原因；返回 `null` 表示可直接退出。
+String? resolveShellCloseGuardReason({
+  required bool hasRunningPipelineTask,
+  required bool isCloudSyncBusy,
+  bool isUploadingBackup = false,
+  bool isRestoringBackup = false,
+}) {
+  if (hasRunningPipelineTask) {
+    return '当前仍有正在执行的音视频下载、转写或翻译任务。关闭窗口会立即终止该任务，确定要退出吗？';
+  }
+  if (isRestoringBackup) {
+    return '正在从云端恢复备份数据。此时关闭窗口可能导致本地数据不完整，确定要退出吗？';
+  }
+  if (isUploadingBackup) {
+    return '正在上传全量备份到云端。关闭窗口会中断本次上传，确定要退出吗？';
+  }
+  if (isCloudSyncBusy) {
+    return '正在执行云端同步操作。关闭窗口会中断同步，确定要退出吗？';
+  }
+  return null;
+}
+
 class ShellScreen extends StatefulWidget {
   const ShellScreen({
     super.key,
@@ -199,6 +221,51 @@ class _ShellScreenState extends State<ShellScreen> {
     }
   }
 
+  ({String title, String message})? _resolveCloseGuardReason() {
+    final app = _app;
+    final hasRunningTask = app?.phase == TaskPhase.running;
+    AccountSyncController? accountSync;
+    try {
+      accountSync = context.read<AccountSyncController?>();
+    } on ProviderNotFoundException {
+      accountSync = null;
+    }
+    final isRestoring = accountSync?.restoringBackup == true;
+    final isUploading = accountSync?.uploadingBackup == true;
+    final isSyncBusy = accountSync?.busy == true;
+    final message = resolveShellCloseGuardReason(
+      hasRunningPipelineTask: hasRunningTask,
+      isCloudSyncBusy: isSyncBusy,
+      isUploadingBackup: isUploading,
+      isRestoringBackup: isRestoring,
+    );
+    if (message == null) return null;
+    final title = hasRunningTask
+        ? '后台任务正在运行'
+        : isRestoring || isUploading
+            ? '云端备份正在进行'
+            : '云端同步正在进行';
+    return (title: title, message: message);
+  }
+
+  Future<void> _flushBeforeClose() async {
+    PracticeController? practice;
+    try {
+      practice = context.read<PracticeController>();
+    } on ProviderNotFoundException {
+      practice = null;
+    }
+    try {
+      await Future.wait<void>([
+        _persistWindowBounds(),
+        if (_app != null) _app!.flushPendingUserDataSaves(),
+        if (practice != null) practice.flushPendingSaves(),
+      ]);
+    } catch (error, stack) {
+      AppLogger.write('ShellScreen.flushBeforeClose', error, stack);
+    }
+  }
+
   Future<void> _handleWindowCloseRequested(
     WindowCloseRequestedEvent event,
   ) async {
@@ -206,10 +273,15 @@ class _ShellScreenState extends State<ShellScreen> {
       await _persistWindowBounds();
       return;
     }
-    final app = _app;
-    final hasRunningTask = app?.phase == TaskPhase.running;
-    if (!hasRunningTask) {
-      await _persistWindowBounds();
+    final reason = _resolveCloseGuardReason();
+    if (reason == null) {
+      final decision = event.request.defer();
+      try {
+        await _flushBeforeClose();
+        decision?.accept();
+      } finally {
+        decision?.dispose();
+      }
       return;
     }
     if (_closePromptVisible) {
@@ -223,9 +295,12 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     _closePromptVisible = true;
     try {
-      final shouldClose = await _confirmCloseWithRunningTask();
+      final shouldClose = await _confirmCloseWithReason(
+        title: reason.title,
+        message: reason.message,
+      );
       if (shouldClose) {
-        await _persistWindowBounds();
+        await _flushBeforeClose();
         if (decision != null) {
           decision.accept();
         } else {
@@ -241,14 +316,17 @@ class _ShellScreenState extends State<ShellScreen> {
     }
   }
 
-  Future<bool> _confirmCloseWithRunningTask() async {
+  Future<bool> _confirmCloseWithReason({
+    required String title,
+    required String message,
+  }) async {
     if (!mounted) return true;
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
         backgroundColor: AppColors.panel,
         title: Text(
-          '后台任务正在运行',
+          title,
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
@@ -256,7 +334,7 @@ class _ShellScreenState extends State<ShellScreen> {
           ),
         ),
         content: Text(
-          '当前仍有正在执行的音视频下载、转写或翻译任务。关闭窗口会立即终止该任务，确定要退出吗？',
+          message,
           style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.inkSoft),
         ),
         actions: [

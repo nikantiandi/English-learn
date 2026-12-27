@@ -126,18 +126,20 @@ bool SapiPronouncer::EnsureVoice() {
   if (voice_ != nullptr) {
     return true;
   }
-  if (init_attempted_) {
+  const ULONGLONG now = ::GetTickCount64();
+  if (last_init_fail_tick_ != 0 && (now - last_init_fail_tick_) < 30000) {
     return false;
   }
-  init_attempted_ = true;
 
   ISpVoice* created = nullptr;
   const HRESULT hr = ::CoCreateInstance(
       CLSID_SpVoice, nullptr, CLSCTX_ALL, IID_ISpVoice,
       reinterpret_cast<void**>(&created));
   if (FAILED(hr) || created == nullptr) {
+    last_init_fail_tick_ = now;
     return false;
   }
+  last_init_fail_tick_ = 0;
   voice_ = created;
   SelectEnglishVoice(0x0409);
   voice_->SetRate(-1);
@@ -151,7 +153,6 @@ void SapiPronouncer::SelectEnglishVoice(unsigned long target_lcid) {
   if (selected_lcid_ == target_lcid) {
     return;
   }
-  selected_lcid_ = target_lcid;
 
   ISpObjectTokenCategory* category = nullptr;
   HRESULT hr = ::CoCreateInstance(
@@ -207,8 +208,8 @@ void SapiPronouncer::SelectEnglishVoice(unsigned long target_lcid) {
   tokens->Release();
 
   ISpObjectToken* chosen = preferred != nullptr ? preferred : fallback_english;
-  if (chosen != nullptr) {
-    voice_->SetVoice(chosen);
+  if (chosen != nullptr && SUCCEEDED(voice_->SetVoice(chosen))) {
+    selected_lcid_ = target_lcid;
   }
   if (preferred != nullptr) {
     preferred->Release();

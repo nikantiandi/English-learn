@@ -294,15 +294,17 @@ class PipelineService {
   }
 
   Future<void> _terminateProcess(Process process) async {
-    try {
-      await Process.run('taskkill', [
-        '/PID',
-        '${process.pid}',
-        '/T',
-        '/F',
-      ], runInShell: false);
-    } catch (_) {
-      process.kill();
+    if (Platform.isWindows) {
+      try {
+        await Process.run('taskkill', [
+          '/PID',
+          '${process.pid}',
+          '/T',
+          '/F',
+        ], runInShell: false);
+      } catch (_) {
+        // 回退到直接杀主进程。
+      }
     }
     try {
       process.kill();

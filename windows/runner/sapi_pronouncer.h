@@ -34,7 +34,7 @@ class SapiPronouncer {
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
   ISpVoice* voice_ = nullptr;
-  bool init_attempted_ = false;
+  ULONGLONG last_init_fail_tick_ = 0;
   bool speech_active_ = false;
   unsigned long selected_lcid_ = 0;
 };

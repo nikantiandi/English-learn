@@ -1,6 +1,10 @@
 #include <flutter/dart_project.h>
 #include <flutter/flutter_view_controller.h>
+#include <strsafe.h>
 #include <windows.h>
+
+#include <cstdint>
+#include <cwchar>
 
 #include "flutter_window.h"
 #include "utils.h"
@@ -42,22 +46,60 @@ LONG WINAPI LogNativeCrash(EXCEPTION_POINTERS* info) {
   wchar_t parent[MAX_PATH * 2] = {};
   wchar_t directory[MAX_PATH * 2] = {};
   wchar_t path[MAX_PATH * 2] = {};
-  ::wsprintfW(parent, L"%s\\English-learn", appdata);
-  ::wsprintfW(directory, L"%s\\logs", parent);
+  if (FAILED(::StringCchPrintfW(parent, _countof(parent), L"%s\\English-learn",
+                                appdata)) ||
+      FAILED(::StringCchPrintfW(directory, _countof(directory), L"%s\\logs",
+                                parent)) ||
+      FAILED(::StringCchPrintfW(path, _countof(path), L"%s\\native-crash.log",
+                                directory))) {
+    return EXCEPTION_CONTINUE_SEARCH;
+  }
   ::CreateDirectoryW(parent, nullptr);
   ::CreateDirectoryW(directory, nullptr);
-  ::wsprintfW(path, L"%s\\native-crash.log", directory);
 
   HANDLE file = ::CreateFileW(path, FILE_APPEND_DATA, FILE_SHARE_READ, nullptr,
                               OPEN_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
   if (file != INVALID_HANDLE_VALUE) {
-    char line[256] = {};
-    const int length = ::wsprintfA(
-        line, "exception=0x%08lX address=%p\r\n",
-        info->ExceptionRecord->ExceptionCode,
-        info->ExceptionRecord->ExceptionAddress);
-    DWORD written = 0;
-    ::WriteFile(file, line, static_cast<DWORD>(length), &written, nullptr);
+    SYSTEMTIME st = {};
+    ::GetLocalTime(&st);
+
+    void* const addr = info->ExceptionRecord->ExceptionAddress;
+    HMODULE module = nullptr;
+    wchar_t module_path[MAX_PATH] = {};
+    const wchar_t* module_name = L"unknown";
+    uintptr_t offset = 0;
+    if (::GetModuleHandleExW(
+            GET_MODULE_HANDLE_EX_FLAG_FROM_ADDRESS |
+                GET_MODULE_HANDLE_EX_FLAG_UNCHANGED_REFCOUNT,
+            static_cast<LPCWSTR>(addr), &module) &&
+        module != nullptr) {
+      offset = reinterpret_cast<uintptr_t>(addr) -
+               reinterpret_cast<uintptr_t>(module);
+      if (::GetModuleFileNameW(module, module_path, _countof(module_path)) >
+          0) {
+        const wchar_t* slash = std::wcsrchr(module_path, L'\\');
+        module_name = slash != nullptr ? slash + 1 : module_path;
+      }
+    }
+
+    char module_utf8[MAX_PATH] = "unknown";
+    ::WideCharToMultiByte(CP_UTF8, 0, module_name, -1, module_utf8,
+                          static_cast<int>(_countof(module_utf8)), nullptr,
+                          nullptr);
+
+    char line[512] = {};
+    size_t remaining = 0;
+    if (SUCCEEDED(::StringCchPrintfExA(
+            line, _countof(line), nullptr, &remaining, 0,
+            "%04u-%02u-%02uT%02u:%02u:%02u.%03u exception=0x%08lX "
+            "address=%p module=%s+0x%Ix\r\n",
+            st.wYear, st.wMonth, st.wDay, st.wHour, st.wMinute, st.wSecond,
+            st.wMilliseconds, info->ExceptionRecord->ExceptionCode, addr,
+            module_utf8, offset))) {
+      const DWORD length = static_cast<DWORD>(_countof(line) - remaining);
+      DWORD written = 0;
+      ::WriteFile(file, line, length, &written, nullptr);
+    }
     ::CloseHandle(file);
   }
 

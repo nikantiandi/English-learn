@@ -269,10 +269,6 @@ class UpdateService {
       }
 
       final response = opened.response;
-      final digestSink = resuming ? null : _DigestSink();
-      final hashInput = resuming
-          ? null
-          : sha256.startChunkedConversion(digestSink!);
       final progressWatch = Stopwatch()..start();
       int? lastReportedLength;
       Duration? lastReportedAt;
@@ -292,10 +288,16 @@ class UpdateService {
       }
 
       var length = existingLength;
+      _DigestSink? digestSink;
       try {
         final sink = partial.openWrite(
           mode: resuming ? FileMode.append : FileMode.write,
         );
+        final activeDigestSink = resuming ? null : _DigestSink();
+        digestSink = activeDigestSink;
+        final hashInput = activeDigestSink == null
+            ? null
+            : sha256.startChunkedConversion(activeDigestSink);
         try {
           await for (final chunk in response.timeout(chunkTimeout)) {
             if (_disposed) {
@@ -317,6 +319,7 @@ class UpdateService {
         } finally {
           await sink.close();
           hashInput?.close();
+          activeDigestSink?.close();
         }
       } finally {
         if (opened.ownsClient) {

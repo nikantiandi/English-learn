@@ -461,6 +461,62 @@ void main() {
         .toList();
     expect(remaining.length, 2);
   });
+
+  test('损坏的 zip 字节流抛出 AppBackupException 且不改动现有状态文件', () async {
+    final dir = await Directory.systemTemp.createTemp('backup-corrupt-zip-');
+    addTearDown(() => dir.delete(recursive: true));
+
+    final listening = ListeningProgressService(baseDir: dir.path);
+    await listening.save(
+      const ListeningProgressData(dailySeconds: {'2026-12-27': 900}),
+    );
+
+    final corrupt = Uint8List.fromList([0x50, 0x4B, 0x03, 0x04, 0xFF, 0x00]);
+    await expectLater(
+      AppBackupService(baseDir: dir.path).restoreBackupBytes(corrupt),
+      throwsA(isA<AppBackupException>()),
+    );
+
+    final preserved = await listening.load();
+    expect(preserved.dailySeconds['2026-12-27'], 900);
+  });
+
+  test('恢复中途抛错时原子回滚原有 JSON 状态文件', () async {
+    final srcDir = await Directory.systemTemp.createTemp('backup-rb-src-');
+    final dstDir = await Directory.systemTemp.createTemp('backup-rb-dst-');
+    addTearDown(() async {
+      await srcDir.delete(recursive: true);
+      await dstDir.delete(recursive: true);
+    });
+
+    await ListeningProgressService(baseDir: srcDir.path).save(
+      const ListeningProgressData(dailySeconds: {'2026-12-27': 111}),
+    );
+    final zipBytes = await AppBackupService(
+      baseDir: srcDir.path,
+    ).createBackupBytes(exportReading: () async => '{"format":"english-learn-reading","version":1,"exportedAt":"2026-12-27T00:00:00.000Z","articles":[],"progress":[],"annotations":[],"savedWords":[],"dailyStats":[],"aiCache":[],"settings":[],"customFeeds":[]}');
+
+    final dstListening = ListeningProgressService(baseDir: dstDir.path);
+    await dstListening.save(
+      const ListeningProgressData(dailySeconds: {'2026-12-27': 999}),
+    );
+
+    await expectLater(
+      AppBackupService(baseDir: dstDir.path).restoreBackupBytes(
+        zipBytes,
+        importReading: (_) async => throw StateError('simulated import failure'),
+      ),
+      throwsA(isA<StateError>()),
+    );
+
+    final rolledBack = await dstListening.load();
+    expect(rolledBack.dailySeconds['2026-12-27'], 999);
+    // 确保未残留回滚临时文件。
+    final leftovers = Directory(dstDir.path)
+        .listSync()
+        .where((e) => e.path.endsWith('.tmp'));
+    expect(leftovers, isEmpty);
+  });
 }
 
 class _StubPodcastService extends PodcastService {

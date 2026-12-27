@@ -1,10 +1,40 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
+import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
 import 'package:path/path.dart' as p;
 
 import 'app_paths.dart';
+import 'atomic_file_writer.dart';
+
+Uint8List _buildDiagnosticZipBytes({
+  required String logDirPath,
+  required Map<String, Object?> metadata,
+}) {
+  final archive = Archive();
+  final dir = Directory(logDirPath);
+  if (dir.existsSync()) {
+    for (final fileName in const [
+      'app.log',
+      'app.older.log',
+      'native-crash.log',
+    ]) {
+      final file = File(p.join(dir.path, fileName));
+      if (!file.existsSync()) continue;
+      final text = file.readAsStringSync();
+      final safeBytes = utf8.encode(AppLogger.redactSensitive(text));
+      archive.addFile(ArchiveFile(fileName, safeBytes.length, safeBytes));
+    }
+  }
+
+  final metaBytes = utf8.encode(
+    const JsonEncoder.withIndent('  ').convert(metadata),
+  );
+  archive.addFile(ArchiveFile('diagnostics.json', metaBytes.length, metaBytes));
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
 
 /// 把未处理的界面/异步错误写到用户目录，避免闪退后没有任何线索。
 ///
@@ -60,22 +90,7 @@ class AppLogger {
     String targetZipPath, {
     Map<String, Object?> extraInfo = const {},
   }) async {
-    final archive = Archive();
-    final dir = Directory(logDirectory);
-    if (await dir.exists()) {
-      for (final fileName in const [
-        'app.log',
-        'app.older.log',
-        'native-crash.log',
-      ]) {
-        final file = File(p.join(dir.path, fileName));
-        if (!await file.exists()) continue;
-        final text = await file.readAsString();
-        final safeBytes = utf8.encode(redactSensitive(text));
-        archive.addFile(ArchiveFile(fileName, safeBytes.length, safeBytes));
-      }
-    }
-
+    final dirPath = logDirectory;
     final metadata = <String, Object?>{
       'exportedAt': DateTime.now().toIso8601String(),
       'os': Platform.operatingSystem,
@@ -84,15 +99,14 @@ class AppLogger {
       'numberOfProcessors': Platform.numberOfProcessors,
       ...extraInfo,
     };
-    final metaBytes = utf8.encode(
-      const JsonEncoder.withIndent('  ').convert(metadata),
+    final encoded = await Isolate.run(
+      () => _buildDiagnosticZipBytes(logDirPath: dirPath, metadata: metadata),
     );
-    archive.addFile(ArchiveFile('diagnostics.json', metaBytes.length, metaBytes));
-
-    final encoded = ZipEncoder().encode(archive);
     final output = File(targetZipPath);
     await output.parent.create(recursive: true);
-    await output.writeAsBytes(encoded, flush: true);
+    final tempFile = File('$targetZipPath.tmp');
+    await tempFile.writeAsBytes(encoded, flush: true);
+    await atomicReplaceFile(tempFile.path, output.path);
     return output;
   }
 

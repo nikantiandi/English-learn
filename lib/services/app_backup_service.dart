@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:isolate';
 import 'dart:typed_data';
 
 import 'package:archive/archive.dart';
@@ -8,7 +9,117 @@ import 'package:path/path.dart' as p;
 import '../practice/data/practice_backup.dart';
 import '../reading/data/reading_backup.dart';
 import 'app_paths.dart';
+import 'atomic_file_writer.dart';
 import 'json_state_file.dart';
+
+Uint8List _encodeBackupZip(Map<String, String> entries) {
+  final archive = Archive();
+  for (final entry in entries.entries) {
+    final bytes = utf8.encode(entry.value);
+    archive.addFile(ArchiveFile(entry.key, bytes.length, bytes));
+  }
+  return Uint8List.fromList(ZipEncoder().encode(archive));
+}
+
+typedef _ValidatedBackupPayload = ({
+  String? readingRaw,
+  String? practiceRaw,
+  Map<String, Object> statePayloads,
+  Set<String>? knownStateFiles,
+});
+
+_ValidatedBackupPayload _decodeAndValidateBackupZip(Uint8List bytes) {
+  final Archive archive;
+  try {
+    archive = ZipDecoder().decodeBytes(bytes, verify: true);
+  } catch (_) {
+    throw const AppBackupException('无法读取备份压缩包，文件可能已损坏。');
+  }
+
+  final filesByName = <String, ArchiveFile>{};
+  for (final file in archive.files) {
+    if (!file.isFile) continue;
+    final name = file.name.replaceAll('\\', '/');
+    if (name.startsWith('/') || name.contains('..')) {
+      throw const AppBackupException('备份压缩包包含非法路径。');
+    }
+    if (file.size > AppBackupService.maxEntryBytes) {
+      throw AppBackupException('备份条目 $name 超过大小限制。');
+    }
+    filesByName[name] = file;
+  }
+
+  String decodeEntry(ArchiveFile file) => utf8.decode(file.content);
+
+  final manifestEntry = filesByName['manifest.json'];
+  if (manifestEntry == null) {
+    throw const AppBackupException('不是有效的 English-learn 全量备份文件（缺少 manifest.json）。');
+  }
+  final dynamic manifest;
+  try {
+    manifest = jsonDecode(decodeEntry(manifestEntry));
+  } catch (_) {
+    throw const AppBackupException('备份清单 manifest.json 格式无效。');
+  }
+  if (manifest is! Map ||
+      manifest['format'] != AppBackupService.format ||
+      manifest['version'] != AppBackupService.version) {
+    throw const AppBackupException('不支持的备份格式或版本。');
+  }
+
+  // 先校验所有待恢复内容，避免只恢复一半。
+  String? readingRaw;
+  if (filesByName['reading.json'] case final entry?) {
+    readingRaw = decodeEntry(entry);
+    try {
+      ReadingBackupDocument.fromRaw(readingRaw);
+    } on ReadingBackupException catch (error) {
+      throw AppBackupException(error.message);
+    }
+  }
+
+  String? practiceRaw;
+  if (filesByName['practice.json'] case final entry?) {
+    practiceRaw = decodeEntry(entry);
+    try {
+      PracticeBackupDocument.fromRaw(practiceRaw);
+    } on FormatException catch (error) {
+      throw AppBackupException(error.message);
+    }
+  }
+
+  final statePayloads = <String, Object>{};
+  for (final fileName in AppBackupService.jsonStateFiles) {
+    final entry = filesByName['state/$fileName'];
+    if (entry == null) continue;
+    try {
+      final decoded = jsonDecode(decodeEntry(entry));
+      if (decoded == null) {
+        throw AppBackupException('状态文件 $fileName 内容为空。');
+      }
+      statePayloads[fileName] = decoded;
+    } on AppBackupException {
+      rethrow;
+    } catch (_) {
+      throw AppBackupException('状态文件 $fileName 格式无效。');
+    }
+  }
+
+  final rawKnownState = manifest['knownStateFiles'];
+  final Set<String>? knownStateFiles = rawKnownState is List
+      ? {
+          for (final item in rawKnownState)
+            if (item is String && item.isNotEmpty) item,
+        }
+      : null;
+
+  return (
+    readingRaw: readingRaw,
+    practiceRaw: practiceRaw,
+    statePayloads: statePayloads,
+    knownStateFiles: knownStateFiles,
+  );
+}
 
 class AppBackupException implements Exception {
   const AppBackupException(this.message);
@@ -96,11 +207,8 @@ class AppBackupService {
     final targetPath = p.join(dir.path, 'auto-backup-$stamp.zip');
     final tempFile = File('$targetPath.tmp');
     await tempFile.writeAsBytes(bytes, flush: true);
+    await atomicReplaceFile(tempFile.path, targetPath);
     final targetFile = File(targetPath);
-    if (await targetFile.exists()) {
-      await targetFile.delete();
-    }
-    await tempFile.rename(targetPath);
 
     final kept = [targetFile, ...existing];
     if (kept.length > keep) {
@@ -119,12 +227,11 @@ class AppBackupService {
     Future<String> Function()? exportReading,
     Future<String> Function()? exportPractice,
   }) async {
-    final archive = Archive();
+    final entries = <String, String>{};
     final included = <String>[];
 
     void addUtf8File(String name, String content) {
-      final bytes = utf8.encode(content);
-      archive.addFile(ArchiveFile(name, bytes.length, bytes));
+      entries[name] = content;
       included.add(name);
     }
 
@@ -147,20 +254,15 @@ class AppBackupService {
       );
     }
 
-    final manifest = const JsonEncoder.withIndent('  ').convert({
+    entries['manifest.json'] = const JsonEncoder.withIndent('  ').convert({
       'format': format,
       'version': version,
       'exportedAt': DateTime.now().toUtc().toIso8601String(),
       'files': included,
       'knownStateFiles': jsonStateFiles,
     });
-    final manifestBytes = utf8.encode(manifest);
-    archive.addFile(
-      ArchiveFile('manifest.json', manifestBytes.length, manifestBytes),
-    );
 
-    final encoded = ZipEncoder().encode(archive);
-    return Uint8List.fromList(encoded);
+    return Isolate.run(() => _encodeBackupZip(entries));
   }
 
   Future<void> restoreBackupBytes(
@@ -171,89 +273,16 @@ class AppBackupService {
     if (bytes.length > maxArchiveBytes) {
       throw const AppBackupException('备份文件超过 150MB，无法导入。');
     }
-    final Archive archive;
-    try {
-      archive = ZipDecoder().decodeBytes(bytes, verify: true);
-    } catch (_) {
-      throw const AppBackupException('无法读取备份压缩包，文件可能已损坏。');
-    }
+    final validated = await Isolate.run(
+      () => _decodeAndValidateBackupZip(bytes),
+    );
 
-    final filesByName = <String, ArchiveFile>{};
-    for (final file in archive.files) {
-      if (!file.isFile) continue;
-      final name = file.name.replaceAll('\\', '/');
-      if (name.startsWith('/') || name.contains('..')) {
-        throw const AppBackupException('备份压缩包包含非法路径。');
-      }
-      if (file.size > maxEntryBytes) {
-        throw AppBackupException('备份条目 $name 超过大小限制。');
-      }
-      filesByName[name] = file;
-    }
+    final readingRaw = validated.readingRaw;
+    final practiceRaw = validated.practiceRaw;
+    final statePayloads = validated.statePayloads;
+    final knownStateFiles = validated.knownStateFiles;
 
-    final manifestEntry = filesByName['manifest.json'];
-    if (manifestEntry == null) {
-      throw const AppBackupException('不是有效的 English-learn 全量备份文件（缺少 manifest.json）。');
-    }
-    final dynamic manifest;
-    try {
-      manifest = jsonDecode(_decodeUtf8(manifestEntry));
-    } catch (_) {
-      throw const AppBackupException('备份清单 manifest.json 格式无效。');
-    }
-    if (manifest is! Map ||
-        manifest['format'] != format ||
-        manifest['version'] != version) {
-      throw const AppBackupException('不支持的备份格式或版本。');
-    }
-
-    // 先校验所有待恢复内容，避免只恢复一半。
-    String? readingRaw;
-    if (filesByName['reading.json'] case final entry?) {
-      readingRaw = _decodeUtf8(entry);
-      try {
-        ReadingBackupDocument.fromRaw(readingRaw);
-      } on ReadingBackupException catch (error) {
-        throw AppBackupException(error.message);
-      }
-    }
-
-    String? practiceRaw;
-    if (filesByName['practice.json'] case final entry?) {
-      practiceRaw = _decodeUtf8(entry);
-      try {
-        PracticeBackupDocument.fromRaw(practiceRaw);
-      } on FormatException catch (error) {
-        throw AppBackupException(error.message);
-      }
-    }
-
-    final statePayloads = <String, Object>{};
-    for (final fileName in jsonStateFiles) {
-      final entry = filesByName['state/$fileName'];
-      if (entry == null) continue;
-      try {
-        final decoded = jsonDecode(_decodeUtf8(entry));
-        if (decoded == null) {
-          throw AppBackupException('状态文件 $fileName 内容为空。');
-        }
-        statePayloads[fileName] = decoded;
-      } on AppBackupException {
-        rethrow;
-      } catch (_) {
-        throw AppBackupException('状态文件 $fileName 格式无效。');
-      }
-    }
-
-    final rawKnownState = manifest['knownStateFiles'];
-    final Set<String>? knownStateFiles = rawKnownState is List
-        ? {
-            for (final item in rawKnownState)
-              if (item is String && item.isNotEmpty) item,
-          }
-        : null;
-
-    // 恢复前快照现有 JSON 状态文件，发生异常时回滚，避免留下半恢复状态。
+    // 恢复前快照现有 JSON 状态文件，发生异常时原子回滚，避免留下半恢复状态。
     final stateSnapshots = <String, Uint8List?>{};
     for (final fileName in jsonStateFiles) {
       final target = File(p.join(dataDirectory, fileName));
@@ -286,7 +315,16 @@ class AppBackupService {
           final original = entry.value;
           if (original != null) {
             await target.parent.create(recursive: true);
-            await target.writeAsBytes(original, flush: true);
+            final rollbackTmp = File('${target.path}.rollback.tmp');
+            try {
+              await rollbackTmp.writeAsBytes(original, flush: true);
+              await atomicReplaceFile(rollbackTmp.path, target.path);
+            } catch (_) {
+              if (await rollbackTmp.exists()) {
+                await rollbackTmp.delete();
+              }
+              rethrow;
+            }
           } else if (await target.exists()) {
             await target.delete();
           }
@@ -296,9 +334,5 @@ class AppBackupService {
       }
       rethrow;
     }
-  }
-
-  String _decodeUtf8(ArchiveFile file) {
-    return utf8.decode(file.content);
   }
 }

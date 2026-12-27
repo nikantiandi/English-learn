@@ -20,11 +20,28 @@ constexpr wchar_t kSingleInstanceMutexName[] =
 constexpr wchar_t kWindowTitle[] = L"English-learn · BiliSub Studio";
 constexpr wchar_t kLegacyWindowTitle[] = L"BiliSub Studio · 英语精听";
 
-void FocusExistingWindow() {
-  HWND existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kWindowTitle);
-  if (existing == nullptr) {
-    existing = ::FindWindowW(L"FLUTTER_RUNNER_WIN32_WINDOW", kLegacyWindowTitle);
+BOOL CALLBACK FindExistingAppWindowProc(HWND hwnd, LPARAM lparam) {
+  wchar_t class_name[64] = {};
+  if (::GetClassNameW(hwnd, class_name, _countof(class_name)) == 0) {
+    return TRUE;
   }
+  if (std::wcscmp(class_name, L"FLUTTER_RUNNER_WIN32_WINDOW") != 0) {
+    return TRUE;
+  }
+  wchar_t title[256] = {};
+  if (::GetWindowTextW(hwnd, title, _countof(title)) > 0) {
+    if (std::wcsncmp(title, L"English-learn", 13) == 0 ||
+        std::wcscmp(title, kLegacyWindowTitle) == 0) {
+      *reinterpret_cast<HWND*>(lparam) = hwnd;
+      return FALSE;
+    }
+  }
+  return TRUE;
+}
+
+void FocusExistingWindow() {
+  HWND existing = nullptr;
+  ::EnumWindows(FindExistingAppWindowProc, reinterpret_cast<LPARAM>(&existing));
   if (existing != nullptr) {
     if (::IsIconic(existing)) {
       ::ShowWindow(existing, SW_RESTORE);

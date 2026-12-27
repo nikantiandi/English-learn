@@ -6,7 +6,9 @@ import 'brand_mark.dart';
 
 /// 自绘窗口标题栏：品牌、拖动区域和 Windows 11 风格窗口按钮。
 class AppCaption extends StatelessWidget {
-  const AppCaption({super.key});
+  const AppCaption({super.key, this.title = 'English-learn'});
+
+  final String title;
 
   @override
   Widget build(BuildContext context) {
@@ -24,12 +26,16 @@ class AppCaption extends StatelessWidget {
           children: [
             const BrandMark(size: 19),
             const SizedBox(width: 8),
-            Text(
-              'English-learn',
-              style: TextStyle(
-                fontSize: 12.5,
-                fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+            Flexible(
+              child: Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
               ),
             ),
           ],

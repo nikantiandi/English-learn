@@ -31,6 +31,38 @@ import 'profile_view.dart';
 import 'settings_view.dart';
 import 'study_screen.dart';
 
+/// 判断全局壳层快捷键在当前文本编辑/输入法组合状态下是否应当触发。
+bool shouldHandleShellShortcut(
+  LogicalKeyboardKey key, {
+  required bool isEditingText,
+  required bool isComposing,
+}) {
+  if (isComposing) return false;
+  if (isEditingText) {
+    return key == LogicalKeyboardKey.keyK || key == LogicalKeyboardKey.comma;
+  }
+  return true;
+}
+
+/// 生成桌面窗口与自绘标题栏的动态上下文标题。
+String formatShellWindowTitle({
+  required AppView view,
+  Episode? activeEpisode,
+}) {
+  final suffix = switch (view) {
+    AppView.overview => '总览',
+    AppView.home => '听力工作台',
+    AppView.study =>
+      activeEpisode != null && activeEpisode.title.trim().isNotEmpty
+          ? activeEpisode.title.trim()
+          : '精听学习',
+    AppView.reading => '深度阅读',
+    AppView.practice => '考研真题',
+    AppView.profile => '个人中心',
+  };
+  return 'English-learn · $suffix';
+}
+
 class ShellScreen extends StatefulWidget {
   const ShellScreen({
     super.key,
@@ -72,6 +104,7 @@ class _ShellScreenState extends State<ShellScreen> {
   bool _closingSettingsDialog = false;
   NavigatorState? _settingsNavigator;
   Route<void>? _settingsRoute;
+  String? _lastWindowTitle;
 
   @override
   void initState() {
@@ -268,6 +301,25 @@ class _ShellScreenState extends State<ShellScreen> {
       return false;
     }
     final key = event.logicalKey;
+    final primaryContext = FocusManager.instance.primaryFocus?.context;
+    final editableState = primaryContext?.widget is EditableText
+        ? primaryContext?.findAncestorStateOfType<EditableTextState>() ??
+            (primaryContext is StatefulElement &&
+                    primaryContext.state is EditableTextState
+                ? primaryContext.state as EditableTextState
+                : null)
+        : primaryContext?.findAncestorStateOfType<EditableTextState>();
+    final isEditingText = editableState != null;
+    final composing = editableState?.textEditingValue.composing;
+    final isComposing =
+        composing != null && composing.isValid && !composing.isCollapsed;
+    if (!shouldHandleShellShortcut(
+      key,
+      isEditingText: isEditingText,
+      isComposing: isComposing,
+    )) {
+      return false;
+    }
     if (key == LogicalKeyboardKey.comma) {
       _app?.openSettings();
       return true;
@@ -309,9 +361,24 @@ class _ShellScreenState extends State<ShellScreen> {
     }
   }
 
+  void _syncNativeWindowTitle(String title) {
+    if (_lastWindowTitle == title) return;
+    _lastWindowTitle = title;
+    final window = _window;
+    if (window == null) return;
+    try {
+      window.title = title;
+    } catch (_) {
+      // 窗口句柄不可用时忽略。
+    }
+  }
+
   void _handleAppChanged() {
     final app = _app;
     if (!mounted || app == null) return;
+    _syncNativeWindowTitle(
+      formatShellWindowTitle(view: app.view, activeEpisode: app.activeEpisode),
+    );
     if (app.settingsOpen && !_settingsDialogVisible) {
       _settingsDialogVisible = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -456,7 +523,14 @@ class _ShellScreenState extends State<ShellScreen> {
       backgroundColor: AppColors.bg,
       body: Column(
         children: [
-          if (widget.customChrome) const AppCaption(),
+          if (widget.customChrome)
+            Selector<AppState, String>(
+              selector: (_, app) => formatShellWindowTitle(
+                view: app.view,
+                activeEpisode: app.activeEpisode,
+              ),
+              builder: (_, title, _) => AppCaption(title: title),
+            ),
           Expanded(
             child: Row(
               children: [

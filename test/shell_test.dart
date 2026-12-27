@@ -1385,4 +1385,118 @@ void main() {
     expect(find.text('1250'), findsAtLeastNWidgets(1));
     expect(find.text('今日 45 分钟'), findsAtLeastNWidgets(1));
   });
+
+  group('Shell shortcut guards & dynamic title', () {
+    test('shouldHandleShellShortcut ignores shortcuts while IME is composing', () {
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.keyK,
+          isEditingText: true,
+          isComposing: true,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.digit1,
+          isEditingText: false,
+          isComposing: true,
+        ),
+        isFalse,
+      );
+    });
+
+    test('shouldHandleShellShortcut skips navigation/sidebar keys while editing text', () {
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.keyB,
+          isEditingText: true,
+          isComposing: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.digit1,
+          isEditingText: true,
+          isComposing: false,
+        ),
+        isFalse,
+      );
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.keyK,
+          isEditingText: true,
+          isComposing: false,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.comma,
+          isEditingText: true,
+          isComposing: false,
+        ),
+        isTrue,
+      );
+      expect(
+        shouldHandleShellShortcut(
+          LogicalKeyboardKey.digit1,
+          isEditingText: false,
+          isComposing: false,
+        ),
+        isTrue,
+      );
+    });
+
+    test('formatShellWindowTitle reflects current view and episode', () {
+      final state = _stateWithDemoData();
+      expect(
+        formatShellWindowTitle(view: AppView.overview),
+        'English-learn · 总览',
+      );
+      expect(
+        formatShellWindowTitle(view: AppView.reading),
+        'English-learn · 深度阅读',
+      );
+      expect(
+        formatShellWindowTitle(view: AppView.practice),
+        'English-learn · 考研真题',
+      );
+      expect(
+        formatShellWindowTitle(
+          view: AppView.study,
+          activeEpisode: state.episodes.first,
+        ),
+        'English-learn · ${state.episodes.first.title}',
+      );
+    });
+
+    testWidgets('输入框聚焦时按 Ctrl+1 或 Ctrl+B 不会误切换页面或折叠侧栏', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+
+      final state = _stateWithDemoData();
+      state.openHome();
+      await tester.pumpWidget(_app(state));
+      await tester.pumpAndSettle();
+
+      final urlField = find.byKey(const ValueKey('composer-url-field'));
+      await tester.tap(urlField);
+      await tester.pump();
+
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.digit1);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(state.view, AppView.home);
+
+      final initialCollapsed = state.preferences.sidebarCollapsed;
+      await tester.sendKeyDownEvent(LogicalKeyboardKey.controlLeft);
+      await tester.sendKeyEvent(LogicalKeyboardKey.keyB);
+      await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
+      await tester.pump();
+      expect(state.preferences.sidebarCollapsed, initialCollapsed);
+    });
+  });
 }

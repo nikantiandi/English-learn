@@ -155,9 +155,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     CreateAndAttachConsole();
   }
 
-  // Initialize COM, so that it is available for use in the library and/or
-  // plugins.
-  ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+  // Initialize COM/OLE (required for RegisterDragDrop / IDropTarget as well
+  // as plugins and SAPI5).
+  const HRESULT ole_hr = ::OleInitialize(nullptr);
 
   // 屏蔽全局 Vulkan 隐式层（游戏加加、录屏/FPS 覆层常通过注册表隐式层自动注入），
   // 避免其介入 Impeller 渲染管线导致掉帧卡顿；外部显式设置该变量时保留外部值。
@@ -220,7 +220,9 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
     ::DispatchMessage(&msg);
   }
 
-  ::CoUninitialize();
+  if (SUCCEEDED(ole_hr)) {
+    ::OleUninitialize();
+  }
   if (single_instance_mutex != nullptr) {
     ::CloseHandle(single_instance_mutex);
   }

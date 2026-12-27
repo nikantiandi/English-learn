@@ -16,6 +16,7 @@ import 'package:bilisub_studio/screens/shell_screen.dart';
 import 'package:bilisub_studio/services/ai_model_store.dart';
 import 'package:bilisub_studio/services/check_in_store.dart';
 import 'package:bilisub_studio/services/daily_quote_service.dart';
+import 'package:bilisub_studio/services/file_drop_service.dart';
 import 'package:bilisub_studio/services/library_view_service.dart';
 import 'package:bilisub_studio/services/listening_progress_service.dart';
 import 'package:bilisub_studio/services/preferences_service.dart';
@@ -1501,6 +1502,39 @@ void main() {
       await tester.sendKeyUpEvent(LogicalKeyboardKey.controlLeft);
       await tester.pump();
       expect(state.preferences.sidebarCollapsed, initialCollapsed);
+    });
+
+    testWidgets('拖拽受支持文件悬停时展示引导遮罩并在离开时隐藏', (tester) async {
+      await tester.binding.setSurfaceSize(const Size(1440, 900));
+      addTearDown(() => tester.binding.setSurfaceSize(null));
+      addTearDown(FileDropService.instance.injectDragLeave);
+
+      final state = _stateWithDemoData();
+      state.openHome();
+      await tester.pumpWidget(_app(state));
+      await tester.pumpAndSettle();
+
+      expect(find.byKey(const ValueKey('file-drop-overlay')), findsNothing);
+
+      FileDropService.instance.injectDragEnter([r'C:\ignore\archive.zip']);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('file-drop-overlay')), findsNothing);
+
+      FileDropService.instance.injectDragEnter([r'C:\media\ep1.mp3']);
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('file-drop-overlay')), findsOneWidget);
+      expect(find.text('松开导入音视频'), findsOneWidget);
+
+      FileDropService.instance.injectDragEnter([
+        r'C:\media\ep1.mp3',
+        r'C:\docs\paper.pdf',
+      ]);
+      await tester.pumpAndSettle();
+      expect(find.text('松开导入音视频与阅读文档'), findsOneWidget);
+
+      FileDropService.instance.injectDragLeave();
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('file-drop-overlay')), findsNothing);
     });
   });
 

@@ -1,7 +1,6 @@
 #include "flutter_window.h"
 
 #include <commctrl.h>
-#include <flutter/standard_method_codec.h>
 #include <shellapi.h>
 
 #include <optional>
@@ -69,15 +68,18 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger());
   desktop_tray_ = std::make_unique<DesktopTray>(
       GetHandle(), flutter_controller_->engine()->messenger());
-  file_drop_channel_ =
-      std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
-          flutter_controller_->engine()->messenger(),
-          "bilisub_studio/file_drop",
-          &flutter::StandardMethodCodec::GetInstance());
-  ::DragAcceptFiles(GetHandle(), TRUE);
+  file_drop_bridge_ = std::make_unique<FileDropBridge>(
+      flutter_controller_->engine()->messenger());
   SetChildContent(flutter_controller_->view()->GetNativeWindow());
   ::SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
                       BlockAccessibilityProbe, 1, 0);
+  const bool top_drop_ok = file_drop_bridge_->AttachWindow(GetHandle());
+  const bool view_drop_ok = file_drop_bridge_->AttachWindow(
+      flutter_controller_->view()->GetNativeWindow());
+  if (!top_drop_ok && !view_drop_ok) {
+    // 若 OLE RegisterDragDrop 失败，保留 WM_DROPFILES 作为兜底导入方式。
+    ::DragAcceptFiles(GetHandle(), TRUE);
+  }
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
     if (!::IsWindowVisible(GetHandle())) {
@@ -94,8 +96,11 @@ bool FlutterWindow::OnCreate() {
 }
 
 void FlutterWindow::OnDestroy() {
+  if (file_drop_bridge_) {
+    file_drop_bridge_->Detach();
+    file_drop_bridge_.reset();
+  }
   ::DragAcceptFiles(GetHandle(), FALSE);
-  file_drop_channel_.reset();
   desktop_tray_.reset();
   overlay_detector_.reset();
   pronouncer_.reset();
@@ -151,31 +156,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   switch (message) {
     case WM_DROPFILES: {
       HDROP hdrop = reinterpret_cast<HDROP>(wparam);
-      const UINT count = ::DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
-      flutter::EncodableList paths;
-      paths.reserve(count);
-      for (UINT i = 0; i < count; ++i) {
-        const UINT length = ::DragQueryFileW(hdrop, i, nullptr, 0);
-        if (length == 0) continue;
-        std::wstring wide_path(length + 1, L'\0');
-        ::DragQueryFileW(hdrop, i, wide_path.data(), length + 1);
-        wide_path.resize(length);
-        const int utf8_len = ::WideCharToMultiByte(
-            CP_UTF8, 0, wide_path.data(), static_cast<int>(wide_path.size()),
-            nullptr, 0, nullptr, nullptr);
-        if (utf8_len > 0) {
-          std::string utf8_path(utf8_len, '\0');
-          ::WideCharToMultiByte(
-              CP_UTF8, 0, wide_path.data(), static_cast<int>(wide_path.size()),
-              utf8_path.data(), utf8_len, nullptr, nullptr);
-          paths.emplace_back(std::move(utf8_path));
-        }
-      }
+      flutter::EncodableList paths = FileDropBridge::ExtractPathsFromHdrop(hdrop);
       ::DragFinish(hdrop);
-      if (file_drop_channel_ && !paths.empty()) {
-        file_drop_channel_->InvokeMethod(
-            "onFilesDropped",
-            std::make_unique<flutter::EncodableValue>(std::move(paths)));
+      if (file_drop_bridge_ && !paths.empty()) {
+        file_drop_bridge_->NotifyFilesDropped(std::move(paths));
       }
       return 0;
     }

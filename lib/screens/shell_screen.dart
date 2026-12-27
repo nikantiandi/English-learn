@@ -126,6 +126,8 @@ class _ShellScreenState extends State<ShellScreen> {
   Timer? _overlayCheckTimer;
   StreamSubscription<List<String>>? _fileDropSub;
   StreamSubscription<String>? _documentDropSub;
+  StreamSubscription<FileDropHoverState?>? _dropHoverSub;
+  FileDropHoverState? _dropHoverState;
   StreamSubscription<void>? _trayRestoreSub;
   StreamSubscription<void>? _trayNotificationClickSub;
   StreamSubscription<void>? _trayExitSub;
@@ -170,6 +172,14 @@ class _ShellScreenState extends State<ShellScreen> {
     ) {
       if (!mounted) return;
       _app?.acceptDroppedDocumentFile(path);
+    });
+    _dropHoverSub = FileDropService.instance.onHoverStateChanged.listen((
+      hover,
+    ) {
+      if (!mounted || _dropHoverState == hover) return;
+      setState(() {
+        _dropHoverState = hover;
+      });
     });
     if (!widget.customChrome) return;
     try {
@@ -704,6 +714,7 @@ class _ShellScreenState extends State<ShellScreen> {
     _overlayCheckTimer?.cancel();
     unawaited(_fileDropSub?.cancel());
     unawaited(_documentDropSub?.cancel());
+    unawaited(_dropHoverSub?.cancel());
     unawaited(_trayRestoreSub?.cancel());
     unawaited(_trayNotificationClickSub?.cancel());
     unawaited(_trayExitSub?.cancel());
@@ -737,51 +748,61 @@ class _ShellScreenState extends State<ShellScreen> {
               builder: (_, title, _) => AppCaption(title: title),
             ),
           Expanded(
-            child: Row(
+            child: Stack(
               children: [
-                FocusTraversalGroup(
-                  child: const RepaintBoundary(child: Sidebar()),
-                ),
-                Expanded(
-                  child: FocusTraversalGroup(
-                    child: Padding(
-                      padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
-                      child: RepaintBoundary(
-                        child: Container(
-                          decoration: BoxDecoration(
-                            color: AppColors.panel,
-                            borderRadius: BorderRadius.circular(18),
-                            border: Border.all(color: AppColors.border),
-                            boxShadow: const [
-                              BoxShadow(
-                                color: Color(0x06000000),
-                                blurRadius: 14,
-                                offset: Offset(0, 4),
+                Row(
+                  children: [
+                    FocusTraversalGroup(
+                      child: const RepaintBoundary(child: Sidebar()),
+                    ),
+                    Expanded(
+                      child: FocusTraversalGroup(
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(0, 8, 8, 8),
+                          child: RepaintBoundary(
+                            child: Container(
+                              decoration: BoxDecoration(
+                                color: AppColors.panel,
+                                borderRadius: BorderRadius.circular(18),
+                                border: Border.all(color: AppColors.border),
+                                boxShadow: const [
+                                  BoxShadow(
+                                    color: Color(0x06000000),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ],
                               ),
-                            ],
-                          ),
-                          clipBehavior: Clip.antiAlias,
-                          child: Column(
-                            children: [
-                              if (_detectedOverlays.isNotEmpty &&
-                                  !_overlayWarningDismissed)
-                                OverlayWarningBanner(
-                                  overlays: _detectedOverlays,
-                                  onDismiss: () {
-                                    _overlayCheckTimer?.cancel();
-                                    setState(() {
-                                      _overlayWarningDismissed = true;
-                                    });
-                                  },
-                                ),
-                              const Expanded(child: _ShellContent()),
-                            ],
+                              clipBehavior: Clip.antiAlias,
+                              child: Column(
+                                children: [
+                                  if (_detectedOverlays.isNotEmpty &&
+                                      !_overlayWarningDismissed)
+                                    OverlayWarningBanner(
+                                      overlays: _detectedOverlays,
+                                      onDismiss: () {
+                                        _overlayCheckTimer?.cancel();
+                                        setState(() {
+                                          _overlayWarningDismissed = true;
+                                        });
+                                      },
+                                    ),
+                                  const Expanded(child: _ShellContent()),
+                                ],
+                              ),
+                            ),
                           ),
                         ),
                       ),
                     ),
-                  ),
+                  ],
                 ),
+                if (_dropHoverState != null)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: _FileDropOverlay(state: _dropHoverState!),
+                    ),
+                  ),
               ],
             ),
           ),
@@ -794,6 +815,80 @@ class _ShellScreenState extends State<ShellScreen> {
     // hit-testing on the right and bottom edges. The native resize messages
     // produced by these handles are coalesced in windows/runner/win32_window.cpp.
     return DragToResizeArea(child: scaffold);
+  }
+}
+
+/// 拖拽文件悬停在主窗口上时显示的半透明引导遮罩（不拦截指针与原生拖放）。
+class _FileDropOverlay extends StatelessWidget {
+  const _FileDropOverlay({required this.state});
+
+  final FileDropHoverState state;
+
+  @override
+  Widget build(BuildContext context) {
+    final IconData icon;
+    if (state.mediaCount > 0 && state.documentCount > 0) {
+      icon = Icons.file_upload_outlined;
+    } else if (state.mediaCount > 0) {
+      icon = Icons.audio_file_outlined;
+    } else {
+      icon = Icons.description_outlined;
+    }
+
+    return ColoredBox(
+      key: const ValueKey('file-drop-overlay'),
+      color: AppColors.panel.withValues(alpha: 0.86),
+      child: Center(
+        child: Container(
+          constraints: const BoxConstraints(maxWidth: 420),
+          margin: const EdgeInsets.all(24),
+          padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
+          decoration: BoxDecoration(
+            color: AppColors.panel,
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: AppColors.accent, width: 1.5),
+            boxShadow: const [
+              BoxShadow(
+                color: Color(0x14000000),
+                blurRadius: 24,
+                offset: Offset(0, 8),
+              ),
+            ],
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 56,
+                height: 56,
+                decoration: BoxDecoration(
+                  color: AppColors.greenSoft,
+                  shape: BoxShape.circle,
+                  border: Border.all(color: AppColors.greenBorder),
+                ),
+                child: Icon(icon, size: 28, color: AppColors.accent),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                state.label,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: AppColors.ink,
+                ),
+              ),
+              const SizedBox(height: 6),
+              Text(
+                state.hint,
+                textAlign: TextAlign.center,
+                style: TextStyle(fontSize: 13, color: AppColors.muted),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 

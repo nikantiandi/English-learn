@@ -2,16 +2,20 @@ import 'dart:async';
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../practice/application/practice_controller.dart';
 import '../reading/application/reading_controller.dart';
+import '../services/app_backup_service.dart';
+import '../services/app_logger.dart';
+import '../services/update_controller.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 
 /// 全局命令面板中的单条可跳转/可执行项。
 class CommandPaletteItem {
-  const CommandPaletteItem({
+  CommandPaletteItem({
     required this.id,
     required this.group,
     required this.title,
@@ -31,12 +35,14 @@ class CommandPaletteItem {
   final String keywords;
   final FutureOr<void> Function() onSelect;
 
+  late final String searchText = '$group $title ${subtitle ?? ''} $keywords'
+      .toLowerCase();
+
   bool matches(String query) {
     final normalized = query.trim().toLowerCase();
     if (normalized.isEmpty) return true;
-    final haystack = '$group $title ${subtitle ?? ''} $keywords'.toLowerCase();
     for (final token in normalized.split(RegExp(r'\s+'))) {
-      if (token.isNotEmpty && !haystack.contains(token)) {
+      if (token.isNotEmpty && !searchText.contains(token)) {
         return false;
       }
     }
@@ -56,6 +62,7 @@ Future<void> showCommandPalette(BuildContext context) {
 
 List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
   final app = context.read<AppState>();
+  final messenger = ScaffoldMessenger.maybeOf(context);
   ReadingController? reading;
   try {
     reading = context.read<ReadingController>();
@@ -67,6 +74,18 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     practice = context.read<PracticeController>();
   } on ProviderNotFoundException {
     practice = null;
+  }
+  UpdateController? updater;
+  try {
+    updater = context.read<UpdateController>();
+  } on ProviderNotFoundException {
+    updater = null;
+  }
+
+  void showHint(String message) {
+    messenger?.showSnackBar(
+      SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
+    );
   }
 
   final items = <CommandPaletteItem>[
@@ -129,6 +148,130 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       onSelect: app.toggleSidebarCollapsed,
     ),
     CommandPaletteItem(
+      id: 'action:import_media',
+      group: '快捷操作',
+      title: '导入本地音视频',
+      subtitle: '前往听力工作台选择或拖入音视频文件',
+      icon: Icons.video_file_outlined,
+      keywords: 'import audio video mp3 mp4 media local',
+      onSelect: app.openHome,
+    ),
+    CommandPaletteItem(
+      id: 'action:import_article',
+      group: '快捷操作',
+      title: '导入阅读文章',
+      subtitle: '前往深度阅读导入网页、文档或正文',
+      icon: Icons.note_add_outlined,
+      keywords: 'import article epub pdf md txt web',
+      onSelect: app.openReading,
+    ),
+    CommandPaletteItem(
+      id: 'action:open_vocab',
+      group: '快捷操作',
+      title: '打开生词本',
+      subtitle: '查看跨模块收藏的生词与语境例句',
+      icon: Icons.bookmarks_outlined,
+      keywords: 'vocab vocabulary notebook saved words',
+      onSelect: app.openReading,
+    ),
+    CommandPaletteItem(
+      id: 'action:start_flashcards',
+      group: '快捷操作',
+      title: '开始生词闪卡',
+      subtitle: '前往深度阅读开启生词间隔复习',
+      icon: Icons.style_outlined,
+      keywords: 'flashcard review srs vocab quiz',
+      onSelect: app.openReading,
+    ),
+    CommandPaletteItem(
+      id: 'action:backup_now',
+      group: '快捷操作',
+      title: '立即全量备份',
+      subtitle: '创建当前学习数据的本地 zip 快照',
+      icon: Icons.backup_outlined,
+      keywords: 'backup snapshot zip export save',
+      onSelect: () async {
+        final readingRef = reading;
+        final practiceRef = practice;
+        if (readingRef == null && practiceRef == null) {
+          app.openProfile();
+          return;
+        }
+        try {
+          final file = await AppBackupService().runAutoBackupIfDue(
+            interval: Duration.zero,
+            exportReading: readingRef?.exportAllData,
+            exportPractice: practiceRef?.exportAllData,
+          );
+          if (file != null) {
+            showHint('已创建全量备份：${file.path}');
+          }
+        } catch (error) {
+          showHint('创建备份失败：$error');
+        }
+      },
+    ),
+    CommandPaletteItem(
+      id: 'action:export_diagnostics',
+      group: '快捷操作',
+      title: '导出诊断日志',
+      subtitle: '打包脱敏后的运行与崩溃日志为 zip',
+      icon: Icons.bug_report_outlined,
+      keywords: 'diagnostics log crash export bundle',
+      onSelect: () async {
+        try {
+          final dir = await AppLogger.instance.ensureLogDirectory();
+          final stamp = DateTime.now().millisecondsSinceEpoch;
+          final file = await AppLogger.instance.exportDiagnosticBundle(
+            p.join(dir.path, 'diagnostics-$stamp.zip'),
+          );
+          showHint('已导出诊断日志：${file.path}');
+        } catch (error) {
+          showHint('导出诊断日志失败：$error');
+        }
+      },
+    ),
+    CommandPaletteItem(
+      id: 'action:check_update',
+      group: '快捷操作',
+      title: '检查更新',
+      subtitle: '查询是否存在可用的新版本安装包',
+      icon: Icons.system_update_alt_outlined,
+      keywords: 'update version upgrade release check',
+      onSelect: () async {
+        final updateController = updater;
+        if (updateController == null) {
+          app.openSettings(SettingsSection.general);
+          return;
+        }
+        try {
+          final info = await updateController.checkForUpdate();
+          showHint(
+            info == null
+                ? '当前已是最新版本'
+                : '发现新版本 ${info.version}，可在设置中下载更新',
+          );
+        } catch (error) {
+          showHint('检查更新失败：$error');
+        }
+      },
+    ),
+    CommandPaletteItem(
+      id: 'action:toggle_theme',
+      group: '快捷操作',
+      title: '切换主题',
+      subtitle: '当前：${app.themeStyle.label}',
+      icon: Icons.palette_outlined,
+      keywords: 'theme dark light classic pine graphite charcoal',
+      onSelect: () async {
+        const styles = AppThemeStyle.values;
+        final nextIndex = (styles.indexOf(app.themeStyle) + 1) % styles.length;
+        final nextStyle = styles[nextIndex];
+        await app.setThemeStyle(nextStyle);
+        showHint('已切换主题：${nextStyle.label}');
+      },
+    ),
+    CommandPaletteItem(
       id: 'settings:general',
       group: '设置',
       title: '打开设置',
@@ -149,7 +292,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
   ];
 
-  for (final episode in app.episodes.take(60)) {
+  for (final episode in app.episodes) {
     items.add(
       CommandPaletteItem(
         id: 'episode:${episode.dirPath}',
@@ -165,7 +308,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
 
   if (reading != null) {
     final readingController = reading;
-    for (final item in readingController.articles.take(60)) {
+    for (final item in readingController.articles) {
       items.add(
         CommandPaletteItem(
           id: 'article:${item.article.id}',
@@ -181,7 +324,7 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
         ),
       );
     }
-    for (final entry in readingController.savedWords.take(40)) {
+    for (final entry in readingController.savedWords) {
       final word = entry.word;
       items.add(
         CommandPaletteItem(
@@ -207,16 +350,20 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
   }
 
   if (practice != null) {
-    for (final paper in practice.papers.take(40)) {
+    final practiceController = practice;
+    for (final paper in practiceController.papers) {
       items.add(
         CommandPaletteItem(
           id: 'paper:${paper.paperId}',
           group: '考研真题',
           title: paper.title,
-          subtitle: '${paper.year} · ${paper.examType}',
+          subtitle: '${paper.year} · ${paper.examType.displayName}',
           icon: Icons.description_outlined,
-          keywords: '${paper.year} ${paper.examType} ${paper.title}',
-          onSelect: app.openPractice,
+          keywords: '${paper.year} ${paper.examType.displayName} ${paper.title}',
+          onSelect: () async {
+            app.openPractice();
+            await practiceController.startFullPaper(paper.paperId);
+          },
         ),
       );
     }
@@ -239,14 +386,19 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   final FocusNode _inputFocus = FocusNode();
   final ScrollController _scrollController = ScrollController();
   int _selectedIndex = 0;
+  String? _cachedQuery;
+  List<CommandPaletteItem> _cachedResults = const [];
 
   List<CommandPaletteItem> get _filtered {
     final query = _queryController.text;
+    if (_cachedQuery == query) return _cachedResults;
     final matches = [
       for (final item in widget.items)
         if (item.matches(query)) item,
     ];
-    return matches.length > 50 ? matches.sublist(0, 50) : matches;
+    _cachedQuery = query;
+    _cachedResults = matches.length > 50 ? matches.sublist(0, 50) : matches;
+    return _cachedResults;
   }
 
   @override
@@ -258,8 +410,20 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
     });
   }
 
+  @override
+  void didUpdateWidget(covariant CommandPaletteDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.items, widget.items)) {
+      _cachedQuery = null;
+    }
+  }
+
   void _onQueryChanged() {
-    setState(() => _selectedIndex = 0);
+    if (_cachedQuery == _queryController.text && _selectedIndex == 0) return;
+    setState(() {
+      _selectedIndex = 0;
+      _cachedQuery = null;
+    });
   }
 
   void _moveSelection(int delta, int count) {

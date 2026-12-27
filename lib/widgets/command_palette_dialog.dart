@@ -83,7 +83,8 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
   }
 
   void showHint(String message) {
-    messenger?.showSnackBar(
+    if (messenger == null || !messenger.mounted) return;
+    messenger.showSnackBar(
       SnackBar(content: Text(message), behavior: SnackBarBehavior.floating),
     );
   }

@@ -105,8 +105,15 @@ class AppLogger {
     final output = File(targetZipPath);
     await output.parent.create(recursive: true);
     final tempFile = File('$targetZipPath.tmp');
-    await tempFile.writeAsBytes(encoded, flush: true);
-    await atomicReplaceFile(tempFile.path, output.path);
+    try {
+      await tempFile.writeAsBytes(encoded, flush: true);
+      await atomicReplaceFile(tempFile.path, output.path);
+    } catch (_) {
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+      rethrow;
+    }
     return output;
   }
 

@@ -111,5 +111,17 @@ void main() {
         }
       }
     });
+
+    test('normalizeMonitorWorkArea avoids origin overlap on mixed-DPI displays', () {
+      final secondary = normalizeMonitorWorkArea(
+        left: 1920,
+        top: 0,
+        right: 5760,
+        bottom: 2160,
+        monitorScale: 2.0,
+        systemScale: 1.0,
+      );
+      expect(secondary, const Rect.fromLTWH(1920, 0, 1920, 1080));
+    });
   });
 }

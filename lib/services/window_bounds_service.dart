@@ -37,12 +37,35 @@ WindowBounds? clampOrNullForMonitors(
   return isWindowBoundsVisible(bounds, workAreas) ? bounds : null;
 }
 
+/// 将物理像素显示器工作区折算为逻辑工作区。
+///
+/// 使用系统 DPI 折算左上角原点以避免跨缩放副屏坐标重叠，并使用当前显示器 DPI 折算宽高。
+Rect normalizeMonitorWorkArea({
+  required double left,
+  required double top,
+  required double right,
+  required double bottom,
+  required double monitorScale,
+  required double systemScale,
+}) {
+  final originScale = systemScale > 0 ? systemScale : 1.0;
+  final sizeScale = monitorScale > 0 ? monitorScale : 1.0;
+  return Rect.fromLTWH(
+    left / originScale,
+    top / originScale,
+    (right - left) / sizeScale,
+    (bottom - top) / sizeScale,
+  );
+}
+
 /// 在 Windows 上通过 `EnumDisplayMonitors` + `GetMonitorInfo` 获取各显示器工作区（逻辑像素）。
 ///
 /// 非 Windows 平台或调用失败时返回空列表，上层据此跳过多屏越界拦截。
 List<Rect> queryConnectedMonitorWorkAreas() {
   if (!Platform.isWindows) return const [];
   final workAreas = <Rect>[];
+  final systemDpi = GetDpiForSystem();
+  final systemScale = systemDpi > 0 ? systemDpi / 96.0 : 1.0;
   final callback = NativeCallable<MONITORENUMPROC>.isolateLocal((
     Pointer hMonitor,
     Pointer hdcMonitor,
@@ -57,21 +80,23 @@ List<Rect> queryConnectedMonitorWorkAreas() {
       final handle = HMONITOR(hMonitor);
       if (GetMonitorInfo(handle, info)) {
         final rc = info.ref.rcWork;
-        var scale = 1.0;
+        var monitorScale = 1.0;
         try {
           GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, dpiX, dpiY);
           if (dpiX.value > 0) {
-            scale = dpiX.value / 96.0;
+            monitorScale = dpiX.value / 96.0;
           }
         } catch (_) {
-          scale = 1.0;
+          monitorScale = systemScale;
         }
         workAreas.add(
-          Rect.fromLTRB(
-            rc.left / scale,
-            rc.top / scale,
-            rc.right / scale,
-            rc.bottom / scale,
+          normalizeMonitorWorkArea(
+            left: rc.left.toDouble(),
+            top: rc.top.toDouble(),
+            right: rc.right.toDouble(),
+            bottom: rc.bottom.toDouble(),
+            monitorScale: monitorScale,
+            systemScale: systemScale,
           ),
         );
       }

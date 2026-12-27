@@ -250,10 +250,12 @@ class _ShellScreenState extends State<ShellScreen> {
 
   Future<void> _flushBeforeClose() async {
     PracticeController? practice;
-    try {
-      practice = context.read<PracticeController>();
-    } on ProviderNotFoundException {
-      practice = null;
+    if (mounted) {
+      try {
+        practice = context.read<PracticeController>();
+      } on ProviderNotFoundException {
+        practice = null;
+      }
     }
     try {
       await Future.wait<void>([

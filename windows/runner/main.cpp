@@ -99,10 +99,15 @@ LONG WINAPI LogNativeCrash(EXCEPTION_POINTERS* info) {
       }
     }
 
-    char module_utf8[MAX_PATH] = "unknown";
-    ::WideCharToMultiByte(CP_UTF8, 0, module_name, -1, module_utf8,
-                          static_cast<int>(_countof(module_utf8)), nullptr,
-                          nullptr);
+    char module_utf8[MAX_PATH * 3] = {};
+    const int converted = ::WideCharToMultiByte(
+        CP_UTF8, 0, module_name, -1, module_utf8,
+        static_cast<int>(_countof(module_utf8)), nullptr, nullptr);
+    if (converted <= 0) {
+      ::StringCchCopyA(module_utf8, _countof(module_utf8), "unknown");
+    } else {
+      module_utf8[_countof(module_utf8) - 1] = '\0';
+    }
 
     char line[512] = {};
     size_t remaining = 0;

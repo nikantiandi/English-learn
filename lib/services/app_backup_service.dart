@@ -206,8 +206,15 @@ class AppBackupService {
         '${timestamp.second.toString().padLeft(2, '0')}';
     final targetPath = p.join(dir.path, 'auto-backup-$stamp.zip');
     final tempFile = File('$targetPath.tmp');
-    await tempFile.writeAsBytes(bytes, flush: true);
-    await atomicReplaceFile(tempFile.path, targetPath);
+    try {
+      await tempFile.writeAsBytes(bytes, flush: true);
+      await atomicReplaceFile(tempFile.path, targetPath);
+    } catch (_) {
+      try {
+        if (await tempFile.exists()) await tempFile.delete();
+      } catch (_) {}
+      rethrow;
+    }
     final targetFile = File(targetPath);
 
     final kept = [targetFile, ...existing];

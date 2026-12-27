@@ -75,6 +75,7 @@ class UpdateService {
   static const _maxManifestBytes = 1024 * 1024;
   static const _maxInstallerBytes = 500 * 1024 * 1024;
   static const _tempDirPrefix = 'english-learn-update-';
+  static final Set<String> _activeDownloadDirs = <String>{};
 
   Future<UpdateInfo?> checkForUpdate(String currentVersionText) async {
     final Version current;
@@ -174,6 +175,10 @@ class UpdateService {
     final ownsTempDir = downloadDir == null;
     final directory = downloadDir ?? _resolveResumeDirectory(info);
     await directory.create(recursive: true);
+    final dirKey = p.normalize(directory.absolute.path).toLowerCase();
+    if (!_activeDownloadDirs.add(dirKey)) {
+      throw const UpdateServiceException('安装包正在下载中，请稍候。');
+    }
     final destination = File(
       p.join(directory.path, 'english-learn-setup-${info.version}.exe'),
     );
@@ -204,7 +209,15 @@ class UpdateService {
           final parsed = _parseContentRange(
             response.headers.value(HttpHeaders.contentRangeHeader),
           );
-          if (parsed != null && parsed.start == existingLength) {
+          final isValidResume = parsed != null &&
+              parsed.start == existingLength &&
+              parsed.end >= parsed.start &&
+              (parsed.total == null ||
+                  (parsed.total! > 0 &&
+                      parsed.total! <= _maxInstallerBytes &&
+                      parsed.start < parsed.total! &&
+                      parsed.end == parsed.total! - 1));
+          if (isValidResume) {
             resuming = true;
             totalBytes = parsed.total ??
                 (response.contentLength > 0
@@ -214,12 +227,10 @@ class UpdateService {
           }
           await _drainAndCloseOpened(opened);
           if (!allowRangeRetry) {
-            deletePartialOnError = true;
             throw const UpdateServiceException('服务器返回了无效的断点续传响应。');
           }
           allowRangeRetry = false;
           existingLength = 0;
-          await _safeDeleteFile(partial);
           continue;
         }
 
@@ -321,6 +332,8 @@ class UpdateService {
         }
       }
       rethrow;
+    } finally {
+      _activeDownloadDirs.remove(dirKey);
     }
   }
 
@@ -352,18 +365,20 @@ class UpdateService {
     }
   }
 
-  ({int start, int? total})? _parseContentRange(String? header) {
+  ({int start, int end, int? total})? _parseContentRange(String? header) {
     if (header == null) return null;
     final match = RegExp(
-      r'^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$',
+      r'^bytes\s+(\d+)-(\d+)/(\d+|\*)$',
       caseSensitive: false,
     ).firstMatch(header.trim());
     if (match == null) return null;
     final start = int.tryParse(match.group(1)!);
-    if (start == null || start < 0) return null;
+    final end = int.tryParse(match.group(2)!);
+    if (start == null || end == null || start < 0 || end < start) return null;
     final totalRaw = match.group(3)!;
     final total = totalRaw == '*' ? null : int.tryParse(totalRaw);
-    return (start: start, total: total);
+    if (total != null && (total <= 0 || end >= total)) return null;
+    return (start: start, end: end, total: total);
   }
 
   Future<String> _computeFileSha256(File file) async {
@@ -382,13 +397,15 @@ class UpdateService {
   Future<void> _drainAndCloseOpened(
     ({HttpClient client, HttpClientResponse response, bool ownsClient}) opened,
   ) async {
+    if (opened.ownsClient) {
+      _activeClients.remove(opened.client);
+      opened.client.close(force: true);
+      return;
+    }
     try {
-      await opened.response.drain<void>();
-    } finally {
-      if (opened.ownsClient) {
-        _activeClients.remove(opened.client);
-        opened.client.close(force: true);
-      }
+      await opened.response.drain<void>().timeout(const Duration(seconds: 2));
+    } catch (_) {
+      // 忽略超时或断开的响应体排空异常。
     }
   }
 

@@ -365,4 +365,161 @@ void main() {
     expect(rangeHeaders, ['bytes=12-']);
     expect(await file.readAsBytes(), fullBytes);
   });
+
+  test('downloadInstaller rejects malformed or sub-range Content-Range and falls back to full download', () async {
+    final fullBytes = utf8.encode('0123456789ABCDEF-full-payload-after-bad-206');
+    final prefix = fullBytes.sublist(0, 12);
+    final digest = sha256.convert(fullBytes).toString();
+    final requests = <String?>[];
+
+    final badRangeServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => badRangeServer.close(force: true));
+    badRangeServer.listen((request) async {
+      final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
+      requests.add(rangeHeader);
+      if (rangeHeader != null) {
+        // First request returns an invalid/inverted Content-Range.
+        request.response.statusCode = HttpStatus.partialContent;
+        request.response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes ${prefix.length}-5/${fullBytes.length}',
+        );
+        request.response.headers.contentLength = 4;
+        request.response.add(utf8.encode('junk'));
+      } else {
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentLength = fullBytes.length;
+        request.response.add(fullBytes);
+      }
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-badrange-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    await File('${tempDir.path}/english-learn-setup-2.4.0.exe.part')
+        .writeAsBytes(prefix);
+
+    final svc = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${badRangeServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(svc.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.4.0'),
+      notes: 'bad-range',
+      downloadUrl: Uri.parse('http://127.0.0.1:${badRangeServer.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final file = await svc.downloadInstaller(info, downloadDir: tempDir);
+    expect(requests, ['bytes=${prefix.length}-', null]);
+    expect(await file.readAsBytes(), fullBytes);
+  });
+
+  test('downloadInstaller rejects concurrent downloads into the same directory', () async {
+    final fullBytes = utf8.encode('concurrent-installer-payload');
+    final digest = sha256.convert(fullBytes).toString();
+    final firstStarted = Completer<void>();
+    final allowFinish = Completer<void>();
+
+    final slowServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => slowServer.close(force: true));
+    slowServer.listen((request) async {
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentLength = fullBytes.length;
+      request.response.add(fullBytes.sublist(0, 8));
+      await request.response.flush();
+      if (!firstStarted.isCompleted) firstStarted.complete();
+      await allowFinish.future;
+      request.response.add(fullBytes.sublist(8));
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-concurrent-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    final svc = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${slowServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(svc.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.5.0'),
+      notes: 'concurrent',
+      downloadUrl: Uri.parse('http://127.0.0.1:${slowServer.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final firstFuture = svc.downloadInstaller(info, downloadDir: tempDir);
+    await firstStarted.future;
+
+    await expectLater(
+      svc.downloadInstaller(info, downloadDir: tempDir),
+      throwsA(
+        isA<UpdateServiceException>().having(
+          (e) => e.message,
+          'message',
+          contains('正在下载'),
+        ),
+      ),
+    );
+
+    allowFinish.complete();
+    final file = await firstFuture;
+    expect(await file.readAsBytes(), fullBytes);
+  });
+
+  test('downloadInstaller does not hang draining stalled 416 response body', () async {
+    final fullBytes = utf8.encode('0123456789-after-stalled-416');
+    final digest = sha256.convert(fullBytes).toString();
+    var attempts = 0;
+
+    final stalled416Server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => stalled416Server.close(force: true));
+    stalled416Server.listen((request) async {
+      attempts++;
+      if (attempts == 1) {
+        request.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+        request.response.headers.contentLength = 1024;
+        request.response.add(utf8.encode('partial-error-body'));
+        await request.response.flush();
+        // Intentionally leave response open without closing to simulate a stall.
+        return;
+      }
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentLength = fullBytes.length;
+      request.response.add(fullBytes);
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-stalled416-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    await File('${tempDir.path}/english-learn-setup-2.6.0.exe.part')
+        .writeAsBytes(utf8.encode('stale'));
+
+    final svc = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${stalled416Server.port}/manifest',
+      allowInsecureLocalhost: true,
+      chunkTimeout: const Duration(seconds: 2),
+    );
+    addTearDown(svc.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.6.0'),
+      notes: 'stalled-416',
+      downloadUrl: Uri.parse('http://127.0.0.1:${stalled416Server.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final file = await svc
+        .downloadInstaller(info, downloadDir: tempDir)
+        .timeout(const Duration(seconds: 3));
+    expect(attempts, 2);
+    expect(await file.readAsBytes(), fullBytes);
+  });
 }

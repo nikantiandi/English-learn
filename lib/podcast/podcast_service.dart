@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../config.dart';
 import '../models.dart';
 import '../services/python_process_env.dart';
 import '../source_identity.dart';
@@ -95,8 +96,7 @@ class BiliSubPodcastService implements PodcastService {
   }
 
   String get pythonExe =>
-      pythonExeOverride ??
-      p.join(bilisubRoot, '.venv', 'Scripts', 'python.exe');
+      pythonExeOverride ?? AppConfig.resolvePythonExe(bilisubRoot);
   String get mainPy => p.join(bilisubRoot, 'main.py');
 
   @override

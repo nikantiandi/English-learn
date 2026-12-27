@@ -66,7 +66,10 @@ class BackendService {
     }
     if (!pythonExists) {
       issues.add(
-        const BackendIssue('Python 环境缺失', '后端目录中未找到 .venv\\Scripts\\python.exe。'),
+        const BackendIssue(
+          'Python 环境缺失',
+          '后端目录中未找到 .venv\\Scripts\\python.exe 或 python\\python.exe。',
+        ),
       );
     }
     if (!mainExists) {
@@ -97,7 +100,7 @@ class BackendService {
             BackendIssue(
               'Python 无法启动',
               text.isEmpty
-                  ? '退出码 ${result.exitCode}，请检查 .venv 是否完整或重新安装后端依赖。'
+                  ? '退出码 ${result.exitCode}，请检查 Python 运行环境是否完整或重新安装后端依赖。'
                   : '退出码 ${result.exitCode}：$text',
             ),
           );
@@ -105,7 +108,7 @@ class BackendService {
       } catch (_) {
         pythonHealthy = false;
         issues.add(
-          const BackendIssue('Python 无法启动', '请检查 .venv 是否完整或重新安装后端依赖。'),
+          const BackendIssue('Python 无法启动', '请检查 Python 运行环境是否完整或重新安装后端依赖。'),
         );
       }
     }

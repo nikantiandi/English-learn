@@ -114,4 +114,33 @@ void main() {
     await service.saveBackendPath(root);
     expect(await pointer.readAsString(), p.normalize(root));
   });
+
+  test('detects a complete backend using embedded python\\python.exe', () async {
+    final root = p.join(directory.path, 'BiliSubEmbedded');
+    final python = File(p.join(root, 'python', 'python.exe'));
+    await python.parent.create(recursive: true);
+    await python.writeAsString('fake');
+    await File(p.join(root, 'main.py')).writeAsString('# fake');
+    await File(p.join(root, 'config.json')).writeAsString('{}');
+
+    final config = AppConfig(
+      bilisubRoot: root,
+      outputDir: p.join(root, 'output'),
+      whisperModel: 'tiny',
+      chatModel: 'test',
+    );
+    String? invokedExe;
+    final service = BackendService(
+      processRunner: (exe, _) async {
+        invokedExe = exe;
+        return ProcessResult(1, 0, 'Python 3.12.7', '');
+      },
+    );
+
+    final result = await service.check(config);
+    expect(result.ready, isTrue);
+    expect(invokedExe, python.path);
+    expect(result.pythonVersion, 'Python 3.12.7');
+    expect(result.issues, isEmpty);
+  });
 }

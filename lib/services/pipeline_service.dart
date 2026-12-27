@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../config.dart';
 import '../models.dart';
 import 'python_process_env.dart';
 
@@ -50,8 +51,7 @@ class PipelineService {
   bool get isRunning => _running || _process != null;
 
   String get pythonExe =>
-      pythonExeOverride ??
-      p.join(bilisubRoot, '.venv', 'Scripts', 'python.exe');
+      pythonExeOverride ?? AppConfig.resolvePythonExe(bilisubRoot);
   String get mainPy => p.join(bilisubRoot, 'main.py');
 
   static List<String> buildArgs({

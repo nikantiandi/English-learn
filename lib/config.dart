@@ -12,7 +12,7 @@ import 'utils.dart';
 ///   `ENGLISH_LEARN_CONFIG_PATH` 覆盖），首次启动会自动从旧的
 ///   `<bilisubRoot>\config.json` 迁移或初始化默认配置，使阅读 AI / 考研 AI
 ///   与只读后端目录彻底解耦。
-/// - BiliSub 后端目录优先级：`ENGLISH_LEARN_BILISUB_ROOT` > `backend_path.txt` > `D:\BiliSub`。
+/// - BiliSub 后端目录优先级：`ENGLISH_LEARN_BILISUB_ROOT` > `backend_path.txt` > `D:\BiliSub` > `<exeDir>\backend` > `%LOCALAPPDATA%\BiliSub`。
 class AppConfig {
   const AppConfig({
     required this.bilisubRoot,
@@ -30,7 +30,46 @@ class AppConfig {
   final String chatModel;
   final String? configFilePath;
 
-  String get pythonExe => p.join(bilisubRoot, '.venv', 'Scripts', 'python.exe');
+  /// 按优先级返回后端目录内可能的 Python 可执行文件路径（虚拟环境优先，嵌入式其次）。
+  static List<String> pythonCandidatePaths(String root) => <String>[
+    p.join(root, '.venv', 'Scripts', 'python.exe'),
+    p.join(root, 'python', 'python.exe'),
+  ];
+
+  /// 探测并返回首个存在的 Python 可执行文件；均不存在时返回 `.venv\Scripts\python.exe` 以便诊断提示。
+  static String resolvePythonExe(
+    String root, {
+    bool Function(String path)? fileExists,
+  }) {
+    final exists = fileExists ?? (String path) => File(path).existsSync();
+    final candidates = pythonCandidatePaths(root);
+    for (final candidate in candidates) {
+      if (exists(candidate)) return candidate;
+    }
+    return candidates.first;
+  }
+
+  /// 按顺序返回默认后端目录候选：`D:\BiliSub`、`<exeDir>\backend`、`%LOCALAPPDATA%\BiliSub`。
+  static List<String> backendRootCandidatePaths({
+    Map<String, String>? environment,
+    String? executablePath,
+  }) {
+    final env = environment ?? Platform.environment;
+    final exe = executablePath?.trim().isNotEmpty == true
+        ? executablePath!.trim()
+        : Platform.resolvedExecutable;
+    final candidates = <String>[defaultRoot];
+    if (exe.isNotEmpty) {
+      candidates.add(p.normalize(p.join(p.dirname(exe), 'backend')));
+    }
+    final localAppData = env['LOCALAPPDATA']?.trim() ?? '';
+    if (localAppData.isNotEmpty) {
+      candidates.add(p.normalize(p.join(localAppData, 'BiliSub')));
+    }
+    return candidates;
+  }
+
+  String get pythonExe => resolvePythonExe(bilisubRoot);
   String get mainPy => p.join(bilisubRoot, 'main.py');
   String get backendConfigFile => p.join(bilisubRoot, 'config.json');
   String get configFile => configFilePath ?? backendConfigFile;
@@ -89,6 +128,8 @@ class AppConfig {
   static Future<String> _resolveRoot({
     Map<String, String>? environment,
     String? dataDir,
+    String? executablePath,
+    bool Function(String path)? dirExists,
   }) async {
     final env = environment ?? Platform.environment;
     final fromEnvironment = env['ENGLISH_LEARN_BILISUB_ROOT'];
@@ -105,8 +146,15 @@ class AppConfig {
         )).replaceFirst('\uFEFF', '').trim();
         if (value.isNotEmpty) return p.normalize(value);
       } catch (_) {
-        // Fall back to the legacy default when the pointer file is unreadable.
+        // Fall back to candidate defaults when the pointer file is unreadable.
       }
+    }
+    final exists = dirExists ?? (String path) => Directory(path).existsSync();
+    for (final candidate in backendRootCandidatePaths(
+      environment: env,
+      executablePath: executablePath,
+    )) {
+      if (exists(candidate)) return candidate;
     }
     return defaultRoot;
   }
@@ -167,8 +215,15 @@ class AppConfig {
   static Future<AppConfig> load({
     Map<String, String>? environment,
     String? dataDir,
+    String? executablePath,
+    bool Function(String path)? dirExists,
   }) async {
-    final root = await _resolveRoot(environment: environment, dataDir: dataDir);
+    final root = await _resolveRoot(
+      environment: environment,
+      dataDir: dataDir,
+      executablePath: executablePath,
+      dirExists: dirExists,
+    );
     final configPath = _resolveConfigPath(
       environment: environment,
       dataDir: dataDir,

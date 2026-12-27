@@ -96,4 +96,60 @@ void main() {
       r'C:\Users\demo\AppData\Roaming\English-learn\config.json',
     );
   });
+
+  test('AppConfig.resolvePythonExe prefers .venv over embedded python\\python.exe', () async {
+    final root = p.join(tempDir.path, 'backend');
+    final venvPy = File(p.join(root, '.venv', 'Scripts', 'python.exe'));
+    final embeddedPy = File(p.join(root, 'python', 'python.exe'));
+
+    await embeddedPy.parent.create(recursive: true);
+    await embeddedPy.writeAsString('embedded');
+    expect(p.normalize(AppConfig.resolvePythonExe(root)), p.normalize(embeddedPy.path));
+
+    await venvPy.parent.create(recursive: true);
+    await venvPy.writeAsString('venv');
+    expect(p.normalize(AppConfig.resolvePythonExe(root)), p.normalize(venvPy.path));
+  });
+
+  test('AppConfig.load falls back to exeDir\\backend then LOCALAPPDATA\\BiliSub when defaultRoot missing', () async {
+    final dataDir = p.join(tempDir.path, 'appdata');
+    final exeDir = p.join(tempDir.path, 'app_bin');
+    final exePath = p.join(exeDir, 'bilisub_studio.exe');
+    final bundledBackend = p.join(exeDir, 'backend');
+    final localAppData = p.join(tempDir.path, 'localappdata');
+    final localBackend = p.join(localAppData, 'BiliSub');
+    await Directory(localBackend).create(recursive: true);
+
+    // When defaultRoot and exeDir\backend are absent, pick LOCALAPPDATA\BiliSub.
+    final fromLocal = await AppConfig.load(
+      environment: {'LOCALAPPDATA': localAppData},
+      dataDir: dataDir,
+      executablePath: exePath,
+      dirExists: (path) => p.equals(path, localBackend),
+    );
+    expect(p.normalize(fromLocal.bilisubRoot), p.normalize(localBackend));
+
+    // When exeDir\backend exists and defaultRoot is absent, prefer exeDir\backend.
+    await Directory(bundledBackend).create(recursive: true);
+    final fromBundled = await AppConfig.load(
+      environment: {'LOCALAPPDATA': localAppData},
+      dataDir: dataDir,
+      executablePath: exePath,
+      dirExists: (path) =>
+          p.equals(path, bundledBackend) || p.equals(path, localBackend),
+    );
+    expect(p.normalize(fromBundled.bilisubRoot), p.normalize(bundledBackend));
+
+    // When defaultRoot exists, keep existing defaultRoot precedence.
+    final fromDefault = await AppConfig.load(
+      environment: {'LOCALAPPDATA': localAppData},
+      dataDir: dataDir,
+      executablePath: exePath,
+      dirExists: (path) =>
+          p.equals(path, AppConfig.defaultRoot) ||
+          p.equals(path, bundledBackend) ||
+          p.equals(path, localBackend),
+    );
+    expect(p.normalize(fromDefault.bilisubRoot), p.normalize(AppConfig.defaultRoot));
+  });
 }

@@ -1,9 +1,96 @@
+import 'dart:ffi';
+import 'dart:io';
 import 'dart:ui' show Rect;
 
+import 'package:ffi/ffi.dart' show calloc;
 import 'package:path/path.dart' as p;
+import 'package:win32/win32.dart';
 
 import 'app_paths.dart';
 import 'json_state_file.dart';
+
+/// 判断 [bounds] 在 [workAreas] 中是否至少有一个显示器能看到足够大的区域。
+///
+/// 当 [workAreas] 为空（例如非 Windows 平台或显示器枚举失败）时返回 `true`，避免误丢弃用户偏好。
+bool isWindowBoundsVisible(
+  WindowBounds bounds,
+  List<Rect> workAreas, {
+  double minVisibleWidth = 120,
+  double minVisibleHeight = 48,
+}) {
+  if (workAreas.isEmpty) return true;
+  final rect = bounds.toRect();
+  for (final area in workAreas) {
+    final overlap = rect.intersect(area);
+    if (overlap.width >= minVisibleWidth && overlap.height >= minVisibleHeight) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// 若 [bounds] 仍在任一已连接显示器可见工作区内则返回原值，否则返回 `null` 以回退默认居中。
+WindowBounds? clampOrNullForMonitors(
+  WindowBounds bounds,
+  List<Rect> workAreas,
+) {
+  return isWindowBoundsVisible(bounds, workAreas) ? bounds : null;
+}
+
+/// 在 Windows 上通过 `EnumDisplayMonitors` + `GetMonitorInfo` 获取各显示器工作区（逻辑像素）。
+///
+/// 非 Windows 平台或调用失败时返回空列表，上层据此跳过多屏越界拦截。
+List<Rect> queryConnectedMonitorWorkAreas() {
+  if (!Platform.isWindows) return const [];
+  final workAreas = <Rect>[];
+  final callback = NativeCallable<MONITORENUMPROC>.isolateLocal((
+    Pointer hMonitor,
+    Pointer hdcMonitor,
+    Pointer<RECT> lprcMonitor,
+    int dwData,
+  ) {
+    final info = calloc<MONITORINFO>();
+    final dpiX = calloc<Uint32>();
+    final dpiY = calloc<Uint32>();
+    try {
+      info.ref.cbSize = sizeOf<MONITORINFO>();
+      final handle = HMONITOR(hMonitor);
+      if (GetMonitorInfo(handle, info)) {
+        final rc = info.ref.rcWork;
+        var scale = 1.0;
+        try {
+          GetDpiForMonitor(handle, MDT_EFFECTIVE_DPI, dpiX, dpiY);
+          if (dpiX.value > 0) {
+            scale = dpiX.value / 96.0;
+          }
+        } catch (_) {
+          scale = 1.0;
+        }
+        workAreas.add(
+          Rect.fromLTRB(
+            rc.left / scale,
+            rc.top / scale,
+            rc.right / scale,
+            rc.bottom / scale,
+          ),
+        );
+      }
+    } finally {
+      calloc.free(dpiY);
+      calloc.free(dpiX);
+      calloc.free(info);
+    }
+    return TRUE;
+  }, exceptionalReturn: 0);
+  try {
+    EnumDisplayMonitors(null, null, callback.nativeFunction, LPARAM(0));
+  } catch (_) {
+    return const [];
+  } finally {
+    callback.close();
+  }
+  return workAreas;
+}
 
 /// 持久化的桌面窗口几何信息与最大化状态。
 class WindowBounds {

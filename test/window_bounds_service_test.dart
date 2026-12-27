@@ -59,4 +59,57 @@ void main() {
     await service.save(bounds);
     expect(await service.load(), bounds);
   });
+
+  group('Multi-monitor visibility validation', () {
+    const primary = Rect.fromLTWH(0, 0, 1920, 1032);
+    const leftSecondary = Rect.fromLTWH(-1920, 0, 1920, 1032);
+
+    test('keeps window fully inside primary monitor', () {
+      const bounds = WindowBounds(x: 120, y: 80, width: 1440, height: 900);
+      expect(isWindowBoundsVisible(bounds, const [primary]), isTrue);
+      expect(clampOrNullForMonitors(bounds, const [primary]), bounds);
+    });
+
+    test('returns null when secondary monitor is disconnected', () {
+      const bounds = WindowBounds(x: 2100, y: 80, width: 1280, height: 720);
+      expect(isWindowBoundsVisible(bounds, const [primary]), isFalse);
+      expect(clampOrNullForMonitors(bounds, const [primary]), isNull);
+    });
+
+    test('treats tiny corner overlap below threshold as invisible', () {
+      const bounds = WindowBounds(x: 1850, y: 990, width: 1280, height: 720);
+      // Overlap with 1920x1032 is 70x42, smaller than 120x48
+      expect(isWindowBoundsVisible(bounds, const [primary]), isFalse);
+      expect(clampOrNullForMonitors(bounds, const [primary]), isNull);
+    });
+
+    test('keeps window on connected left monitor with negative coordinates', () {
+      const bounds = WindowBounds(x: -1700, y: 60, width: 1280, height: 720);
+      expect(
+        isWindowBoundsVisible(bounds, const [primary, leftSecondary]),
+        isTrue,
+      );
+      expect(
+        clampOrNullForMonitors(bounds, const [primary, leftSecondary]),
+        bounds,
+      );
+    });
+
+    test('skips filtering when workAreas is empty', () {
+      const bounds = WindowBounds(x: 2100, y: 80, width: 1280, height: 720);
+      expect(isWindowBoundsVisible(bounds, const []), isTrue);
+      expect(clampOrNullForMonitors(bounds, const []), bounds);
+    });
+
+    test('queryConnectedMonitorWorkAreas returns valid rects on Windows', () {
+      final areas = queryConnectedMonitorWorkAreas();
+      if (Platform.isWindows) {
+        expect(areas, isNotEmpty);
+        for (final area in areas) {
+          expect(area.width, greaterThan(0));
+          expect(area.height, greaterThan(0));
+        }
+      }
+    });
+  });
 }

@@ -123,9 +123,15 @@ bool _setupWindow([WindowBounds? initialBounds]) {
     window.setCornerPreference(WindowCornerPreference.round);
     window.hasShadow = true;
     if (initialBounds != null) {
-      window.bounds = initialBounds.toRect().toNative();
-      if (initialBounds.maximized) {
-        window.maximize();
+      final visibleBounds = clampOrNullForMonitors(
+        initialBounds,
+        queryConnectedMonitorWorkAreas(),
+      );
+      if (visibleBounds != null) {
+        window.bounds = visibleBounds.toRect().toNative();
+        if (visibleBounds.maximized) {
+          window.maximize();
+        }
       }
     }
     window.show();

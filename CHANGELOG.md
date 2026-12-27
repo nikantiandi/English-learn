@@ -1,6 +1,16 @@
 # Changelog
 
-## Unreleased
+## 1.2.0 (2026-12-27)
+
+### 桌面端稳定性、性能与原生体验
+
+- 安装器脚本 `installer/english-learn.iss` 补全 UTF-8 BOM 并增加编码断言测试，避免中文向导乱码。
+- 多屏断开或 DPI 缩放变化后校验恢复窗口坐标，防止窗口落在屏幕外；本地阅读/练习 SQLite 启用 `PRAGMA busy_timeout = 5000`。
+- 加固 Windows 原生 Runner 崩溃日志（`StringCchPrintf`）、`WM_FONTCHANGE` 空指针守卫、SAPI 语音选定缓存与非 Windows 下 `taskkill` 守卫。
+- 启动阶段并行加载配置、偏好与窗口边界，移除提前 `show()` 防白屏/闪窗，并在首帧后分阶段延迟初始化非首屏服务。
+- 备份压缩/校验与诊断日志打包移入后台 Isolate，自动备份与恢复回滚改用 `atomicReplaceFile`；更新下载支持 `Range` 断点续传与进度节流。
+- `Ctrl+K` 命令面板改为全量检索、查询缓存、支持直达考研真题并补全常用动作；全局快捷键避让文本框与 IME 组字；动态更新窗口标题。
+- 扩展窗口关闭守卫以覆盖云同步/备份及异步保存 flush；支持内置/嵌入式 Python 目录探测；新增系统托盘最小化、任务完成通知与原生 `IDropTarget` 拖拽悬停遮罩。
 
 ### 移动端（Android）与跨端云同步
 

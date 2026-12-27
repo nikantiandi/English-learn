@@ -129,6 +129,7 @@ class PracticeController extends ChangeNotifier {
   bool _pausedByNavigation = false;
   int _sessionGeneration = 0;
   bool _disposed = false;
+  Future<void>? _initFuture;
 
   List<ExamPaperSummary> get papers => manifest?.papers ?? const [];
 
@@ -139,7 +140,15 @@ class PracticeController extends ChangeNotifier {
     return null;
   }
 
-  Future<void> init() async {
+  Future<void> init() {
+    final existing = _initFuture;
+    if (existing != null) return existing;
+    final future = _runInit();
+    _initFuture = future;
+    return future;
+  }
+
+  Future<void> _runInit() async {
     loading = true;
     error = null;
     _safeNotify();
@@ -148,6 +157,7 @@ class PracticeController extends ChangeNotifier {
       await _reloadOverviewData();
     } catch (e) {
       error = '真题题库加载失败：$e';
+      _initFuture = null;
     } finally {
       loading = false;
       _safeNotify();

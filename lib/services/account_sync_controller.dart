@@ -101,6 +101,7 @@ class AccountSyncController extends ChangeNotifier {
   DateTime? _lastSyncAttemptAt;
   bool _pendingFollowUpSync = false;
   bool _disposed = false;
+  Future<void>? _initFuture;
 
   Timer? _startupTimer;
   Timer? _debounceTimer;
@@ -189,7 +190,15 @@ class AccountSyncController extends ChangeNotifier {
     _podcast = podcast;
   }
 
-  Future<void> init() async {
+  Future<void> init() {
+    final existing = _initFuture;
+    if (existing != null) return existing;
+    final future = _runInit();
+    _initFuture = future;
+    return future;
+  }
+
+  Future<void> _runInit() async {
     try {
       final results = await Future.wait<Object>([
         _profileStore.load(),

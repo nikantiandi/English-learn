@@ -171,9 +171,9 @@ class UpdateService {
       );
     }
 
-    await cleanupStaleTempDirs();
     final ownsTempDir = downloadDir == null;
     final directory = downloadDir ?? _resolveResumeDirectory(info);
+    await cleanupStaleTempDirs(excludeDir: ownsTempDir ? directory : null);
     await directory.create(recursive: true);
     final dirKey = p.normalize(directory.absolute.path).toLowerCase();
     if (!_activeDownloadDirs.add(dirKey)) {
@@ -194,7 +194,10 @@ class UpdateService {
 
       while (true) {
         final headers = existingLength > 0
-            ? {HttpHeaders.rangeHeader: 'bytes=$existingLength-'}
+            ? {
+                HttpHeaders.rangeHeader: 'bytes=$existingLength-',
+                HttpHeaders.acceptEncodingHeader: 'identity',
+              }
             : null;
         opened = await _openFollowingSecureRedirects(
           info.downloadUrl,
@@ -248,6 +251,14 @@ class UpdateService {
             allowRangeRetry) {
           await _drainAndCloseOpened(opened);
           allowRangeRetry = false;
+          final existingHash = (await _computeFileSha256(partial))
+              .toLowerCase();
+          if (existingHash.isNotEmpty &&
+              existingHash == info.sha256.toLowerCase()) {
+            onProgress?.call(existingLength, existingLength);
+            await partial.rename(destination.path);
+            return destination;
+          }
           existingLength = 0;
           await _safeDeleteFile(partial);
           continue;
@@ -423,15 +434,23 @@ class UpdateService {
   static Future<int> cleanupStaleTempDirs({
     Duration maxAge = const Duration(hours: 24),
     Directory? rootDir,
+    Directory? excludeDir,
   }) async {
     var removed = 0;
     final dir = rootDir ?? Directory.systemTemp;
     final cutoff = DateTime.now().subtract(maxAge);
+    final excludeKey = excludeDir == null
+        ? null
+        : p.normalize(excludeDir.absolute.path).toLowerCase();
     try {
       await for (final entity in dir.list(followLinks: false)) {
         if (entity is! Directory) continue;
         final name = p.basename(entity.path);
         if (!name.startsWith(_tempDirPrefix)) continue;
+        if (excludeKey != null &&
+            p.normalize(entity.absolute.path).toLowerCase() == excludeKey) {
+          continue;
+        }
         try {
           final stat = await entity.stat();
           if (stat.modified.isBefore(cutoff)) {

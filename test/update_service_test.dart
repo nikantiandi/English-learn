@@ -522,4 +522,146 @@ void main() {
     expect(attempts, 2);
     expect(await file.readAsBytes(), fullBytes);
   });
+
+  test('downloadInstaller sends Accept-Encoding identity on Range resume requests', () async {
+    final fullBytes = utf8.encode('0123456789ABCDEF-identity-encoding');
+    final prefix = fullBytes.sublist(0, 10);
+    final digest = sha256.convert(fullBytes).toString();
+    String? seenAcceptEncoding;
+
+    final rangeServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => rangeServer.close(force: true));
+    rangeServer.listen((request) async {
+      seenAcceptEncoding = request.headers.value(HttpHeaders.acceptEncodingHeader);
+      request.response.statusCode = HttpStatus.partialContent;
+      request.response.headers.set(
+        HttpHeaders.contentRangeHeader,
+        'bytes ${prefix.length}-${fullBytes.length - 1}/${fullBytes.length}',
+      );
+      final rest = fullBytes.sublist(prefix.length);
+      request.response.headers.contentLength = rest.length;
+      request.response.add(rest);
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-enc-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    await File('${tempDir.path}/english-learn-setup-2.7.0.exe.part')
+        .writeAsBytes(prefix);
+
+    final svc = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${rangeServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(svc.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.7.0'),
+      notes: 'encoding',
+      downloadUrl: Uri.parse('http://127.0.0.1:${rangeServer.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final file = await svc.downloadInstaller(info, downloadDir: tempDir);
+    expect(seenAcceptEncoding, 'identity');
+    expect(await file.readAsBytes(), fullBytes);
+  });
+
+  test('downloadInstaller finalizes existing .part on 416 when sha256 already matches', () async {
+    final fullBytes = utf8.encode('already-complete-installer-payload');
+    final digest = sha256.convert(fullBytes).toString();
+    var requests = 0;
+
+    final server416 = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => server416.close(force: true));
+    server416.listen((request) async {
+      requests++;
+      request.response.statusCode = HttpStatus.requestedRangeNotSatisfiable;
+      request.response.headers.contentLength = 0;
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-complete416-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    await File('${tempDir.path}/english-learn-setup-2.8.0.exe.part')
+        .writeAsBytes(fullBytes);
+
+    final svc = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${server416.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(svc.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.8.0'),
+      notes: 'complete-416',
+      downloadUrl: Uri.parse('http://127.0.0.1:${server416.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final file = await svc.downloadInstaller(info, downloadDir: tempDir);
+    expect(requests, 1);
+    expect(await file.readAsBytes(), fullBytes);
+  });
+
+  test('downloadInstaller deletes corrupt .part file on checksum mismatch', () async {
+    final payload = utf8.encode('corrupt-bytes');
+    final corruptServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => corruptServer.close(force: true));
+    corruptServer.listen((request) async {
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentLength = payload.length;
+      request.response.add(payload);
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-corrupt-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+
+    final svc = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${corruptServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(svc.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.9.0'),
+      notes: 'corrupt',
+      downloadUrl: Uri.parse('http://127.0.0.1:${corruptServer.port}/setup.exe'),
+      sha256: '0' * 64,
+    );
+
+    await expectLater(
+      svc.downloadInstaller(info, downloadDir: tempDir),
+      throwsA(isA<UpdateServiceException>()),
+    );
+    expect(
+      await File('${tempDir.path}/english-learn-setup-2.9.0.exe.part').exists(),
+      isFalse,
+    );
+  });
+
+  test('cleanupStaleTempDirs preserves excludeDir even when older than maxAge', () async {
+    final root = await Directory.systemTemp.createTemp('upd-cleanup-exclude-');
+    addTearDown(() async {
+      if (await root.exists()) await root.delete(recursive: true);
+    });
+    final keepDir = Directory('${root.path}/english-learn-update-keep')
+      ..createSync();
+    final staleDir = Directory('${root.path}/english-learn-update-stale')
+      ..createSync();
+
+    final removed = await UpdateService.cleanupStaleTempDirs(
+      rootDir: root,
+      maxAge: const Duration(milliseconds: -1),
+      excludeDir: keepDir,
+    );
+
+    expect(removed, 1);
+    expect(await keepDir.exists(), isTrue);
+    expect(await staleDir.exists(), isFalse);
+  });
 }

@@ -10,6 +10,8 @@ import 'package:drift/native.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 class _FakeAssets implements KaoyanAssetRepository {
+  int loadManifestCalls = 0;
+
   final KaoyanManifest manifest = KaoyanManifest(
     schemaVersion: 1,
     generatedAt: DateTime.utc(2026, 12, 1),
@@ -107,7 +109,10 @@ class _FakeAssets implements KaoyanAssetRepository {
   );
 
   @override
-  Future<KaoyanManifest> loadManifest() async => manifest;
+  Future<KaoyanManifest> loadManifest() async {
+    loadManifestCalls++;
+    return manifest;
+  }
 
   @override
   Future<ExamPaper> loadPaper(String paperAssetPath) async => paper;
@@ -457,5 +462,27 @@ void main() {
       controller.activeSession?.answers['english1_2024:52']?.awardedScore,
       15.0,
     );
+  });
+
+  test('concurrent and repeated init calls coalesce to a single load', () async {
+    final assets = _FakeAssets();
+    final localDb = PracticeDatabase(NativeDatabase.memory());
+    final localController = PracticeController(
+      db: localDb,
+      repository: PracticeRepository(localDb),
+      assets: assets,
+      aiService: _FakeAiService(),
+      pdfLauncher: _FakePdfLauncher(),
+      clock: clock,
+    );
+    addTearDown(() async {
+      localController.dispose();
+      await localDb.close();
+    });
+
+    await Future.wait([localController.init(), localController.init()]);
+    await localController.init();
+
+    expect(assets.loadManifestCalls, 1);
   });
 }

@@ -425,10 +425,10 @@ class _StartupHostState extends State<_StartupHost>
     ).animate(CurvedAnimation(parent: _fade, curve: Curves.easeOutCubic));
     // 从首帧真正渲染后短暂过渡，既避免闪屏又不拖慢主界面出现；
     // 非首屏关键服务在首帧后分阶段启动，减少对首页与 AppState 初始化的竞争。
+    _scheduleShowFallback();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       _scheduleDeferredInit();
-      _scheduleShowFallback();
       _minimumTimer = Timer(const Duration(milliseconds: 350), () {
         if (!mounted) return;
         setState(() => _minimumElapsed = true);

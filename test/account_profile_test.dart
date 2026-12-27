@@ -25,10 +25,14 @@ import 'package:provider/provider.dart';
 import 'support/memory_secret_store.dart';
 
 class _InMemoryUserProfileStore extends UserProfileStore {
+  int loadCalls = 0;
   UserProfile _current = const UserProfile();
 
   @override
-  Future<UserProfile> load() async => _current;
+  Future<UserProfile> load() async {
+    loadCalls++;
+    return _current;
+  }
 
   @override
   Future<UserProfile> save(UserProfile profile) async {
@@ -659,4 +663,27 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  test('AccountSyncController.init coalesces concurrent and repeated calls', () async {
+    final profileStore = _InMemoryUserProfileStore();
+    final cloudStore = _InMemoryCloudSyncStore();
+    final cloudService = _FakeCloudSyncService();
+    final controller = AccountSyncController(
+      profileStore: profileStore,
+      cloudSyncStore: cloudStore,
+      cloudSyncService: cloudService,
+      syncCoordinator: _FakeDesktopSyncCoordinator(
+        store: cloudStore,
+        service: cloudService,
+      ),
+      backupService: AppBackupService(baseDir: r'D:\BiliSub\output'),
+      enableBackgroundTimers: false,
+    );
+    addTearDown(controller.dispose);
+
+    await Future.wait([controller.init(), controller.init()]);
+    await controller.init();
+
+    expect(profileStore.loadCalls, 1);
+  });
 }

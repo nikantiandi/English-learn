@@ -78,7 +78,9 @@ bool FlutterWindow::OnCreate() {
                       BlockAccessibilityProbe, 1, 0);
 
   flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    this->Show();
+    if (!::IsWindowVisible(GetHandle())) {
+      this->Show();
+    }
   });
 
   // Flutter can complete the first frame before the "show window" callback is

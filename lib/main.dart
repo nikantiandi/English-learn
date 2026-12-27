@@ -43,6 +43,51 @@ import 'state/app_state.dart';
 import 'theme.dart';
 import 'widgets/startup_splash.dart';
 
+typedef StartupInputs = ({
+  AppConfig config,
+  StudyPreferences preferences,
+  WindowBounds? bounds,
+});
+
+/// 并行读取启动阶段互不依赖的本地配置，单个读取失败时回退默认值并记录日志。
+Future<StartupInputs> loadStartupInputs({
+  Future<AppConfig> Function()? loadConfig,
+  Future<StudyPreferences> Function()? loadPreferences,
+  Future<WindowBounds?> Function()? loadBounds,
+}) async {
+  Future<StudyPreferences> safeLoadPrefs() async {
+    try {
+      return await (loadPreferences ?? () => PreferencesService().load())();
+    } catch (error, stack) {
+      AppLogger.write('PreferencesService.load', error, stack);
+      return const StudyPreferences();
+    }
+  }
+
+  Future<WindowBounds?> safeLoadBounds() async {
+    try {
+      return await (loadBounds ?? () => WindowBoundsService().load())();
+    } catch (error, stack) {
+      AppLogger.write('WindowBoundsService.load', error, stack);
+      return null;
+    }
+  }
+
+  final configFuture = (loadConfig ?? AppConfig.load)();
+  final prefsFuture = safeLoadPrefs();
+  final boundsFuture = safeLoadBounds();
+  final results = await Future.wait<Object?>([
+    configFuture,
+    prefsFuture,
+    boundsFuture,
+  ]);
+  return (
+    config: results[0]! as AppConfig,
+    preferences: results[1]! as StudyPreferences,
+    bounds: results[2] as WindowBounds?,
+  );
+}
+
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   _installErrorHandlers();
@@ -51,27 +96,15 @@ Future<void> main() async {
   } catch (error, stack) {
     AppLogger.write('MediaKit.ensureInitialized', error, stack);
   }
-  final config = await AppConfig.load();
-  StudyPreferences initialPreferences = const StudyPreferences();
-  try {
-    initialPreferences = await PreferencesService().load();
-  } catch (error, stack) {
-    AppLogger.write('PreferencesService.load', error, stack);
-  }
-  WindowBounds? initialBounds;
-  try {
-    initialBounds = await WindowBoundsService().load();
-  } catch (error, stack) {
-    AppLogger.write('WindowBoundsService.load', error, stack);
-  }
-  AppColors.apply(initialPreferences.themeStyle);
-  PronunciationAccentPreference.set(initialPreferences.pronunciationAccent);
-  final customChrome = _setupWindow(initialBounds);
+  final startup = await loadStartupInputs();
+  AppColors.apply(startup.preferences.themeStyle);
+  PronunciationAccentPreference.set(startup.preferences.pronunciationAccent);
+  final customChrome = _setupWindow(startup.bounds);
   runApp(
     BiliSubApp(
-      config: config,
+      config: startup.config,
       customChrome: customChrome,
-      initialPreferences: initialPreferences,
+      initialPreferences: startup.preferences,
     ),
   );
 }
@@ -134,8 +167,9 @@ bool _setupWindow([WindowBounds? initialBounds]) {
         }
       }
     }
-    window.show();
-    window.focus();
+    // 窗口由原生 runner 的 SetNextFrameCallback 在首帧光栅化完成后显示，
+    // 避免启动期白屏或闪烁；若已保存最大化状态，cnativeapi 会记录待最大化标志
+    // 并在首次显示时直接以最大化状态呈现。
     return true;
   } catch (_) {
     return false;
@@ -187,9 +221,6 @@ class _BiliSubAppState extends State<BiliSubApp> {
       _vocabReviewStore.load().catchError((_) => const <String, VocabReviewState>{}),
     );
     _offlineDictionary = OfflineDictionary();
-    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
-      _offlineDictionary.warmUp();
-    }
     _configRepository =
         widget.configRepository ?? ConfigRepository(widget.config.configFile);
     _secretStore = widget.secretStore ?? FlutterSecureSecretStore();
@@ -262,7 +293,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
                   (await _downloadSettingsStore.load()).proxyMode,
             ),
             previewProxyResolver: _httpClientFactory.resolveMediaProxyUrlFor,
-          )..init(),
+          ),
         ),
         ChangeNotifierProvider(
           create: (context) => PracticeController(
@@ -280,7 +311,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
             onAttemptSubmitted: (when) => context
                 .read<AppState>()
                 .recordCheckIn(CheckInSource.practice, now: when),
-          )..init(),
+          ),
         ),
         ChangeNotifierProvider(
           create: (context) => ReadingController(
@@ -312,7 +343,6 @@ class _BiliSubAppState extends State<BiliSubApp> {
               vocabReviewStore: _vocabReviewStore,
               aiUsageStore: _aiUsageStore,
             );
-            unawaited(controller.init());
             return controller;
           },
         ),
@@ -375,6 +405,9 @@ class _StartupHostState extends State<_StartupHost>
   late final AnimationController _fade;
   late final Animation<double> _opacity;
   Timer? _minimumTimer;
+  Timer? _deferredStage1Timer;
+  Timer? _deferredStage2Timer;
+  Timer? _showFallbackTimer;
   var _minimumElapsed = false;
   var _dismissing = false;
   var _splashVisible = true;
@@ -390,14 +423,59 @@ class _StartupHostState extends State<_StartupHost>
       begin: 1,
       end: 0,
     ).animate(CurvedAnimation(parent: _fade, curve: Curves.easeOutCubic));
-    // 从首帧真正渲染后短暂过渡，既避免闪屏又不拖慢主界面出现。
+    // 从首帧真正渲染后短暂过渡，既避免闪屏又不拖慢主界面出现；
+    // 非首屏关键服务在首帧后分阶段启动，减少对首页与 AppState 初始化的竞争。
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
+      _scheduleDeferredInit();
+      _scheduleShowFallback();
       _minimumTimer = Timer(const Duration(milliseconds: 350), () {
         if (!mounted) return;
         setState(() => _minimumElapsed = true);
         _maybeDismiss();
       });
+    });
+  }
+
+  void _scheduleDeferredInit() {
+    _deferredStage1Timer = Timer(Duration.zero, () {
+      if (!mounted) return;
+      final podcast = context.read<PodcastController>();
+      if (!podcast.initialized) {
+        unawaited(podcast.init());
+      }
+      final practice = context.read<PracticeController>();
+      if (practice.manifest == null) {
+        unawaited(practice.init());
+      }
+    });
+    _deferredStage2Timer = Timer(const Duration(milliseconds: 350), () {
+      if (!mounted) return;
+      final accountSync = context.read<AccountSyncController>();
+      if (!accountSync.initialized) {
+        unawaited(accountSync.init());
+      }
+      if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+        context.read<OfflineDictionary>().warmUp();
+      }
+    });
+  }
+
+  void _scheduleShowFallback() {
+    if (!widget.customChrome || Platform.environment.containsKey('FLUTTER_TEST')) {
+      return;
+    }
+    _showFallbackTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (!mounted) return;
+      try {
+        final window = WindowManager.instance.getCurrent();
+        if (window != null && !window.isVisible) {
+          window.show();
+          window.focus();
+        }
+      } catch (_) {
+        // 忽略兜底显示异常。
+      }
     });
   }
 
@@ -414,6 +492,9 @@ class _StartupHostState extends State<_StartupHost>
   @override
   void dispose() {
     _minimumTimer?.cancel();
+    _deferredStage1Timer?.cancel();
+    _deferredStage2Timer?.cancel();
+    _showFallbackTimer?.cancel();
     _fade.dispose();
     super.dispose();
   }

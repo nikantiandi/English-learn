@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:bilisub_studio/config.dart';
+import 'package:bilisub_studio/main.dart' show loadStartupInputs;
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/practice/application/practice_controller.dart';
 import 'package:bilisub_studio/practice/data/database.dart';
@@ -16,6 +19,7 @@ import 'package:bilisub_studio/services/daily_quote_service.dart';
 import 'package:bilisub_studio/services/library_view_service.dart';
 import 'package:bilisub_studio/services/listening_progress_service.dart';
 import 'package:bilisub_studio/services/preferences_service.dart';
+import 'package:bilisub_studio/services/window_bounds_service.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/composer.dart';
@@ -1543,6 +1547,74 @@ void main() {
         ),
         contains('恢复备份'),
       );
+    });
+  });
+
+  group('Startup inputs', () {
+    test('loadStartupInputs runs config, preferences, and bounds concurrently', () async {
+      final started = <String>[];
+      final configCompleter = Completer<AppConfig>();
+      final prefsCompleter = Completer<StudyPreferences>();
+      final boundsCompleter = Completer<WindowBounds?>();
+
+      final future = loadStartupInputs(
+        loadConfig: () {
+          started.add('config');
+          return configCompleter.future;
+        },
+        loadPreferences: () {
+          started.add('prefs');
+          return prefsCompleter.future;
+        },
+        loadBounds: () {
+          started.add('bounds');
+          return boundsCompleter.future;
+        },
+      );
+
+      // All three loaders must start before any of them completes.
+      expect(started, containsAll(['config', 'prefs', 'bounds']));
+
+      const config = AppConfig(
+        bilisubRoot: AppConfig.defaultRoot,
+        outputDir: r'D:\BiliSub\output',
+        whisperModel: 'large-v3',
+        chatModel: 'deepseek-chat',
+      );
+      const bounds = WindowBounds(
+        x: 100,
+        y: 80,
+        width: 1280,
+        height: 760,
+        maximized: true,
+      );
+      prefsCompleter.complete(const StudyPreferences());
+      boundsCompleter.complete(bounds);
+      configCompleter.complete(config);
+
+      final inputs = await future;
+      expect(inputs.config.outputDir, config.outputDir);
+      expect(inputs.bounds, bounds);
+      expect(inputs.preferences.themeStyle, AppThemeStyle.classic);
+    });
+
+    test('loadStartupInputs falls back when preferences or bounds fail', () async {
+      const config = AppConfig(
+        bilisubRoot: AppConfig.defaultRoot,
+        outputDir: r'D:\BiliSub\output',
+        whisperModel: 'large-v3',
+        chatModel: 'deepseek-chat',
+      );
+
+      final inputs = await loadStartupInputs(
+        loadConfig: () async => config,
+        loadPreferences: () async => throw StateError('corrupt prefs'),
+        loadBounds: () async => throw StateError('corrupt bounds'),
+      );
+
+      expect(inputs.config.outputDir, config.outputDir);
+      expect(inputs.preferences, const StudyPreferences());
+      expect(inputs.bounds, isNull);
     });
   });
 }

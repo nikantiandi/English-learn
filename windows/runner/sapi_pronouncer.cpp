@@ -150,9 +150,10 @@ void SapiPronouncer::SelectEnglishVoice(unsigned long target_lcid) {
   if (voice_ == nullptr) {
     return;
   }
-  if (selected_lcid_ == target_lcid) {
+  if (selected_lcid_ == target_lcid || attempted_lcid_ == target_lcid) {
     return;
   }
+  attempted_lcid_ = target_lcid;
 
   ISpObjectTokenCategory* category = nullptr;
   HRESULT hr = ::CoCreateInstance(

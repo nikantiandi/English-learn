@@ -420,7 +420,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
   }
 
   void _onQueryChanged() {
-    if (_cachedQuery == _queryController.text && _selectedIndex == 0) return;
+    if (_cachedQuery == _queryController.text) return;
     setState(() {
       _selectedIndex = 0;
       _cachedQuery = null;

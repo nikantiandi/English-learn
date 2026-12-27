@@ -37,6 +37,7 @@ class SapiPronouncer {
   ULONGLONG last_init_fail_tick_ = 0;
   bool speech_active_ = false;
   unsigned long selected_lcid_ = 0;
+  unsigned long attempted_lcid_ = 0;
 };
 
 #endif  // RUNNER_SAPI_PRONOUNCER_H_

@@ -18,6 +18,8 @@ namespace {
 constexpr wchar_t kSingleInstanceMutexName[] =
     L"EnglishLearnStudioSingleInstanceMutex";
 constexpr wchar_t kWindowTitle[] = L"English-learn · BiliSub Studio";
+constexpr wchar_t kWindowTitleBase[] = L"English-learn";
+constexpr wchar_t kWindowTitlePrefix[] = L"English-learn · ";
 constexpr wchar_t kLegacyWindowTitle[] = L"BiliSub Studio · 英语精听";
 
 BOOL CALLBACK FindExistingAppWindowProc(HWND hwnd, LPARAM lparam) {
@@ -30,7 +32,9 @@ BOOL CALLBACK FindExistingAppWindowProc(HWND hwnd, LPARAM lparam) {
   }
   wchar_t title[256] = {};
   if (::GetWindowTextW(hwnd, title, _countof(title)) > 0) {
-    if (std::wcsncmp(title, L"English-learn", 13) == 0 ||
+    if (std::wcscmp(title, kWindowTitleBase) == 0 ||
+        std::wcsncmp(title, kWindowTitlePrefix,
+                     _countof(kWindowTitlePrefix) - 1) == 0 ||
         std::wcscmp(title, kLegacyWindowTitle) == 0) {
       *reinterpret_cast<HWND*>(lparam) = hwnd;
       return FALSE;

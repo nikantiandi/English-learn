@@ -298,6 +298,44 @@ void main() {
 
     expect(matchCalls, afterInitial);
   });
+
+  testWidgets('CommandPaletteDialog preserves selection and cache on cursor-only move', (
+    tester,
+  ) async {
+    var matchCalls = 0;
+    final items = List.generate(
+      5,
+      (i) => _CountingCommandPaletteItem(
+        id: 'id:$i',
+        group: '导航',
+        title: '条目 $i',
+        icon: Icons.circle_outlined,
+        onMatch: () => matchCalls++,
+        onSelect: () {},
+      ),
+    );
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(body: CommandPaletteDialog(items: items)),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField), '条目');
+    await tester.pumpAndSettle();
+    await tester.sendKeyEvent(LogicalKeyboardKey.arrowDown);
+    await tester.pump();
+
+    final textField = tester.widget<TextField>(find.byType(TextField));
+    final afterArrow = matchCalls;
+
+    // Simulate a cursor-only movement without changing query text.
+    textField.controller!.selection = const TextSelection.collapsed(offset: 1);
+    await tester.pump();
+
+    expect(matchCalls, afterArrow);
+  });
 }
 
 class _CountingCommandPaletteItem extends CommandPaletteItem {

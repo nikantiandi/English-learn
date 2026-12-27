@@ -115,6 +115,7 @@ class _ShellScreenState extends State<ShellScreen> {
   Timer? _autoBackupTimer;
   WindowBounds? _lastNormalBounds;
   bool _closePromptVisible = false;
+  bool _closingInProgress = false;
   bool _allowCloseBypass = false;
   List<DetectedGameOverlay> _detectedOverlays = const <DetectedGameOverlay>[];
   bool _overlayWarningDismissed = false;
@@ -277,16 +278,22 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     final reason = _resolveCloseGuardReason();
     if (reason == null) {
+      if (_closingInProgress || _closePromptVisible) {
+        event.request.cancel();
+        return;
+      }
+      _closingInProgress = true;
       final decision = event.request.defer();
       try {
         await _flushBeforeClose();
         decision?.accept();
       } finally {
         decision?.dispose();
+        _closingInProgress = false;
       }
       return;
     }
-    if (_closePromptVisible) {
+    if (_closePromptVisible || _closingInProgress) {
       event.request.cancel();
       return;
     }
@@ -383,11 +390,10 @@ class _ShellScreenState extends State<ShellScreen> {
     final key = event.logicalKey;
     final primaryContext = FocusManager.instance.primaryFocus?.context;
     final editableState = primaryContext?.widget is EditableText
-        ? primaryContext?.findAncestorStateOfType<EditableTextState>() ??
-            (primaryContext is StatefulElement &&
-                    primaryContext.state is EditableTextState
-                ? primaryContext.state as EditableTextState
-                : null)
+        ? (primaryContext is StatefulElement &&
+                  primaryContext.state is EditableTextState
+              ? primaryContext.state as EditableTextState
+              : primaryContext?.findAncestorStateOfType<EditableTextState>())
         : primaryContext?.findAncestorStateOfType<EditableTextState>();
     final isEditingText = editableState != null;
     final composing = editableState?.textEditingValue.composing;

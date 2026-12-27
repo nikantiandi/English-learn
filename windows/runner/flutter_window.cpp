@@ -67,6 +67,8 @@ bool FlutterWindow::OnCreate() {
       flutter_controller_->engine()->messenger());
   overlay_detector_ = std::make_unique<OverlayDetector>(
       flutter_controller_->engine()->messenger());
+  desktop_tray_ = std::make_unique<DesktopTray>(
+      GetHandle(), flutter_controller_->engine()->messenger());
   file_drop_channel_ =
       std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
           flutter_controller_->engine()->messenger(),
@@ -94,6 +96,7 @@ bool FlutterWindow::OnCreate() {
 void FlutterWindow::OnDestroy() {
   ::DragAcceptFiles(GetHandle(), FALSE);
   file_drop_channel_.reset();
+  desktop_tray_.reset();
   overlay_detector_.reset();
   pronouncer_.reset();
   if (flutter_controller_) {
@@ -129,6 +132,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // 交给 Win32Window 每帧最多放行一次，避免重复重建。
   if (message == WM_SIZE && wparam != SIZE_MINIMIZED) {
     return Win32Window::MessageHandler(hwnd, message, wparam, lparam);
+  }
+
+  if (desktop_tray_ && desktop_tray_->HandleMessage(message, wparam, lparam)) {
+    return 0;
   }
 
   // Give Flutter, including plugins, an opportunity to handle window messages.

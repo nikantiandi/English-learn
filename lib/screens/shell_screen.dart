@@ -13,6 +13,7 @@ import '../reading/application/reading_controller.dart';
 import '../services/account_sync_controller.dart';
 import '../services/app_backup_service.dart';
 import '../services/app_logger.dart';
+import '../services/desktop_tray_service.dart';
 import '../services/file_drop_service.dart';
 import '../services/overlay_guard_service.dart';
 import '../services/window_bounds_service.dart';
@@ -91,6 +92,7 @@ class ShellScreen extends StatefulWidget {
     this.customChrome = false,
     this.allowGlobalShortcuts = true,
     this.overlayGuardService,
+    this.trayService,
     this.overlayCheckInitialDelay = const Duration(milliseconds: 1500),
     this.overlayCheckFollowUpDelay = const Duration(seconds: 5),
   });
@@ -98,6 +100,7 @@ class ShellScreen extends StatefulWidget {
   final bool customChrome;
   final bool allowGlobalShortcuts;
   final OverlayGuardService? overlayGuardService;
+  final DesktopTrayService? trayService;
   final Duration overlayCheckInitialDelay;
   final Duration overlayCheckFollowUpDelay;
 
@@ -110,6 +113,7 @@ class _ShellScreenState extends State<ShellScreen> {
   ListenerId? _windowListener;
   AppState? _app;
   late final OverlayGuardService _overlayGuardService;
+  late final DesktopTrayService _trayService;
   final WindowBoundsService _windowBoundsService = WindowBoundsService();
   Timer? _boundsSaveTimer;
   Timer? _autoBackupTimer;
@@ -122,6 +126,11 @@ class _ShellScreenState extends State<ShellScreen> {
   Timer? _overlayCheckTimer;
   StreamSubscription<List<String>>? _fileDropSub;
   StreamSubscription<String>? _documentDropSub;
+  StreamSubscription<void>? _trayRestoreSub;
+  StreamSubscription<void>? _trayNotificationClickSub;
+  StreamSubscription<void>? _trayExitSub;
+  StreamSubscription<TaskCompletionNotice>? _taskCompletionSub;
+  TaskCompletionNotice? _lastTaskNotice;
   bool _settingsDialogVisible = false;
   bool _commandPaletteVisible = false;
   bool _closingSettingsDialog = false;
@@ -133,6 +142,19 @@ class _ShellScreenState extends State<ShellScreen> {
   void initState() {
     super.initState();
     _overlayGuardService = widget.overlayGuardService ?? OverlayGuardService();
+    _trayService = widget.trayService ?? DesktopTrayService.instance;
+    _trayRestoreSub = _trayService.onRestoreRequested.listen((_) {
+      if (!mounted) return;
+      unawaited(_restoreFromTray());
+    });
+    _trayNotificationClickSub = _trayService.onNotificationClicked.listen((_) {
+      if (!mounted) return;
+      unawaited(_handleNotificationClicked());
+    });
+    _trayExitSub = _trayService.onExitRequested.listen((_) {
+      if (!mounted) return;
+      unawaited(_exitFromTray());
+    });
     _scheduleOverlayCheck(
       delay: widget.overlayCheckInitialDelay,
       allowFollowUp: true,
@@ -269,28 +291,71 @@ class _ShellScreenState extends State<ShellScreen> {
     }
   }
 
+  Future<void> _restoreFromTray() async {
+    try {
+      final window = _window;
+      if (window != null) {
+        if (window.isMinimized) {
+          window.restore();
+        }
+        window.show();
+        window.focus();
+      }
+      await _trayService.hideIcon();
+    } catch (_) {
+      // 忽略窗口恢复异常。
+    }
+  }
+
+  Future<void> _handleNotificationClicked() async {
+    await _restoreFromTray();
+    if (!mounted) return;
+    final notice = _lastTaskNotice;
+    if (notice == null) return;
+    if (notice.success && notice.episode != null) {
+      _app?.openEpisode(notice.episode!);
+    } else if (!notice.success) {
+      _app?.openOverview();
+    }
+  }
+
+  Future<void> _exitFromTray() async {
+    if (_closingInProgress) return;
+    _closingInProgress = true;
+    try {
+      await _app?.cancelTask();
+      await _flushBeforeClose();
+      await _trayService.hideIcon();
+      _allowCloseBypass = true;
+      _window?.close();
+    } finally {
+      _closingInProgress = false;
+    }
+  }
+
+  Future<void> _handleTaskCompleted(TaskCompletionNotice notice) async {
+    _lastTaskNotice = notice;
+    final window = _window;
+    final notify = window == null
+        ? false
+        : shouldSendTaskNotification(
+            isWindowVisible: window.isVisible,
+            isWindowMinimized: window.isMinimized,
+            isWindowFocused: window.isFocused,
+          );
+    if (!notify) return;
+    await _trayService.showNotification(
+      title: notice.title,
+      body: notice.message,
+      isError: !notice.success,
+    );
+  }
+
   Future<void> _handleWindowCloseRequested(
     WindowCloseRequestedEvent event,
   ) async {
     if (_allowCloseBypass) {
       await _persistWindowBounds();
-      return;
-    }
-    final reason = _resolveCloseGuardReason();
-    if (reason == null) {
-      if (_closingInProgress || _closePromptVisible) {
-        event.request.cancel();
-        return;
-      }
-      _closingInProgress = true;
-      final decision = event.request.defer();
-      try {
-        await _flushBeforeClose();
-        decision?.accept();
-      } finally {
-        decision?.dispose();
-        _closingInProgress = false;
-      }
       return;
     }
     if (_closePromptVisible || _closingInProgress) {
@@ -299,9 +364,54 @@ class _ShellScreenState extends State<ShellScreen> {
     }
     final decision = event.request.defer();
     if (decision == null) {
-      // 当前平台不支持异步延迟决策时先取消关闭，弹窗确认后再显式关闭。
+      // 当前平台不支持异步延迟决策时先取消关闭，待异步检查或弹窗确认后再显式关闭。
       event.request.cancel();
     }
+
+    final app = _app;
+    if (shouldMinimizeToTrayOnClose(
+      settingEnabled: app?.preferences.minimizeToTrayWhenRunning == true,
+      hasRunningTask: app?.phase == TaskPhase.running,
+      isTraySupported: _window != null && _trayService.isSupported,
+    )) {
+      _closingInProgress = true;
+      var minimizedToTray = false;
+      try {
+        final shown = await _trayService.showIcon(
+          tooltip: 'English-learn · 正在后台生成任务',
+        );
+        if (shown) {
+          minimizedToTray = true;
+          decision?.cancel();
+          _window?.hide();
+          return;
+        }
+      } finally {
+        _closingInProgress = false;
+        if (minimizedToTray) {
+          decision?.dispose();
+        }
+      }
+    }
+
+    final reason = _resolveCloseGuardReason();
+    if (reason == null) {
+      _closingInProgress = true;
+      try {
+        await _flushBeforeClose();
+        if (decision != null) {
+          decision.accept();
+        } else {
+          _allowCloseBypass = true;
+          _window?.close();
+        }
+      } finally {
+        decision?.dispose();
+        _closingInProgress = false;
+      }
+      return;
+    }
+
     _closePromptVisible = true;
     try {
       final shouldClose = await _confirmCloseWithReason(
@@ -371,8 +481,13 @@ class _ShellScreenState extends State<ShellScreen> {
     final app = Provider.of<AppState>(context, listen: false);
     if (!identical(_app, app)) {
       _app?.removeListener(_handleAppChanged);
+      unawaited(_taskCompletionSub?.cancel());
       _app = app;
       app.addListener(_handleAppChanged);
+      _taskCompletionSub = app.onTaskCompleted.listen((notice) {
+        if (!mounted) return;
+        unawaited(_handleTaskCompleted(notice));
+      });
       _handleAppChanged();
     }
   }
@@ -589,6 +704,10 @@ class _ShellScreenState extends State<ShellScreen> {
     _overlayCheckTimer?.cancel();
     unawaited(_fileDropSub?.cancel());
     unawaited(_documentDropSub?.cancel());
+    unawaited(_trayRestoreSub?.cancel());
+    unawaited(_trayNotificationClickSub?.cancel());
+    unawaited(_trayExitSub?.cancel());
+    unawaited(_taskCompletionSub?.cancel());
     HardwareKeyboard.instance.removeHandler(_onGlobalKey);
     _app?.removeListener(_handleAppChanged);
     final window = _window;

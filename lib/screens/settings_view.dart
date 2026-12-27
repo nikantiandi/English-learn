@@ -610,6 +610,11 @@ class _SettingsViewState extends State<SettingsView> {
           '同步',
           '工作台',
           '隐私',
+          '托盘',
+          '最小化',
+          '后台',
+          '通知',
+          'tray',
         ],
         builder: () => _generalBody(app),
       ),
@@ -899,6 +904,15 @@ class _SettingsViewState extends State<SettingsView> {
                 label: '管理 AI 模型',
                 compact: true,
                 onTap: () => _selectSection(SettingsSection.models),
+              ),
+            ),
+            SettingsItemRow(
+              title: '运行后台任务时关闭窗口最小化到托盘',
+              subtitle: '启用后，下载、转写或翻译进行中点击关闭将隐藏到系统托盘，并在任务完成或失败时发送通知',
+              trailing: Switch(
+                key: const ValueKey('setting-minimize-to-tray-switch'),
+                value: app.preferences.minimizeToTrayWhenRunning,
+                onChanged: app.setMinimizeToTrayWhenRunning,
               ),
             ),
             SettingsItemRow(

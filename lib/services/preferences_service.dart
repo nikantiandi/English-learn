@@ -15,6 +15,7 @@ class StudyPreferences {
     this.themeStyle = AppThemeStyle.classic,
     this.sidebarCollapsed = false,
     this.pronunciationAccent = PronunciationAccent.us,
+    this.minimizeToTrayWhenRunning = false,
   });
 
   final StudyMode mode;
@@ -24,6 +25,7 @@ class StudyPreferences {
   final AppThemeStyle themeStyle;
   final bool sidebarCollapsed;
   final PronunciationAccent pronunciationAccent;
+  final bool minimizeToTrayWhenRunning;
 
   StudyPreferences copyWith({
     StudyMode? mode,
@@ -33,6 +35,7 @@ class StudyPreferences {
     AppThemeStyle? themeStyle,
     bool? sidebarCollapsed,
     PronunciationAccent? pronunciationAccent,
+    bool? minimizeToTrayWhenRunning,
   }) {
     return StudyPreferences(
       mode: mode ?? this.mode,
@@ -42,6 +45,8 @@ class StudyPreferences {
       themeStyle: themeStyle ?? this.themeStyle,
       sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
       pronunciationAccent: pronunciationAccent ?? this.pronunciationAccent,
+      minimizeToTrayWhenRunning:
+          minimizeToTrayWhenRunning ?? this.minimizeToTrayWhenRunning,
     );
   }
 }
@@ -75,6 +80,7 @@ class PreferencesService {
       pronunciationAccent: PronunciationAccent.parse(
         decoded['pronunciationAccent'],
       ),
+      minimizeToTrayWhenRunning: decoded['minimizeToTrayWhenRunning'] == true,
     );
   }
 
@@ -87,6 +93,7 @@ class PreferencesService {
       'themeStyle': preferences.themeStyle.name,
       'sidebarCollapsed': preferences.sidebarCollapsed,
       'pronunciationAccent': preferences.pronunciationAccent.name,
+      'minimizeToTrayWhenRunning': preferences.minimizeToTrayWhenRunning,
     });
   }
 

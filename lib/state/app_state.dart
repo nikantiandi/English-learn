@@ -44,6 +44,20 @@ class LogEntry {
   final bool isError;
 }
 
+class TaskCompletionNotice {
+  const TaskCompletionNotice({
+    required this.success,
+    required this.title,
+    required this.message,
+    this.episode,
+  });
+
+  final bool success;
+  final String title;
+  final String message;
+  final Episode? episode;
+}
+
 class AppState extends ChangeNotifier {
   AppState(
     this.config, {
@@ -222,12 +236,24 @@ class AppState extends ChangeNotifier {
     super.notifyListeners();
   }
 
+  final StreamController<TaskCompletionNotice> _taskCompletionController =
+      StreamController<TaskCompletionNotice>.broadcast();
+
+  Stream<TaskCompletionNotice> get onTaskCompleted =>
+      _taskCompletionController.stream;
+
+  void _emitTaskCompleted(TaskCompletionNotice notice) {
+    if (_disposed || _taskCompletionController.isClosed) return;
+    _taskCompletionController.add(notice);
+  }
+
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
     _logNotifyTimer?.cancel();
     _logNotifyTimer = null;
+    unawaited(_taskCompletionController.close());
     // 应用退出时同步结束仍在运行的 Python / FFmpeg 子进程树，避免留下孤立进程。
     _pipelineService.cancelSync();
     super.dispose();
@@ -1422,10 +1448,18 @@ class AppState extends ChangeNotifier {
   Future<void> toggleSidebarCollapsed() =>
       setSidebarCollapsed(!preferences.sidebarCollapsed);
 
+  Future<void> setMinimizeToTrayWhenRunning(bool value) async {
+    if (preferences.minimizeToTrayWhenRunning == value) return;
+    preferences = preferences.copyWith(minimizeToTrayWhenRunning: value);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
   Future<void> resetPreferences() async {
     preferences = StudyPreferences(
       themeStyle: preferences.themeStyle,
       sidebarCollapsed: preferences.sidebarCollapsed,
+      minimizeToTrayWhenRunning: preferences.minimizeToTrayWhenRunning,
     );
     PronunciationAccentPreference.set(preferences.pronunciationAccent);
     notifyListeners();
@@ -1670,6 +1704,14 @@ class AppState extends ChangeNotifier {
           }
           _recordTaskFinished(TaskPhase.success);
           logs.add(const LogEntry('完成，已加入最近任务。', false));
+          _emitTaskCompleted(
+            TaskCompletionNotice(
+              success: true,
+              title: '精听任务已完成',
+              message: lastGenerated?.title ?? taskTitle ?? '点击查看生成的剧集。',
+              episode: lastGenerated,
+            ),
+          );
         case PipelineStatus.cancelled:
           phase = TaskPhase.stopped;
           _recordTaskFinished(TaskPhase.stopped);
@@ -1679,12 +1721,28 @@ class AppState extends ChangeNotifier {
           taskError = outcome.message;
           _recordTaskFinished(TaskPhase.failure, error: outcome.message);
           logs.add(LogEntry('生成失败：${outcome.message}', true));
+          _emitTaskCompleted(
+            TaskCompletionNotice(
+              success: false,
+              title: '精听任务失败',
+              message: outcome.message.isNotEmpty
+                  ? outcome.message
+                  : '点击返回工作台查看任务日志。',
+            ),
+          );
       }
     } catch (error) {
       phase = TaskPhase.failure;
       taskError = '$error';
       _recordTaskFinished(TaskPhase.failure, error: '$error');
       logs.add(LogEntry('$error', true));
+      _emitTaskCompleted(
+        TaskCompletionNotice(
+          success: false,
+          title: '精听任务失败',
+          message: '$error',
+        ),
+      );
     } finally {
       _logNotifyTimer?.cancel();
       _logNotifyTimer = null;

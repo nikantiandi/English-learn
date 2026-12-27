@@ -766,4 +766,27 @@ void main() {
     await tester.pumpAndSettle();
     expect(find.text('已清空本地 AI 讲题与批改缓存。'), findsOneWidget);
   });
+
+  testWidgets('常规设置提供运行后台任务时关闭最小化到托盘开关', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final store = _FakeDownloadSettingsStore();
+    final state = _makeState(store);
+
+    await tester.pumpWidget(
+      _wrap(state, const SettingsView(initialSection: SettingsSection.general)),
+    );
+    await tester.pumpAndSettle();
+
+    final toggle = find.byKey(const ValueKey('setting-minimize-to-tray-switch'));
+    expect(toggle, findsOneWidget);
+    expect(state.preferences.minimizeToTrayWhenRunning, isFalse);
+
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+
+    expect(state.preferences.minimizeToTrayWhenRunning, isTrue);
+  });
 }

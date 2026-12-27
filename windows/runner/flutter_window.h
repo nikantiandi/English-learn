@@ -9,6 +9,7 @@
 #include <functional>
 #include <memory>
 
+#include "desktop_tray.h"
 #include "overlay_detector.h"
 #include "sapi_pronouncer.h"
 #include "win32_window.h"
@@ -44,6 +45,9 @@ class FlutterWindow : public Win32Window {
   // Native WM_DROPFILES bridge to deliver local media files dropped onto the window.
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>>
       file_drop_channel_;
+
+  // Native Shell_NotifyIconW system tray and toast notification bridge.
+  std::unique_ptr<DesktopTray> desktop_tray_;
 };
 
 #endif  // RUNNER_FLUTTER_WINDOW_H_

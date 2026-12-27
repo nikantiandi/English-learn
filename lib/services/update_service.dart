@@ -158,6 +158,8 @@ class UpdateService {
   Future<File> downloadInstaller(
     UpdateInfo info, {
     void Function(int received, int? total)? onProgress,
+    Duration progressInterval = const Duration(milliseconds: 100),
+    Directory? downloadDir,
   }) async {
     if (!_isSecureUri(info.downloadUrl)) {
       throw const UpdateServiceException('安装包下载地址必须使用 HTTPS。');
@@ -169,31 +171,109 @@ class UpdateService {
     }
 
     await cleanupStaleTempDirs();
-    final directory = await Directory.systemTemp.createTemp(_tempDirPrefix);
+    final ownsTempDir = downloadDir == null;
+    final directory = downloadDir ?? _resolveResumeDirectory(info);
+    await directory.create(recursive: true);
     final destination = File(
       p.join(directory.path, 'english-learn-setup-${info.version}.exe'),
     );
     final partial = File('${destination.path}.part');
+    var deletePartialOnError = false;
     try {
-      final opened = await _openFollowingSecureRedirects(
-        info.downloadUrl,
-        requestTimeout: const Duration(seconds: 20),
-        validateDownloadHost: true,
-      );
-      final response = opened.response;
-      final totalBytes = response.contentLength > 0
-          ? response.contentLength
-          : null;
-      final digestSink = _DigestSink();
-      try {
-        if (response.statusCode != HttpStatus.ok) {
-          await response.drain<void>();
-          throw UpdateServiceException('安装包下载失败（HTTP ${response.statusCode}）。');
+      var existingLength = await _readExistingPartialLength(partial);
+      var allowRangeRetry = true;
+      late ({HttpClient client, HttpClientResponse response, bool ownsClient})
+      opened;
+      var resuming = false;
+      int? totalBytes;
+
+      while (true) {
+        final headers = existingLength > 0
+            ? {HttpHeaders.rangeHeader: 'bytes=$existingLength-'}
+            : null;
+        opened = await _openFollowingSecureRedirects(
+          info.downloadUrl,
+          requestTimeout: const Duration(seconds: 20),
+          validateDownloadHost: true,
+          extraHeaders: headers,
+        );
+        final response = opened.response;
+        final status = response.statusCode;
+
+        if (existingLength > 0 && status == HttpStatus.partialContent) {
+          final parsed = _parseContentRange(
+            response.headers.value(HttpHeaders.contentRangeHeader),
+          );
+          if (parsed != null && parsed.start == existingLength) {
+            resuming = true;
+            totalBytes = parsed.total ??
+                (response.contentLength > 0
+                    ? existingLength + response.contentLength
+                    : null);
+            break;
+          }
+          await _drainAndCloseOpened(opened);
+          if (!allowRangeRetry) {
+            deletePartialOnError = true;
+            throw const UpdateServiceException('服务器返回了无效的断点续传响应。');
+          }
+          allowRangeRetry = false;
+          existingLength = 0;
+          await _safeDeleteFile(partial);
+          continue;
         }
 
-        final hashInput = sha256.startChunkedConversion(digestSink);
-        final sink = partial.openWrite();
-        var length = 0;
+        if (status == HttpStatus.ok) {
+          resuming = false;
+          existingLength = 0;
+          totalBytes = response.contentLength > 0
+              ? response.contentLength
+              : null;
+          break;
+        }
+
+        if (existingLength > 0 &&
+            status == HttpStatus.requestedRangeNotSatisfiable &&
+            allowRangeRetry) {
+          await _drainAndCloseOpened(opened);
+          allowRangeRetry = false;
+          existingLength = 0;
+          await _safeDeleteFile(partial);
+          continue;
+        }
+
+        await _drainAndCloseOpened(opened);
+        throw UpdateServiceException('安装包下载失败（HTTP $status）。');
+      }
+
+      final response = opened.response;
+      final digestSink = resuming ? null : _DigestSink();
+      final hashInput = resuming
+          ? null
+          : sha256.startChunkedConversion(digestSink!);
+      final progressWatch = Stopwatch()..start();
+      int? lastReportedLength;
+      Duration? lastReportedAt;
+
+      void reportProgress(int received, {bool force = false}) {
+        if (onProgress == null) return;
+        final elapsed = progressWatch.elapsed;
+        if (!force &&
+            lastReportedAt != null &&
+            (elapsed - lastReportedAt!) < progressInterval) {
+          return;
+        }
+        if (lastReportedLength == received && !force) return;
+        lastReportedLength = received;
+        lastReportedAt = elapsed;
+        onProgress(received, totalBytes);
+      }
+
+      var length = existingLength;
+      try {
+        final sink = partial.openWrite(
+          mode: resuming ? FileMode.append : FileMode.write,
+        );
         try {
           await for (final chunk in response.timeout(chunkTimeout)) {
             if (_disposed) {
@@ -201,16 +281,20 @@ class UpdateService {
             }
             length += chunk.length;
             if (length > _maxInstallerBytes) {
+              deletePartialOnError = true;
               throw const UpdateServiceException('安装包超过 500MB，已取消下载。');
             }
             sink.add(chunk);
-            hashInput.add(chunk);
-            onProgress?.call(length, totalBytes);
+            hashInput?.add(chunk);
+            reportProgress(length);
           }
           await sink.flush();
+          if (lastReportedLength != length) {
+            reportProgress(length, force: true);
+          }
         } finally {
           await sink.close();
-          hashInput.close();
+          hashInput?.close();
         }
       } finally {
         if (opened.ownsClient) {
@@ -219,16 +303,102 @@ class UpdateService {
         }
       }
 
-      final digest = digestSink.value;
-      if (digest == null ||
-          digest.toString().toLowerCase() != info.sha256.toLowerCase()) {
+      final actualHex = resuming
+          ? (await _computeFileSha256(partial)).toLowerCase()
+          : (digestSink?.value?.toString().toLowerCase() ?? '');
+      if (actualHex.isEmpty || actualHex != info.sha256.toLowerCase()) {
+        deletePartialOnError = true;
         throw const UpdateServiceException('安装包校验失败，可能已损坏或被篡改。');
       }
       await partial.rename(destination.path);
       return destination;
     } catch (_) {
-      await _safeDeleteDirectory(directory);
+      if (deletePartialOnError) {
+        if (ownsTempDir) {
+          await _safeDeleteDirectory(directory);
+        } else {
+          await _safeDeleteFile(partial);
+        }
+      }
       rethrow;
+    }
+  }
+
+  Directory _resolveResumeDirectory(UpdateInfo info) {
+    final safeVersion = info.version
+        .toString()
+        .replaceAll(RegExp(r'[^a-zA-Z0-9._-]'), '_');
+    final hashPrefix = info.sha256.toLowerCase();
+    final hashTag = hashPrefix.length >= 12
+        ? hashPrefix.substring(0, 12)
+        : hashPrefix;
+    return Directory(
+      p.join(Directory.systemTemp.path, '$_tempDirPrefix$safeVersion-$hashTag'),
+    );
+  }
+
+  Future<int> _readExistingPartialLength(File partial) async {
+    try {
+      if (!await partial.exists()) return 0;
+      final len = await partial.length();
+      if (len <= 0) return 0;
+      if (len >= _maxInstallerBytes) {
+        await _safeDeleteFile(partial);
+        return 0;
+      }
+      return len;
+    } catch (_) {
+      return 0;
+    }
+  }
+
+  ({int start, int? total})? _parseContentRange(String? header) {
+    if (header == null) return null;
+    final match = RegExp(
+      r'^bytes\s+(\d+)-(\d+|\*)/(\d+|\*)$',
+      caseSensitive: false,
+    ).firstMatch(header.trim());
+    if (match == null) return null;
+    final start = int.tryParse(match.group(1)!);
+    if (start == null || start < 0) return null;
+    final totalRaw = match.group(3)!;
+    final total = totalRaw == '*' ? null : int.tryParse(totalRaw);
+    return (start: start, total: total);
+  }
+
+  Future<String> _computeFileSha256(File file) async {
+    final digestSink = _DigestSink();
+    final input = sha256.startChunkedConversion(digestSink);
+    try {
+      await for (final chunk in file.openRead()) {
+        input.add(chunk);
+      }
+    } finally {
+      input.close();
+    }
+    return digestSink.value?.toString() ?? '';
+  }
+
+  Future<void> _drainAndCloseOpened(
+    ({HttpClient client, HttpClientResponse response, bool ownsClient}) opened,
+  ) async {
+    try {
+      await opened.response.drain<void>();
+    } finally {
+      if (opened.ownsClient) {
+        _activeClients.remove(opened.client);
+        opened.client.close(force: true);
+      }
+    }
+  }
+
+  Future<void> _safeDeleteFile(File file) async {
+    try {
+      if (await file.exists()) {
+        await file.delete();
+      }
+    } catch (_) {
+      // 忽略清理临时文件失败。
     }
   }
 
@@ -266,6 +436,7 @@ class UpdateService {
     Uri initialUri, {
     required Duration requestTimeout,
     required bool validateDownloadHost,
+    Map<String, String>? extraHeaders,
   }) async {
     if (_disposed) {
       throw const UpdateServiceException('更新操作已取消。');
@@ -297,6 +468,7 @@ class UpdateService {
           HttpHeaders.userAgentHeader,
           'EnglishLearn-Updater/1.0',
         );
+        extraHeaders?.forEach(request.headers.set);
         final response = await request.close().timeout(requestTimeout);
         if (_isRedirectStatus(response.statusCode)) {
           final location = response.headers.value(HttpHeaders.locationHeader);

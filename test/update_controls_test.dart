@@ -28,6 +28,8 @@ class _FakeUpdateService extends UpdateService {
   Future<File> downloadInstaller(
     UpdateInfo info, {
     void Function(int received, int? total)? onProgress,
+    Duration progressInterval = const Duration(milliseconds: 100),
+    Directory? downloadDir,
   }) => onDownload();
 
   @override

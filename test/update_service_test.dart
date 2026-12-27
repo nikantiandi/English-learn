@@ -220,4 +220,149 @@ void main() {
 
     await expectLater(downloadFuture, throwsA(anything));
   });
+
+  test('downloadInstaller throttles progress callbacks and always reports final 100%', () async {
+    final chunkServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => chunkServer.close(force: true));
+    final chunks = List.generate(10, (i) => utf8.encode('chunk-$i-'));
+    final fullBytes = chunks.expand((c) => c).toList();
+    final digest = sha256.convert(fullBytes).toString();
+    chunkServer.listen((request) async {
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentLength = fullBytes.length;
+      for (final chunk in chunks) {
+        request.response.add(chunk);
+        await request.response.flush();
+        await Future<void>.delayed(const Duration(milliseconds: 5));
+      }
+      await request.response.close();
+    });
+
+    final throttledService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${chunkServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(throttledService.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.1.0'),
+      notes: 'throttled',
+      downloadUrl: Uri.parse('http://127.0.0.1:${chunkServer.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final events = <(int, int?)>[];
+    final file = await throttledService.downloadInstaller(
+      info,
+      progressInterval: const Duration(milliseconds: 120),
+      onProgress: (received, total) => events.add((received, total)),
+    );
+    addTearDown(() => file.parent.delete(recursive: true));
+
+    expect(await file.readAsBytes(), fullBytes);
+    expect(events, isNotEmpty);
+    expect(events.length, lessThan(chunks.length));
+    expect(events.last, (fullBytes.length, fullBytes.length));
+  });
+
+  test('downloadInstaller resumes from existing .part file on HTTP 206', () async {
+    final fullBytes = utf8.encode('0123456789ABCDEF-resumed-installer');
+    final prefix = fullBytes.sublist(0, 12);
+    final digest = sha256.convert(fullBytes).toString();
+    final rangeHeaders = <String?>[];
+
+    final rangeServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => rangeServer.close(force: true));
+    rangeServer.listen((request) async {
+      final rangeHeader = request.headers.value(HttpHeaders.rangeHeader);
+      rangeHeaders.add(rangeHeader);
+      if (rangeHeader == 'bytes=${prefix.length}-') {
+        request.response.statusCode = HttpStatus.partialContent;
+        request.response.headers.set(
+          HttpHeaders.contentRangeHeader,
+          'bytes ${prefix.length}-${fullBytes.length - 1}/${fullBytes.length}',
+        );
+        final rest = fullBytes.sublist(prefix.length);
+        request.response.headers.contentLength = rest.length;
+        request.response.add(rest);
+      } else {
+        request.response.statusCode = HttpStatus.ok;
+        request.response.headers.contentLength = fullBytes.length;
+        request.response.add(fullBytes);
+      }
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-resume-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final partialFile = File('${tempDir.path}/english-learn-setup-2.2.0.exe.part');
+    await partialFile.writeAsBytes(prefix);
+
+    final resumeService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${rangeServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(resumeService.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.2.0'),
+      notes: 'resume',
+      downloadUrl: Uri.parse('http://127.0.0.1:${rangeServer.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final events = <(int, int?)>[];
+    final file = await resumeService.downloadInstaller(
+      info,
+      downloadDir: tempDir,
+      onProgress: (received, total) => events.add((received, total)),
+    );
+
+    expect(rangeHeaders, ['bytes=${prefix.length}-']);
+    expect(await file.readAsBytes(), fullBytes);
+    expect(events.last, (fullBytes.length, fullBytes.length));
+  });
+
+  test('downloadInstaller falls back to full overwrite when server returns 200 for Range', () async {
+    final fullBytes = utf8.encode('fresh-full-installer-payload');
+    final digest = sha256.convert(fullBytes).toString();
+    final rangeHeaders = <String?>[];
+
+    final fullServer = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
+    addTearDown(() => fullServer.close(force: true));
+    fullServer.listen((request) async {
+      rangeHeaders.add(request.headers.value(HttpHeaders.rangeHeader));
+      request.response.statusCode = HttpStatus.ok;
+      request.response.headers.contentLength = fullBytes.length;
+      request.response.add(fullBytes);
+      await request.response.close();
+    });
+
+    final tempDir = await Directory.systemTemp.createTemp('upd-fallback-test-');
+    addTearDown(() async {
+      if (await tempDir.exists()) await tempDir.delete(recursive: true);
+    });
+    final partialFile = File('${tempDir.path}/english-learn-setup-2.3.0.exe.part');
+    await partialFile.writeAsBytes(utf8.encode('stale-prefix'));
+
+    final fallbackService = UpdateService(
+      manifestUrl: 'http://127.0.0.1:${fullServer.port}/manifest',
+      allowInsecureLocalhost: true,
+    );
+    addTearDown(fallbackService.dispose);
+    final info = UpdateInfo(
+      version: Version.parse('2.3.0'),
+      notes: 'fallback',
+      downloadUrl: Uri.parse('http://127.0.0.1:${fullServer.port}/setup.exe'),
+      sha256: digest,
+    );
+
+    final file = await fallbackService.downloadInstaller(
+      info,
+      downloadDir: tempDir,
+    );
+
+    expect(rangeHeaders, ['bytes=12-']);
+    expect(await file.readAsBytes(), fullBytes);
+  });
 }

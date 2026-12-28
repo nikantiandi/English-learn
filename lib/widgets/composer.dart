@@ -85,7 +85,7 @@ class ComposerArea extends StatelessWidget {
                   behavior: HitTestBehavior.opaque,
                   onTap: () {},
                   child: ColoredBox(
-                    color: AppColors.panel,
+                    color: context.palette.panel,
                     child: const Center(child: TaskPanel()),
                   ),
                 ),
@@ -429,16 +429,16 @@ class _ComposerState extends State<_Composer> {
           ? Duration.zero
           : const Duration(milliseconds: 140),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(AppRadii.dialog),
         border: Border.all(
-          color: _urlFocused ? AppColors.focusRing : AppColors.border,
+          color: _urlFocused ? context.palette.focusRing : context.palette.border,
           width: _urlFocused ? 2.0 : 1.0,
         ),
         boxShadow: [
           BoxShadow(
             color: _urlFocused
-                ? AppColors.focusRing.withValues(alpha: 0.14)
+                ? context.palette.focusRing.withValues(alpha: 0.14)
                 : const Color(0x0A000000),
             blurRadius: _urlFocused ? 14 : 10,
             offset: const Offset(0, 3),
@@ -487,7 +487,7 @@ class _ComposerState extends State<_Composer> {
               focusNode: _urlFocusNode,
               controller: _controller,
               textInputAction: TextInputAction.done,
-              style: TextStyle(fontSize: 14.5, color: AppColors.ink),
+              style: TextStyle(fontSize: 14.5, color: context.palette.ink),
               decoration: InputDecoration(
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
@@ -497,7 +497,7 @@ class _ComposerState extends State<_Composer> {
                 hintText: local != null
                     ? '已选择本地音视频，按 Ctrl+Enter 或点「开始生成」，或输入链接替换…'
                     : '粘贴视频链接 / 分享文案，拖入本地音视频，或点左下角「+」选择…',
-                hintStyle: TextStyle(fontSize: 14, color: AppColors.muted),
+                hintStyle: TextStyle(fontSize: 14, color: context.palette.muted),
               ),
             ),
           ),
@@ -574,9 +574,9 @@ class _LocalFileChip extends StatelessWidget {
         key: const ValueKey('composer-local-file-chip'),
         padding: const EdgeInsets.fromLTRB(10, 3, 4, 3),
         decoration: BoxDecoration(
-          color: AppColors.greenSoft,
+          color: context.palette.greenSoft,
           borderRadius: BorderRadius.circular(AppRadii.sm),
-          border: Border.all(color: AppColors.greenBorder),
+          border: Border.all(color: context.palette.greenBorder),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -584,7 +584,7 @@ class _LocalFileChip extends StatelessWidget {
             Icon(
               Icons.audio_file_outlined,
               size: 14.5,
-              color: AppColors.greenDeep,
+              color: context.palette.greenDeep,
             ),
             const SizedBox(width: 6),
             ConstrainedBox(
@@ -595,7 +595,7 @@ class _LocalFileChip extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -608,7 +608,7 @@ class _LocalFileChip extends StatelessWidget {
               iconSize: 14,
               tooltip: '移除本地文件',
               semanticLabel: '移除已选本地文件',
-              iconColor: AppColors.inkSoft,
+              iconColor: context.palette.inkSoft,
               onPressed: onClear,
             ),
           ],
@@ -665,16 +665,16 @@ class _PageFieldState extends State<_PageField> {
     final Color borderColor;
     final double borderWidth;
     if (!widget.valid) {
-      borderColor = AppColors.danger;
+      borderColor = context.palette.danger;
       borderWidth = _focused ? 2.0 : 1.0;
     } else if (_focused) {
-      borderColor = AppColors.focusRing;
+      borderColor = context.palette.focusRing;
       borderWidth = 2.0;
     } else if (_hovered) {
-      borderColor = AppColors.borderStrong;
+      borderColor = context.palette.borderStrong;
       borderWidth = 1.0;
     } else {
-      borderColor = AppColors.border;
+      borderColor = context.palette.border;
       borderWidth = 1.0;
     }
 
@@ -690,7 +690,7 @@ class _PageFieldState extends State<_PageField> {
           height: AppControlSizes.buttonCompact,
           padding: const EdgeInsets.symmetric(horizontal: 9),
           decoration: BoxDecoration(
-            color: AppColors.panel,
+            color: context.palette.panel,
             borderRadius: BorderRadius.circular(AppRadii.sm),
             border: Border.all(color: borderColor, width: borderWidth),
           ),
@@ -702,7 +702,7 @@ class _PageFieldState extends State<_PageField> {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.2,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
               const SizedBox(width: 4),
@@ -724,7 +724,7 @@ class _PageFieldState extends State<_PageField> {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.2,
-                      color: widget.valid ? AppColors.ink : AppColors.danger,
+                      color: widget.valid ? context.palette.ink : context.palette.danger,
                     ),
                     decoration: InputDecoration(
                       isDense: true,
@@ -736,7 +736,7 @@ class _PageFieldState extends State<_PageField> {
                       hintStyle: TextStyle(
                         fontSize: 12.5,
                         height: 1.2,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                       contentPadding: EdgeInsets.zero,
                     ),
@@ -749,7 +749,7 @@ class _PageFieldState extends State<_PageField> {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.2,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
             ],
@@ -832,20 +832,20 @@ class _OptionsChipState extends State<_OptionsChip> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final bg = _open
-        ? AppColors.navActive
+        ? context.palette.navActive
         : (_pressed
-              ? AppColors.hover
+              ? context.palette.hover
               : (_hovered
-                    ? AppColors.hover.withValues(alpha: 0.85)
-                    : AppColors.panelTint));
+                    ? context.palette.hover.withValues(alpha: 0.85)
+                    : context.palette.panelTint));
     final borderColor = _focused
-        ? AppColors.focusRing
+        ? context.palette.focusRing
         : (_open || _hovered || _pressed
-              ? AppColors.borderStrong
-              : AppColors.border);
+              ? context.palette.borderStrong
+              : context.palette.border);
     final fg = (_open || _hovered || _pressed)
-        ? AppColors.ink
-        : AppColors.inkSoft;
+        ? context.palette.ink
+        : context.palette.inkSoft;
 
     return CompositedTransformTarget(
       link: _link,
@@ -911,7 +911,7 @@ class _OptionsChipState extends State<_OptionsChip> {
                         child: Icon(
                           Icons.expand_more,
                           size: 14.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -939,9 +939,9 @@ class _OptionsMenu extends StatelessWidget {
       width: 272,
       padding: const EdgeInsets.all(6),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.palette.border),
         boxShadow: const [
           BoxShadow(
             color: Color(0x16000000),
@@ -998,7 +998,7 @@ class _OptionRow extends StatelessWidget {
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        hoverColor: AppColors.hover,
+        hoverColor: context.palette.hover,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
@@ -1009,10 +1009,10 @@ class _OptionRow extends StatelessWidget {
                 width: 17,
                 height: 17,
                 decoration: BoxDecoration(
-                  color: checked ? AppColors.greenSoft : AppColors.panel,
+                  color: checked ? context.palette.greenSoft : context.palette.panel,
                   borderRadius: BorderRadius.circular(5),
                   border: Border.all(
-                    color: checked ? AppColors.greenBorder : AppColors.border,
+                    color: checked ? context.palette.greenBorder : context.palette.border,
                   ),
                 ),
                 alignment: Alignment.center,
@@ -1020,7 +1020,7 @@ class _OptionRow extends StatelessWidget {
                     ? Icon(
                         Icons.check,
                         size: 11,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       )
                     : null,
               ),
@@ -1034,7 +1034,7 @@ class _OptionRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13,
                         height: 1.35,
-                        color: checked ? AppColors.ink : AppColors.inkSoft,
+                        color: checked ? context.palette.ink : context.palette.inkSoft,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -1043,7 +1043,7 @@ class _OptionRow extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.35,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                     ),
                   ],
@@ -1181,22 +1181,22 @@ class _ModelChipState extends State<_ModelChip> {
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
 
     final bg = _open
-        ? AppColors.navActive
+        ? context.palette.navActive
         : (_pressed
-              ? AppColors.hover
+              ? context.palette.hover
               : (_hovered
-                    ? AppColors.hover.withValues(alpha: 0.72)
+                    ? context.palette.hover.withValues(alpha: 0.72)
                     : Colors.transparent));
     final borderColor = _focused
-        ? AppColors.focusRing
+        ? context.palette.focusRing
         : (_open
-              ? AppColors.borderStrong
+              ? context.palette.borderStrong
               : ((_hovered || _pressed)
-                    ? AppColors.border
+                    ? context.palette.border
                     : Colors.transparent));
     final fg = (_open || _hovered || _pressed)
-        ? AppColors.ink
-        : AppColors.inkSoft;
+        ? context.palette.ink
+        : context.palette.inkSoft;
 
     return Semantics(
       button: true,
@@ -1249,14 +1249,14 @@ class _ModelChipState extends State<_ModelChip> {
                       width: 16,
                       height: 16,
                       decoration: BoxDecoration(
-                        color: AppColors.greenSoft,
+                        color: context.palette.greenSoft,
                         shape: BoxShape.circle,
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         Icons.graphic_eq,
                         size: 11,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                     if (!widget.compact) ...[
@@ -1278,7 +1278,7 @@ class _ModelChipState extends State<_ModelChip> {
                         child: Icon(
                           Icons.expand_more,
                           size: 14,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -1317,9 +1317,9 @@ class _ModelMenu extends StatelessWidget {
         key: const ValueKey('composer-model-menu'),
         width: 300,
         decoration: BoxDecoration(
-          color: AppColors.panel,
+          color: context.palette.panel,
           borderRadius: BorderRadius.circular(12),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: context.palette.border),
           boxShadow: const [
             BoxShadow(
               color: Color(0x16000000),
@@ -1370,7 +1370,7 @@ class _ModelMenu extends StatelessWidget {
                 onTap: () => onSwitchWhisper(option.id),
               ),
             const SizedBox(height: 4),
-            Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: context.palette.cardBorder),
             const SizedBox(height: 4),
             _AddModelRow(onTap: onAddModel),
           ],
@@ -1406,7 +1406,7 @@ class _ModelMenuSectionLabel extends StatelessWidget {
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
           letterSpacing: 0.2,
-          color: AppColors.muted,
+          color: context.palette.muted,
         ),
       ),
     );
@@ -1445,7 +1445,7 @@ class _ModelMenuHint extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.5,
-                color: AppColors.muted,
+                color: context.palette.muted,
               ),
             ),
           ),
@@ -1475,11 +1475,11 @@ class _ModelMenuRow extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final row = Material(
-      color: selected ? AppColors.greenSoft : Colors.transparent,
+      color: selected ? context.palette.greenSoft : Colors.transparent,
       borderRadius: BorderRadius.circular(8),
       child: InkWell(
         borderRadius: BorderRadius.circular(8),
-        hoverColor: AppColors.hover,
+        hoverColor: context.palette.hover,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -1488,7 +1488,7 @@ class _ModelMenuRow extends StatelessWidget {
               Icon(
                 icon,
                 size: 14,
-                color: selected ? AppColors.greenDeep : AppColors.muted,
+                color: selected ? context.palette.greenDeep : context.palette.muted,
               ),
               const SizedBox(width: 8),
               Expanded(
@@ -1501,7 +1501,7 @@ class _ModelMenuRow extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 13,
-                        color: selected ? AppColors.ink : AppColors.inkSoft,
+                        color: selected ? context.palette.ink : context.palette.inkSoft,
                         fontWeight: selected
                             ? FontWeight.w600
                             : FontWeight.w400,
@@ -1515,7 +1515,7 @@ class _ModelMenuRow extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -1524,7 +1524,7 @@ class _ModelMenuRow extends StatelessWidget {
               ),
               if (selected) ...[
                 const SizedBox(width: 6),
-                Icon(Icons.check, size: 14, color: AppColors.greenDeep),
+                Icon(Icons.check, size: 14, color: context.palette.greenDeep),
               ],
             ],
           ),
@@ -1553,7 +1553,7 @@ class _AddModelRow extends StatelessWidget {
       child: InkWell(
         key: const ValueKey('composer-add-model'),
         borderRadius: BorderRadius.circular(8),
-        hoverColor: AppColors.hover,
+        hoverColor: context.palette.hover,
         onTap: onTap,
         child: Padding(
           padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 8),
@@ -1563,14 +1563,14 @@ class _AddModelRow extends StatelessWidget {
                 width: 20,
                 height: 20,
                 decoration: BoxDecoration(
-                  color: AppColors.greenSoft,
+                  color: context.palette.greenSoft,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 alignment: Alignment.center,
                 child: Icon(
                   Icons.add,
                   size: 13,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
               ),
               const SizedBox(width: 8),
@@ -1580,17 +1580,17 @@ class _AddModelRow extends StatelessWidget {
                   children: [
                     Text(
                       '添加模型',
-                      style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
+                      style: TextStyle(fontSize: 13, color: context.palette.inkSoft),
                     ),
                     const SizedBox(height: 1),
                     Text(
                       '接入新的翻译服务',
-                      style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                      style: TextStyle(fontSize: 11.5, color: context.palette.muted),
                     ),
                   ],
                 ),
               ),
-              Icon(Icons.chevron_right, size: 14, color: AppColors.muted),
+              Icon(Icons.chevron_right, size: 14, color: context.palette.muted),
             ],
           ),
         ),

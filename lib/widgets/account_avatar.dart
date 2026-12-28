@@ -136,10 +136,10 @@ class _AccountAvatarState extends State<AccountAvatar> {
         borderRadius: BorderRadius.circular(radius),
         border: Border.all(
           color: _focused
-              ? AppColors.focusRing
+              ? context.palette.focusRing
               : (_hovered && widget.editable
-                    ? AppColors.green
-                    : AppColors.border.withValues(alpha: 0.75)),
+                    ? context.palette.green
+                    : context.palette.border.withValues(alpha: 0.75)),
           width: _focused ? 2.0 : 1.0,
         ),
         boxShadow: widget.size >= 52
@@ -200,9 +200,9 @@ class _AccountAvatarState extends State<AccountAvatar> {
                   width: 22,
                   height: 22,
                   decoration: BoxDecoration(
-                    color: AppColors.panel,
+                    color: context.palette.panel,
                     shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.borderStrong),
+                    border: Border.all(color: context.palette.borderStrong),
                     boxShadow: const [
                       BoxShadow(
                         color: Color(0x16000000),
@@ -215,7 +215,7 @@ class _AccountAvatarState extends State<AccountAvatar> {
                   child: Icon(
                     Icons.edit_outlined,
                     size: 12,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
               ),
@@ -229,7 +229,7 @@ class _AccountAvatarState extends State<AccountAvatar> {
                   decoration: BoxDecoration(
                     color: widget.statusDotColor,
                     shape: BoxShape.circle,
-                    border: Border.all(color: AppColors.bg, width: 1.5),
+                    border: Border.all(color: context.palette.bg, width: 1.5),
                   ),
                 ),
               ),

@@ -24,18 +24,18 @@ class DefinitionLinesView extends StatelessWidget {
   final double tagGap;
   final bool inlineTags;
 
-  static TextStyle get _defaultBody => TextStyle(
+  static TextStyle _defaultBody(AppPalette palette) => TextStyle(
     fontSize: 14,
     height: 1.55,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get _defaultTag => TextStyle(
+  static TextStyle _defaultTag(AppPalette palette) => TextStyle(
     fontSize: 10.5,
     height: 1.75,
     fontWeight: FontWeight.w600,
     letterSpacing: 0.2,
-    color: AppColors.muted,
+    color: palette.muted,
   );
 
   @override
@@ -43,8 +43,9 @@ class DefinitionLinesView extends StatelessWidget {
     final lines = splitDefinitionByPartOfSpeech(definition);
     if (lines.isEmpty) return const SizedBox.shrink();
 
-    final body = bodyStyle ?? _defaultBody;
-    final tag = tagStyle ?? _defaultTag;
+    final palette = context.palette;
+    final body = bodyStyle ?? _defaultBody(palette);
+    final tag = tagStyle ?? _defaultTag(palette);
 
     if (lines.length == 1 && !lines.first.hasPartOfSpeech) {
       return Text(lines.first.text, style: body);

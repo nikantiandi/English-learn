@@ -48,7 +48,7 @@ class _ReaderSettingsDialogState extends State<ReaderSettingsDialog> {
 
   @override
   Widget build(BuildContext context) {
-    final colors = ReaderColors.fromTheme(_settings.pageTheme);
+    final colors = ReaderColors.fromTheme(_settings.pageTheme, context.palette);
     final dialogWidth = math.min(
       420.0,
       math.max(240.0, MediaQuery.sizeOf(context).width - 80.0),

@@ -164,14 +164,14 @@ class _ReadingHeader extends StatelessWidget {
     final tabs = SlidingSegmentedControl<int>(
       value: tab,
       onChanged: onTabChanged,
-      trackColor: AppColors.panelTint,
-      borderColor: AppColors.border,
-      thumbColor: AppColors.panel,
-      selectedTextColor: AppColors.ink,
-      unselectedTextColor: AppColors.inkSoft,
-      hoverTextColor: AppColors.ink,
-      hoverFillColor: AppColors.hover,
-      focusRingColor: AppColors.focusRing,
+      trackColor: context.palette.panelTint,
+      borderColor: context.palette.border,
+      thumbColor: context.palette.panel,
+      selectedTextColor: context.palette.ink,
+      unselectedTextColor: context.palette.inkSoft,
+      hoverTextColor: context.palette.ink,
+      hoverFillColor: context.palette.hover,
+      focusRingColor: context.palette.focusRing,
       options: const [
         SegmentedOption(
           value: 0,
@@ -202,9 +202,9 @@ class _ReadingHeader extends StatelessWidget {
         height: AppControlSizes.button,
         padding: const EdgeInsets.symmetric(horizontal: 14),
         decoration: BoxDecoration(
-          color: AppColors.panelTint,
+          color: context.palette.panelTint,
           borderRadius: BorderRadius.circular(AppRadii.pill),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: context.palette.border),
         ),
         child: Row(
           mainAxisSize: MainAxisSize.min,
@@ -217,7 +217,7 @@ class _ReadingHeader extends StatelessWidget {
                 _ => Icons.bookmark_border,
               },
               size: 15,
-              color: AppColors.inkSoft,
+              color: context.palette.inkSoft,
             ),
             const SizedBox(width: 7),
             Flexible(
@@ -233,7 +233,7 @@ class _ReadingHeader extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
             ),
@@ -243,7 +243,7 @@ class _ReadingHeader extends StatelessWidget {
                 width: 6,
                 height: 6,
                 decoration: BoxDecoration(
-                  color: AppColors.green,
+                  color: context.palette.green,
                   shape: BoxShape.circle,
                 ),
               ),
@@ -268,7 +268,7 @@ class _ReadingHeader extends StatelessWidget {
         return Container(
           constraints: const BoxConstraints(minHeight: 56),
           decoration: BoxDecoration(
-            border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+            border: Border(bottom: BorderSide(color: context.palette.cardBorder)),
           ),
           padding: EdgeInsets.fromLTRB(hPad, 10, 12, 10),
           child: isCompact
@@ -331,7 +331,7 @@ class _WebOrganizationToggle extends StatelessWidget {
         icon: enabled ? Icons.check_box : Icons.check_box_outline_blank,
         variant: AppButtonVariant.ghost,
         size: AppButtonSize.regular,
-        foregroundColor: enabled ? AppColors.greenDeep : AppColors.inkSoft,
+        foregroundColor: enabled ? context.palette.greenDeep : context.palette.inkSoft,
         tooltip: '仅将疑似碎片化的网页正文发给 AI，可能消耗额度。超过 1,500 词或 10,000 字符不自动发送。',
         onPressed: () => reading.updateSettings(
           reading.settings.copyWith(autoOrganizeWeb: !enabled),
@@ -370,7 +370,7 @@ class _ImportTabBody extends StatelessWidget {
                         height: 1.3,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.4,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                   ),
@@ -380,7 +380,7 @@ class _ImportTabBody extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.7,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                   ),
                   const SizedBox(height: 20),
@@ -392,16 +392,16 @@ class _ImportTabBody extends StatelessWidget {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.panelTint,
+                      color: context.palette.panelTint,
                       borderRadius: BorderRadius.circular(10),
-                      border: Border.all(color: AppColors.border),
+                      border: Border.all(color: context.palette.border),
                     ),
                     child: Row(
                       children: [
                         Icon(
                           Icons.keyboard,
                           size: 15,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         ),
                         SizedBox(width: 8),
                         Expanded(
@@ -409,7 +409,7 @@ class _ImportTabBody extends StatelessWidget {
                             '按 Ctrl+V 粘贴链接或英文正文，或点左下角「+」导入本地文档，然后点击「开始导入」。',
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                           ),
                         ),
@@ -437,9 +437,9 @@ class _FlowGuide extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: const Row(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -500,12 +500,12 @@ class _FlowStep extends StatelessWidget {
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                color: AppColors.panel,
+                color: context.palette.panel,
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: AppColors.cardBorder),
+                border: Border.all(color: context.palette.cardBorder),
               ),
               alignment: Alignment.center,
-              child: Icon(icon, size: 15, color: AppColors.greenDeep),
+              child: Icon(icon, size: 15, color: context.palette.greenDeep),
             ),
             const SizedBox(width: 8),
             Text(
@@ -513,7 +513,7 @@ class _FlowStep extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 letterSpacing: 0.6,
-                color: AppColors.muted,
+                color: context.palette.muted,
               ),
             ),
           ],
@@ -524,7 +524,7 @@ class _FlowStep extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
           ),
         ),
         const SizedBox(height: 3),
@@ -533,7 +533,7 @@ class _FlowStep extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             height: 1.55,
-            color: AppColors.muted,
+            color: context.palette.muted,
           ),
         ),
       ],
@@ -548,7 +548,7 @@ class _FlowArrow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 8, 10, 0),
-      child: Icon(Icons.arrow_forward, size: 13, color: AppColors.muted),
+      child: Icon(Icons.arrow_forward, size: 13, color: context.palette.muted),
     );
   }
 }
@@ -569,7 +569,7 @@ class _ErrorState extends StatelessWidget {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.error_outline, size: 34, color: AppColors.danger),
+              Icon(Icons.error_outline, size: 34, color: context.palette.danger),
               const SizedBox(height: 12),
               Text(
                 message,
@@ -577,7 +577,7 @@ class _ErrorState extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.7,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
               const SizedBox(height: 14),

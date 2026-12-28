@@ -72,7 +72,7 @@ class PodcastPreviewBar extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -83,8 +83,8 @@ class PodcastPreviewBar extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             color: controller.previewError != null
-                ? AppColors.danger
-                : AppColors.muted,
+                ? context.palette.danger
+                : context.palette.muted,
           ),
           maxLines: 1,
           overflow: TextOverflow.ellipsis,
@@ -100,7 +100,7 @@ class PodcastPreviewBar extends StatelessWidget {
               label: '重试',
               variant: AppButtonVariant.ghost,
               size: AppButtonSize.compact,
-              foregroundColor: AppColors.danger,
+              foregroundColor: context.palette.danger,
               onPressed: controller.retryPreview,
             ),
           )
@@ -113,7 +113,7 @@ class PodcastPreviewBar extends StatelessWidget {
       icon: Icons.close,
       size: 34,
       iconSize: 16,
-      iconColor: AppColors.muted,
+      iconColor: context.palette.muted,
       onPressed: controller.stopPreview,
     );
 
@@ -131,7 +131,7 @@ class PodcastPreviewBar extends StatelessWidget {
               formatClock(position),
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -154,7 +154,7 @@ class PodcastPreviewBar extends StatelessWidget {
               formatClock(controller.previewDuration),
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.muted,
+                color: context.palette.muted,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -167,8 +167,8 @@ class PodcastPreviewBar extends StatelessWidget {
       key: const ValueKey('podcast-preview-bar'),
       padding: const EdgeInsets.fromLTRB(16, 10, 12, 10),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
-        border: Border(top: BorderSide(color: AppColors.border)),
+        color: context.palette.panelTint,
+        border: Border(top: BorderSide(color: context.palette.border)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

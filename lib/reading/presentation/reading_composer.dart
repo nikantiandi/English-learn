@@ -214,16 +214,16 @@ class _ReadingComposerState extends State<ReadingComposer> {
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(16),
         border: Border.all(
-          color: _focused ? AppColors.focusRing : AppColors.border,
+          color: _focused ? context.palette.focusRing : context.palette.border,
           width: _focused ? 2.0 : 1,
         ),
         boxShadow: [
           BoxShadow(
             color: _focused
-                ? AppColors.focusRing.withValues(alpha: 0.12)
+                ? context.palette.focusRing.withValues(alpha: 0.12)
                 : const Color(0x0A000000),
             blurRadius: _focused ? 14 : 10,
             offset: const Offset(0, 3),
@@ -254,7 +254,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
             maxLines: 4,
             textInputAction: TextInputAction.done,
             onChanged: (_) => setState(() {}),
-            style: TextStyle(fontSize: 14.5, color: AppColors.ink),
+            style: TextStyle(fontSize: 14.5, color: context.palette.ink),
             decoration: InputDecoration(
               border: InputBorder.none,
               enabledBorder: InputBorder.none,
@@ -264,7 +264,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
               hintText: local != null
                   ? '已选择本地文档，点「开始导入」后可编辑标题并删除噪音段落…'
                   : '粘贴文章链接 / 英文正文，或选择 TXT / Markdown / EPUB / PDF…',
-              hintStyle: TextStyle(fontSize: 14, color: AppColors.muted),
+              hintStyle: TextStyle(fontSize: 14, color: context.palette.muted),
             ),
           ),
           if (_error != null) ...[
@@ -273,7 +273,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
               liveRegion: true,
               child: Text(
                 _error!,
-                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 12.5, color: context.palette.danger),
               ),
             ),
           ],
@@ -291,9 +291,9 @@ class _ReadingComposerState extends State<ReadingComposer> {
                 height: AppControlSizes.buttonCompact,
                 padding: const EdgeInsets.symmetric(horizontal: 10),
                 decoration: BoxDecoration(
-                  color: AppColors.panelTint,
+                  color: context.palette.panelTint,
                   borderRadius: BorderRadius.circular(AppRadii.sm),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.palette.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -301,14 +301,14 @@ class _ReadingComposerState extends State<ReadingComposer> {
                     Icon(
                       _looksLikeUrl ? Icons.link : Icons.text_fields,
                       size: 14,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                     const SizedBox(width: 5),
                     Text(
                       _looksLikeUrl ? '识别为文章链接' : '链接 / 正文自动识别',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                     ),
                   ],
@@ -332,14 +332,14 @@ class _ReadingComposerState extends State<ReadingComposer> {
                         Icon(
                           Icons.lock_outline,
                           size: 13,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                         const SizedBox(width: 5),
                         Text(
                           '保存到本机',
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                       ],
@@ -357,7 +357,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
                           height: 14,
                           child: CircularProgressIndicator(
                             strokeWidth: 1.8,
-                            color: AppColors.onAccent,
+                            color: context.palette.onAccent,
                           ),
                         )
                       : const Icon(Icons.arrow_upward, size: 15.5),
@@ -365,20 +365,20 @@ class _ReadingComposerState extends State<ReadingComposer> {
                   style: ButtonStyle(
                     backgroundColor: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.disabled)) {
-                        return AppColors.accent.withValues(alpha: 0.42);
+                        return context.palette.accent.withValues(alpha: 0.42);
                       }
-                      return AppColors.accent;
+                      return context.palette.accent;
                     }),
                     foregroundColor: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.disabled)) {
-                        return AppColors.onAccent.withValues(alpha: 0.72);
+                        return context.palette.onAccent.withValues(alpha: 0.72);
                       }
-                      return AppColors.onAccent;
+                      return context.palette.onAccent;
                     }),
                     side: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.focused)) {
                         return BorderSide(
-                          color: AppColors.focusRing,
+                          color: context.palette.focusRing,
                           width: 2.0,
                         );
                       }
@@ -459,9 +459,9 @@ class _LocalFileChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(10, 4, 4, 4),
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(AppRadii.sm),
-        border: Border.all(color: AppColors.greenBorder),
+        border: Border.all(color: context.palette.greenBorder),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
@@ -469,7 +469,7 @@ class _LocalFileChip extends StatelessWidget {
           Icon(
             Icons.description_outlined,
             size: 15,
-            color: AppColors.greenDeep,
+            color: context.palette.greenDeep,
           ),
           const SizedBox(width: 6),
           Flexible(
@@ -477,7 +477,7 @@ class _LocalFileChip extends StatelessWidget {
               fileName,
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -490,7 +490,7 @@ class _LocalFileChip extends StatelessWidget {
             iconSize: 14,
             tooltip: '移除本地文档',
             semanticLabel: '移除本地文档',
-            iconColor: AppColors.greenDeep,
+            iconColor: context.palette.greenDeep,
             onPressed: onClear,
           ),
         ],

@@ -50,9 +50,9 @@ class StudyPlayerDock extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 6, 16, 4),
       padding: const EdgeInsets.fromLTRB(14, 9, 14, 9),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(13),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.palette.border),
         boxShadow: const [
           BoxShadow(
             color: Color(0x0A000000),
@@ -80,7 +80,7 @@ class StudyPlayerDock extends StatelessWidget {
                 softWrap: false,
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                   fontFamily: 'Consolas',
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -100,7 +100,7 @@ class StudyPlayerDock extends StatelessWidget {
                 softWrap: false,
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppColors.muted,
+                  color: context.palette.muted,
                   fontFamily: 'Consolas',
                   fontFeatures: const [FontFeature.tabularFigures()],
                 ),
@@ -108,7 +108,7 @@ class StudyPlayerDock extends StatelessWidget {
             ),
           ),
           const SizedBox(width: 10),
-          Container(width: 1, height: 18, color: AppColors.cardBorder),
+          Container(width: 1, height: 18, color: context.palette.cardBorder),
           const SizedBox(width: 10),
           StudyCompactStepButton(
             key: const ValueKey('study-prev-line'),
@@ -213,20 +213,20 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
 
     final Color bg;
     if (!enabled) {
-      bg = AppColors.borderStrong.withValues(alpha: 0.55);
+      bg = context.palette.borderStrong.withValues(alpha: 0.55);
     } else if (_pressed) {
-      bg = AppColors.accent.withValues(alpha: 0.88);
+      bg = context.palette.accent.withValues(alpha: 0.88);
     } else if (_hovered) {
       bg = Color.lerp(
-        AppColors.accent,
-        AppColors.isDark ? Colors.white : AppColors.green,
+        context.palette.accent,
+        context.palette.isDark ? Colors.white : context.palette.green,
         0.12,
       )!;
     } else {
-      bg = AppColors.accent;
+      bg = context.palette.accent;
     }
 
-    final fg = !enabled ? AppColors.muted : AppColors.onAccent;
+    final fg = !enabled ? context.palette.muted : context.palette.onAccent;
 
     return ValueListenableBuilder<bool>(
       valueListenable: widget.playing,
@@ -257,13 +257,13 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
                   boxShadow: [
                     if (_focused && enabled)
                       BoxShadow(
-                        color: AppColors.focusRing,
+                        color: context.palette.focusRing,
                         spreadRadius: 2.5,
                         blurRadius: 0,
                       ),
                     if (enabled)
                       BoxShadow(
-                        color: AppColors.accent.withValues(alpha: 0.24),
+                        color: context.palette.accent.withValues(alpha: 0.24),
                         blurRadius: 8,
                         offset: const Offset(0, 2),
                       ),
@@ -338,13 +338,13 @@ class _SentenceCounterButtonState extends State<_SentenceCounterButton> {
     final bg = !enabled
         ? Colors.transparent
         : (_pressed
-              ? AppColors.hover
+              ? context.palette.hover
               : (_hovered
-                    ? AppColors.hover.withValues(alpha: 0.72)
+                    ? context.palette.hover.withValues(alpha: 0.72)
                     : Colors.transparent));
     final borderColor = (_focused && enabled)
-        ? AppColors.focusRing
-        : (_hovered && enabled ? AppColors.border : Colors.transparent);
+        ? context.palette.focusRing
+        : (_hovered && enabled ? context.palette.border : Colors.transparent);
 
     return ValueListenableBuilder<int>(
       valueListenable: widget.active,
@@ -405,7 +405,7 @@ class _SentenceCounterButtonState extends State<_SentenceCounterButton> {
                       label,
                       style: TextStyle(
                         fontSize: 12,
-                        color: enabled ? AppColors.inkSoft : AppColors.muted,
+                        color: enabled ? context.palette.inkSoft : context.palette.muted,
                         fontWeight: FontWeight.w500,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),

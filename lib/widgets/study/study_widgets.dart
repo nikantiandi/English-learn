@@ -162,19 +162,19 @@ class _StudyLineTileState extends State<StudyLineTile> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 4),
         decoration: BoxDecoration(
-          color: widget.active ? AppColors.highlight : Colors.transparent,
+          color: widget.active ? context.palette.highlight : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
             color: widget.active
-                ? AppColors.highlightBorder
-                : (_hovered ? AppColors.cardBorder : Colors.transparent),
+                ? context.palette.highlightBorder
+                : (_hovered ? context.palette.cardBorder : Colors.transparent),
           ),
         ),
         child: Material(
           color: Colors.transparent,
           child: InkWell(
             borderRadius: BorderRadius.circular(10),
-            hoverColor: AppColors.hover.withValues(alpha: 0.45),
+            hoverColor: context.palette.hover.withValues(alpha: 0.45),
             onTap: widget.onTap,
             child: Padding(
               padding: const EdgeInsets.fromLTRB(10, 11, 10, 11),
@@ -187,7 +187,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                     height: widget.active ? 28 : 0,
                     margin: const EdgeInsets.only(top: 3, right: 8),
                     decoration: BoxDecoration(
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                       borderRadius: BorderRadius.circular(2),
                     ),
                   ),
@@ -204,8 +204,8 @@ class _StudyLineTileState extends State<StudyLineTile> {
                                 ? FontWeight.w600
                                 : FontWeight.w400,
                             color: widget.active
-                                ? AppColors.greenDeep
-                                : AppColors.muted,
+                                ? context.palette.greenDeep
+                                : context.palette.muted,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -214,7 +214,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                           formatClock(widget.sentence.startTime),
                           style: TextStyle(
                             fontSize: 10,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                             fontFamily: 'Consolas',
                             fontFeatures: [FontFeature.tabularFigures()],
                           ),
@@ -238,7 +238,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                               fontWeight: widget.active
                                   ? FontWeight.w500
                                   : FontWeight.w400,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                             enabled: widget.wordLookupEnabled,
                             activeTokenIndex: widget.activeLookupTokenIndex,
@@ -254,7 +254,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                               style: TextStyle(
                                 fontSize: 13.2,
                                 height: 1.62,
-                                color: AppColors.inkSoft,
+                                color: context.palette.inkSoft,
                               ),
                             ),
                           ),
@@ -274,8 +274,8 @@ class _StudyLineTileState extends State<StudyLineTile> {
                               ? Icons.star_rounded
                               : Icons.star_border_rounded,
                           active: widget.starred,
-                          activeColor: AppColors.starActive,
-                          activeForeground: AppColors.onStarActive,
+                          activeColor: context.palette.starActive,
+                          activeForeground: context.palette.onStarActive,
                           tooltip: widget.starred ? '取消难句收藏 (S)' : '收藏为难句 (S)',
                           onTap: widget.onStar,
                         ),
@@ -315,7 +315,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
           Container(
             height: 9,
             decoration: BoxDecoration(
-              color: AppColors.skeleton,
+              color: context.palette.skeleton,
               borderRadius: BorderRadius.circular(5),
             ),
           ),
@@ -326,7 +326,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
             child: Container(
               height: 9,
               decoration: BoxDecoration(
-                color: AppColors.skeleton,
+                color: context.palette.skeleton,
                 borderRadius: BorderRadius.circular(5),
               ),
             ),
@@ -370,11 +370,11 @@ class _StudyLineActionState extends State<StudyLineAction> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final background = widget.active
-        ? (widget.activeColor ?? AppColors.accent)
-        : (_hovered ? AppColors.hover : Colors.transparent);
+        ? (widget.activeColor ?? context.palette.accent)
+        : (_hovered ? context.palette.hover : Colors.transparent);
     final foreground = widget.active
-        ? (widget.activeForeground ?? AppColors.onAccent)
-        : (_hovered ? AppColors.ink : AppColors.inkSoft);
+        ? (widget.activeForeground ?? context.palette.onAccent)
+        : (_hovered ? context.palette.ink : context.palette.inkSoft);
     return Semantics(
       button: true,
       enabled: true,
@@ -412,7 +412,7 @@ class _StudyLineActionState extends State<StudyLineAction> {
                     color: background,
                     shape: BoxShape.circle,
                     border: _focused
-                        ? Border.all(color: AppColors.focusRing, width: 2.0)
+                        ? Border.all(color: context.palette.focusRing, width: 2.0)
                         : null,
                   ),
                   alignment: Alignment.center,
@@ -456,7 +456,7 @@ class StudyHintItem extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 11.5, color: context.palette.muted),
         ),
       ],
     );
@@ -473,13 +473,13 @@ class StudyHintKey extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(5),
         border: Border(
-          top: BorderSide(color: AppColors.borderStrong, width: 0.9),
-          left: BorderSide(color: AppColors.borderStrong, width: 0.9),
-          right: BorderSide(color: AppColors.borderStrong, width: 0.9),
-          bottom: BorderSide(color: AppColors.borderStrong, width: 1.8),
+          top: BorderSide(color: context.palette.borderStrong, width: 0.9),
+          left: BorderSide(color: context.palette.borderStrong, width: 0.9),
+          right: BorderSide(color: context.palette.borderStrong, width: 0.9),
+          bottom: BorderSide(color: context.palette.borderStrong, width: 1.8),
         ),
       ),
       child: Text(
@@ -488,7 +488,7 @@ class StudyHintKey extends StatelessWidget {
           fontSize: 11,
           fontWeight: FontWeight.w600,
           fontFamily: 'Consolas',
-          color: AppColors.inkSoft,
+          color: context.palette.inkSoft,
         ),
       ),
     );
@@ -514,12 +514,12 @@ class _StudyBackToTopButtonState extends State<StudyBackToTopButton> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final bg = _pressed
-        ? AppColors.hover
-        : (_hovered ? AppColors.hover.withValues(alpha: 0.9) : AppColors.panel);
+        ? context.palette.hover
+        : (_hovered ? context.palette.hover.withValues(alpha: 0.9) : context.palette.panel);
     final borderColor = _focused
-        ? AppColors.focusRing
-        : (_hovered || _pressed ? AppColors.borderStrong : AppColors.border);
-    final fg = _hovered || _pressed ? AppColors.ink : AppColors.inkSoft;
+        ? context.palette.focusRing
+        : (_hovered || _pressed ? context.palette.borderStrong : context.palette.border);
+    final fg = _hovered || _pressed ? context.palette.ink : context.palette.inkSoft;
 
     return Semantics(
       button: true,

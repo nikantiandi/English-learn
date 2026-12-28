@@ -1980,7 +1980,7 @@ class _StudyScreenState extends State<StudyScreen> {
       return Center(
         child: Text(
           '没有选中的精听内容',
-          style: TextStyle(fontSize: 13, color: AppColors.muted),
+          style: TextStyle(fontSize: 13, color: context.palette.muted),
         ),
       );
     }
@@ -2072,18 +2072,18 @@ class _StudyScreenState extends State<StudyScreen> {
         margin: const EdgeInsets.fromLTRB(16, 8, 16, 2),
         padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
         decoration: BoxDecoration(
-          color: AppColors.dangerSoft,
+          color: context.palette.dangerSoft,
           borderRadius: BorderRadius.circular(AppRadii.md),
-          border: Border.all(color: AppColors.dangerBorder),
+          border: Border.all(color: context.palette.dangerBorder),
         ),
         child: Row(
           children: [
-            Icon(Icons.error_outline, size: 15, color: AppColors.danger),
+            Icon(Icons.error_outline, size: 15, color: context.palette.danger),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _audioError!,
-                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 12.5, color: context.palette.danger),
               ),
             ),
             if (_episode?.audioPath != null) ...[
@@ -2157,13 +2157,13 @@ class _StudyScreenState extends State<StudyScreen> {
           Icon(
             Icons.visibility_off_outlined,
             size: 14,
-            color: AppColors.muted,
+            color: context.palette.muted,
           ),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               '盲听模式：第一下先看英文「英」，第二下再看中文「中」（快捷键 V）',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: context.palette.muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -2175,7 +2175,7 @@ class _StudyScreenState extends State<StudyScreen> {
               label: '全部重藏',
               variant: AppButtonVariant.ghost,
               size: AppButtonSize.compact,
-              foregroundColor: AppColors.greenDeep,
+              foregroundColor: context.palette.greenDeep,
               onPressed: _resetAllReveals,
             ),
           ],
@@ -2189,7 +2189,7 @@ class _StudyScreenState extends State<StudyScreen> {
       return Center(
         child: Text(
           _loadError!,
-          style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+          style: TextStyle(fontSize: 12.5, color: context.palette.danger),
         ),
       );
     }
@@ -2201,7 +2201,7 @@ class _StudyScreenState extends State<StudyScreen> {
           height: 18,
           child: CircularProgressIndicator(
             strokeWidth: 2,
-            color: AppColors.green,
+            color: context.palette.green,
           ),
         ),
       );
@@ -2210,7 +2210,7 @@ class _StudyScreenState extends State<StudyScreen> {
       return Center(
         child: Text(
           '这集还没有句子数据',
-          style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 12.5, color: context.palette.muted),
         ),
       );
     }
@@ -2224,12 +2224,12 @@ class _StudyScreenState extends State<StudyScreen> {
             Icon(
               Icons.star_border_rounded,
               size: 28,
-              color: AppColors.muted,
+              color: context.palette.muted,
             ),
             const SizedBox(height: 8),
             Text(
               '还没有收藏难句，点击句子右侧 ★ 可加入本集难句清单',
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 12.5, color: context.palette.muted),
             ),
             const SizedBox(height: 10),
             TextButton(
@@ -2468,7 +2468,7 @@ class _StudyScreenState extends State<StudyScreen> {
                     : Icons.keyboard_arrow_down_rounded,
                 variant: AppButtonVariant.ghost,
                 size: AppButtonSize.compact,
-                foregroundColor: AppColors.greenDeep,
+                foregroundColor: context.palette.greenDeep,
                 onPressed: () => setState(() => _showAllHints = !_showAllHints),
               ),
             ),

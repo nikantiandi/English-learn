@@ -57,7 +57,7 @@ class _StartupSplashState extends State<StartupSplash>
           gradient: RadialGradient(
             center: const Alignment(0, -0.35),
             radius: 0.95,
-            colors: [AppColors.panelTint, AppColors.bg],
+            colors: [context.palette.panelTint, context.palette.bg],
           ),
         ),
         child: Center(
@@ -95,8 +95,8 @@ class _StartupSplashState extends State<StartupSplash>
                                 shape: BoxShape.circle,
                                 gradient: RadialGradient(
                                   colors: [
-                                    AppColors.greenSoft,
-                                    AppColors.greenSoft.withValues(alpha: 0),
+                                    context.palette.greenSoft,
+                                    context.palette.greenSoft.withValues(alpha: 0),
                                   ],
                                 ),
                               ),
@@ -119,7 +119,7 @@ class _StartupSplashState extends State<StartupSplash>
                         fontSize: 17,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.3,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     const SizedBox(height: 7),
@@ -128,7 +128,7 @@ class _StartupSplashState extends State<StartupSplash>
                       style: TextStyle(
                         fontSize: 11.5,
                         letterSpacing: 0.2,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                     ),
                     const SizedBox(height: 22),
@@ -159,7 +159,7 @@ class _LoadingDots extends StatelessWidget {
           children: [
             for (var i = 0; i < 3; i++) ...[
               if (i > 0) const SizedBox(width: 7),
-              _dot(animation.value, i),
+              _dot(context, animation.value, i),
             ],
           ],
         );
@@ -167,7 +167,7 @@ class _LoadingDots extends StatelessWidget {
     );
   }
 
-  Widget _dot(double t, int index) {
+  Widget _dot(BuildContext context, double t, int index) {
     final wave = (math.sin(t * 2 * math.pi - index * 0.8) + 1) / 2;
     return Opacity(
       opacity: 0.22 + wave * 0.68,
@@ -177,7 +177,7 @@ class _LoadingDots extends StatelessWidget {
           width: 5,
           height: 5,
           decoration: BoxDecoration(
-            color: AppColors.greenDeep,
+            color: context.palette.greenDeep,
             shape: BoxShape.circle,
           ),
         ),

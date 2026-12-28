@@ -220,11 +220,11 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
       autofocus: true,
       onKeyEvent: (node, event) => _handleKeyEvent(node, event, cards),
       child: Dialog(
-        backgroundColor: AppColors.panel,
+        backgroundColor: context.palette.panel,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.dialog),
-          side: BorderSide(color: AppColors.border),
+          side: BorderSide(color: context.palette.border),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 680, maxHeight: 620),
@@ -238,13 +238,13 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                     Icon(
                       Icons.style_outlined,
                       size: 19,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
                       child: Text(
                         '生词闪卡复习',
-                        style: AppTypography.sectionTitle,
+                        style: AppTypography.sectionTitleFor(context.palette),
                       ),
                     ),
                     AppChoiceChip(
@@ -269,7 +269,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                       icon: Icons.shuffle,
                       size: AppControlSizes.iconButtonCompact,
                       iconSize: 17,
-                      iconColor: AppColors.inkSoft,
+                      iconColor: context.palette.inkSoft,
                     ),
                     AppIconButton(
                       tooltip: '关闭',
@@ -277,7 +277,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                       icon: Icons.close,
                       size: AppControlSizes.iconButtonCompact,
                       iconSize: 18,
-                      iconColor: AppColors.inkSoft,
+                      iconColor: context.palette.inkSoft,
                     ),
                   ],
                 ),
@@ -316,13 +316,13 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w700,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             '生词会按 SM-2 记忆曲线自动安排下次复习时间。',
-            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 12.5, color: context.palette.muted),
           ),
           const SizedBox(height: 16),
           AppButton(
@@ -348,20 +348,20 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
             style: TextStyle(
               fontSize: 18,
               fontWeight: FontWeight.w700,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
           ),
           const SizedBox(height: 8),
           Text(
             '共复习 $total 个生词 · 本轮掌握 $mastered 个 · 重练 $_reviewAgainCount 次',
-            style: TextStyle(fontSize: 13.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 13.5, color: context.palette.inkSoft),
           ),
           const SizedBox(height: 6),
           Text(
             remainingDue > 0
                 ? '当前还有 $remainingDue 个到期生词可继续巩固。'
                 : '全部生词已按记忆曲线排期完成。',
-            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 12.5, color: context.palette.muted),
           ),
           const SizedBox(height: 20),
           Wrap(
@@ -406,7 +406,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
               style: TextStyle(
                 fontSize: 12.5,
                 fontWeight: FontWeight.w700,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
@@ -416,20 +416,20 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
             ),
             if (_reviewAgainCount > 0) ...[
               const SizedBox(width: 10),
               Text(
                 '重练 $_reviewAgainCount',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: context.palette.muted),
               ),
             ],
             const Spacer(),
             Text(
               nextHint,
-              style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 11.5, color: context.palette.muted),
             ),
           ],
         ),
@@ -439,14 +439,14 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
           child: LinearProgressIndicator(
             value: (safeIdx + 1) / cards.length,
             minHeight: 4,
-            backgroundColor: AppColors.panelTint,
-            color: AppColors.green,
+            backgroundColor: context.palette.panelTint,
+            color: context.palette.green,
           ),
         ),
         const SizedBox(height: 14),
         Expanded(
           child: Material(
-            color: AppColors.panelTint,
+            color: context.palette.panelTint,
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               key: const ValueKey('flashcard-surface'),
@@ -458,8 +458,8 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                   borderRadius: BorderRadius.circular(14),
                   border: Border.all(
                     color: _masteredIds.contains(word.id)
-                        ? AppColors.green
-                        : AppColors.border,
+                        ? context.palette.green
+                        : context.palette.border,
                   ),
                 ),
                 child: Center(
@@ -473,7 +473,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                           style: TextStyle(
                             fontSize: 28,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                         if (word.pronunciation?.isNotEmpty == true) ...[
@@ -482,7 +482,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                             word.pronunciation!,
                             style: TextStyle(
                               fontSize: 13.5,
-                              color: AppColors.greenDeep,
+                              color: context.palette.greenDeep,
                               fontFamily: 'Consolas',
                             ),
                           ),
@@ -502,7 +502,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                             '点击卡片或按空格键查看释义与语境',
                             style: TextStyle(
                               fontSize: 13,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           )
                         else ...[
@@ -512,7 +512,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                             style: TextStyle(
                               fontSize: 15.5,
                               height: 1.5,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                           ),
                           if (word.contextMeaning?.trim().isNotEmpty == true) ...[
@@ -522,7 +522,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,
-                                color: AppColors.greenDeep,
+                                color: context.palette.greenDeep,
                                 fontWeight: FontWeight.w600,
                               ),
                             ),
@@ -533,9 +533,9 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                               width: double.infinity,
                               padding: const EdgeInsets.all(12),
                               decoration: BoxDecoration(
-                                color: AppColors.panel,
+                                color: context.palette.panel,
                                 borderRadius: BorderRadius.circular(10),
-                                border: Border.all(color: AppColors.cardBorder),
+                                border: Border.all(color: context.palette.cardBorder),
                               ),
                               child: Column(
                                 children: [
@@ -545,7 +545,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       height: 1.5,
-                                      color: AppColors.inkSoft,
+                                      color: context.palette.inkSoft,
                                     ),
                                   ),
                                   if (word.sentenceTranslation
@@ -558,7 +558,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                                       textAlign: TextAlign.center,
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: AppColors.muted,
+                                        color: context.palette.muted,
                                       ),
                                     ),
                                   ],
@@ -573,7 +573,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                               ),
                             ),
                           ],
@@ -594,7 +594,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
               onPressed: safeIdx > 0 ? () => _step(-1, cards.length) : null,
               icon: Icons.chevron_left,
               size: AppControlSizes.iconButton,
-              iconColor: AppColors.inkSoft,
+              iconColor: context.palette.inkSoft,
             ),
             const Spacer(),
             if (!_revealed)
@@ -627,7 +627,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                   : null,
               icon: Icons.chevron_right,
               size: AppControlSizes.iconButton,
-              iconColor: AppColors.inkSoft,
+              iconColor: context.palette.inkSoft,
             ),
           ],
         ),

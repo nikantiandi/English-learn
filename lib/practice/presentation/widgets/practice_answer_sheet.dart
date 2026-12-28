@@ -13,13 +13,13 @@ Future<void> showPracticeAnswerSheet({
 }) {
   return showDialog<void>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (dialogContext) {
       return Dialog(
-        backgroundColor: AppColors.panel,
+        backgroundColor: context.palette.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
-          side: BorderSide(color: AppColors.border),
+          side: BorderSide(color: context.palette.border),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 640, maxHeight: 560),
@@ -33,7 +33,7 @@ Future<void> showPracticeAnswerSheet({
                     Icon(
                       Icons.grid_view_rounded,
                       size: 18,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                     const SizedBox(width: 8),
                     Semantics(
@@ -43,7 +43,7 @@ Future<void> showPracticeAnswerSheet({
                         style: TextStyle(
                           fontSize: 16,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                     ),
@@ -64,35 +64,35 @@ Future<void> showPracticeAnswerSheet({
                   children: [
                     if (session.isSubmitted) ...[
                       _LegendChip(
-                        color: AppColors.greenSoft,
-                        borderColor: AppColors.green,
+                        color: context.palette.greenSoft,
+                        borderColor: context.palette.green,
                         label: '正确',
                       ),
                       _LegendChip(
-                        color: AppColors.dangerSoft,
-                        borderColor: AppColors.danger,
+                        color: context.palette.dangerSoft,
+                        borderColor: context.palette.danger,
                         label: '错误',
                       ),
                     ] else
                       _LegendChip(
-                        color: AppColors.greenSoft,
-                        borderColor: AppColors.green,
+                        color: context.palette.greenSoft,
+                        borderColor: context.palette.green,
                         label: '已作答',
                       ),
                     _LegendChip(
-                      color: AppColors.panel,
-                      borderColor: AppColors.border,
+                      color: context.palette.panel,
+                      borderColor: context.palette.border,
                       label: '未作答',
                     ),
                     _LegendChip(
-                      color: AppColors.highlight,
-                      borderColor: AppColors.highlightBorder,
+                      color: context.palette.highlight,
+                      borderColor: context.palette.highlightBorder,
                       label: '已标记疑问',
                     ),
                   ],
                 ),
                 const SizedBox(height: 12),
-                Divider(height: 1, color: AppColors.cardBorder),
+                Divider(height: 1, color: context.palette.cardBorder),
                 const SizedBox(height: 12),
                 Expanded(
                   child: SingleChildScrollView(
@@ -105,7 +105,7 @@ Future<void> showPracticeAnswerSheet({
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                           ),
                           const SizedBox(height: 8),
@@ -194,29 +194,29 @@ class _QuestionCellState extends State<_QuestionCell> {
     final flagged = answer?.isFlagged ?? false;
     final isCorrect = answer?.isCorrect;
 
-    Color bg = AppColors.panel;
-    Color fg = AppColors.inkSoft;
-    Color border = AppColors.border;
+    Color bg = context.palette.panel;
+    Color fg = context.palette.inkSoft;
+    Color border = context.palette.border;
 
     if (widget.isSubmitted && isCorrect != null) {
-      bg = isCorrect ? AppColors.greenSoft : AppColors.dangerSoft;
-      fg = isCorrect ? AppColors.greenDeep : AppColors.danger;
-      border = isCorrect ? AppColors.green : AppColors.danger;
+      bg = isCorrect ? context.palette.greenSoft : context.palette.dangerSoft;
+      fg = isCorrect ? context.palette.greenDeep : context.palette.danger;
+      border = isCorrect ? context.palette.green : context.palette.danger;
     } else if (flagged) {
-      bg = AppColors.highlight;
-      fg = AppColors.ink;
-      border = AppColors.highlightBorder;
+      bg = context.palette.highlight;
+      fg = context.palette.ink;
+      border = context.palette.highlightBorder;
     } else if (answered) {
-      bg = AppColors.greenSoft;
-      fg = AppColors.greenDeep;
-      border = AppColors.green;
+      bg = context.palette.greenSoft;
+      fg = context.palette.greenDeep;
+      border = context.palette.green;
     }
 
     final effectiveBorder = _focused
-        ? AppColors.focusRing
+        ? context.palette.focusRing
         : (widget.isActive
-              ? AppColors.accent
-              : (_hovered ? AppColors.borderStrong : border));
+              ? context.palette.accent
+              : (_hovered ? context.palette.borderStrong : border));
     final borderWidth = _focused
         ? 2.2
         : (widget.isActive
@@ -245,8 +245,8 @@ class _QuestionCellState extends State<_QuestionCell> {
           onTap: widget.onTap,
           canRequestFocus: true,
           borderRadius: BorderRadius.circular(8),
-          hoverColor: AppColors.hover.withValues(alpha: 0.45),
-          splashColor: AppColors.green.withValues(alpha: 0.14),
+          hoverColor: context.palette.hover.withValues(alpha: 0.45),
+          splashColor: context.palette.green.withValues(alpha: 0.14),
           onHover: (h) {
             if (_hovered != h) setState(() => _hovered = h);
           },
@@ -266,7 +266,7 @@ class _QuestionCellState extends State<_QuestionCell> {
               boxShadow: widget.isActive
                   ? [
                       BoxShadow(
-                        color: AppColors.accent.withValues(alpha: 0.22),
+                        color: context.palette.accent.withValues(alpha: 0.22),
                         blurRadius: 4,
                         offset: const Offset(0, 1),
                       ),
@@ -299,7 +299,7 @@ class _QuestionCellState extends State<_QuestionCell> {
                   Positioned(
                     right: 4,
                     top: 3,
-                    child: Icon(Icons.flag, size: 10, color: AppColors.starActive),
+                    child: Icon(Icons.flag, size: 10, color: context.palette.starActive),
                   ),
               ],
             ),
@@ -338,7 +338,7 @@ class _LegendChip extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, color: context.palette.muted),
         ),
       ],
     );

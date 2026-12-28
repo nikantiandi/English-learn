@@ -32,7 +32,7 @@ class LibrarySearchField extends StatelessWidget {
               controller: controller,
               hintText: '搜索标题或来源',
               semanticLabel: '搜索标题或来源',
-              backgroundColor: AppColors.panel.withValues(alpha: 0.85),
+              backgroundColor: context.palette.panel.withValues(alpha: 0.85),
               onChanged: onChanged,
               onClear: onClear,
             ),
@@ -111,10 +111,10 @@ class LibrarySortButton extends StatelessWidget {
     final selected = await showMenu<LibrarySortMode>(
       context: context,
       position: position,
-      color: AppColors.panel,
+      color: context.palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       constraints: const BoxConstraints(minWidth: 240),
       items: [
@@ -128,8 +128,8 @@ class LibrarySortButton extends StatelessWidget {
                   _iconFor(option),
                   size: 15,
                   color: option == mode
-                      ? AppColors.greenDeep
-                      : AppColors.inkSoft,
+                      ? context.palette.greenDeep
+                      : context.palette.inkSoft,
                 ),
                 const SizedBox(width: 8),
                 Expanded(
@@ -142,8 +142,8 @@ class LibrarySortButton extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13,
                           color: option == mode
-                              ? AppColors.ink
-                              : AppColors.inkSoft,
+                              ? context.palette.ink
+                              : context.palette.inkSoft,
                           fontWeight: option == mode
                               ? FontWeight.w500
                               : FontWeight.w400,
@@ -156,24 +156,24 @@ class LibrarySortButton extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
                   ),
                 ),
                 if (option == mode)
-                  Icon(Icons.check, size: 14, color: AppColors.greenDeep),
+                  Icon(Icons.check, size: 14, color: context.palette.greenDeep),
               ],
             ),
           ),
-        PopupMenuDivider(height: 1, color: AppColors.cardBorder),
+        PopupMenuDivider(height: 1, color: context.palette.cardBorder),
         PopupMenuItem<LibrarySortMode>(
           enabled: false,
           height: 30,
           child: Text(
             '自定义排序下可拖动分集右侧手柄',
-            style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 11.5, color: context.palette.muted),
           ),
         ),
       ],
@@ -188,7 +188,7 @@ class LibrarySortButton extends StatelessWidget {
       icon: Icons.swap_vert,
       size: AppControlSizes.iconButtonCompact,
       iconSize: 16,
-      color: AppColors.inkSoft,
+      color: context.palette.inkSoft,
       tooltip: '排序：${mode.label}',
       semanticLabel: '排序方式，当前${mode.label}',
       onPressed: () => _openMenu(context),
@@ -244,7 +244,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.sm),
             splashFactory: NoSplash.splashFactory,
-            hoverColor: AppColors.hover,
+            hoverColor: context.palette.hover,
             onTap: widget.onTap,
             onFocusChange: (focused) {
               if (_focused != focused) setState(() => _focused = focused);
@@ -254,7 +254,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadii.sm),
                 border: _focused
-                    ? Border.all(color: AppColors.focusRing, width: 2.0)
+                    ? Border.all(color: context.palette.focusRing, width: 2.0)
                     : null,
               ),
               child: ConstrainedBox(
@@ -272,7 +272,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                         child: Icon(
                           Icons.expand_more,
                           size: 14,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                       const SizedBox(width: 2),
@@ -282,8 +282,8 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                             : Icons.folder_outlined,
                         size: 15,
                         color: widget.expanded
-                            ? AppColors.greenDeep
-                            : AppColors.muted,
+                            ? context.palette.greenDeep
+                            : context.palette.muted,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -293,7 +293,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                           style: TextStyle(
                             fontSize: 13,
                             fontWeight: FontWeight.w500,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                           overflow: TextOverflow.ellipsis,
                         ),
@@ -314,7 +314,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                               iconSize: 15,
                               tooltip: '系列操作',
                               semanticLabel: '系列操作',
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                               onPressed: () => _triggerMore(buttonContext),
                             ),
                           ),
@@ -327,7 +327,7 @@ class _SeriesFolderTileState extends State<SeriesFolderTile> {
                               '${widget.count}',
                               style: TextStyle(
                                 fontSize: 11.5,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
@@ -364,7 +364,7 @@ class SectionLabel extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11,
                 fontWeight: FontWeight.w600,
-                color: AppColors.muted,
+                color: context.palette.muted,
                 letterSpacing: 0.4,
               ),
             ),
@@ -414,12 +414,12 @@ class _NavTileState extends State<NavTile> {
           child: TactilePress(
             pressedScale: 0.95,
             child: Material(
-              color: widget.selected ? AppColors.navActive : Colors.transparent,
+              color: widget.selected ? context.palette.navActive : Colors.transparent,
               borderRadius: BorderRadius.circular(9),
               child: InkWell(
                 borderRadius: BorderRadius.circular(9),
                 splashFactory: NoSplash.splashFactory,
-                hoverColor: AppColors.hover,
+                hoverColor: context.palette.hover,
                 onTap: widget.onTap,
                 onFocusChange: (focused) {
                   if (_focused != focused) setState(() => _focused = focused);
@@ -429,7 +429,7 @@ class _NavTileState extends State<NavTile> {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(9),
                     border: _focused
-                        ? Border.all(color: AppColors.focusRing, width: 2.0)
+                        ? Border.all(color: context.palette.focusRing, width: 2.0)
                         : null,
                   ),
                   child: SizedBox(
@@ -446,7 +446,7 @@ class _NavTileState extends State<NavTile> {
                             child: Container(
                               width: 3,
                               decoration: BoxDecoration(
-                                color: AppColors.accent,
+                                color: context.palette.accent,
                                 borderRadius: BorderRadius.circular(999),
                               ),
                             ),
@@ -455,8 +455,8 @@ class _NavTileState extends State<NavTile> {
                           widget.icon,
                           size: 18,
                           color: widget.selected
-                              ? AppColors.ink
-                              : AppColors.inkSoft,
+                              ? context.palette.ink
+                              : context.palette.inkSoft,
                         ),
                       ],
                     ),
@@ -476,12 +476,12 @@ class _NavTileState extends State<NavTile> {
       child: TactilePress(
         pressedScale: 0.98,
         child: Material(
-          color: widget.selected ? AppColors.navActive : Colors.transparent,
+          color: widget.selected ? context.palette.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           child: InkWell(
             borderRadius: BorderRadius.circular(9),
             splashFactory: NoSplash.splashFactory,
-            hoverColor: AppColors.hover,
+            hoverColor: context.palette.hover,
             onTap: widget.onTap,
             onFocusChange: (focused) {
               if (_focused != focused) setState(() => _focused = focused);
@@ -491,7 +491,7 @@ class _NavTileState extends State<NavTile> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(9),
                 border: _focused
-                    ? Border.all(color: AppColors.focusRing, width: 2.0)
+                    ? Border.all(color: context.palette.focusRing, width: 2.0)
                     : null,
               ),
               child: Padding(
@@ -506,14 +506,14 @@ class _NavTileState extends State<NavTile> {
                       height: widget.selected ? 14 : 0,
                       margin: const EdgeInsets.only(right: 6),
                       decoration: BoxDecoration(
-                        color: AppColors.accent,
+                        color: context.palette.accent,
                         borderRadius: BorderRadius.circular(999),
                       ),
                     ),
                     Icon(
                       widget.icon,
                       size: 16,
-                      color: widget.selected ? AppColors.ink : AppColors.inkSoft,
+                      color: widget.selected ? context.palette.ink : context.palette.inkSoft,
                     ),
                     const SizedBox(width: 9),
                     Expanded(
@@ -524,8 +524,8 @@ class _NavTileState extends State<NavTile> {
                         style: TextStyle(
                           fontSize: 13,
                           color: widget.selected
-                              ? AppColors.ink
-                              : AppColors.inkSoft,
+                              ? context.palette.ink
+                              : context.palette.inkSoft,
                           fontWeight: widget.selected
                               ? FontWeight.w600
                               : FontWeight.w400,
@@ -596,12 +596,12 @@ class _EpisodeTileState extends State<EpisodeTile> {
         onEnter: (_) => setState(() => _hovered = true),
         onExit: (_) => setState(() => _hovered = false),
         child: Material(
-          color: widget.selected ? AppColors.navActive : Colors.transparent,
+          color: widget.selected ? context.palette.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(AppRadii.sm),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.sm),
             splashFactory: NoSplash.splashFactory,
-            hoverColor: AppColors.hover,
+            hoverColor: context.palette.hover,
             onTap: widget.onTap,
             onFocusChange: (focused) {
               if (_focused != focused) setState(() => _focused = focused);
@@ -611,7 +611,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
               decoration: BoxDecoration(
                 borderRadius: BorderRadius.circular(AppRadii.sm),
                 border: _focused
-                    ? Border.all(color: AppColors.focusRing, width: 2.0)
+                    ? Border.all(color: context.palette.focusRing, width: 2.0)
                     : null,
               ),
               child: Padding(
@@ -626,7 +626,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                       height: widget.selected ? 18 : 0,
                       margin: const EdgeInsets.only(right: 6),
                       decoration: BoxDecoration(
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                         borderRadius: BorderRadius.circular(AppRadii.pill),
                       ),
                     ),
@@ -636,8 +636,8 @@ class _EpisodeTileState extends State<EpisodeTile> {
                           : Icons.description_outlined,
                       size: 14,
                       color: widget.selected || widget.completed
-                          ? AppColors.greenDeep
-                          : AppColors.muted,
+                          ? context.palette.greenDeep
+                          : context.palette.muted,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -654,8 +654,8 @@ class _EpisodeTileState extends State<EpisodeTile> {
                                   ? FontWeight.w600
                                   : FontWeight.w400,
                               color: widget.selected
-                                  ? AppColors.ink
-                                  : AppColors.inkSoft,
+                                  ? context.palette.ink
+                                  : context.palette.inkSoft,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -666,7 +666,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                             style: TextStyle(
                               fontSize: 11.5,
                               height: 1.25,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -677,10 +677,10 @@ class _EpisodeTileState extends State<EpisodeTile> {
                               child: LinearProgressIndicator(
                                 value: widget.progress!.clamp(0.0, 1.0),
                                 minHeight: 2.5,
-                                backgroundColor: AppColors.border,
+                                backgroundColor: context.palette.border,
                                 color: widget.completed
-                                    ? AppColors.greenDeep
-                                    : AppColors.green,
+                                    ? context.palette.greenDeep
+                                    : context.palette.green,
                               ),
                             ),
                           ],
@@ -703,7 +703,7 @@ class _EpisodeTileState extends State<EpisodeTile> {
                             iconSize: 15,
                             tooltip: '更多操作',
                             semanticLabel: '更多操作',
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                             onPressed: () => _triggerMore(buttonContext),
                           ),
                         ),
@@ -794,14 +794,14 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
   Widget build(BuildContext context) {
     return AlertDialog(
       key: const ValueKey('rename-folder-dialog'),
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(16)),
       title: Text(
         widget.title,
         style: TextStyle(
           fontSize: 16,
           fontWeight: FontWeight.w600,
-          color: AppColors.ink,
+          color: context.palette.ink,
         ),
       ),
       content: SizedBox(
@@ -815,7 +815,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.7,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
             ),
             const SizedBox(height: 12),
@@ -829,15 +829,15 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
               onChanged: (_) {
                 if (_error != null) setState(() => _error = null);
               },
-              style: TextStyle(fontSize: 13, color: AppColors.ink),
+              style: TextStyle(fontSize: 13, color: context.palette.ink),
               decoration: InputDecoration(
                 isDense: true,
                 filled: true,
-                fillColor: AppColors.panel,
+                fillColor: context.palette.panel,
                 prefixIcon: Icon(
                   Icons.folder_outlined,
                   size: 16,
-                  color: AppColors.muted,
+                  color: context.palette.muted,
                 ),
                 prefixIconConstraints: const BoxConstraints(minWidth: 34),
                 contentPadding: const EdgeInsets.symmetric(
@@ -846,15 +846,15 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
                 ),
                 border: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: AppColors.border),
+                  borderSide: BorderSide(color: context.palette.border),
                 ),
                 enabledBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: AppColors.border),
+                  borderSide: BorderSide(color: context.palette.border),
                 ),
                 focusedBorder: OutlineInputBorder(
                   borderRadius: BorderRadius.circular(8),
-                  borderSide: BorderSide(color: AppColors.green),
+                  borderSide: BorderSide(color: context.palette.green),
                 ),
               ),
             ),
@@ -865,7 +865,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
                 style: TextStyle(
                   fontSize: 11,
                   height: 1.5,
-                  color: AppColors.danger,
+                  color: context.palette.danger,
                 ),
               ),
             ],
@@ -879,7 +879,7 @@ class _RenameFolderDialogState extends State<RenameFolderDialog> {
           child: TextButton(
             onPressed: _saving ? null : () => Navigator.of(context).pop(false),
             style: TextButton.styleFrom(
-              foregroundColor: AppColors.inkSoft,
+              foregroundColor: context.palette.inkSoft,
               textStyle: const TextStyle(fontSize: 12),
             ),
             child: const Text('取消'),
@@ -931,9 +931,9 @@ class FooterIcon extends StatelessWidget {
       size: AppControlSizes.iconButtonCompact,
       iconSize: 17,
       active: selected,
-      activeColor: AppColors.ink,
-      backgroundColor: selected ? AppColors.navActive : null,
-      borderColor: selected ? AppColors.border : null,
+      activeColor: context.palette.ink,
+      backgroundColor: selected ? context.palette.navActive : null,
+      borderColor: selected ? context.palette.border : null,
       tooltip: hasShortcuts ? null : tooltip,
       semanticLabel: tooltip,
       onPressed: onTap,
@@ -956,13 +956,13 @@ class FooterIcon extends StatelessWidget {
                   vertical: 1.5,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.isDark
-                      ? AppColors.panel
+                  color: context.palette.isDark
+                      ? context.palette.panel
                       : Colors.white.withValues(alpha: 0.16),
                   borderRadius: BorderRadius.circular(4),
                   border: Border.all(
-                    color: AppColors.isDark
-                        ? AppColors.border
+                    color: context.palette.isDark
+                        ? context.palette.border
                         : Colors.white.withValues(alpha: 0.24),
                     width: 0.8,
                   ),
@@ -973,7 +973,7 @@ class FooterIcon extends StatelessWidget {
                     fontSize: 10.5,
                     height: 1.15,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.isDark ? AppColors.ink : Colors.white,
+                    color: context.palette.isDark ? context.palette.ink : Colors.white,
                   ),
                 ),
               ),

@@ -50,34 +50,38 @@ class ReaderColors {
   final Color danger;
   final Color focusRing;
 
-  factory ReaderColors.fromTheme(ReadingPageTheme theme) {
-    final globalDark = AppColors.isDark;
+  factory ReaderColors.fromTheme(
+    ReadingPageTheme theme, [
+    AppPalette? palette,
+  ]) {
+    final p = palette ?? AppColors.current;
+    final globalDark = p.isDark;
     return switch (theme) {
       ReadingPageTheme.paper => ReaderColors(
-        background: AppColors.bg,
-        panel: AppColors.panel,
-        panelTint: AppColors.panelTint,
-        noteTint: globalDark ? AppColors.highlight : const Color(0xFFFBF4E4),
-        border: AppColors.border,
-        cardBorder: AppColors.cardBorder,
-        text: AppColors.ink,
-        secondary: AppColors.inkSoft,
-        muted: AppColors.muted,
-        accent: AppColors.greenDeep,
-        accentSoft: AppColors.greenSoft,
-        accentBorder: AppColors.greenBorder,
-        action: AppColors.accent,
-        onAction: AppColors.onAccent,
-        hover: AppColors.hover,
-        highlight: AppColors.highlight,
+        background: p.bg,
+        panel: p.panel,
+        panelTint: p.panelTint,
+        noteTint: globalDark ? p.highlight : const Color(0xFFFBF4E4),
+        border: p.border,
+        cardBorder: p.cardBorder,
+        text: p.ink,
+        secondary: p.inkSoft,
+        muted: p.muted,
+        accent: p.greenDeep,
+        accentSoft: p.greenSoft,
+        accentBorder: p.greenBorder,
+        action: p.accent,
+        onAction: p.onAccent,
+        hover: p.hover,
+        highlight: p.highlight,
         searchHighlight: globalDark
             ? const Color(0xFF6B5A23)
             : const Color(0xFFF6DF8F),
         onSearchHighlight: globalDark
             ? const Color(0xFFFFF8DF)
             : const Color(0xFF2B2200),
-        danger: AppColors.danger,
-        focusRing: AppColors.focusRing,
+        danger: p.danger,
+        focusRing: p.focusRing,
       ),
       ReadingPageTheme.white => ReaderColors(
         background: Colors.white,

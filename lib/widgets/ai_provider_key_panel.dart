@@ -33,7 +33,7 @@ Future<String?> showAiModelPicker(
 }) {
   return showDialog<String>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _ModelPickerDialog(
       models: models,
       current: current,
@@ -79,12 +79,12 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
   Widget build(BuildContext context) {
     final visible = _visible;
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       insetPadding: const EdgeInsets.all(24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 440, maxHeight: 520),
@@ -105,7 +105,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                           style: TextStyle(
                             fontSize: 15,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -113,7 +113,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                           widget.providerName == null
                               ? '${widget.models.length} 个可用模型'
                               : '${widget.providerName} · ${widget.models.length} 个可用模型',
-                          style: settingsCaptionStyle,
+                          style: settingsCaptionStyleOf(context),
                         ),
                       ],
                     ),
@@ -123,7 +123,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                     tooltip: '关闭',
                     size: 34,
                     iconSize: 16,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -140,13 +140,13 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                 onClear: () => setState(() => _query = ''),
               ),
             ),
-            Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: context.palette.cardBorder),
             Flexible(
               child: visible.isEmpty
                   ? Padding(
                       padding: const EdgeInsets.symmetric(vertical: 32),
                       child: Center(
-                        child: Text('没有匹配的模型', style: settingsCaptionStyle),
+                        child: Text('没有匹配的模型', style: settingsCaptionStyleOf(context)),
                       ),
                     )
                   : ListView.builder(
@@ -158,7 +158,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                         final selected = model == widget.current;
                         return InkWell(
                           onTap: () => Navigator.of(context).pop(model),
-                          hoverColor: AppColors.hover,
+                          hoverColor: context.palette.hover,
                           child: Padding(
                             padding: const EdgeInsets.symmetric(
                               horizontal: 18,
@@ -172,8 +172,8 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                                     style: TextStyle(
                                       fontSize: 13,
                                       color: selected
-                                          ? AppColors.greenDeep
-                                          : AppColors.ink,
+                                          ? context.palette.greenDeep
+                                          : context.palette.ink,
                                       fontWeight: selected
                                           ? FontWeight.w600
                                           : FontWeight.w400,
@@ -186,7 +186,7 @@ class _ModelPickerDialogState extends State<_ModelPickerDialog> {
                                   Icon(
                                     Icons.check,
                                     size: 15,
-                                    color: AppColors.greenDeep,
+                                    color: context.palette.greenDeep,
                                   ),
                               ],
                             ),
@@ -258,9 +258,9 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
       key: const ValueKey('ai-key-panel'),
       padding: const EdgeInsets.fromLTRB(14, 13, 14, 13),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -274,7 +274,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.key_outlined, size: 14, color: AppColors.inkSoft),
+                  Icon(Icons.key_outlined, size: 14, color: context.palette.inkSoft),
                   const SizedBox(width: 7),
                   const SettingsFieldLabel('API Key'),
                   const SizedBox(width: 8),
@@ -290,7 +290,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                       label: '更换',
                       variant: AppButtonVariant.ghost,
                       size: AppButtonSize.compact,
-                      foregroundColor: AppColors.greenDeep,
+                      foregroundColor: context.palette.greenDeep,
                       onPressed: _busy
                           ? null
                           : () => setState(() {
@@ -305,7 +305,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                       label: '清除',
                       variant: AppButtonVariant.ghost,
                       size: AppButtonSize.compact,
-                      foregroundColor: AppColors.danger,
+                      foregroundColor: context.palette.danger,
                       onPressed: _busy ? null : _clear,
                     ),
                   ],
@@ -318,7 +318,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
             const SizedBox(height: 6),
             Text(
               '只写入 Windows 安全存储，不进入 config.json；保存后不会回显。',
-              style: settingsCaptionStyle,
+              style: settingsCaptionStyleOf(context),
             ),
           ],
           const SizedBox(height: 10),
@@ -348,15 +348,15 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
               decoration: BoxDecoration(
                 color: (_testing || _loadingModels)
-                    ? AppColors.panel
-                    : (_messageOk ? AppColors.greenSoft : AppColors.dangerSoft),
+                    ? context.palette.panel
+                    : (_messageOk ? context.palette.greenSoft : context.palette.dangerSoft),
                 borderRadius: BorderRadius.circular(AppRadii.sm),
                 border: Border.all(
                   color: (_testing || _loadingModels)
-                      ? AppColors.cardBorder
+                      ? context.palette.cardBorder
                       : (_messageOk
-                            ? AppColors.greenBorder
-                            : AppColors.dangerBorder),
+                            ? context.palette.greenBorder
+                            : context.palette.dangerBorder),
                 ),
               ),
               child: Row(
@@ -370,7 +370,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                         height: 12,
                         child: CircularProgressIndicator(
                           strokeWidth: 1.6,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         ),
                       ),
                     )
@@ -383,8 +383,8 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                             : Icons.error_outline,
                         size: 14,
                         color: _messageOk
-                            ? AppColors.greenDeep
-                            : AppColors.danger,
+                            ? context.palette.greenDeep
+                            : context.palette.danger,
                       ),
                     ),
                   const SizedBox(width: 7),
@@ -395,10 +395,10 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                         fontSize: 12,
                         height: 1.5,
                         color: (_testing || _loadingModels)
-                            ? AppColors.inkSoft
+                            ? context.palette.inkSoft
                             : (_messageOk
-                                  ? AppColors.greenDeep
-                                  : AppColors.danger),
+                                  ? context.palette.greenDeep
+                                  : context.palette.danger),
                       ),
                     ),
                   ),
@@ -414,16 +414,16 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
   bool get _busy => _saving || _testing || _loadingModels;
 
   TextStyle get _fieldStyle =>
-      TextStyle(fontSize: 13, color: AppColors.ink, letterSpacing: 0.2);
+      TextStyle(fontSize: 13, color: context.palette.ink, letterSpacing: 0.2);
 
   Widget _savedKeyRow() {
     return Container(
       height: 38,
       padding: const EdgeInsets.symmetric(horizontal: 11),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.palette.border),
       ),
       child: Row(
         children: [
@@ -435,14 +435,14 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
               style: TextStyle(
                 fontSize: 13,
                 letterSpacing: 1.2,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
             ),
           ),
           const SizedBox(width: 8),
-          Icon(Icons.lock_outline, size: 12, color: AppColors.muted),
+          Icon(Icons.lock_outline, size: 12, color: context.palette.muted),
           const SizedBox(width: 5),
-          Text('已加密保存', style: settingsCaptionStyle),
+          Text('已加密保存', style: settingsCaptionStyleOf(context)),
         ],
       ),
     );
@@ -467,9 +467,9 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
           decoration: InputDecoration(
             isDense: true,
             filled: true,
-            fillColor: AppColors.panel,
+            fillColor: context.palette.panel,
             hintText: '粘贴 API Key，例如 sk-…',
-            hintStyle: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            hintStyle: TextStyle(fontSize: 12.5, color: context.palette.muted),
             contentPadding: const EdgeInsets.fromLTRB(12, 11, 4, 11),
             suffixIconConstraints: const BoxConstraints(
               minWidth: 0,
@@ -496,15 +496,15 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
             ),
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
-              borderSide: BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: context.palette.border),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
-              borderSide: BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: context.palette.border),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
-              borderSide: BorderSide(color: AppColors.focusRing, width: 1.8),
+              borderSide: BorderSide(color: context.palette.focusRing, width: 1.8),
             ),
           ),
         ),
@@ -526,7 +526,7 @@ class _AiProviderKeyPanelState extends State<AiProviderKeyPanel> {
                 label: '取消',
                 variant: AppButtonVariant.ghost,
                 size: AppButtonSize.compact,
-                foregroundColor: AppColors.muted,
+                foregroundColor: context.palette.muted,
                 onPressed: _saving
                     ? null
                     : () => setState(() {
@@ -797,7 +797,7 @@ class _SuffixIcon extends StatelessWidget {
         tooltip: tooltip,
         size: 32,
         iconSize: 15,
-        color: AppColors.muted,
+        color: context.palette.muted,
         onPressed: onTap,
       ),
     );

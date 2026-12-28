@@ -74,9 +74,9 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.panel,
+                  color: context.palette.panel,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: context.palette.cardBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -91,7 +91,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                         ),
                         for (final e in ExamType.values)
@@ -109,7 +109,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                         ),
                         PopupMenuButton<int>(
@@ -129,8 +129,8 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                       ? FontWeight.w600
                                       : FontWeight.w400,
                                   color: _yearFilter == null
-                                      ? AppColors.greenDeep
-                                      : AppColors.ink,
+                                      ? context.palette.greenDeep
+                                      : context.palette.ink,
                                 ),
                               ),
                             ),
@@ -145,8 +145,8 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                         ? FontWeight.w600
                                         : FontWeight.w400,
                                     color: _yearFilter == y
-                                        ? AppColors.greenDeep
-                                        : AppColors.ink,
+                                        ? context.palette.greenDeep
+                                        : context.palette.ink,
                                   ),
                                 ),
                               ),
@@ -173,7 +173,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                         ),
                         for (final kind in SectionKind.values)
@@ -191,7 +191,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
               const SizedBox(height: 16),
               Text(
                 '共匹配 ${items.length} 个专项单元（默认正计时）',
-                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 12.5, color: context.palette.muted),
               ),
               const SizedBox(height: 10),
               LayoutBuilder(
@@ -213,9 +213,9 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                               vertical: 12,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.panel,
+                              color: context.palette.panel,
                               borderRadius: BorderRadius.circular(12),
-                              border: Border.all(color: AppColors.cardBorder),
+                              border: Border.all(color: context.palette.cardBorder),
                             ),
                             child: Row(
                               children: [
@@ -229,7 +229,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                         style: TextStyle(
                                           fontSize: 13.5,
                                           fontWeight: FontWeight.w600,
-                                          color: AppColors.ink,
+                                          color: context.palette.ink,
                                         ),
                                       ),
                                       const SizedBox(height: 3),
@@ -237,7 +237,7 @@ class _UnitPickerTabState extends State<UnitPickerTab> {
                                         '${item.unit.questionCount} 题 · 满分 ${item.unit.maxScore.toStringAsFixed(0)} 分',
                                         style: TextStyle(
                                           fontSize: 12,
-                                          color: AppColors.muted,
+                                          color: context.palette.muted,
                                         ),
                                       ),
                                     ],

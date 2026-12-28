@@ -244,12 +244,12 @@ class _SidebarState extends State<Sidebar> {
                   ),
                   if (isReading) ...[
                     const SizedBox(height: 14),
-                    Divider(height: 1, color: AppColors.border),
+                    Divider(height: 1, color: context.palette.border),
                     const SizedBox(height: 12),
                     const Expanded(child: RecentReadingSidebar()),
                   ] else if (showLibrary) ...[
                     const SizedBox(height: 14),
-                    Divider(height: 1, color: AppColors.border),
+                    Divider(height: 1, color: context.palette.border),
                     const SizedBox(height: 12),
                     SectionLabel(
                       '最近精听',
@@ -279,7 +279,7 @@ class _SidebarState extends State<Sidebar> {
                                   : '${filteredEpisodes.length}/${snapshot.episodes.length}',
                               style: TextStyle(
                                 fontSize: 11,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                                 fontFeatures: [FontFeature.tabularFigures()],
                               ),
                             ),
@@ -307,7 +307,7 @@ class _SidebarState extends State<Sidebar> {
                                     (snapshot.loading ? '正在扫描任务…' : '暂无任务'),
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.muted,
+                                  color: context.palette.muted,
                                   height: 1.6,
                                 ),
                               ),
@@ -319,7 +319,7 @@ class _SidebarState extends State<Sidebar> {
                                 '没有找到匹配的听力材料',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.muted,
+                                  color: context.palette.muted,
                                   height: 1.6,
                                 ),
                               ),
@@ -332,7 +332,7 @@ class _SidebarState extends State<Sidebar> {
                               itemCount: recentEntries.length,
                               proxyDecorator: (child, index, animation) {
                                 return Material(
-                                  color: AppColors.panel,
+                                  color: context.palette.panel,
                                   elevation: 6,
                                   borderRadius: BorderRadius.circular(8),
                                   child: child,
@@ -383,7 +383,7 @@ class _SidebarState extends State<Sidebar> {
                     ),
                   ],
                   const SizedBox(height: 8),
-                  Divider(height: 1, color: AppColors.border),
+                  Divider(height: 1, color: context.palette.border),
                   const SizedBox(height: 6),
                   _footer(context, app),
                 ],
@@ -417,7 +417,7 @@ class _SidebarState extends State<Sidebar> {
             tooltip: '展开侧栏',
             size: AppControlSizes.iconButton,
             iconSize: 18,
-            color: AppColors.inkSoft,
+            color: context.palette.inkSoft,
             onPressed: () => app.setSidebarCollapsed(false),
           ),
           const SizedBox(height: 8),
@@ -430,7 +430,7 @@ class _SidebarState extends State<Sidebar> {
             onTap: app.openOverview,
           ),
           const SizedBox(height: 8),
-          Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: context.palette.border),
           const SizedBox(height: 8),
           NavTile(
             key: const ValueKey('nav-listening'),
@@ -468,7 +468,7 @@ class _SidebarState extends State<Sidebar> {
             ),
             const SizedBox(height: 8),
           ],
-          Divider(height: 1, color: AppColors.border),
+          Divider(height: 1, color: context.palette.border),
           const SizedBox(height: 8),
           _collapsedAccountButton(context, app, profileSelected),
           const SizedBox(height: 4),
@@ -546,7 +546,7 @@ class _SidebarState extends State<Sidebar> {
         child: Container(
           margin: const EdgeInsets.only(left: 15),
           decoration: BoxDecoration(
-            border: Border(left: BorderSide(color: AppColors.cardBorder)),
+            border: Border(left: BorderSide(color: context.palette.cardBorder)),
           ),
           child: EpisodeProgressTile(
             episode: episode,
@@ -563,7 +563,7 @@ class _SidebarState extends State<Sidebar> {
                         child: Icon(
                           Icons.drag_indicator,
                           size: 14,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ),
@@ -667,10 +667,10 @@ class _SidebarState extends State<Sidebar> {
     final action = await showMenu<String>(
       context: context,
       position: position,
-      color: AppColors.panel,
+      color: context.palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       constraints: const BoxConstraints(minWidth: 210),
       items: [
@@ -679,11 +679,11 @@ class _SidebarState extends State<Sidebar> {
           height: 38,
           child: Row(
             children: [
-              Icon(Icons.folder_open, size: 15, color: AppColors.inkSoft),
+              Icon(Icons.folder_open, size: 15, color: context.palette.inkSoft),
               SizedBox(width: 8),
               Text(
                 '打开文件夹所在位置',
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
             ],
           ),
@@ -696,17 +696,17 @@ class _SidebarState extends State<Sidebar> {
               Icon(
                 Icons.drive_file_rename_outline,
                 size: 15,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
               SizedBox(width: 8),
               Text(
                 '重命名',
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
             ],
           ),
         ),
-        PopupMenuDivider(height: 1, color: AppColors.cardBorder),
+        PopupMenuDivider(height: 1, color: context.palette.cardBorder),
         PopupMenuItem<String>(
           value: 'delete',
           enabled: !_deleting,
@@ -716,14 +716,14 @@ class _SidebarState extends State<Sidebar> {
               Icon(
                 Icons.delete_outline,
                 size: 15,
-                color: _deleting ? AppColors.muted : AppColors.danger,
+                color: _deleting ? context.palette.muted : context.palette.danger,
               ),
               const SizedBox(width: 8),
               Text(
                 '删除',
                 style: TextStyle(
                   fontSize: 12.5,
-                  color: _deleting ? AppColors.muted : AppColors.danger,
+                  color: _deleting ? context.palette.muted : context.palette.danger,
                 ),
               ),
             ],
@@ -760,10 +760,10 @@ class _SidebarState extends State<Sidebar> {
     final action = await showMenu<String>(
       context: context,
       position: position,
-      color: AppColors.panel,
+      color: context.palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       constraints: const BoxConstraints(minWidth: 210),
       items: [
@@ -772,11 +772,11 @@ class _SidebarState extends State<Sidebar> {
           height: 38,
           child: Row(
             children: [
-              Icon(Icons.folder_open, size: 15, color: AppColors.inkSoft),
+              Icon(Icons.folder_open, size: 15, color: context.palette.inkSoft),
               SizedBox(width: 8),
               Text(
                 '打开文件夹所在位置',
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
             ],
           ),
@@ -789,17 +789,17 @@ class _SidebarState extends State<Sidebar> {
               Icon(
                 Icons.drive_file_rename_outline,
                 size: 15,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
               SizedBox(width: 8),
               Text(
                 '重命名',
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
             ],
           ),
         ),
-        PopupMenuDivider(height: 1, color: AppColors.cardBorder),
+        PopupMenuDivider(height: 1, color: context.palette.cardBorder),
         PopupMenuItem<String>(
           value: 'delete',
           enabled: !_deleting,
@@ -809,14 +809,14 @@ class _SidebarState extends State<Sidebar> {
               Icon(
                 Icons.delete_outline,
                 size: 15,
-                color: _deleting ? AppColors.muted : AppColors.danger,
+                color: _deleting ? context.palette.muted : context.palette.danger,
               ),
               const SizedBox(width: 8),
               Text(
                 '删除整个系列',
                 style: TextStyle(
                   fontSize: 12.5,
-                  color: _deleting ? AppColors.muted : AppColors.danger,
+                  color: _deleting ? context.palette.muted : context.palette.danger,
                 ),
               ),
             ],
@@ -840,7 +840,7 @@ class _SidebarState extends State<Sidebar> {
     final app = context.read<AppState>();
     final renamed = await showDialog<bool>(
       context: context,
-      barrierColor: AppColors.dialogBarrier,
+      barrierColor: context.palette.dialogBarrier,
       builder: (_) => RenameFolderDialog(
         title: '重命名系列文件夹',
         description: '会修改磁盘上的系列文件夹名称，里面的所有分集都会随目录一起更新。',
@@ -885,7 +885,7 @@ class _SidebarState extends State<Sidebar> {
     final app = context.read<AppState>();
     final renamed = await showDialog<bool>(
       context: context,
-      barrierColor: AppColors.dialogBarrier,
+      barrierColor: context.palette.dialogBarrier,
       builder: (_) => RenameFolderDialog(
         title: '重命名听力材料',
         description: '会同时修改磁盘上的文件夹名称，精听标题也会随之更新。',
@@ -945,18 +945,18 @@ class _SidebarState extends State<Sidebar> {
       ..showSnackBar(
         SnackBar(
           key: const ValueKey('delete-feedback-snackbar'),
-          backgroundColor: AppColors.panel,
+          backgroundColor: context.palette.panel,
           width: snackWidth,
           padding: const EdgeInsets.fromLTRB(12, 10, 8, 10),
           elevation: 8,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(14),
-            side: BorderSide(color: AppColors.border),
+            side: BorderSide(color: context.palette.border),
           ),
           duration: Duration(seconds: success ? 3 : 5),
           behavior: SnackBarBehavior.floating,
           showCloseIcon: true,
-          closeIconColor: AppColors.muted,
+          closeIconColor: context.palette.muted,
           content: Row(
             children: [
               Container(
@@ -966,13 +966,13 @@ class _SidebarState extends State<Sidebar> {
                 width: 34,
                 height: 34,
                 decoration: BoxDecoration(
-                  color: success ? AppColors.greenSoft : AppColors.dangerSoft,
+                  color: success ? context.palette.greenSoft : context.palette.dangerSoft,
                   shape: BoxShape.circle,
                 ),
                 child: Icon(
                   success ? Icons.delete_outline : Icons.error_outline,
                   size: 18,
-                  color: success ? AppColors.greenDeep : AppColors.danger,
+                  color: success ? context.palette.greenDeep : context.palette.danger,
                 ),
               ),
               const SizedBox(width: 10),
@@ -987,7 +987,7 @@ class _SidebarState extends State<Sidebar> {
                         fontSize: 13,
                         height: 1.25,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     const SizedBox(height: 2),
@@ -998,7 +998,7 @@ class _SidebarState extends State<Sidebar> {
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.45,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                     ),
                   ],
@@ -1017,7 +1017,7 @@ class _SidebarState extends State<Sidebar> {
       tooltip: '收起侧栏',
       size: AppControlSizes.iconButtonCompact,
       iconSize: 18,
-      color: AppColors.muted,
+      color: context.palette.muted,
       onPressed: () => app.setSidebarCollapsed(true),
     );
   }
@@ -1025,9 +1025,9 @@ class _SidebarState extends State<Sidebar> {
   Color? _accountStatusDot(AccountSyncController? account) {
     if (account == null) return null;
     return switch (account.syncState) {
-      AccountSyncState.synced || AccountSyncState.syncing => AppColors.green,
-      AccountSyncState.needsConfirm => AppColors.starActive,
-      AccountSyncState.error => AppColors.danger,
+      AccountSyncState.synced || AccountSyncState.syncing => context.palette.green,
+      AccountSyncState.needsConfirm => context.palette.starActive,
+      AccountSyncState.error => context.palette.danger,
       AccountSyncState.localOnly || AccountSyncState.paused => null,
     };
   }
@@ -1054,13 +1054,13 @@ class _SidebarState extends State<Sidebar> {
       child: Tooltip(
         message: '学习档案',
         child: Material(
-          color: selected ? AppColors.navActive : Colors.transparent,
+          color: selected ? context.palette.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(10),
           child: InkWell(
             key: const ValueKey('sidebar-profile-button'),
             borderRadius: BorderRadius.circular(10),
             splashFactory: NoSplash.splashFactory,
-            hoverColor: AppColors.hover,
+            hoverColor: context.palette.hover,
             onTap: app.openProfile,
             child: SizedBox(
               width: 38,
@@ -1087,26 +1087,26 @@ class _SidebarState extends State<Sidebar> {
     final account = context.watch<AccountSyncController?>();
     final displayName = account?.displayName ?? '学习档案';
     final (String? subtitle, Color subtitleColor) = account == null
-        ? (null, AppColors.muted)
+        ? (null, context.palette.muted)
         : switch (account.syncState) {
-            AccountSyncState.syncing => ('正在同步…', AppColors.greenDeep),
+            AccountSyncState.syncing => ('正在同步…', context.palette.greenDeep),
             AccountSyncState.synced => (
               '${account.handleLabel} · 已同步',
-              AppColors.muted,
+              context.palette.muted,
             ),
             AccountSyncState.paused => (
               '${account.handleLabel} · 手动同步',
-              AppColors.muted,
+              context.palette.muted,
             ),
             AccountSyncState.needsConfirm => (
               '${account.handleLabel} · 待确认',
-              AppColors.starActive,
+              context.palette.starActive,
             ),
             AccountSyncState.error => (
               '${account.handleLabel} · 同步异常',
-              AppColors.danger,
+              context.palette.danger,
             ),
-            AccountSyncState.localOnly => ('本地账号', AppColors.muted),
+            AccountSyncState.localOnly => ('本地账号', context.palette.muted),
           };
     return Row(
       children: [
@@ -1121,14 +1121,14 @@ class _SidebarState extends State<Sidebar> {
                 pressedScale: 0.98,
                 child: Material(
                   color: profileSelected
-                      ? AppColors.navActive
+                      ? context.palette.navActive
                       : Colors.transparent,
                   borderRadius: BorderRadius.circular(AppRadii.sm),
                   child: InkWell(
                     key: const ValueKey('sidebar-profile-button'),
                     borderRadius: BorderRadius.circular(AppRadii.sm),
                     splashFactory: NoSplash.splashFactory,
-                    hoverColor: AppColors.hover,
+                    hoverColor: context.palette.hover,
                     onTap: app.openProfile,
                     onFocusChange: (focused) {
                       if (_profileFocused != focused) {
@@ -1141,7 +1141,7 @@ class _SidebarState extends State<Sidebar> {
                         borderRadius: BorderRadius.circular(AppRadii.sm),
                         border: _profileFocused
                             ? Border.all(
-                                color: AppColors.focusRing,
+                                color: context.palette.focusRing,
                                 width: 2.0,
                               )
                             : null,
@@ -1173,15 +1173,15 @@ class _SidebarState extends State<Sidebar> {
                                         height: 26,
                                         decoration: BoxDecoration(
                                           color: profileSelected
-                                              ? AppColors.greenSoft
-                                              : AppColors.panelTint,
+                                              ? context.palette.greenSoft
+                                              : context.palette.panelTint,
                                           borderRadius:
                                               BorderRadius.circular(8),
                                           border: Border.all(
                                             color: profileSelected
-                                                ? AppColors.greenDeep
+                                                ? context.palette.greenDeep
                                                       .withValues(alpha: 0.45)
-                                                : AppColors.border,
+                                                : context.palette.border,
                                           ),
                                         ),
                                         alignment: Alignment.center,
@@ -1189,8 +1189,8 @@ class _SidebarState extends State<Sidebar> {
                                           Icons.person_outline,
                                           size: 14.5,
                                           color: profileSelected
-                                              ? AppColors.greenDeep
-                                              : AppColors.inkSoft,
+                                              ? context.palette.greenDeep
+                                              : context.palette.inkSoft,
                                         ),
                                       ),
                               ),
@@ -1208,8 +1208,8 @@ class _SidebarState extends State<Sidebar> {
                                         fontSize: 12.5,
                                         height: 1.2,
                                         color: profileSelected
-                                            ? AppColors.ink
-                                            : AppColors.inkSoft,
+                                            ? context.palette.ink
+                                            : context.palette.inkSoft,
                                         fontWeight: profileSelected
                                             ? FontWeight.w600
                                             : FontWeight.w500,
@@ -1289,37 +1289,37 @@ class _BackgroundTaskBanner extends StatelessWidget {
       IconData icon,
     ) = switch (phase) {
       TaskPhase.running => (
-        AppColors.greenSoft,
-        AppColors.greenBorder,
-        AppColors.greenDeep,
+        context.palette.greenSoft,
+        context.palette.greenBorder,
+        context.palette.greenDeep,
         '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}',
         Icons.graphic_eq,
       ),
       TaskPhase.success => (
-        AppColors.greenSoft,
-        AppColors.greenBorder,
-        AppColors.greenDeep,
+        context.palette.greenSoft,
+        context.palette.greenBorder,
+        context.palette.greenDeep,
         '精听生成完成 · 点击查看',
         Icons.check_circle_outline,
       ),
       TaskPhase.failure => (
-        AppColors.dangerSoft,
-        AppColors.danger.withValues(alpha: 0.35),
-        AppColors.danger,
+        context.palette.dangerSoft,
+        context.palette.danger.withValues(alpha: 0.35),
+        context.palette.danger,
         '精听生成失败 · 点击查看',
         Icons.error_outline,
       ),
       TaskPhase.stopped => (
-        AppColors.panelTint,
-        AppColors.border,
-        AppColors.inkSoft,
+        context.palette.panelTint,
+        context.palette.border,
+        context.palette.inkSoft,
         '精听任务已停止 · 点击查看',
         Icons.pause_circle_outline,
       ),
       TaskPhase.idle => (
-        AppColors.panelTint,
-        AppColors.border,
-        AppColors.muted,
+        context.palette.panelTint,
+        context.palette.border,
+        context.palette.muted,
         '',
         Icons.circle,
       ),
@@ -1380,7 +1380,7 @@ class _BackgroundTaskBanner extends StatelessWidget {
                             overflow: TextOverflow.ellipsis,
                             style: TextStyle(
                               fontSize: 11,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                           ),
                       ],
@@ -1422,11 +1422,11 @@ class _CollapsedTaskIndicator extends StatelessWidget {
       TaskPhase.idle => '',
     };
     final accent = phase == TaskPhase.failure
-        ? AppColors.danger
-        : AppColors.greenDeep;
+        ? context.palette.danger
+        : context.palette.greenDeep;
     final bg = phase == TaskPhase.failure
-        ? AppColors.dangerSoft
-        : AppColors.greenSoft;
+        ? context.palette.dangerSoft
+        : context.palette.greenSoft;
 
     return Tooltip(
       message: tooltip,

@@ -15,7 +15,7 @@ Future<bool?> showEditProfileDialog(
 ) {
   return showDialog<bool>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _EditProfileDialog(controller: controller),
   );
 }
@@ -28,7 +28,7 @@ Future<bool?> showCloudAuthDialog(
 }) {
   return showDialog<bool>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _CloudAuthDialog(
       controller: controller,
       initialRegisterMode: initialRegisterMode,
@@ -156,7 +156,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                             style: TextStyle(
                               fontSize: 16.5,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -164,7 +164,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                             '设置头像、昵称与个性签名，会显示在账号页与左下角侧栏。',
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                         ],
@@ -184,9 +184,9 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                 Container(
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
-                    color: AppColors.panelTint,
+                    color: context.palette.panelTint,
                     borderRadius: BorderRadius.circular(AppRadii.lg),
-                    border: Border.all(color: AppColors.cardBorder),
+                    border: Border.all(color: context.palette.cardBorder),
                   ),
                   child: Row(
                     children: [
@@ -272,7 +272,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                   controller: _nicknameController,
                   enabled: !_saving,
                   maxLength: 24,
-                  style: TextStyle(fontSize: 13, color: AppColors.ink),
+                  style: TextStyle(fontSize: 13, color: context.palette.ink),
                   onChanged: (_) => setState(() {}),
                   onSubmitted: (_) => _save(),
                   decoration: const InputDecoration(
@@ -287,7 +287,7 @@ class _EditProfileDialogState extends State<_EditProfileDialog> {
                   controller: _bioController,
                   enabled: !_saving,
                   maxLength: 60,
-                  style: TextStyle(fontSize: 13, color: AppColors.ink),
+                  style: TextStyle(fontSize: 13, color: context.palette.ink),
                   onSubmitted: (_) => _save(),
                   decoration: const InputDecoration(
                     labelText: '个性签名',
@@ -363,7 +363,7 @@ class _AvatarColorSwatch extends StatelessWidget {
                 colors: [preset.background, preset.secondary],
               ),
               border: Border.all(
-                color: selected ? AppColors.focusRing : AppColors.border,
+                color: selected ? context.palette.focusRing : context.palette.border,
                 width: selected ? 2.2 : 1.0,
               ),
             ),
@@ -491,15 +491,15 @@ class _CloudAuthDialogState extends State<_CloudAuthDialog> {
                       width: 38,
                       height: 38,
                       decoration: BoxDecoration(
-                        color: AppColors.greenSoft,
+                        color: context.palette.greenSoft,
                         borderRadius: BorderRadius.circular(11),
-                        border: Border.all(color: AppColors.greenBorder),
+                        border: Border.all(color: context.palette.greenBorder),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         Icons.cloud_sync_outlined,
                         size: 20,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                     const SizedBox(width: 12),
@@ -512,7 +512,7 @@ class _CloudAuthDialogState extends State<_CloudAuthDialog> {
                             style: TextStyle(
                               fontSize: 16.5,
                               fontWeight: FontWeight.w700,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                           ),
                           const SizedBox(height: 3),
@@ -521,7 +521,7 @@ class _CloudAuthDialogState extends State<_CloudAuthDialog> {
                             style: TextStyle(
                               fontSize: 12.5,
                               height: 1.45,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                         ],
@@ -647,7 +647,7 @@ class _CloudAuthDialogState extends State<_CloudAuthDialog> {
                                 ? Icons.expand_less
                                 : Icons.tune_outlined,
                             size: 14,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                           const SizedBox(width: 5),
                           Text(
@@ -656,7 +656,7 @@ class _CloudAuthDialogState extends State<_CloudAuthDialog> {
                                 : '自定义同步服务器地址',
                             style: TextStyle(
                               fontSize: 12,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                         ],
@@ -726,14 +726,14 @@ class _InlineErrorBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
+        color: context.palette.dangerSoft,
         borderRadius: BorderRadius.circular(AppRadii.md),
-        border: Border.all(color: AppColors.dangerBorder),
+        border: Border.all(color: context.palette.dangerBorder),
       ),
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Icon(Icons.error_outline, size: 15, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 15, color: context.palette.danger),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -741,7 +741,7 @@ class _InlineErrorBanner extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.45,
-                color: AppColors.danger,
+                color: context.palette.danger,
               ),
             ),
           ),

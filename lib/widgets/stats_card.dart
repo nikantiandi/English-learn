@@ -166,7 +166,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                   ),
@@ -179,7 +179,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                       checkedDays.isEmpty,
                     ),
                     maxLines: 1,
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    style: TextStyle(fontSize: 12, color: context.palette.muted),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ],
@@ -191,7 +191,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                     label: '本月',
                     variant: AppButtonVariant.ghost,
                     size: AppButtonSize.compact,
-                    foregroundColor: AppColors.greenDeep,
+                    foregroundColor: context.palette.greenDeep,
                     onPressed: () {
                       setState(() {
                         _visibleMonth = DateTime(_today.year, _today.month);
@@ -289,7 +289,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                     data.todayListenedSeconds,
                   ),
                   maxLines: 1,
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: context.palette.muted),
                   overflow: TextOverflow.ellipsis,
                 ),
               ),
@@ -303,7 +303,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
             const SizedBox(height: 6),
             Text(
               data.error!,
-              style: TextStyle(fontSize: 12, color: AppColors.danger),
+              style: TextStyle(fontSize: 12, color: context.palette.danger),
             ),
           ],
         ],
@@ -316,9 +316,9 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
         width: double.infinity,
         padding: const EdgeInsets.fromLTRB(22, 16, 22, 16),
         decoration: BoxDecoration(
-          color: AppColors.panel,
+          color: context.palette.panel,
           borderRadius: BorderRadius.circular(14),
-          border: Border.all(color: AppColors.cardBorder),
+          border: Border.all(color: context.palette.cardBorder),
         ),
         child: LayoutBuilder(
           builder: (context, constraints) {
@@ -336,7 +336,7 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
                       padding: const EdgeInsets.only(left: 20),
                       decoration: BoxDecoration(
                         border: Border(
-                          left: BorderSide(color: AppColors.cardBorder),
+                          left: BorderSide(color: context.palette.cardBorder),
                         ),
                       ),
                       child: Column(
@@ -498,7 +498,7 @@ class _ListeningTrendSectionState extends State<_ListeningTrendSection> {
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
             ),
@@ -529,7 +529,7 @@ class _ListeningTrendSectionState extends State<_ListeningTrendSection> {
               '今日 ${_formatDuration(todaySeconds)}',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
@@ -537,7 +537,7 @@ class _ListeningTrendSectionState extends State<_ListeningTrendSection> {
               '近 $_range 天 ${_formatDuration(totalSeconds)}',
               style: TextStyle(
                 fontSize: 12,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
                 fontFeatures: [FontFeature.tabularFigures()],
               ),
             ),
@@ -563,7 +563,7 @@ class _ListeningTrendSectionState extends State<_ListeningTrendSection> {
                               ? 2
                               : math.max(2.0, day.seconds / maxSeconds * 50),
                           decoration: BoxDecoration(
-                            color: AppColors.accent,
+                            color: context.palette.accent,
                             borderRadius: const BorderRadius.vertical(
                               top: Radius.circular(2),
                             ),
@@ -582,11 +582,11 @@ class _ListeningTrendSectionState extends State<_ListeningTrendSection> {
           children: [
             Text(
               _formatDate(days.first.date),
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: context.palette.muted),
             ),
             Text(
               _formatDate(days.last.date),
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: context.palette.muted),
             ),
           ],
         ),
@@ -659,15 +659,15 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
       (sum, value) => math.max(sum, value),
     );
     final barColor = _metric == _ReadingTrendMetric.minutes
-        ? AppColors.green
-        : AppColors.starActive;
+        ? context.palette.green
+        : context.palette.starActive;
 
     return Container(
       key: const ValueKey('reading-trend-card'),
       margin: EdgeInsets.only(top: widget.compactTop ? 12 : 14),
       padding: EdgeInsets.only(top: widget.compactTop ? 12 : 13),
       decoration: BoxDecoration(
-        border: Border(top: BorderSide(color: AppColors.cardBorder)),
+        border: Border(top: BorderSide(color: context.palette.cardBorder)),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -692,7 +692,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                     ),
@@ -748,7 +748,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
                 key: const ValueKey('reading-trend-today'),
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
@@ -757,7 +757,7 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
                 key: const ValueKey('reading-trend-total'),
                 style: TextStyle(
                   fontSize: 12,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                   fontFeatures: [FontFeature.tabularFigures()],
                 ),
               ),
@@ -803,11 +803,11 @@ class _ReadingTrendSectionState extends State<_ReadingTrendSection> {
             children: [
               Text(
                 _formatDate(days.first.date),
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: context.palette.muted),
               ),
               Text(
                 _formatDate(days.last.date),
-                style: TextStyle(fontSize: 11, color: AppColors.muted),
+                style: TextStyle(fontSize: 11, color: context.palette.muted),
               ),
             ],
           ),
@@ -858,9 +858,9 @@ class _CheckInButton extends StatelessWidget {
         loading: loading,
         expand: true,
         tooltip: tooltip,
-        foregroundColor: checked ? AppColors.ink : null,
-        backgroundColor: checked ? AppColors.greenSoft : null,
-        borderColor: checked ? AppColors.greenBorder : null,
+        foregroundColor: checked ? context.palette.ink : null,
+        backgroundColor: checked ? context.palette.greenSoft : null,
+        borderColor: checked ? context.palette.greenBorder : null,
         onPressed: loading || checked ? null : onPressed,
       ),
     );
@@ -901,10 +901,10 @@ class _AutoCheckInStatusStrip extends StatelessWidget {
       key: const ValueKey('auto-check-in-status'),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
       decoration: BoxDecoration(
-        color: checkedToday ? AppColors.greenSoft : AppColors.panelTint,
+        color: checkedToday ? context.palette.greenSoft : context.palette.panelTint,
         borderRadius: BorderRadius.circular(8),
         border: Border.all(
-          color: checkedToday ? AppColors.greenBorder : AppColors.cardBorder,
+          color: checkedToday ? context.palette.greenBorder : context.palette.cardBorder,
         ),
       ),
       child: Row(
@@ -914,7 +914,7 @@ class _AutoCheckInStatusStrip extends StatelessWidget {
                 ? Icons.verified_outlined
                 : Icons.auto_awesome_outlined,
             size: 13,
-            color: checkedToday ? AppColors.greenDeep : AppColors.muted,
+            color: checkedToday ? context.palette.greenDeep : context.palette.muted,
           ),
           const SizedBox(width: 6),
           Expanded(
@@ -923,7 +923,7 @@ class _AutoCheckInStatusStrip extends StatelessWidget {
               maxLines: 1,
               style: TextStyle(
                 fontSize: 12,
-                color: checkedToday ? AppColors.greenDeep : AppColors.inkSoft,
+                color: checkedToday ? context.palette.greenDeep : context.palette.inkSoft,
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -965,7 +965,7 @@ class _MonthStepper extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: AppColors.inkSoft,
+              color: context.palette.inkSoft,
               fontFeatures: [FontFeature.tabularFigures()],
             ),
           ),
@@ -1000,7 +1000,7 @@ class _MonthArrow extends StatelessWidget {
       tooltip: tooltip,
       size: AppControlSizes.iconButtonCompact,
       iconSize: 16,
-      iconColor: AppColors.inkSoft,
+      iconColor: context.palette.inkSoft,
       onPressed: onTap,
     );
   }
@@ -1019,7 +1019,7 @@ class _WeekdayHeader extends StatelessWidget {
             child: Text(
               label,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 11, color: AppColors.muted),
+              style: TextStyle(fontSize: 11, color: context.palette.muted),
             ),
           ),
       ],
@@ -1063,19 +1063,19 @@ class _CalendarDay extends StatelessWidget {
         generationCounts[value.year * 10000 + value.month * 100 + value.day] ??
         0;
     final backgroundColor = checked
-        ? AppColors.green
+        ? context.palette.green
         : isToday
-        ? AppColors.greenSoft
+        ? context.palette.greenSoft
         : isFuture
-        ? AppColors.panelTint.withValues(alpha: 0.45)
-        : AppColors.panelTint;
+        ? context.palette.panelTint.withValues(alpha: 0.45)
+        : context.palette.panelTint;
     final foregroundColor = checked
-        ? AppColors.onAccent
+        ? context.palette.onAccent
         : isFuture
-        ? AppColors.muted.withValues(alpha: 0.55)
+        ? context.palette.muted.withValues(alpha: 0.55)
         : isToday
-        ? AppColors.greenDeep
-        : AppColors.inkSoft;
+        ? context.palette.greenDeep
+        : context.palette.inkSoft;
 
     final tooltip = <String>[
       '${value.year}-${value.month.toString().padLeft(2, '0')}-${value.day.toString().padLeft(2, '0')}',
@@ -1102,10 +1102,10 @@ class _CalendarDay extends StatelessWidget {
               color: backgroundColor,
               borderRadius: BorderRadius.circular(7),
               border: selected
-                  ? Border.all(color: AppColors.focusRing, width: 1.6)
+                  ? Border.all(color: context.palette.focusRing, width: 1.6)
                   : isToday
                   ? Border.all(
-                      color: checked ? AppColors.onAccent : AppColors.greenDeep,
+                      color: checked ? context.palette.onAccent : context.palette.greenDeep,
                       width: 1.2,
                     )
                   : null,
@@ -1130,7 +1130,7 @@ class _CalendarDay extends StatelessWidget {
                       width: 4,
                       height: 4,
                       decoration: BoxDecoration(
-                        color: checked ? AppColors.onAccent : AppColors.green,
+                        color: checked ? context.palette.onAccent : context.palette.green,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -1182,20 +1182,20 @@ class _SelectedDayDetailStrip extends StatelessWidget {
       key: const ValueKey('calendar-selected-day-detail'),
       padding: const EdgeInsets.fromLTRB(10, 5, 6, 5),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.palette.border),
       ),
       child: Row(
         children: [
-          Icon(Icons.event_note_outlined, size: 13.5, color: AppColors.inkSoft),
+          Icon(Icons.event_note_outlined, size: 13.5, color: context.palette.inkSoft),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               parts.join(' · '),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              style: TextStyle(fontSize: 12, color: context.palette.inkSoft),
             ),
           ),
           AppIconButton(
@@ -1203,7 +1203,7 @@ class _SelectedDayDetailStrip extends StatelessWidget {
             size: 24,
             iconSize: 13,
             tooltip: '关闭日期详情',
-            color: AppColors.muted,
+            color: context.palette.muted,
             onPressed: onClose,
           ),
         ],
@@ -1227,17 +1227,17 @@ class _LegendMark extends StatelessWidget {
           width: 8,
           height: 8,
           decoration: BoxDecoration(
-            color: filled ? AppColors.green : AppColors.panel,
+            color: filled ? context.palette.green : context.palette.panel,
             borderRadius: BorderRadius.circular(2),
             border: Border.all(
-              color: filled ? AppColors.green : AppColors.cardBorder,
+              color: filled ? context.palette.green : context.palette.cardBorder,
             ),
           ),
         ),
         const SizedBox(width: 4),
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: AppColors.muted),
+          style: TextStyle(fontSize: 11, color: context.palette.muted),
         ),
       ],
     );
@@ -1258,14 +1258,14 @@ class _LegendDot extends StatelessWidget {
           width: 5,
           height: 5,
           decoration: BoxDecoration(
-            color: AppColors.green,
+            color: context.palette.green,
             shape: BoxShape.circle,
           ),
         ),
         const SizedBox(width: 4),
         Text(
           label,
-          style: TextStyle(fontSize: 11, color: AppColors.muted),
+          style: TextStyle(fontSize: 11, color: context.palette.muted),
         ),
       ],
     );

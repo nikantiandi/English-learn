@@ -22,13 +22,14 @@ class ReaderTocEntry {
 
 ReaderColors _resolveTocColors(BuildContext context, ReaderColors? explicit) {
   if (explicit != null) return explicit;
+  final palette = context.palette;
   try {
     final pageTheme = context.select(
       (ReadingController controller) => controller.settings.pageTheme,
     );
-    return ReaderColors.fromTheme(pageTheme);
+    return ReaderColors.fromTheme(pageTheme, palette);
   } catch (_) {
-    return ReaderColors.fromTheme(ReadingPageTheme.paper);
+    return ReaderColors.fromTheme(ReadingPageTheme.paper, palette);
   }
 }
 
@@ -108,12 +109,14 @@ Future<void> showReaderTocPanel(
   if (colors != null) {
     resolvedColors = colors;
   } else {
+    final palette = context.palette;
     try {
       resolvedColors = ReaderColors.fromTheme(
         context.read<ReadingController>().settings.pageTheme,
+        palette,
       );
     } catch (_) {
-      resolvedColors = ReaderColors.fromTheme(ReadingPageTheme.paper);
+      resolvedColors = ReaderColors.fromTheme(ReadingPageTheme.paper, palette);
     }
   }
   final isDark =

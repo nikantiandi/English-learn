@@ -194,7 +194,7 @@ class _SettingsModalDialogState extends State<_SettingsModalDialog> {
   @override
   Widget build(BuildContext context) {
     // 订阅 Theme 变化，确保在设置窗口内切换亮/暗色主题时，外框、阴影与遮罩立即同步更新。
-    final palette = AppColors.of(context);
+    final palette = context.palette;
     final screen = MediaQuery.sizeOf(context);
     final maxWidth = math.max(0.0, screen.width - 48.0);
     final maxHeight = math.max(0.0, screen.height - 48.0);
@@ -487,8 +487,8 @@ class _SettingsViewState extends State<SettingsView> {
         ? _matchSearchableSettings(app, query, hasPractice: hasPractice)
         : const <_SearchableSetting>[];
 
-    final sidebarBg = AppColors.isDark ? AppColors.panel : AppColors.panelTint;
-    final canvasBg = AppColors.isDark ? AppColors.bg : AppColors.logBg;
+    final sidebarBg = context.palette.isDark ? context.palette.panel : context.palette.panelTint;
+    final canvasBg = context.palette.isDark ? context.palette.bg : context.palette.logBg;
 
     return LayoutBuilder(
       builder: (context, constraints) {
@@ -526,7 +526,7 @@ class _SettingsViewState extends State<SettingsView> {
                 ),
               ),
             ),
-            Container(width: 1, color: AppColors.cardBorder),
+            Container(width: 1, color: context.palette.cardBorder),
             Expanded(
               child: FocusTraversalGroup(
                 child: ColoredBox(
@@ -786,20 +786,20 @@ class _SettingsViewState extends State<SettingsView> {
           child: Column(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(Icons.search_off_rounded, size: 34, color: AppColors.muted),
+              Icon(Icons.search_off_rounded, size: 34, color: context.palette.muted),
               const SizedBox(height: 10),
               Text(
                 '未找到与「$rawQuery」相关的设置',
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
               const SizedBox(height: 4),
               Text(
                 '试试搜索「主题」「模型」「代理」「Cookie」「倍速」或「真题」。',
-                style: settingsCaptionStyle,
+                style: settingsCaptionStyleOf(context),
               ),
               const SizedBox(height: 14),
               SoftActionButton(
@@ -826,7 +826,7 @@ class _SettingsViewState extends State<SettingsView> {
               Icon(
                 matches[i].section.icon,
                 size: 14,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
               const SizedBox(width: 6),
               Text(
@@ -834,7 +834,7 @@ class _SettingsViewState extends State<SettingsView> {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
               const Spacer(),
@@ -842,7 +842,7 @@ class _SettingsViewState extends State<SettingsView> {
                 label: '前往该分类',
                 variant: AppButtonVariant.ghost,
                 size: AppButtonSize.compact,
-                foregroundColor: AppColors.greenDeep,
+                foregroundColor: context.palette.greenDeep,
                 onPressed: () => _selectSection(matches[i].section),
               ),
             ],
@@ -1150,7 +1150,7 @@ class _SettingsViewState extends State<SettingsView> {
             icon: Icons.keyboard_outlined,
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.compact,
-            foregroundColor: AppColors.greenDeep,
+            foregroundColor: context.palette.greenDeep,
             onPressed: () => _selectSection(SettingsSection.shortcuts),
           ),
           children: const [
@@ -1206,12 +1206,12 @@ class _SettingsViewState extends State<SettingsView> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.logBg,
+                          color: context.palette.logBg,
                           borderRadius: BorderRadius.circular(AppRadii.sm),
                           border: Border.all(
                             color: hasDir && !dirExists
-                                ? AppColors.dangerBorder
-                                : AppColors.cardBorder,
+                                ? context.palette.dangerBorder
+                                : context.palette.cardBorder,
                           ),
                         ),
                         child: Row(
@@ -1224,8 +1224,8 @@ class _SettingsViewState extends State<SettingsView> {
                                   : Icons.create_new_folder_outlined,
                               size: 16,
                               color: hasDir && !dirExists
-                                  ? AppColors.danger
-                                  : AppColors.muted,
+                                  ? context.palette.danger
+                                  : context.palette.muted,
                             ),
                             const SizedBox(width: 9),
                             Expanded(
@@ -1238,9 +1238,9 @@ class _SettingsViewState extends State<SettingsView> {
                                   height: 1.45,
                                   color: hasDir
                                       ? (dirExists
-                                            ? AppColors.ink
-                                            : AppColors.danger)
-                                      : AppColors.muted,
+                                            ? context.palette.ink
+                                            : context.palette.danger)
+                                      : context.palette.muted,
                                 ),
                               ),
                             ),
@@ -1251,7 +1251,7 @@ class _SettingsViewState extends State<SettingsView> {
                                 semanticLabel: '复制真题目录路径',
                                 size: 30,
                                 iconSize: 14,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                                 onPressed: () async {
                                   await Clipboard.setData(
                                     ClipboardData(
@@ -1326,7 +1326,7 @@ class _SettingsViewState extends State<SettingsView> {
                               label: '清除目录',
                               variant: AppButtonVariant.ghost,
                               size: AppButtonSize.compact,
-                              foregroundColor: AppColors.danger,
+                              foregroundColor: context.palette.danger,
                               onPressed: () async {
                                 _checkedPdfDir = null;
                                 await update(
@@ -1416,16 +1416,16 @@ class _SettingsViewState extends State<SettingsView> {
                           vertical: 9,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.logBg,
+                          color: context.palette.logBg,
                           borderRadius: BorderRadius.circular(AppRadii.sm),
-                          border: Border.all(color: AppColors.cardBorder),
+                          border: Border.all(color: context.palette.cardBorder),
                         ),
                         child: Text(
                           'Reading preview: Consistent daily practice builds durable vocabulary and comprehension.',
                           style: TextStyle(
                             fontSize: settings.readingFontSize,
                             height: 1.55,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                         ),
                       ),

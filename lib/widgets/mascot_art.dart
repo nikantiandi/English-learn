@@ -71,7 +71,7 @@ class MascotCatSticker extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final dark = AppColors.isDark;
+    final dark = context.palette.isDark;
     Widget art = Image.asset(
       MascotAssets.catSticker,
       width: size,
@@ -107,9 +107,9 @@ class MascotCatSticker extends StatelessWidget {
               shape: BoxShape.circle,
               gradient: RadialGradient(
                 colors: [
-                  (dark ? AppColors.panelTint : AppColors.greenSoft)
+                  (dark ? context.palette.panelTint : context.palette.greenSoft)
                       .withValues(alpha: dark ? 0.85 : 0.95),
-                  AppColors.greenSoft.withValues(alpha: 0),
+                  context.palette.greenSoft.withValues(alpha: 0),
                 ],
               ),
             ),

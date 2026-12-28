@@ -49,9 +49,9 @@ class _HistoryTabState extends State<HistoryTab> {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: AppColors.panel,
+                  color: context.palette.panel,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: context.palette.cardBorder),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
@@ -61,7 +61,7 @@ class _HistoryTabState extends State<HistoryTab> {
                       style: TextStyle(
                         fontSize: 14,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     const SizedBox(height: 12),
@@ -74,7 +74,7 @@ class _HistoryTabState extends State<HistoryTab> {
                               st.sectionKind.displayName,
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: AppColors.inkSoft,
+                                color: context.palette.inkSoft,
                               ),
                             ),
                           ),
@@ -84,8 +84,8 @@ class _HistoryTabState extends State<HistoryTab> {
                               child: LinearProgressIndicator(
                                 value: st.accuracy,
                                 minHeight: 8,
-                                backgroundColor: AppColors.panelTint,
-                                color: AppColors.greenDeep,
+                                backgroundColor: context.palette.panelTint,
+                                color: context.palette.greenDeep,
                               ),
                             ),
                           ),
@@ -99,7 +99,7 @@ class _HistoryTabState extends State<HistoryTab> {
                               textAlign: TextAlign.right,
                               style: TextStyle(
                                 fontSize: 12.5,
-                                color: AppColors.inkSoft,
+                                color: context.palette.inkSoft,
                               ),
                             ),
                           ),
@@ -115,14 +115,14 @@ class _HistoryTabState extends State<HistoryTab> {
                 Container(
                   padding: const EdgeInsets.all(36),
                   decoration: BoxDecoration(
-                    color: AppColors.panel,
+                    color: context.palette.panel,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.cardBorder),
+                    border: Border.all(color: context.palette.cardBorder),
                   ),
                   child: Center(
                     child: Text(
                       '还没有练习记录，去「套卷」或「专项」开始刷题吧。',
-                      style: TextStyle(fontSize: 13, color: AppColors.muted),
+                      style: TextStyle(fontSize: 13, color: context.palette.muted),
                     ),
                   ),
                 )
@@ -172,9 +172,9 @@ class _HistoryItemCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Row(
         children: [
@@ -192,7 +192,7 @@ class _HistoryItemCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     Container(
@@ -201,7 +201,7 @@ class _HistoryItemCard extends StatelessWidget {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: isDraft ? AppColors.highlight : AppColors.greenSoft,
+                        color: isDraft ? context.palette.highlight : context.palette.greenSoft,
                         borderRadius: BorderRadius.circular(5),
                       ),
                       child: Text(
@@ -209,8 +209,8 @@ class _HistoryItemCard extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12,
                           color: isDraft
-                              ? AppColors.starActive
-                              : AppColors.greenDeep,
+                              ? context.palette.starActive
+                              : context.palette.greenDeep,
                         ),
                       ),
                     ),
@@ -226,7 +226,7 @@ class _HistoryItemCard extends StatelessWidget {
                           ' · ${formatDateLabel(attempt.updatedAtUtc.toLocal())}',
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
               ],
@@ -237,8 +237,8 @@ class _HistoryItemCard extends StatelessWidget {
             label: isDraft ? '继续作答' : '查看复盘',
             variant: AppButtonVariant.primary,
             size: AppButtonSize.compact,
-            backgroundColor: isDraft ? AppColors.green : AppColors.accent,
-            foregroundColor: AppColors.onAccent,
+            backgroundColor: isDraft ? context.palette.green : context.palette.accent,
+            foregroundColor: context.palette.onAccent,
             loading: busyActionKey == openKey,
             onPressed: isBusy
                 ? null

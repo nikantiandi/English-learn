@@ -23,7 +23,7 @@ class SourceStatusCaption extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final color = active ? AppColors.greenDeep : AppColors.muted;
+    final color = active ? context.palette.greenDeep : context.palette.muted;
     final dateText = date == null ? '' : formatSourceHistoryDate(date!);
     final displayText = dateText.isEmpty ? label : '$label · $dateText';
 

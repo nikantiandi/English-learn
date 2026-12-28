@@ -166,14 +166,14 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
     var category = feed?.category ?? ArticleCategory.society;
     final saved = await showDialog<bool>(
       context: context,
-      barrierColor: AppColors.dialogBarrier,
+      barrierColor: context.palette.dialogBarrier,
       builder: (dialogContext) => StatefulBuilder(
         builder: (context, setDialogState) => Dialog(
-          backgroundColor: AppColors.panel,
+          backgroundColor: context.palette.panel,
           surfaceTintColor: Colors.transparent,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(AppRadii.dialog),
-            side: BorderSide(color: AppColors.border),
+            side: BorderSide(color: context.palette.border),
           ),
           child: ConstrainedBox(
             constraints: const BoxConstraints(maxWidth: 460),
@@ -187,7 +187,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                     header: true,
                     child: Text(
                       feed == null ? '添加自定义订阅' : '编辑订阅源',
-                      style: AppTypography.sectionTitle,
+                      style: AppTypography.sectionTitleFor(context.palette),
                     ),
                   ),
                   const SizedBox(height: AppSpacing.lg),
@@ -298,7 +298,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   height: 1.3,
                   fontWeight: FontWeight.w500,
                   letterSpacing: 0.8,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
               const SizedBox(height: 8),
@@ -307,7 +307,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.7,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
               const SizedBox(height: 20),
@@ -315,12 +315,12 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                 duration: const Duration(milliseconds: 120),
                 padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
                 decoration: BoxDecoration(
-                  color: AppColors.panel,
+                  color: context.palette.panel,
                   borderRadius: BorderRadius.circular(AppRadii.lg),
                   border: Border.all(
                     color: _feedFocused
-                        ? AppColors.focusRing
-                        : AppColors.border,
+                        ? context.palette.focusRing
+                        : context.palette.border,
                     width: _feedFocused ? 2.0 : 1.0,
                   ),
                 ),
@@ -330,7 +330,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                     Icon(
                       Icons.rss_feed,
                       size: 16,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                     ),
                     const SizedBox(width: 8),
                     Expanded(
@@ -342,7 +342,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         onSubmitted: (_) => _loadFeed(),
                         style: TextStyle(
                           fontSize: 13.5,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                         decoration: InputDecoration(
                           isDense: true,
@@ -352,7 +352,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                           hintText: '粘贴 RSS / Atom 订阅地址，例如 https://example.com/feed.xml',
                           hintStyle: TextStyle(
                             fontSize: 13,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                       ),
@@ -364,7 +364,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         icon: Icons.close,
                         size: AppControlSizes.iconButtonCompact,
                         iconSize: 15,
-                        iconColor: AppColors.muted,
+                        iconColor: context.palette.muted,
                       ),
                     const SizedBox(width: 4),
                     AppButton(
@@ -382,16 +382,16 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                 Container(
                   padding: const EdgeInsets.all(10),
                   decoration: BoxDecoration(
-                    color: AppColors.dangerSoft,
+                    color: context.palette.dangerSoft,
                     borderRadius: BorderRadius.circular(9),
-                    border: Border.all(color: AppColors.dangerBorder),
+                    border: Border.all(color: context.palette.dangerBorder),
                   ),
                   child: Row(
                     children: [
                       Icon(
                         Icons.error_outline,
                         size: 16,
-                        color: AppColors.danger,
+                        color: context.palette.danger,
                       ),
                       const SizedBox(width: 7),
                       Expanded(
@@ -399,7 +399,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                           _error!,
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: AppColors.danger,
+                            color: context.palette.danger,
                           ),
                         ),
                       ),
@@ -434,7 +434,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -447,7 +447,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                           '${feed.items.length} 篇',
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                         const SizedBox(width: 10),
@@ -495,13 +495,13 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
             ),
             const Spacer(),
             Text(
               '${sources.length} 个来源',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: context.palette.muted),
             ),
           ],
         ),
@@ -582,13 +582,13 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
                 const SizedBox(width: 8),
                 Text(
                   '${controller.customFeeds.length} 个',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: context.palette.muted),
                 ),
               ],
             ),
@@ -607,13 +607,13 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.panelTint,
+              color: context.palette.panelTint,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.palette.cardBorder),
             ),
             child: Text(
               '读取自定义 RSS 后可点「保存订阅」，或在这里手动添加。',
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 12.5, color: context.palette.muted),
             ),
           )
         else
@@ -670,9 +670,9 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.panelTint,
+              color: context.palette.panelTint,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.palette.cardBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -723,7 +723,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                             style: TextStyle(
                               fontSize: 20,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -742,7 +742,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                             ].join(' · '),
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -758,7 +758,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                   style: TextStyle(
                     fontSize: 13,
                     height: 1.65,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
                 if (source.accessNote.isNotEmpty) ...[
@@ -767,7 +767,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                     source.accessNote,
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                     ),
                   ),
                 ],
@@ -791,7 +791,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         height: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.green,
+                          color: context.palette.green,
                         ),
                       ),
                       SizedBox(height: 10),
@@ -799,7 +799,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                         '正在读取最新文章…',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -817,7 +817,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
                           textAlign: TextAlign.center,
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: AppColors.danger,
+                            color: context.palette.danger,
                           ),
                         ),
                         const SizedBox(height: 12),
@@ -838,7 +838,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
               ? Center(
                   child: Text(
                     '该来源暂时没有可读取的文章',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                    style: TextStyle(fontSize: 12.5, color: context.palette.muted),
                   ),
                 )
               : ListView.separated(
@@ -877,11 +877,11 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
   Widget build(BuildContext context) {
     final source = widget.source;
     return Material(
-      color: AppColors.panel,
+      color: context.palette.panel,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        hoverColor: AppColors.hover,
+        hoverColor: context.palette.hover,
         onFocusChange: (focused) {
           if (_focused != focused) setState(() => _focused = focused);
         },
@@ -891,7 +891,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
             border: Border.all(
-              color: _focused ? AppColors.focusRing : AppColors.cardBorder,
+              color: _focused ? context.palette.focusRing : context.palette.cardBorder,
               width: _focused ? 2.0 : 1.0,
             ),
           ),
@@ -916,7 +916,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -926,7 +926,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                           source.title,
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -942,7 +942,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -956,7 +956,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.45,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
               ),
@@ -968,7 +968,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                         ? Icons.public
                         : Icons.lock_outline,
                     size: 13,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                   const SizedBox(width: 4),
                   Expanded(
@@ -976,7 +976,7 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                       source.accessNote.isEmpty ? '公开文章' : '部分需订阅',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -987,13 +987,13 @@ class _ArticleSourceCardState extends State<_ArticleSourceCard> {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                   ),
                   Icon(
                     Icons.chevron_right,
                     size: 15,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                 ],
               ),
@@ -1026,10 +1026,10 @@ class _CustomFeedCard extends StatelessWidget {
     return Padding(
       padding: const EdgeInsets.only(bottom: 8),
       child: Material(
-        color: AppColors.panel,
+        color: context.palette.panel,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(10),
-          side: BorderSide(color: AppColors.cardBorder),
+          side: BorderSide(color: context.palette.cardBorder),
         ),
         clipBehavior: Clip.antiAlias,
         child: ListTile(
@@ -1044,14 +1044,14 @@ class _CustomFeedCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 13.5,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
           subtitle: Text(
             feed.feedUrl,
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: context.palette.muted),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
           ),
@@ -1065,7 +1065,7 @@ class _CustomFeedCard extends StatelessWidget {
                 icon: Icons.refresh,
                 size: AppControlSizes.iconButtonCompact,
                 iconSize: 16,
-                iconColor: AppColors.muted,
+                iconColor: context.palette.muted,
               ),
               AppIconButton(
                 tooltip: '编辑',
@@ -1073,7 +1073,7 @@ class _CustomFeedCard extends StatelessWidget {
                 icon: Icons.edit_outlined,
                 size: AppControlSizes.iconButtonCompact,
                 iconSize: 16,
-                iconColor: AppColors.muted,
+                iconColor: context.palette.muted,
               ),
               AppIconButton(
                 tooltip: '删除',
@@ -1101,18 +1101,18 @@ class _SourceErrorBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
+        color: context.palette.dangerSoft,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.dangerBorder),
+        border: Border.all(color: context.palette.dangerBorder),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 16, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 16, color: context.palette.danger),
           const SizedBox(width: 7),
           Expanded(
             child: Text(
               message,
-              style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+              style: TextStyle(fontSize: 12.5, color: context.palette.danger),
             ),
           ),
         ],
@@ -1150,10 +1150,10 @@ class _FeedArticleCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: imported ? AppColors.greenBorder : AppColors.border,
+          color: imported ? context.palette.greenBorder : context.palette.border,
         ),
       ),
       child: Row(
@@ -1170,7 +1170,7 @@ class _FeedArticleCard extends StatelessWidget {
                     fontSize: 14.5,
                     fontWeight: FontWeight.w600,
                     height: 1.45,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1183,7 +1183,7 @@ class _FeedArticleCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.55,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                   ),
                 ],
@@ -1194,7 +1194,7 @@ class _FeedArticleCard extends StatelessWidget {
                       : '${_host(item.link)} · ${item.publishedAt}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                   maxLines: 1,
                   overflow: TextOverflow.ellipsis,
@@ -1213,9 +1213,9 @@ class _FeedArticleCard extends StatelessWidget {
                   icon: Icons.menu_book_outlined,
                   variant: AppButtonVariant.secondary,
                   size: AppButtonSize.compact,
-                  backgroundColor: AppColors.greenSoft,
-                  borderColor: AppColors.greenBorder,
-                  foregroundColor: AppColors.greenDeep,
+                  backgroundColor: context.palette.greenSoft,
+                  borderColor: context.palette.greenBorder,
+                  foregroundColor: context.palette.greenDeep,
                   onPressed: onOpenExisting,
                 )
               else
@@ -1262,9 +1262,9 @@ class _DiscoverEmptyState extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(24, 30, 24, 26),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(16),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         children: [
@@ -1272,14 +1272,14 @@ class _DiscoverEmptyState extends StatelessWidget {
             width: 54,
             height: 54,
             decoration: BoxDecoration(
-              color: AppColors.panel,
+              color: context.palette.panel,
               borderRadius: BorderRadius.circular(15),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.palette.cardBorder),
             ),
             child: Icon(
               Icons.rss_feed,
               size: 25,
-              color: AppColors.greenDeep,
+              color: context.palette.greenDeep,
             ),
           ),
           const SizedBox(height: 14),
@@ -1288,7 +1288,7 @@ class _DiscoverEmptyState extends StatelessWidget {
             style: TextStyle(
               fontSize: 16,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
           ),
           const SizedBox(height: 6),
@@ -1298,7 +1298,7 @@ class _DiscoverEmptyState extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               height: 1.65,
-              color: AppColors.inkSoft,
+              color: context.palette.inkSoft,
             ),
           ),
           const SizedBox(height: 18),
@@ -1329,18 +1329,18 @@ class _FeatureChip extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 7),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.palette.border),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
-          Icon(icon, size: 14, color: AppColors.greenDeep),
+          Icon(icon, size: 14, color: context.palette.greenDeep),
           const SizedBox(width: 6),
           Text(
             label,
-            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12, color: context.palette.inkSoft),
           ),
         ],
       ),

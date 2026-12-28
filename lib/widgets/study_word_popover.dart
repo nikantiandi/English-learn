@@ -102,22 +102,26 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
   final Map<int, TapGestureRecognizer> _recognizers = {};
   int? _hoveredTokenIndex;
   Offset _lastTapGlobal = Offset.zero;
-  AppThemeStyle _appliedThemeStyle = AppColors.currentStyle;
+  AppPalette? _appliedPalette;
 
   @override
-  void initState() {
-    super.initState();
-    _appliedThemeStyle = AppColors.currentStyle;
-    _rebuildTokens();
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final palette = context.palette;
+    if (_appliedPalette != palette) {
+      _appliedPalette = palette;
+      _rebuildTokens(palette);
+    }
   }
 
   @override
   void didUpdateWidget(covariant InteractiveSentenceText oldWidget) {
     super.didUpdateWidget(oldWidget);
     // 手势回调在点击时动态读取 widget.onWordTap，闭包引用变化无需重建全部手势识别器与分词。
+    final palette = context.palette;
     if (oldWidget.text != widget.text ||
         oldWidget.style != widget.style ||
-        _appliedThemeStyle != AppColors.currentStyle ||
+        _appliedPalette != palette ||
         oldWidget.enabled != widget.enabled ||
         oldWidget.inlineMarkdown != widget.inlineMarkdown ||
         oldWidget.highlightQuery != widget.highlightQuery ||
@@ -131,8 +135,8 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         !setEquals(oldWidget.savedLemmas, widget.savedLemmas) ||
         oldWidget.highlightSavedWords != widget.highlightSavedWords) {
       _hoveredTokenIndex = null;
-      _appliedThemeStyle = AppColors.currentStyle;
-      _rebuildTokens();
+      _appliedPalette = palette;
+      _rebuildTokens(palette);
     }
   }
 
@@ -149,9 +153,9 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
     _recognizers.clear();
   }
 
-  void _rebuildTokens() {
+  void _rebuildTokens(AppPalette palette) {
     _disposeRecognizers();
-    final segments = _buildInlineSegments();
+    final segments = _buildInlineSegments(palette);
     final segmentSpans = <({int start, int end, TextStyle? style})>[];
     final combinedBuffer = StringBuffer();
     var segOffset = 0;
@@ -198,16 +202,14 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         if (isSaved) {
           final isDarkTextContext =
               ThemeData.estimateBrightnessForColor(
-                widget.style.color ?? AppColors.ink,
+                widget.style.color ?? palette.ink,
               ) ==
               Brightness.light;
           final savedStyle = TextStyle(
             decoration: TextDecoration.underline,
             decorationColor: isDarkTextContext
-                ? (AppColors.isDark
-                      ? AppColors.greenDeep
-                      : AppColors.greenBorder)
-                : AppColors.green,
+                ? (palette.isDark ? palette.greenDeep : palette.greenBorder)
+                : palette.green,
             decorationStyle: TextDecorationStyle.dotted,
           );
           style = style?.merge(savedStyle) ?? savedStyle;
@@ -240,7 +242,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
     _tokens = List<_StyledToken>.unmodifiable(tokens);
   }
 
-  List<_InlineSegment> _buildInlineSegments() {
+  List<_InlineSegment> _buildInlineSegments(AppPalette palette) {
     final segments = <_InlineSegment>[];
     if (!widget.inlineMarkdown) {
       segments.add(_InlineSegment(widget.text, null));
@@ -265,7 +267,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
           style = TextStyle(
             fontFamily: 'Consolas',
             fontSize: (widget.style.fontSize ?? 14) * 0.92,
-            backgroundColor: widget.codeBackground ?? AppColors.panelTint,
+            backgroundColor: widget.codeBackground ?? palette.panelTint,
             color: widget.codeColor ?? widget.style.color,
           );
         }
@@ -296,7 +298,7 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
         highlighted,
         speechQuery,
         TextStyle(
-          backgroundColor: widget.speechHighlightColor ?? AppColors.greenSoft,
+          backgroundColor: widget.speechHighlightColor ?? palette.greenSoft,
           color: widget.style.color,
           fontWeight: FontWeight.w600,
         ),
@@ -373,19 +375,16 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
 
   @override
   Widget build(BuildContext context) {
-    if (_appliedThemeStyle != AppColors.currentStyle) {
-      _appliedThemeStyle = AppColors.currentStyle;
-      _rebuildTokens();
-    }
+    final palette = context.palette;
     return Text.rich(
       TextSpan(
         style: widget.style,
-        children: [for (final token in _tokens) _buildTokenSpan(token)],
+        children: [for (final token in _tokens) _buildTokenSpan(token, palette)],
       ),
     );
   }
 
-  InlineSpan _buildTokenSpan(_StyledToken token) {
+  InlineSpan _buildTokenSpan(_StyledToken token, AppPalette palette) {
     final globalIndex = (token.tokenIndex ?? 0) + widget.tokenIndexOffset;
     if (!token.isWord) {
       return TextSpan(text: token.text, style: token.style);
@@ -398,10 +397,10 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
       final activeStyle =
           widget.activeTokenStyle ??
           TextStyle(
-            backgroundColor: AppColors.greenSoft,
-            color: AppColors.greenDeep,
+            backgroundColor: palette.greenSoft,
+            color: palette.greenDeep,
             decoration: TextDecoration.underline,
-            decorationColor: AppColors.green,
+            decorationColor: palette.green,
             decorationStyle: TextDecorationStyle.dotted,
           );
       tokenStyle = tokenStyle?.merge(activeStyle) ?? activeStyle;
@@ -409,9 +408,9 @@ class _InteractiveSentenceTextState extends State<InteractiveSentenceText> {
       var hoveredStyle =
           widget.hoveredTokenStyle ??
           TextStyle(
-            backgroundColor: AppColors.hover,
+            backgroundColor: palette.hover,
             decoration: TextDecoration.underline,
-            decorationColor: AppColors.muted,
+            decorationColor: palette.muted,
             decorationStyle: TextDecorationStyle.dotted,
           );
       tokenStyle = tokenStyle?.merge(hoveredStyle) ?? hoveredStyle;
@@ -501,13 +500,14 @@ class StudyWordPopover extends StatelessWidget {
   final VoidCallback onPointerEnter;
   final VoidCallback onPointerExit;
 
-  ReaderColors get _colors =>
-      readerColors ?? ReaderColors.fromTheme(ReadingPageTheme.paper);
+  ReaderColors _resolveColors(BuildContext context) =>
+      readerColors ??
+      ReaderColors.fromTheme(ReadingPageTheme.paper, context.palette);
 
   @override
   Widget build(BuildContext context) {
     final current = result;
-    final colors = _colors;
+    final colors = _resolveColors(context);
     final title = current?.lemma ?? query;
     final showRootTag =
         current != null &&
@@ -714,7 +714,7 @@ class StudyWordPopover extends StatelessWidget {
                     liveRegion: true,
                     child: SingleChildScrollView(
                       padding: const EdgeInsets.fromLTRB(13, 10, 13, 10),
-                      child: _buildBody(current),
+                      child: _buildBody(current, colors),
                     ),
                   ),
                 ),
@@ -757,8 +757,7 @@ class StudyWordPopover extends StatelessWidget {
     );
   }
 
-  Widget _buildBody(WordLookupResult? current) {
-    final colors = _colors;
+  Widget _buildBody(WordLookupResult? current, ReaderColors colors) {
     if (loading) {
       return Row(
         children: [

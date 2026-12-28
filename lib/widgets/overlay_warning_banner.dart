@@ -61,7 +61,7 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
     final names = OverlayGuardService.formatOverlayNames(widget.overlays);
     final messageText = Text(
       '检测到「$names」正在接管本软件画面，可能导致明显卡顿。建议在对应软件的黑名单/排除列表中忽略 ${OverlayGuardService.executableName} 并关闭对其加速。',
-      style: TextStyle(fontSize: 13, height: 1.45, color: AppColors.ink),
+      style: TextStyle(fontSize: 13, height: 1.45, color: context.palette.ink),
     );
     final actionsWrap = Wrap(
       spacing: AppSpacing.sm,
@@ -75,9 +75,9 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
           label: _copied ? '已复制' : '复制进程名',
           variant: AppButtonVariant.secondary,
           size: AppButtonSize.compact,
-          foregroundColor: AppColors.ink,
-          backgroundColor: AppColors.panel,
-          borderColor: AppColors.highlightBorder,
+          foregroundColor: context.palette.ink,
+          backgroundColor: context.palette.panel,
+          borderColor: context.palette.highlightBorder,
         ),
         AppButton(
           key: const Key('overlay-warning-dismiss-button'),
@@ -85,7 +85,7 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
           label: '知道了',
           variant: AppButtonVariant.ghost,
           size: AppButtonSize.compact,
-          foregroundColor: AppColors.inkSoft,
+          foregroundColor: context.palette.inkSoft,
         ),
       ],
     );
@@ -98,9 +98,9 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
         vertical: 10,
       ),
       decoration: BoxDecoration(
-        color: AppColors.highlight,
+        color: context.palette.highlight,
         border: Border(
-          bottom: BorderSide(color: AppColors.highlightBorder),
+          bottom: BorderSide(color: context.palette.highlightBorder),
         ),
       ),
       child: LayoutBuilder(
@@ -118,7 +118,7 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
                       child: Icon(
                         Icons.warning_amber_rounded,
                         size: 18,
-                        color: AppColors.starActive,
+                        color: context.palette.starActive,
                       ),
                     ),
                     const SizedBox(width: 10),
@@ -139,7 +139,7 @@ class _OverlayWarningBannerState extends State<OverlayWarningBanner> {
               Icon(
                 Icons.warning_amber_rounded,
                 size: 18,
-                color: AppColors.starActive,
+                color: context.palette.starActive,
               ),
               const SizedBox(width: 10),
               Expanded(child: messageText),

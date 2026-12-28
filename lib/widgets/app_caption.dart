@@ -15,8 +15,8 @@ class AppCaption extends StatelessWidget {
     return Container(
       height: 40,
       decoration: BoxDecoration(
-        color: AppColors.bg,
-        border: Border(bottom: BorderSide(color: AppColors.border)),
+        color: context.palette.bg,
+        border: Border(bottom: BorderSide(color: context.palette.border)),
       ),
       child: WindowCaption(
         backgroundColor: Colors.transparent,
@@ -34,7 +34,7 @@ class AppCaption extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
             ),

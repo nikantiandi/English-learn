@@ -3,6 +3,12 @@ import 'package:material_ui/material_ui.dart';
 import '../../theme.dart';
 import '../ui_primitives.dart';
 
+TextStyle settingsCaptionStyleOf(BuildContext context) => TextStyle(
+  fontSize: 12.5,
+  height: 1.6,
+  color: context.palette.muted,
+);
+
 TextStyle get settingsCaptionStyle => TextStyle(
   fontSize: 12.5,
   height: 1.6,
@@ -21,7 +27,7 @@ class SettingsFieldLabel extends StatelessWidget {
       style: TextStyle(
         fontSize: 13,
         fontWeight: FontWeight.w600,
-        color: AppColors.inkSoft,
+        color: context.palette.inkSoft,
       ),
     );
   }
@@ -65,8 +71,8 @@ class _SettingsToggleRowState extends State<SettingsToggleRow> {
         child: InkWell(
           borderRadius: BorderRadius.circular(widget.borderRadius),
           splashFactory: NoSplash.splashFactory,
-          hoverColor: AppColors.hover.withValues(alpha: 0.48),
-          highlightColor: AppColors.hover.withValues(alpha: 0.72),
+          hoverColor: context.palette.hover.withValues(alpha: 0.48),
+          highlightColor: context.palette.hover.withValues(alpha: 0.72),
           onHighlightChanged: (h) {
             if (_pressed != h) setState(() => _pressed = h);
           },
@@ -79,7 +85,7 @@ class _SettingsToggleRowState extends State<SettingsToggleRow> {
             decoration: _focused
                 ? BoxDecoration(
                     borderRadius: BorderRadius.circular(widget.borderRadius),
-                    border: Border.all(color: AppColors.focusRing, width: 2.0),
+                    border: Border.all(color: context.palette.focusRing, width: 2.0),
                   )
                 : const BoxDecoration(),
             child: Padding(
@@ -95,11 +101,11 @@ class _SettingsToggleRowState extends State<SettingsToggleRow> {
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                         const SizedBox(height: 2.5),
-                        Text(widget.hint, style: settingsCaptionStyle),
+                        Text(widget.hint, style: settingsCaptionStyleOf(context)),
                       ],
                     ),
                   ),

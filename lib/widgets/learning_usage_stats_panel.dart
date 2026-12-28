@@ -307,9 +307,9 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
         practice?.sectionStats.fold<int>(0, (sum, s) => sum + s.correctCount) ??
         0;
 
-    final listenColor = AppColors.greenDeep;
-    final readColor = AppColors.green;
-    final practiceColor = AppColors.starActive;
+    final listenColor = context.palette.greenDeep;
+    final readColor = context.palette.green;
+    final practiceColor = context.palette.starActive;
 
     switch (activeModule) {
       case _StatsModule.all:
@@ -523,7 +523,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
               (i) => _DailyPoint(date: days[i], primary: notebookNewByDay[i]),
             ),
             format: _MetricFormat.count,
-            primaryColor: AppColors.greenDeep,
+            primaryColor: context.palette.greenDeep,
             primaryLegend: '积累新增',
           ),
         ];
@@ -714,7 +714,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
             Icon(
               Icons.bar_chart_rounded,
               size: 18,
-              color: AppColors.greenDeep,
+              color: context.palette.greenDeep,
             ),
             const SizedBox(width: 7),
             Semantics(
@@ -724,7 +724,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                 style: TextStyle(
                   fontSize: 14.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
             ),
@@ -734,7 +734,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
               child: Icon(
                 Icons.help_outline_rounded,
                 size: 14.5,
-                color: AppColors.muted,
+                color: context.palette.muted,
               ),
             ),
             const Spacer(),
@@ -780,7 +780,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                               ? Icon(
                                   Icons.check_rounded,
                                   size: 15,
-                                  color: AppColors.greenDeep,
+                                  color: context.palette.greenDeep,
                                 )
                               : null,
                         ),
@@ -791,7 +791,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                             fontWeight: option == _range
                                 ? FontWeight.w600
                                 : FontWeight.w400,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                       ],
@@ -803,14 +803,14 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                   icon: Icons.calendar_today_outlined,
                   label: _range.label,
                   compact: true,
-                  backgroundColor: AppColors.panel,
+                  backgroundColor: context.palette.panel,
                 ),
               ),
             ),
             Container(
               width: 1,
               height: 18,
-              color: AppColors.cardBorder,
+              color: context.palette.cardBorder,
             ),
             SlidingSegmentedControl<_StatsModule>(
               value: activeModule,
@@ -832,9 +832,9 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
         // 一体化统计主卡片：KPI 切换栏 + 可折叠柱状图 + 底部精简汇总
         Container(
           decoration: BoxDecoration(
-            color: AppColors.panel,
+            color: context.palette.panel,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.cardBorder),
+            border: Border.all(color: context.palette.cardBorder),
           ),
           clipBehavior: Clip.antiAlias,
           child: Column(
@@ -860,20 +860,20 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                     Divider(
                       height: 1,
                       thickness: 1,
-                      color: AppColors.cardBorder,
+                      color: context.palette.cardBorder,
                     ),
                     Semantics(
                       button: true,
                       label: _chartExpanded ? '收起趋势图' : '展开趋势图',
                       child: Material(
-                        color: AppColors.panel,
+                        color: context.palette.panel,
                         shape: CircleBorder(
-                          side: BorderSide(color: AppColors.border),
+                          side: BorderSide(color: context.palette.border),
                         ),
                         child: InkWell(
                           key: const ValueKey('usage-stats-chart-toggle'),
                           customBorder: const CircleBorder(),
-                          hoverColor: AppColors.hover,
+                          hoverColor: context.palette.hover,
                           onTap: () => setState(() {
                             _chartExpanded = !_chartExpanded;
                             _hoveredIndex = null;
@@ -889,7 +889,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                               child: Icon(
                                 Icons.keyboard_arrow_down_rounded,
                                 size: 16,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                               ),
                             ),
                           ),
@@ -919,7 +919,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                                 const Spacer(),
@@ -962,9 +962,9 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                   vertical: 11,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.panelTint.withValues(alpha: 0.6),
+                  color: context.palette.panelTint.withValues(alpha: 0.6),
                   border: Border(
-                    top: BorderSide(color: AppColors.cardBorder),
+                    top: BorderSide(color: context.palette.cardBorder),
                   ),
                 ),
                 child: Wrap(
@@ -978,7 +978,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                           width: 3,
                           height: 3,
                           decoration: BoxDecoration(
-                            color: AppColors.muted.withValues(alpha: 0.5),
+                            color: context.palette.muted.withValues(alpha: 0.5),
                             shape: BoxShape.circle,
                           ),
                         ),
@@ -986,7 +986,7 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                         footerItems[i],
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
@@ -1028,7 +1028,7 @@ class _KpiTabBar extends StatelessWidget {
                     VerticalDivider(
                       width: 1,
                       thickness: 1,
-                      color: AppColors.cardBorder.withValues(alpha: 0.7),
+                      color: context.palette.cardBorder.withValues(alpha: 0.7),
                     ),
                   Expanded(
                     child: _KpiTabItem(
@@ -1052,7 +1052,7 @@ class _KpiTabBar extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 1,
-                color: AppColors.cardBorder.withValues(alpha: 0.7),
+                color: context.palette.cardBorder.withValues(alpha: 0.7),
               ),
             );
           }
@@ -1071,7 +1071,7 @@ class _KpiTabBar extends StatelessWidget {
                   VerticalDivider(
                     width: 1,
                     thickness: 1,
-                    color: AppColors.cardBorder.withValues(alpha: 0.7),
+                    color: context.palette.cardBorder.withValues(alpha: 0.7),
                   ),
                   Expanded(
                     child: start + 1 < end
@@ -1135,9 +1135,9 @@ class _KpiTabItemState extends State<_KpiTabItem> {
                 ? Duration.zero
                 : const Duration(milliseconds: 140),
             color: selected
-                ? AppColors.panelTint.withValues(alpha: 0.45)
+                ? context.palette.panelTint.withValues(alpha: 0.45)
                 : (_hovered
-                      ? AppColors.hover.withValues(alpha: 0.3)
+                      ? context.palette.hover.withValues(alpha: 0.3)
                       : Colors.transparent),
             child: Stack(
               children: [
@@ -1160,8 +1160,8 @@ class _KpiTabItemState extends State<_KpiTabItem> {
                                     ? FontWeight.w600
                                     : FontWeight.w500,
                                 color: selected
-                                    ? AppColors.inkSoft
-                                    : AppColors.muted,
+                                    ? context.palette.inkSoft
+                                    : context.palette.muted,
                               ),
                             ),
                           ),
@@ -1192,7 +1192,7 @@ class _KpiTabItemState extends State<_KpiTabItem> {
                                 fontSize: 24,
                                 fontWeight: FontWeight.w700,
                                 height: 1.15,
-                                color: AppColors.ink,
+                                color: context.palette.ink,
                                 fontFeatures: const [
                                   FontFeature.tabularFigures(),
                                 ],
@@ -1206,7 +1206,7 @@ class _KpiTabItemState extends State<_KpiTabItem> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w500,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                               ),
                             ),
                           ],
@@ -1220,7 +1220,7 @@ class _KpiTabItemState extends State<_KpiTabItem> {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: 11.5,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                             fontFeatures: const [FontFeature.tabularFigures()],
                           ),
                         ),
@@ -1237,7 +1237,7 @@ class _KpiTabItemState extends State<_KpiTabItem> {
                         ? Duration.zero
                         : const Duration(milliseconds: 160),
                     height: 2.5,
-                    color: selected ? AppColors.ink : Colors.transparent,
+                    color: selected ? context.palette.ink : Colors.transparent,
                   ),
                 ),
               ],
@@ -1271,7 +1271,7 @@ class _LegendItem extends StatelessWidget {
         const SizedBox(width: 5),
         Text(
           label,
-          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 11.5, color: context.palette.muted),
         ),
       ],
     );
@@ -1437,9 +1437,9 @@ class _DailyBarChart extends StatelessWidget {
                         maxValue: niceMax,
                         primaryColor: metric.primaryColor,
                         secondaryColor: metric.secondaryColor,
-                        gridColor: AppColors.cardBorder,
-                        hoverBandColor: AppColors.hover.withValues(alpha: 0.65),
-                        axisTextColor: AppColors.muted,
+                        gridColor: context.palette.cardBorder,
+                        hoverBandColor: context.palette.hover.withValues(alpha: 0.65),
+                        axisTextColor: context.palette.muted,
                         hoveredIndex: validHover ? hoveredIndex : null,
                         leftAxisWidth: _leftAxisWidth,
                         topPad: _topPad,
@@ -1461,7 +1461,7 @@ class _DailyBarChart extends StatelessWidget {
                           '$rangeLabel暂无该项记录',
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                       ),
@@ -1510,9 +1510,9 @@ class _ChartTooltipCard extends StatelessWidget {
       width: 176,
       padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 9),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.border),
+        border: Border.all(color: context.palette.border),
         boxShadow: const [
           BoxShadow(
             color: Color(0x14000000),
@@ -1530,7 +1530,7 @@ class _ChartTooltipCard extends StatelessWidget {
             style: TextStyle(
               fontSize: 11.5,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.palette.ink,
               fontFeatures: const [FontFeature.tabularFigures()],
             ),
           ),
@@ -1548,7 +1548,7 @@ class _ChartTooltipCard extends StatelessWidget {
               value: formatValue(point.secondary),
             ),
             const SizedBox(height: 4),
-            Divider(height: 1, thickness: 1, color: AppColors.cardBorder),
+            Divider(height: 1, thickness: 1, color: context.palette.cardBorder),
             const SizedBox(height: 4),
             Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
@@ -1558,7 +1558,7 @@ class _ChartTooltipCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
                 Text(
@@ -1566,7 +1566,7 @@ class _ChartTooltipCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -1606,7 +1606,7 @@ class _TooltipMetricRow extends StatelessWidget {
         Expanded(
           child: Text(
             label,
-            style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 11.5, color: context.palette.muted),
             overflow: TextOverflow.ellipsis,
           ),
         ),
@@ -1615,7 +1615,7 @@ class _TooltipMetricRow extends StatelessWidget {
           style: TextStyle(
             fontSize: 11.5,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),

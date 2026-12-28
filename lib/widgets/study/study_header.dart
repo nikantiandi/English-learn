@@ -70,7 +70,7 @@ class StudyHeader extends StatelessWidget {
       semanticLabel: '返回听力工作台 (Esc)',
       size: AppControlSizes.iconButtonCompact,
       iconSize: 18,
-      color: AppColors.inkSoft,
+      color: context.palette.inkSoft,
       onPressed: onBack,
     );
 
@@ -84,7 +84,7 @@ class StudyHeader extends StatelessWidget {
             style: TextStyle(
               fontSize: 15.5,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
@@ -95,7 +95,7 @@ class StudyHeader extends StatelessWidget {
           metaParts.join(' · '),
           style: TextStyle(
             fontSize: 12,
-            color: AppColors.muted,
+            color: context.palette.muted,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
           maxLines: 1,
@@ -167,8 +167,8 @@ class StudyHeader extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 10, 16, 10),
       decoration: BoxDecoration(
-        color: AppColors.panel,
-        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+        color: context.palette.panel,
+        border: Border(bottom: BorderSide(color: context.palette.cardBorder)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {

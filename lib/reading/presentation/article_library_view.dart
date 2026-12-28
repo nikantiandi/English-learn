@@ -151,7 +151,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                 controller: _searchController,
                 hintText: '搜索标题或正文',
                 onChanged: (_) => setState(() {}),
-                focusRingColor: AppColors.focusRing,
+                focusRingColor: context.palette.focusRing,
               );
               final batchButton = AppButton(
                 key: const ValueKey('reading-batch-mode'),
@@ -358,7 +358,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   icon: Icons.filter_alt_off_outlined,
                   variant: AppButtonVariant.ghost,
                   size: AppButtonSize.compact,
-                  foregroundColor: AppColors.greenDeep,
+                  foregroundColor: context.palette.greenDeep,
                   onPressed: () {
                     _searchController.clear();
                     setState(() {
@@ -376,9 +376,9 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
               decoration: BoxDecoration(
-                color: AppColors.panelTint,
+                color: context.palette.panelTint,
                 borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.palette.border),
               ),
               child: Wrap(
                 spacing: 8,
@@ -390,7 +390,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                     style: TextStyle(
                       fontSize: 12.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.ink,
+                      color: context.palette.ink,
                     ),
                   ),
                   AppButton(
@@ -529,8 +529,8 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: AppColors.onDanger,
+              backgroundColor: context.palette.danger,
+              foregroundColor: context.palette.onDanger,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('删除到回收站'),
@@ -843,8 +843,8 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
           ),
           FilledButton(
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
-              foregroundColor: AppColors.onDanger,
+              backgroundColor: context.palette.danger,
+              foregroundColor: context.palette.onDanger,
             ),
             onPressed: () => Navigator.of(dialogContext).pop(true),
             child: const Text('彻底清除'),
@@ -898,7 +898,7 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -908,7 +908,7 @@ class _RecycleBinDialogState extends State<_RecycleBinDialog> {
                             : '删除于 ${deletedAt.toLocal().toString().split('.').first}',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                       trailing: Row(
@@ -992,15 +992,15 @@ class _LibraryFilterMenu<T> extends StatelessWidget {
       tooltip: '',
       position: PopupMenuPosition.under,
       offset: const Offset(0, 6),
-      color: AppColors.panel,
+      color: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       elevation: 8,
-      shadowColor: AppColors.isDark
+      shadowColor: context.palette.isDark
           ? const Color(0x88000000)
           : const Color(0x261F2819),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.lg),
-        side: BorderSide(color: AppColors.borderStrong),
+        side: BorderSide(color: context.palette.borderStrong),
       ),
       constraints: BoxConstraints(minWidth: minWidth, maxWidth: maxWidth),
       onSelected: (index) {
@@ -1025,7 +1025,7 @@ class _LibraryFilterMenu<T> extends StatelessWidget {
                     vertical: 6,
                   ),
                   decoration: BoxDecoration(
-                    color: selected ? AppColors.greenSoft : Colors.transparent,
+                    color: selected ? context.palette.greenSoft : Colors.transparent,
                     borderRadius: BorderRadius.circular(AppRadii.sm),
                   ),
                   child: Row(
@@ -1036,7 +1036,7 @@ class _LibraryFilterMenu<T> extends StatelessWidget {
                             ? Icon(
                                 Icons.check_rounded,
                                 size: 15,
-                                color: AppColors.greenDeep,
+                                color: context.palette.greenDeep,
                               )
                             : null,
                       ),
@@ -1053,8 +1053,8 @@ class _LibraryFilterMenu<T> extends StatelessWidget {
                                 ? FontWeight.w600
                                 : FontWeight.w500,
                             color: selected
-                                ? AppColors.greenDeep
-                                : AppColors.ink,
+                                ? context.palette.greenDeep
+                                : context.palette.ink,
                           ),
                         ),
                       ),
@@ -1067,8 +1067,8 @@ class _LibraryFilterMenu<T> extends StatelessWidget {
                             fontSize: 11,
                             fontWeight: FontWeight.w500,
                             color: selected
-                                ? AppColors.greenDeep
-                                : AppColors.muted,
+                                ? context.palette.greenDeep
+                                : context.palette.muted,
                           ),
                         ),
                       ],
@@ -1103,9 +1103,9 @@ class _TodayReadingCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(14, 11, 14, 10),
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.greenBorder),
+        border: Border.all(color: context.palette.greenBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1122,7 +1122,7 @@ class _TodayReadingCard extends StatelessWidget {
                   Icon(
                     Icons.timer_outlined,
                     size: 16,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                   const SizedBox(width: 6),
                   Text(
@@ -1130,7 +1130,7 @@ class _TodayReadingCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                   ),
                   const SizedBox(width: 14),
@@ -1149,7 +1149,7 @@ class _TodayReadingCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
               ),
             ],
@@ -1160,8 +1160,8 @@ class _TodayReadingCard extends StatelessWidget {
             child: LinearProgressIndicator(
               value: (stats.activeSeconds / 600).clamp(0.0, 1.0).toDouble(),
               minHeight: 4,
-              backgroundColor: AppColors.panel,
-              color: AppColors.green,
+              backgroundColor: context.palette.panel,
+              color: context.palette.green,
             ),
           ),
         ],
@@ -1188,14 +1188,14 @@ class _ReadingMetric extends StatelessWidget {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: AppColors.ink,
+            color: context.palette.ink,
             fontFeatures: [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(width: 4),
         Text(
           label,
-          style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+          style: TextStyle(fontSize: 12, color: context.palette.inkSoft),
         ),
       ],
     );
@@ -1222,11 +1222,11 @@ class _ContinueCardState extends State<_ContinueCard> {
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(AppRadii.card),
         border: _focused
-            ? Border.all(color: AppColors.focusRing, width: 2.0)
-            : Border.all(color: AppColors.greenBorder),
+            ? Border.all(color: context.palette.focusRing, width: 2.0)
+            : Border.all(color: context.palette.greenBorder),
       ),
       child: Material(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(AppRadii.card),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadii.card),
@@ -1242,13 +1242,13 @@ class _ContinueCardState extends State<_ContinueCard> {
                   width: 42,
                   height: 42,
                   decoration: BoxDecoration(
-                    color: AppColors.panel,
+                    color: context.palette.panel,
                     borderRadius: BorderRadius.circular(11),
-                    border: Border.all(color: AppColors.greenBorder),
+                    border: Border.all(color: context.palette.greenBorder),
                   ),
                   child: Icon(
                     Icons.menu_book_outlined,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                 ),
                 const SizedBox(width: 13),
@@ -1261,7 +1261,7 @@ class _ContinueCardState extends State<_ContinueCard> {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         ),
                       ),
                       const SizedBox(height: 3),
@@ -1270,7 +1270,7 @@ class _ContinueCardState extends State<_ContinueCard> {
                         style: TextStyle(
                           fontSize: 15,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -1280,7 +1280,7 @@ class _ContinueCardState extends State<_ContinueCard> {
                         '已读 ${(item.percent * 100).round()}% · ${item.savedWordCount} 个语境生词',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                       ),
                     ],
@@ -1288,7 +1288,7 @@ class _ContinueCardState extends State<_ContinueCard> {
                 ),
                 Icon(
                   Icons.arrow_forward_rounded,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
               ],
             ),
@@ -1329,7 +1329,7 @@ class _ArticleCardState extends State<_ArticleCard> {
     final article = item.article;
     final selected = widget.selected;
     return Material(
-      color: selected ? AppColors.greenSoft : AppColors.panel,
+      color: selected ? context.palette.greenSoft : context.palette.panel,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -1343,8 +1343,8 @@ class _ArticleCardState extends State<_ArticleCard> {
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
               color: _focused
-                  ? AppColors.focusRing
-                  : (selected ? AppColors.greenDeep : AppColors.border),
+                  ? context.palette.focusRing
+                  : (selected ? context.palette.greenDeep : context.palette.border),
               width: _focused ? 2.0 : 1.0,
             ),
           ),
@@ -1368,7 +1368,7 @@ class _ArticleCardState extends State<_ArticleCard> {
                             style: TextStyle(
                               fontSize: 14.5,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -1376,13 +1376,13 @@ class _ArticleCardState extends State<_ArticleCard> {
                         ),
                         const SizedBox(width: 8),
                         if (item.isCompleted)
-                          _Tag(text: '已读完', color: AppColors.greenDeep),
+                          _Tag(text: '已读完', color: context.palette.greenDeep),
                         if (article.difficulty !=
                             ArticleDifficulty.unknown) ...[
                           const SizedBox(width: 6),
                           _Tag(
                             text: article.difficulty.label,
-                            color: AppColors.greenDeep,
+                            color: context.palette.greenDeep,
                           ),
                         ],
                       ],
@@ -1392,7 +1392,7 @@ class _ArticleCardState extends State<_ArticleCard> {
                       '${article.wordCount} 词 · 约 ${estimateReadingMinutesForWords(article.wordCount)} 分钟 · ${article.difficulty.label} · ${article.difficulty.examLabel} · ${article.sourceType.label}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                     ),
                     if (item.isStarted) ...[
@@ -1402,8 +1402,8 @@ class _ArticleCardState extends State<_ArticleCard> {
                         child: LinearProgressIndicator(
                           value: item.percent,
                           minHeight: 4,
-                          backgroundColor: AppColors.panelTint,
-                          color: AppColors.green,
+                          backgroundColor: context.palette.panelTint,
+                          color: context.palette.green,
                         ),
                       ),
                     ],
@@ -1417,10 +1417,10 @@ class _ArticleCardState extends State<_ArticleCard> {
                           if (article.folder?.isNotEmpty == true)
                             _Tag(
                               text: article.folder!,
-                              color: AppColors.greenDeep,
+                              color: context.palette.greenDeep,
                             ),
                           for (final tag in article.tags)
-                            _Tag(text: tag, color: AppColors.inkSoft),
+                            _Tag(text: tag, color: context.palette.inkSoft),
                         ],
                       ),
                     ],
@@ -1431,7 +1431,7 @@ class _ArticleCardState extends State<_ArticleCard> {
                         '${item.annotationCount} 条笔记/书签 · ${item.savedWordCount} 个语境生词',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                       ),
                     ],
@@ -1441,11 +1441,11 @@ class _ArticleCardState extends State<_ArticleCard> {
               if (!widget.selectionMode)
                 PopupMenuButton<_ArticleAction>(
                   tooltip: '文章操作',
-                  color: AppColors.panel,
+                  color: context.palette.panel,
                   icon: Icon(
                     Icons.more_horiz,
                     size: 19,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                   onSelected: widget.onAction,
                   itemBuilder: (context) => [
@@ -1482,7 +1482,7 @@ class _Tag extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(
@@ -1521,13 +1521,13 @@ class _EmptyState extends StatelessWidget {
             style: TextStyle(
               fontSize: 15.5,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
           ),
           const SizedBox(height: 6),
           Text(
             hasArticles ? '试试调整搜索词或筛选条件' : '导入一篇英文文章，开始沉浸式阅读',
-            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 12.5, color: context.palette.muted),
           ),
           if (!hasArticles) ...[
             const SizedBox(height: 14),

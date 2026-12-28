@@ -68,10 +68,10 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
     final action = await showMenu<String>(
       context: context,
       position: position,
-      color: AppColors.panel,
+      color: context.palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(10),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       constraints: const BoxConstraints(minWidth: 210),
       items: [
@@ -83,12 +83,12 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
               Icon(
                 Icons.drive_file_rename_outline,
                 size: 15,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
               SizedBox(width: 8),
               Text(
                 '重命名与分类',
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
             ],
           ),
@@ -101,12 +101,12 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
               Icon(
                 Icons.edit_note_outlined,
                 size: 15,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
               SizedBox(width: 8),
               Text(
                 '编辑正文',
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
             ],
           ),
@@ -117,26 +117,26 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
             height: 38,
             child: Row(
               children: [
-                Icon(Icons.link_outlined, size: 15, color: AppColors.inkSoft),
+                Icon(Icons.link_outlined, size: 15, color: context.palette.inkSoft),
                 SizedBox(width: 8),
                 Text(
                   '复制原文链接',
-                  style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                  style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
                 ),
               ],
             ),
           ),
-        PopupMenuDivider(height: 1, color: AppColors.cardBorder),
+        PopupMenuDivider(height: 1, color: context.palette.cardBorder),
         PopupMenuItem<String>(
           value: 'delete',
           height: 38,
           child: Row(
             children: [
-              Icon(Icons.delete_outline, size: 15, color: AppColors.danger),
+              Icon(Icons.delete_outline, size: 15, color: context.palette.danger),
               SizedBox(width: 8),
               Text(
                 '删除',
-                style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+                style: TextStyle(fontSize: 12.5, color: context.palette.danger),
               ),
             ],
           ),
@@ -193,7 +193,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       letterSpacing: 0.4,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                     ),
                   ),
                 ),
@@ -211,7 +211,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                       : '${items.length}/${controller.articles.length}',
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                     fontFeatures: [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -225,8 +225,8 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
             controller: _searchController,
             hintText: '搜索标题或正文',
             onChanged: (_) => setState(() {}),
-            backgroundColor: AppColors.panel,
-            focusRingColor: AppColors.focusRing,
+            backgroundColor: context.palette.panel,
+            focusRingColor: context.palette.focusRing,
           ),
           const SizedBox(height: 6),
         ],
@@ -238,7 +238,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                     '暂无阅读文章',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                       height: 1.6,
                     ),
                   ),
@@ -250,7 +250,7 @@ class _RecentReadingSidebarState extends State<RecentReadingSidebar> {
                     '没有找到匹配的文章',
                     style: TextStyle(
                       fontSize: 12.5,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                       height: 1.6,
                     ),
                   ),
@@ -340,15 +340,15 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadii.sm),
               border: _tileFocused
-                  ? Border.all(color: AppColors.focusRing, width: 2.0)
+                  ? Border.all(color: context.palette.focusRing, width: 2.0)
                   : null,
             ),
             child: Material(
-              color: selected ? AppColors.navActive : Colors.transparent,
+              color: selected ? context.palette.navActive : Colors.transparent,
               borderRadius: BorderRadius.circular(AppRadii.sm),
               child: InkWell(
                 borderRadius: BorderRadius.circular(AppRadii.sm),
-                hoverColor: AppColors.hover,
+                hoverColor: context.palette.hover,
                 onFocusChange: (focused) {
                   if (_tileFocused != focused) {
                     setState(() => _tileFocused = focused);
@@ -371,8 +371,8 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                                   : Icons.description_outlined,
                               size: 14.5,
                               color: selected
-                                  ? AppColors.greenDeep
-                                  : AppColors.inkSoft,
+                                  ? context.palette.greenDeep
+                                  : context.palette.inkSoft,
                             ),
                           ),
                           const SizedBox(width: 7),
@@ -387,8 +387,8 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                                     ? FontWeight.w600
                                     : FontWeight.w400,
                                 color: selected
-                                    ? AppColors.ink
-                                    : AppColors.inkSoft,
+                                    ? context.palette.ink
+                                    : context.palette.inkSoft,
                               ),
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -407,7 +407,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: AppColors.muted,
+                                  color: context.palette.muted,
                                 ),
                               ),
                             ),
@@ -422,7 +422,7 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                                   iconSize: 15,
                                   tooltip: '更多操作',
                                   semanticLabel: '更多操作',
-                                  iconColor: AppColors.inkSoft,
+                                  iconColor: context.palette.inkSoft,
                                   onPressed: () => _triggerMore(buttonContext),
                                 ),
                               ),
@@ -436,10 +436,10 @@ class _RecentReadingTileState extends State<_RecentReadingTile> {
                           child: LinearProgressIndicator(
                             value: item.percent,
                             minHeight: 2.5,
-                            backgroundColor: AppColors.border,
+                            backgroundColor: context.palette.border,
                             color: item.isCompleted
-                                ? AppColors.greenDeep
-                                : AppColors.green,
+                                ? context.palette.greenDeep
+                                : context.palette.green,
                           ),
                         ),
                       ],

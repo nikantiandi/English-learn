@@ -279,7 +279,7 @@ class _ContinueLearningBar extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
               ),
@@ -367,12 +367,12 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
         child: TactilePress(
           pressedScale: 0.985,
           child: Material(
-            color: AppColors.panel,
+            color: context.palette.panel,
             borderRadius: BorderRadius.circular(12),
             child: InkWell(
               borderRadius: BorderRadius.circular(12),
               splashFactory: NoSplash.splashFactory,
-              hoverColor: AppColors.hover.withValues(alpha: 0.6),
+              hoverColor: context.palette.hover.withValues(alpha: 0.6),
               onTap: widget.onTap,
               onFocusChange: (f) {
                 if (_focused != f) setState(() => _focused = f);
@@ -386,10 +386,10 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                   borderRadius: BorderRadius.circular(12),
                   border: Border.all(
                     color: _focused
-                        ? AppColors.focusRing
+                        ? context.palette.focusRing
                         : _hovered
-                        ? AppColors.borderStrong
-                        : AppColors.cardBorder,
+                        ? context.palette.borderStrong
+                        : context.palette.cardBorder,
                     width: _focused ? 2.0 : 1.0,
                   ),
                 ),
@@ -399,14 +399,14 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                       width: 34,
                       height: 34,
                       decoration: BoxDecoration(
-                        color: AppColors.greenSoft,
+                        color: context.palette.greenSoft,
                         borderRadius: BorderRadius.circular(9),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         widget.icon,
                         size: 17,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                     const SizedBox(width: 11),
@@ -422,7 +422,7 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                                 style: TextStyle(
                                   fontSize: 11.5,
                                   fontWeight: FontWeight.w500,
-                                  color: AppColors.muted,
+                                  color: context.palette.muted,
                                 ),
                               ),
                               if (widget.badge != null) ...[
@@ -433,7 +433,7 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                                     vertical: 1,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.greenSoft,
+                                    color: context.palette.greenSoft,
                                     borderRadius: BorderRadius.circular(999),
                                   ),
                                   child: Text(
@@ -441,7 +441,7 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                                     style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.greenDeep,
+                                      color: context.palette.greenDeep,
                                       fontFeatures: const [
                                         FontFeature.tabularFigures(),
                                       ],
@@ -459,7 +459,7 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                             style: TextStyle(
                               fontSize: 13,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                           ),
                         ],
@@ -469,7 +469,7 @@ class _QuickEntryCardState extends State<_QuickEntryCard> {
                     Icon(
                       Icons.chevron_right,
                       size: 16,
-                      color: _hovered ? AppColors.inkSoft : AppColors.muted,
+                      color: _hovered ? context.palette.inkSoft : context.palette.muted,
                     ),
                   ],
                 ),
@@ -500,7 +500,7 @@ class _NotebookShortcutPill extends StatelessWidget {
           key: const ValueKey('overview-open-notebook'),
           borderRadius: BorderRadius.circular(AppRadii.pill),
           splashFactory: NoSplash.splashFactory,
-          hoverColor: AppColors.hover,
+          hoverColor: context.palette.hover,
           onTap: onTap,
           child: Padding(
             padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
@@ -510,7 +510,7 @@ class _NotebookShortcutPill extends StatelessWidget {
                 Icon(
                   Icons.bookmarks_outlined,
                   size: 13.5,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
                 const SizedBox(width: 5),
                 Text(
@@ -518,7 +518,7 @@ class _NotebookShortcutPill extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -526,7 +526,7 @@ class _NotebookShortcutPill extends StatelessWidget {
                 Icon(
                   Icons.chevron_right,
                   size: 14,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
               ],
             ),

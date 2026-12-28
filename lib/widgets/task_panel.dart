@@ -160,9 +160,9 @@ class _TaskPanelState extends State<TaskPanel> {
       height: 306,
       child: Container(
         decoration: BoxDecoration(
-          color: AppColors.panel,
+          color: context.palette.panel,
           borderRadius: BorderRadius.circular(16),
-          border: Border.all(color: AppColors.border),
+          border: Border.all(color: context.palette.border),
           boxShadow: const [
             BoxShadow(
               color: Color(0x0A000000),
@@ -186,11 +186,11 @@ class _TaskPanelState extends State<TaskPanel> {
 
   Widget _header(BuildContext context, AppState app) {
     final (title, color, icon) = switch (app.phase) {
-      TaskPhase.running => ('正在生成精听材料', AppColors.greenDeep, Icons.autorenew),
-      TaskPhase.success => ('生成完成', AppColors.greenDeep, Icons.check_circle),
-      TaskPhase.failure => ('生成失败', AppColors.danger, Icons.error_outline),
-      TaskPhase.stopped => ('已停止', AppColors.muted, Icons.stop_circle),
-      TaskPhase.idle => ('就绪', AppColors.muted, Icons.circle_outlined),
+      TaskPhase.running => ('正在生成精听材料', context.palette.greenDeep, Icons.autorenew),
+      TaskPhase.success => ('生成完成', context.palette.greenDeep, Icons.check_circle),
+      TaskPhase.failure => ('生成失败', context.palette.danger, Icons.error_outline),
+      TaskPhase.stopped => ('已停止', context.palette.muted, Icons.stop_circle),
+      TaskPhase.idle => ('就绪', context.palette.muted, Icons.circle_outlined),
     };
 
     return Padding(
@@ -226,14 +226,14 @@ class _TaskPanelState extends State<TaskPanel> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.greenSoft,
+                      color: context.palette.greenSoft,
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text(
                       '本地文件',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                   )
@@ -244,14 +244,14 @@ class _TaskPanelState extends State<TaskPanel> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.greenSoft,
+                      color: context.palette.greenSoft,
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text(
                       '第 ${app.taskPage} 集',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                   ),
@@ -263,7 +263,7 @@ class _TaskPanelState extends State<TaskPanel> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.panelTint,
+                      color: context.palette.panelTint,
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text(
@@ -271,14 +271,14 @@ class _TaskPanelState extends State<TaskPanel> {
                       '${app.taskClipEndSeconds == null ? '尾' : formatGenerationClock(app.taskClipEndSeconds!)}',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                     ),
                   ),
                 if (app.phase == TaskPhase.running) ...[
                   Text(
                     '步骤 ${app.stepIndex + 1}/5',
-                    style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+                    style: TextStyle(fontSize: 11.5, color: context.palette.muted),
                   ),
                   ValueListenableBuilder<Duration>(
                     valueListenable: _elapsed,
@@ -291,7 +291,7 @@ class _TaskPanelState extends State<TaskPanel> {
                             '已用时 ${formatClock(elapsed)}',
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                           if (estimate != null)
@@ -299,7 +299,7 @@ class _TaskPanelState extends State<TaskPanel> {
                               '粗估 ${formatClock(estimate)}',
                               style: TextStyle(
                                 fontSize: 11.5,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                               ),
                             ),
                         ],
@@ -319,7 +319,7 @@ class _TaskPanelState extends State<TaskPanel> {
                   tooltip: '导出日志',
                   size: AppControlSizes.iconButtonCompact,
                   iconSize: 16,
-                  iconColor: AppColors.muted,
+                  iconColor: context.palette.muted,
                   onPressed: _exportLogs,
                   icon: Icons.download_outlined,
                 ),
@@ -339,7 +339,7 @@ class _TaskPanelState extends State<TaskPanel> {
                   icon: Icons.close,
                   size: AppControlSizes.iconButtonCompact,
                   iconSize: 16,
-                  iconColor: AppColors.muted,
+                  iconColor: context.palette.muted,
                   tooltip: '收起任务',
                 ),
               ],
@@ -370,12 +370,12 @@ class _TaskPanelState extends State<TaskPanel> {
     final active = index == app.stepIndex && app.phase == TaskPhase.running;
     final failed = index == app.stepIndex && app.phase == TaskPhase.failure;
     final color = failed
-        ? AppColors.danger
+        ? context.palette.danger
         : done
-        ? AppColors.green
+        ? context.palette.green
         : active
-        ? AppColors.accent
-        : AppColors.border;
+        ? context.palette.accent
+        : context.palette.border;
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
@@ -393,8 +393,8 @@ class _TaskPanelState extends State<TaskPanel> {
           style: TextStyle(
             fontSize: 11.5,
             color: done || active
-                ? AppColors.inkSoft
-                : AppColors.muted.withValues(alpha: 0.8),
+                ? context.palette.inkSoft
+                : context.palette.muted.withValues(alpha: 0.8),
           ),
         ),
       ],
@@ -405,16 +405,16 @@ class _TaskPanelState extends State<TaskPanel> {
     return Container(
       margin: const EdgeInsets.fromLTRB(14, 4, 14, 4),
       decoration: BoxDecoration(
-        color: AppColors.logBg,
+        color: context.palette.logBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       clipBehavior: Clip.antiAlias,
       child: app.logs.isEmpty
           ? Center(
               child: Text(
                 '等待 Python 输出…',
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: context.palette.muted),
               ),
             )
           : ListView.builder(
@@ -432,8 +432,8 @@ class _TaskPanelState extends State<TaskPanel> {
                         height: 1.45,
                         fontFamily: 'Consolas',
                         color: entry.isError
-                            ? AppColors.danger
-                            : AppColors.muted,
+                            ? context.palette.danger
+                            : context.palette.muted,
                       ),
                     ),
                   );
@@ -465,14 +465,14 @@ class _TaskPanelState extends State<TaskPanel> {
               height: 12,
               child: CircularProgressIndicator(
                 strokeWidth: 1.6,
-                color: AppColors.green,
+                color: context.palette.green,
               ),
             ),
             const SizedBox(width: 8),
             Expanded(
               child: Text(
                 _runningCompanionHint(app),
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: context.palette.muted),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
               ),
@@ -482,12 +482,12 @@ class _TaskPanelState extends State<TaskPanel> {
       ),
       TaskPhase.success => Row(
         children: [
-          Icon(Icons.check_circle, size: 14, color: AppColors.greenDeep),
+          Icon(Icons.check_circle, size: 14, color: context.palette.greenDeep),
           const SizedBox(width: 6),
           Expanded(
             child: Text(
               '材料已写入输出目录',
-              style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+              style: TextStyle(fontSize: 12, color: context.palette.inkSoft),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -516,7 +516,7 @@ class _TaskPanelState extends State<TaskPanel> {
             child: Text(
               app.taskError ?? '生成失败',
               maxLines: 1,
-              style: TextStyle(fontSize: 12, color: AppColors.danger),
+              style: TextStyle(fontSize: 12, color: context.palette.danger),
               overflow: TextOverflow.ellipsis,
             ),
           ),
@@ -535,7 +535,7 @@ class _TaskPanelState extends State<TaskPanel> {
             label: '重试',
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.compact,
-            foregroundColor: AppColors.greenDeep,
+            foregroundColor: context.palette.greenDeep,
             onPressed: app.taskUrl == null ? null : app.retryTask,
           ),
         ],
@@ -545,7 +545,7 @@ class _TaskPanelState extends State<TaskPanel> {
           Expanded(
             child: Text(
               '任务已停止，可以重新开始。',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: context.palette.muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
@@ -555,7 +555,7 @@ class _TaskPanelState extends State<TaskPanel> {
             label: '重新开始',
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.compact,
-            foregroundColor: AppColors.greenDeep,
+            foregroundColor: context.palette.greenDeep,
             onPressed: app.taskUrl == null ? null : app.retryTask,
           ),
         ],

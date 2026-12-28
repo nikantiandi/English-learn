@@ -329,7 +329,7 @@ class ArticleSourceBadge extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final style = resolveArticleSourceBadgeStyle(source);
-    final isDark = AppColors.of(context).isDark;
+    final isDark = context.palette.isDark;
     final radius = borderRadius ?? (size * 0.26).clamp(8.0, 14.0);
     final luminance = style.background.computeLuminance();
 

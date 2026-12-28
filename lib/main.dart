@@ -380,9 +380,6 @@ class _BiliSubAppState extends State<BiliSubApp> {
             debugShowCheckedModeBanner: false,
             theme: buildAppTheme(themeStyle),
             themeAnimationDuration: Duration.zero,
-            builder: (context, child) => _ThemeRepaintHost(
-              child: child ?? const SizedBox.shrink(),
-            ),
             home: _StartupHost(customChrome: widget.customChrome),
           );
         },
@@ -531,56 +528,4 @@ class _StartupHostState extends State<_StartupHost>
       ],
     );
   }
-}
-
-/// 监听全局界面风格切换并在不销毁页面状态的前提下触发整棵子树重绘。
-class _ThemeRepaintHost extends StatefulWidget {
-  const _ThemeRepaintHost({required this.child});
-
-  final Widget child;
-
-  @override
-  State<_ThemeRepaintHost> createState() => _ThemeRepaintHostState();
-}
-
-class _ThemeRepaintHostState extends State<_ThemeRepaintHost> {
-  AppState? _app;
-  AppThemeStyle _appliedStyle = AppColors.currentStyle;
-
-  @override
-  void didChangeDependencies() {
-    super.didChangeDependencies();
-    final app = Provider.of<AppState>(context, listen: false);
-    if (!identical(_app, app)) {
-      _app?.removeListener(_handleAppChanged);
-      _app = app;
-      _appliedStyle = app.themeStyle;
-      app.addListener(_handleAppChanged);
-    }
-  }
-
-  void _handleAppChanged() {
-    final app = _app;
-    if (!mounted || app == null) return;
-    final next = app.themeStyle;
-    if (next == _appliedStyle) return;
-    _appliedStyle = next;
-    AppColors.apply(next);
-    final root = context as Element;
-    void markDirty(Element element) {
-      element.markNeedsBuild();
-      element.visitChildren(markDirty);
-    }
-
-    root.visitChildren(markDirty);
-  }
-
-  @override
-  void dispose() {
-    _app?.removeListener(_handleAppChanged);
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) => widget.child;
 }

@@ -47,9 +47,9 @@ class PracticeAiCard extends StatelessWidget {
       margin: const EdgeInsets.only(top: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -59,7 +59,7 @@ class PracticeAiCard extends StatelessWidget {
               Icon(
                 Icons.auto_awesome_outlined,
                 size: 15,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
               const SizedBox(width: 6),
               Expanded(
@@ -72,7 +72,7 @@ class PracticeAiCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
               ),
@@ -88,7 +88,7 @@ class PracticeAiCard extends StatelessWidget {
                   icon: Icons.refresh,
                   variant: AppButtonVariant.ghost,
                   size: AppButtonSize.compact,
-                  foregroundColor: AppColors.greenDeep,
+                  foregroundColor: context.palette.greenDeep,
                   onPressed: onRefresh,
                 )
               else
@@ -108,7 +108,7 @@ class PracticeAiCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.5,
-                color: AppColors.muted,
+                color: context.palette.muted,
               ),
             ),
           ],
@@ -117,7 +117,7 @@ class PracticeAiCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.dangerSoft,
+                color: context.palette.dangerSoft,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: Column(
@@ -128,7 +128,7 @@ class PracticeAiCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.5,
-                      color: AppColors.danger,
+                      color: context.palette.danger,
                     ),
                   ),
                   const SizedBox(height: 8),
@@ -168,7 +168,7 @@ class PracticeAiCard extends StatelessWidget {
               baseStyle: TextStyle(
                 fontSize: 13.5,
                 height: 1.65,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
             ),
           ] else if (hasRecord) ...[
@@ -180,7 +180,7 @@ class PracticeAiCard extends StatelessWidget {
                   vertical: 8,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.greenSoft,
+                  color: context.palette.greenSoft,
                   borderRadius: BorderRadius.circular(8),
                 ),
                 child: Wrap(
@@ -195,15 +195,15 @@ class PracticeAiCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                     AppButton(
                       label: '采纳建议分',
                       variant: AppButtonVariant.primary,
                       size: AppButtonSize.compact,
-                      backgroundColor: AppColors.green,
-                      foregroundColor: AppColors.onAccent,
+                      backgroundColor: context.palette.green,
+                      foregroundColor: context.palette.onAccent,
                       onPressed: () => onAdoptScore!(record!.suggestedScore!),
                     ),
                   ],
@@ -216,7 +216,7 @@ class PracticeAiCard extends StatelessWidget {
               baseStyle: TextStyle(
                 fontSize: 13.5,
                 height: 1.65,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
             ),
           ],
@@ -265,9 +265,9 @@ class _PracticeMarkdownText extends StatelessWidget {
         final headingStyle = baseStyle.copyWith(
           fontSize: (baseStyle.fontSize ?? 13.5) + (level <= 2 ? 1.5 : 0.5),
           fontWeight: FontWeight.w700,
-          color: AppColors.greenDeep,
+          color: context.palette.greenDeep,
         );
-        spans.addAll(_parseInline(text, headingStyle));
+        spans.addAll(_parseInline(context, text, headingStyle));
         continue;
       }
       final bulletMatch = _bulletPattern.firstMatch(line);
@@ -277,19 +277,23 @@ class _PracticeMarkdownText extends StatelessWidget {
             text: '• ',
             style: baseStyle.copyWith(
               fontWeight: FontWeight.w700,
-              color: AppColors.greenDeep,
+              color: context.palette.greenDeep,
             ),
           ),
         );
-        spans.addAll(_parseInline(bulletMatch.group(1)!, baseStyle));
+        spans.addAll(_parseInline(context, bulletMatch.group(1)!, baseStyle));
         continue;
       }
-      spans.addAll(_parseInline(line, baseStyle));
+      spans.addAll(_parseInline(context, line, baseStyle));
     }
     return SelectableText.rich(TextSpan(style: baseStyle, children: spans));
   }
 
-  List<InlineSpan> _parseInline(String text, TextStyle style) {
+  List<InlineSpan> _parseInline(
+    BuildContext context,
+    String text,
+    TextStyle style,
+  ) {
     if (text.isEmpty) return const [];
     final result = <InlineSpan>[];
     var cursor = 0;
@@ -321,7 +325,7 @@ class _PracticeMarkdownText extends StatelessWidget {
             style: style.copyWith(
               fontFamily: 'Consolas',
               fontSize: (style.fontSize ?? 13.5) * 0.92,
-              backgroundColor: AppColors.panel,
+              backgroundColor: context.palette.panel,
             ),
           ),
         );

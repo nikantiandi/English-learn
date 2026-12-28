@@ -474,9 +474,9 @@ class _ProfileViewState extends State<ProfileView> {
       key: const ValueKey('profile-account-hero'),
       padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 18),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(18),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
         boxShadow: const [
           BoxShadow(
             color: Color(0x06000000),
@@ -549,7 +549,7 @@ class _ProfileViewState extends State<ProfileView> {
                         fontSize: 20,
                         fontWeight: FontWeight.w700,
                         height: 1.2,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     StatusPill(
@@ -570,7 +570,7 @@ class _ProfileViewState extends State<ProfileView> {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                     ),
                     _HeroDot(),
@@ -578,7 +578,7 @@ class _ProfileViewState extends State<ProfileView> {
                       '累计打卡 $totalCheckedDays 天',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                         fontFeatures: const [FontFeature.tabularFigures()],
                       ),
                     ),
@@ -589,7 +589,7 @@ class _ProfileViewState extends State<ProfileView> {
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       ),
@@ -604,7 +604,7 @@ class _ProfileViewState extends State<ProfileView> {
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.45,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
                 const SizedBox(height: 4),
@@ -614,7 +614,7 @@ class _ProfileViewState extends State<ProfileView> {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 11.5,
-                    color: AppColors.muted.withValues(alpha: 0.85),
+                    color: context.palette.muted.withValues(alpha: 0.85),
                   ),
                 ),
               ],
@@ -681,16 +681,16 @@ class _ProfileViewState extends State<ProfileView> {
           Container(
             padding: const EdgeInsets.all(14),
             decoration: BoxDecoration(
-              color: AppColors.highlight,
+              color: context.palette.highlight,
               borderRadius: BorderRadius.circular(AppRadii.card),
-              border: Border.all(color: AppColors.highlightBorder),
+              border: Border.all(color: context.palette.highlightBorder),
             ),
             child: Row(
               children: [
                 Icon(
                   Icons.switch_account_outlined,
                   size: 18,
-                  color: AppColors.starActive,
+                  color: context.palette.starActive,
                 ),
                 const SizedBox(width: 10),
                 Expanded(
@@ -699,7 +699,7 @@ class _ProfileViewState extends State<ProfileView> {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.5,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                   ),
                 ),
@@ -732,13 +732,13 @@ class _ProfileViewState extends State<ProfileView> {
             padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
             decoration: BoxDecoration(
               color: controller.statusIsError
-                  ? AppColors.dangerSoft
-                  : AppColors.greenSoft,
+                  ? context.palette.dangerSoft
+                  : context.palette.greenSoft,
               borderRadius: BorderRadius.circular(AppRadii.lg),
               border: Border.all(
                 color: controller.statusIsError
-                    ? AppColors.dangerBorder
-                    : AppColors.greenBorder,
+                    ? context.palette.dangerBorder
+                    : context.palette.greenBorder,
               ),
             ),
             child: Row(
@@ -749,8 +749,8 @@ class _ProfileViewState extends State<ProfileView> {
                       : Icons.check_circle_outline,
                   size: 16,
                   color: controller.statusIsError
-                      ? AppColors.danger
-                      : AppColors.greenDeep,
+                      ? context.palette.danger
+                      : context.palette.greenDeep,
                 ),
                 const SizedBox(width: 9),
                 Expanded(
@@ -760,8 +760,8 @@ class _ProfileViewState extends State<ProfileView> {
                       fontSize: 12.5,
                       height: 1.45,
                       color: controller.statusIsError
-                          ? AppColors.danger
-                          : AppColors.greenDeep,
+                          ? context.palette.danger
+                          : context.palette.greenDeep,
                     ),
                   ),
                 ),
@@ -844,7 +844,7 @@ class _ProfileViewState extends State<ProfileView> {
                             ? Icons.expand_less
                             : Icons.expand_more,
                         size: 16,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                       const SizedBox(width: 6),
                       Text(
@@ -852,7 +852,7 @@ class _ProfileViewState extends State<ProfileView> {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                       const Spacer(),
@@ -860,7 +860,7 @@ class _ProfileViewState extends State<ProfileView> {
                         '同步服务器地址',
                         style: TextStyle(
                           fontSize: 11.5,
-                          color: AppColors.muted.withValues(alpha: 0.8),
+                          color: context.palette.muted.withValues(alpha: 0.8),
                         ),
                       ),
                     ],
@@ -1157,7 +1157,7 @@ class _HeroDot extends StatelessWidget {
       width: 3,
       height: 3,
       decoration: BoxDecoration(
-        color: AppColors.muted.withValues(alpha: 0.65),
+        color: context.palette.muted.withValues(alpha: 0.65),
         shape: BoxShape.circle,
       ),
     );
@@ -1193,7 +1193,7 @@ class _StorageUsageBadge extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: AppColors.inkSoft,
+            color: context.palette.inkSoft,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
@@ -1206,9 +1206,9 @@ class _StorageUsageBadge extends StatelessWidget {
               child: LinearProgressIndicator(
                 value: ratio,
                 minHeight: 5,
-                backgroundColor: AppColors.sliderInactive,
+                backgroundColor: context.palette.sliderInactive,
                 valueColor: AlwaysStoppedAnimation<Color>(
-                  ratio > 0.85 ? AppColors.danger : AppColors.green,
+                  ratio > 0.85 ? context.palette.danger : context.palette.green,
                 ),
               ),
             ),
@@ -1241,12 +1241,12 @@ class _CloudBenefitRow extends StatelessWidget {
             width: 30,
             height: 30,
             decoration: BoxDecoration(
-              color: AppColors.panelTint,
+              color: context.palette.panelTint,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.palette.cardBorder),
             ),
             alignment: Alignment.center,
-            child: Icon(icon, size: 15, color: AppColors.greenDeep),
+            child: Icon(icon, size: 15, color: context.palette.greenDeep),
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -1258,7 +1258,7 @@ class _CloudBenefitRow extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -1267,7 +1267,7 @@ class _CloudBenefitRow extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.5,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
               ],
@@ -1353,10 +1353,10 @@ class _StatTile extends StatelessWidget {
     final content = Container(
       padding: const EdgeInsets.fromLTRB(16, 14, 16, 15),
       decoration: BoxDecoration(
-        color: accent ? AppColors.greenSoft : AppColors.panel,
+        color: accent ? context.palette.greenSoft : context.palette.panel,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: accent ? AppColors.greenBorder : AppColors.cardBorder,
+          color: accent ? context.palette.greenBorder : context.palette.cardBorder,
         ),
       ),
       child: Column(
@@ -1367,7 +1367,7 @@ class _StatTile extends StatelessWidget {
               Icon(
                 icon,
                 size: 15,
-                color: accent ? AppColors.greenDeep : AppColors.muted,
+                color: accent ? context.palette.greenDeep : context.palette.muted,
               ),
               const SizedBox(width: 6),
               Flexible(
@@ -1376,7 +1376,7 @@ class _StatTile extends StatelessWidget {
                   maxLines: 1,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: accent ? AppColors.greenDeep : AppColors.muted,
+                    color: accent ? context.palette.greenDeep : context.palette.muted,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1395,7 +1395,7 @@ class _StatTile extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 20,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                   overflow: TextOverflow.ellipsis,
@@ -1409,7 +1409,7 @@ class _StatTile extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
               ],
@@ -1420,7 +1420,7 @@ class _StatTile extends StatelessWidget {
             Text(
               subtitle!,
               maxLines: 1,
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: context.palette.muted),
               overflow: TextOverflow.ellipsis,
             ),
           ],
@@ -1439,7 +1439,7 @@ class _StatTile extends StatelessWidget {
         child: InkWell(
           borderRadius: BorderRadius.circular(14),
           splashFactory: NoSplash.splashFactory,
-          hoverColor: AppColors.hover.withValues(alpha: 0.45),
+          hoverColor: context.palette.hover.withValues(alpha: 0.45),
           onTap: onTap,
           child: content,
         ),

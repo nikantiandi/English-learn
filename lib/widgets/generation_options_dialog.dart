@@ -15,7 +15,7 @@ Future<GenerationOptions?> showGenerationOptionsDialog(
   final app = context.read<AppState>();
   return showDialog<GenerationOptions>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _GenerationOptionsDialog(
       request: request,
       initial:
@@ -111,11 +111,11 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
   Widget build(BuildContext context) {
     final duration = widget.request.durationSeconds;
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       insetPadding: const EdgeInsets.symmetric(horizontal: 24, vertical: 24),
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 540),
@@ -130,13 +130,13 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                   Icon(
                     Icons.tune_rounded,
                     size: 20,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '生成设置',
-                      style: AppTypography.sectionTitle,
+                      style: AppTypography.sectionTitleFor(context.palette),
                     ),
                   ),
                   AppIconButton(
@@ -144,7 +144,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                     size: AppControlSizes.iconButtonCompact,
                     iconSize: 17,
                     tooltip: '关闭',
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -158,7 +158,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.5,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
                 overflow: TextOverflow.ellipsis,
               ),
@@ -166,7 +166,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 const SizedBox(height: 2),
                 Text(
                   '素材总时长 ${formatGenerationClock(duration)}',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: context.palette.muted),
                 ),
               ],
               const SizedBox(height: 18),
@@ -175,7 +175,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
               const SizedBox(height: 4),
@@ -184,7 +184,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.5,
-                  color: AppColors.muted,
+                  color: context.palette.muted,
                 ),
               ),
               const SizedBox(height: 10),
@@ -212,9 +212,9 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
               const SizedBox(height: 16),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: AppColors.panelTint,
+                  color: context.palette.panelTint,
                   borderRadius: BorderRadius.circular(AppRadii.md),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: context.palette.cardBorder),
                 ),
                 child: SettingsToggleRow(
                   label: '跳过翻译（只出英文）',
@@ -226,9 +226,9 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
               const SizedBox(height: 8),
               DecoratedBox(
                 decoration: BoxDecoration(
-                  color: AppColors.panelTint,
+                  color: context.palette.panelTint,
                   borderRadius: BorderRadius.circular(AppRadii.md),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: context.palette.cardBorder),
                 ),
                 child: SettingsToggleRow(
                   label: '同时生成手机版单页',
@@ -244,7 +244,7 @@ class _GenerationOptionsDialogState extends State<_GenerationOptionsDialog> {
                   maxLines: 2,
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.danger,
+                    color: context.palette.danger,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -297,29 +297,29 @@ class _TimeField extends StatelessWidget {
           style: TextStyle(
             fontSize: 12.5,
             fontWeight: FontWeight.w500,
-            color: AppColors.inkSoft,
+            color: context.palette.inkSoft,
           ),
         ),
         const SizedBox(height: 4),
         TextField(
           controller: controller,
-          style: TextStyle(fontSize: 13, color: AppColors.ink),
+          style: TextStyle(fontSize: 13, color: context.palette.ink),
           decoration: InputDecoration(
             hintText: hint,
             isDense: true,
             filled: true,
-            fillColor: AppColors.panelTint,
+            fillColor: context.palette.panelTint,
             border: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
-              borderSide: BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: context.palette.border),
             ),
             enabledBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
-              borderSide: BorderSide(color: AppColors.border),
+              borderSide: BorderSide(color: context.palette.border),
             ),
             focusedBorder: OutlineInputBorder(
               borderRadius: BorderRadius.circular(AppRadii.md),
-              borderSide: BorderSide(color: AppColors.focusRing, width: 2.0),
+              borderSide: BorderSide(color: context.palette.focusRing, width: 2.0),
             ),
           ),
         ),

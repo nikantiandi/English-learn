@@ -83,7 +83,7 @@ class _PaperListTabState extends State<PaperListTab> {
                   SlidingSegmentedControl<ExamType>(
                     value: exam,
                     onChanged: (v) => setState(() => _selectedExam = v),
-                    focusRingColor: AppColors.focusRing,
+                    focusRingColor: context.palette.focusRing,
                     options: [
                       for (final e in ExamType.values)
                         SegmentedOption(
@@ -176,16 +176,16 @@ class _DraftResumeBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.greenBorder),
+        border: Border.all(color: context.palette.greenBorder),
       ),
       child: Row(
         children: [
           Icon(
             Icons.play_circle_outline,
             size: 22,
-            color: AppColors.greenDeep,
+            color: context.palette.greenDeep,
           ),
           const SizedBox(width: 12),
           Expanded(
@@ -197,7 +197,7 @@ class _DraftResumeBanner extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -205,7 +205,7 @@ class _DraftResumeBanner extends StatelessWidget {
                   '已用时 ${formatClock(Duration(seconds: draft.elapsedSeconds))} · 上次保存于 ${formatDateLabel(draft.updatedAtUtc.toLocal())}',
                   style: TextStyle(
                     fontSize: 12.5,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
               ],
@@ -254,9 +254,9 @@ class _PaperCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(16),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(14),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -269,7 +269,7 @@ class _PaperCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 15,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
               ),
@@ -281,7 +281,7 @@ class _PaperCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.greenSoft,
+                    color: context.palette.greenSoft,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -289,7 +289,7 @@ class _PaperCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                   ),
                 )
@@ -300,13 +300,13 @@ class _PaperCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.panelTint,
+                    color: context.palette.panelTint,
                     borderRadius: BorderRadius.circular(6),
-                    border: Border.all(color: AppColors.border),
+                    border: Border.all(color: context.palette.border),
                   ),
                   child: Text(
                     '未作答',
-                    style: TextStyle(fontSize: 12, color: AppColors.muted),
+                    style: TextStyle(fontSize: 12, color: context.palette.muted),
                   ),
                 ),
             ],
@@ -315,13 +315,13 @@ class _PaperCard extends StatelessWidget {
           Text(
             '完形 10 · 阅读 40 · 新题型 10 · 主观 40'
             '${wrongCount > 0 ? ' · 待攻克错题 $wrongCount' : ''}',
-            style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
           ),
           const SizedBox(height: 4),
           Text(
             '${summary.qualityNote}'
             '${summary.hasAnalysisPdf ? ' · 含逐年解析 PDF' : ' · 客观题答案已入库（无逐年解析 PDF）'}',
-            style: TextStyle(fontSize: 12, color: AppColors.muted),
+            style: TextStyle(fontSize: 12, color: context.palette.muted),
           ),
           const SizedBox(height: 12),
           Wrap(
@@ -333,8 +333,8 @@ class _PaperCard extends StatelessWidget {
                   label: '继续草稿',
                   variant: AppButtonVariant.primary,
                   size: AppButtonSize.compact,
-                  backgroundColor: AppColors.green,
-                  foregroundColor: AppColors.onAccent,
+                  backgroundColor: context.palette.green,
+                  foregroundColor: context.palette.onAccent,
                   loading: busyActionKey == primaryKey,
                   onPressed: isBusy
                       ? null

@@ -30,7 +30,7 @@ Future<void> showEditArticleMetadataDialog(
   final result =
       await showDialog<({String title, String? folder, List<String> tags})>(
         context: context,
-        barrierColor: AppColors.dialogBarrier,
+        barrierColor: context.palette.dialogBarrier,
         builder: (_) => _EditArticleMetadataDialog(article: article!),
       );
   if (result == null || !context.mounted) return;
@@ -62,7 +62,7 @@ Future<void> showEditArticleContentDialog(
   if (article == null || !context.mounted) return;
   final content = await showDialog<String>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _EditArticleContentDialog(initialContent: article!.content),
   );
   if (content == null || !context.mounted) return;
@@ -180,11 +180,11 @@ class _EditArticleMetadataDialogState
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.dialog),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 460),
@@ -196,7 +196,7 @@ class _EditArticleMetadataDialogState
             children: [
               Semantics(
                 header: true,
-                child: Text('编辑文章信息', style: AppTypography.sectionTitle),
+                child: Text('编辑文章信息', style: AppTypography.sectionTitleFor(context.palette)),
               ),
               const SizedBox(height: AppSpacing.lg),
               TextField(
@@ -273,11 +273,11 @@ class _EditArticleContentDialogState extends State<_EditArticleContentDialog> {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.dialog),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 720),
@@ -289,7 +289,7 @@ class _EditArticleContentDialogState extends State<_EditArticleContentDialog> {
             children: [
               Semantics(
                 header: true,
-                child: Text('编辑文章正文', style: AppTypography.sectionTitle),
+                child: Text('编辑文章正文', style: AppTypography.sectionTitleFor(context.palette)),
               ),
               const SizedBox(height: AppSpacing.md),
               Flexible(

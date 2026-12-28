@@ -344,7 +344,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                       '自动遵循 Windows 系统代理（推荐：已开启本机代理软件时开箱即用）。',
                     ProxyMode.custom =>
                       '手动指定本地代理地址，支持 http://、https://、socks5://。',
-                  }, style: settingsCaptionStyle),
+                  }, style: settingsCaptionStyleOf(context)),
                   if (_selectedProxyMode == ProxyMode.custom) ...[
                     const SizedBox(height: 12),
                     Row(
@@ -362,7 +362,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                             onSubmitted: (_) => _saveCustomProxy(),
                             style: TextStyle(
                               fontSize: 13,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                             decoration: InputDecoration(
                               isDense: true,
@@ -370,10 +370,10 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                   'http://127.0.0.1:7890 或 socks5://127.0.0.1:7891',
                               hintStyle: TextStyle(
                                 fontSize: 12.5,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                               ),
                               filled: true,
-                              fillColor: AppColors.panelTint,
+                              fillColor: context.palette.panelTint,
                               contentPadding: const EdgeInsets.symmetric(
                                 horizontal: 12,
                                 vertical: 10,
@@ -382,20 +382,20 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.md,
                                 ),
-                                borderSide: BorderSide(color: AppColors.border),
+                                borderSide: BorderSide(color: context.palette.border),
                               ),
                               enabledBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.md,
                                 ),
-                                borderSide: BorderSide(color: AppColors.border),
+                                borderSide: BorderSide(color: context.palette.border),
                               ),
                               focusedBorder: OutlineInputBorder(
                                 borderRadius: BorderRadius.circular(
                                   AppRadii.md,
                                 ),
                                 borderSide: BorderSide(
-                                  color: AppColors.focusRing,
+                                  color: context.palette.focusRing,
                                   width: 1.8,
                                 ),
                               ),
@@ -419,7 +419,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                       const SizedBox(height: 6),
                       Text(
                         '请填写代理地址并点击「保存代理」后生效。',
-                        style: settingsCaptionStyle,
+                        style: settingsCaptionStyleOf(context),
                       ),
                     ],
                     if (isSocksProxyUrl(_proxyController.text) ||
@@ -429,9 +429,9 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                         icon: Icons.info_outline,
                         text:
                             'SOCKS5 代理仅对视频/播客下载生效；阅读抓取、在线查词、AI 助手与检查更新需使用 http:// 或 https:// 代理地址。',
-                        color: AppColors.inkSoft,
-                        bg: AppColors.highlight,
-                        border: AppColors.highlightBorder,
+                        color: context.palette.inkSoft,
+                        bg: context.palette.highlight,
+                        border: context.palette.highlightBorder,
                       ),
                     ],
                     if (settings.hasProxyAuth) ...[
@@ -439,9 +439,9 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                       _InlineNotice(
                         icon: Icons.lock_outline,
                         text: '已保存代理认证（账号密码已隐藏，仅修改端口或主机时才会清除）。',
-                        color: AppColors.greenDeep,
-                        bg: AppColors.greenSoft,
-                        border: AppColors.greenBorder,
+                        color: context.palette.greenDeep,
+                        bg: context.palette.greenSoft,
+                        border: context.palette.greenBorder,
                       ),
                     ],
                   ],
@@ -487,7 +487,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                   if (_selectedCookieMode == CookieMode.none)
                     Text(
                       '不附加 Cookie。抓取抖音视频或遇到 YouTube 登录/机器人校验时，请切换到浏览器或导入 cookies.txt。',
-                      style: settingsCaptionStyle,
+                      style: settingsCaptionStyleOf(context),
                     ),
                   if (_selectedCookieMode == CookieMode.browser) ...[
                     Wrap(
@@ -508,7 +508,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                     const SizedBox(height: 8),
                     Text(
                       'Windows 上新版 Chrome / Edge 若因 Cookie 加密导致读取失败，可改用 Firefox，或使用插件导出 cookies.txt。',
-                      style: settingsCaptionStyle,
+                      style: settingsCaptionStyleOf(context),
                     ),
                   ],
                   if (_selectedCookieMode == CookieMode.file) ...[
@@ -520,16 +520,16 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.logBg,
+                          color: context.palette.logBg,
                           borderRadius: BorderRadius.circular(AppRadii.sm),
-                          border: Border.all(color: AppColors.cardBorder),
+                          border: Border.all(color: context.palette.cardBorder),
                         ),
                         child: Text(
                           '尚未添加 cookies.txt（支持同时添加 YouTube、B 站等多个网站的导出文件，下载时自动合并）',
                           style: TextStyle(
                             fontSize: 12,
                             height: 1.5,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                       )
@@ -551,12 +551,12 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                     8,
                                   ),
                                   decoration: BoxDecoration(
-                                    color: AppColors.logBg,
+                                    color: context.palette.logBg,
                                     borderRadius: BorderRadius.circular(
                                       AppRadii.sm,
                                     ),
                                     border: Border.all(
-                                      color: AppColors.cardBorder,
+                                      color: context.palette.cardBorder,
                                     ),
                                   ),
                                   child: Row(
@@ -565,7 +565,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                         width: 28,
                                         height: 28,
                                         decoration: BoxDecoration(
-                                          color: AppColors.greenSoft,
+                                          color: context.palette.greenSoft,
                                           borderRadius: BorderRadius.circular(
                                             7,
                                           ),
@@ -574,7 +574,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                         child: Icon(
                                           Icons.description_outlined,
                                           size: 14,
-                                          color: AppColors.greenDeep,
+                                          color: context.palette.greenDeep,
                                         ),
                                       ),
                                       const SizedBox(width: 10),
@@ -588,7 +588,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                               style: TextStyle(
                                                 fontSize: 12.5,
                                                 fontWeight: FontWeight.w600,
-                                                color: AppColors.ink,
+                                                color: context.palette.ink,
                                               ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -598,7 +598,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                                               files[i],
                                               style: TextStyle(
                                                 fontSize: 11.5,
-                                                color: AppColors.muted,
+                                                color: context.palette.muted,
                                               ),
                                               maxLines: 1,
                                               overflow: TextOverflow.ellipsis,
@@ -647,7 +647,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                             label: '全部清空',
                             variant: AppButtonVariant.ghost,
                             size: AppButtonSize.compact,
-                            foregroundColor: AppColors.danger,
+                            foregroundColor: context.palette.danger,
                             onPressed: _busy ? null : _clearCookieFiles,
                           ),
                       ],
@@ -655,7 +655,7 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
                     const SizedBox(height: 8),
                     Text(
                       '可用浏览器扩展（如 Get cookies.txt LOCALLY）分别导出多个网站的 cookies.txt 并全部添加，系统会自动合并使用。',
-                      style: settingsCaptionStyle,
+                      style: settingsCaptionStyleOf(context),
                     ),
                   ],
                 ],
@@ -668,27 +668,27 @@ class NetworkDownloadControlsState extends State<NetworkDownloadControls> {
           _InlineNotice(
             icon: Icons.error_outline,
             text: _errorText!,
-            color: AppColors.danger,
-            bg: AppColors.dangerSoft,
-            border: AppColors.dangerBorder,
+            color: context.palette.danger,
+            bg: context.palette.dangerSoft,
+            border: context.palette.dangerBorder,
           ),
         ] else if (_savedHint != null) ...[
           const SizedBox(height: 10),
           _InlineNotice(
             icon: Icons.check_circle_outline,
             text: _savedHint!,
-            color: AppColors.greenDeep,
-            bg: AppColors.greenSoft,
-            border: AppColors.greenBorder,
+            color: context.palette.greenDeep,
+            bg: context.palette.greenSoft,
+            border: context.palette.greenBorder,
           ),
         ] else if (widget.app.downloadSettingsError != null) ...[
           const SizedBox(height: 10),
           _InlineNotice(
             icon: Icons.error_outline,
             text: '读取网络配置失败：${widget.app.downloadSettingsError}',
-            color: AppColors.danger,
-            bg: AppColors.dangerSoft,
-            border: AppColors.dangerBorder,
+            color: context.palette.danger,
+            bg: context.palette.dangerSoft,
+            border: context.palette.dangerBorder,
           ),
         ],
       ],

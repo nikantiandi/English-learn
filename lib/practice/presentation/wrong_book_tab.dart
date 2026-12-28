@@ -57,9 +57,9 @@ class _WrongBookTabState extends State<WrongBookTab> {
               Container(
                 padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  color: AppColors.panel,
+                  color: context.palette.panel,
                   borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: context.palette.cardBorder),
                 ),
                 child: Wrap(
                   spacing: 10,
@@ -124,9 +124,9 @@ class _WrongBookTabState extends State<WrongBookTab> {
                 Container(
                   padding: const EdgeInsets.all(36),
                   decoration: BoxDecoration(
-                    color: AppColors.panel,
+                    color: context.palette.panel,
                     borderRadius: BorderRadius.circular(14),
-                    border: Border.all(color: AppColors.cardBorder),
+                    border: Border.all(color: context.palette.cardBorder),
                   ),
                   child: Column(
                     children: [
@@ -137,7 +137,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                         style: TextStyle(
                           fontSize: 14,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                       const SizedBox(height: 4),
@@ -145,7 +145,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                         '套卷或专项交卷后，做错或未作答的客观题会自动收录到这里。',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -157,9 +157,9 @@ class _WrongBookTabState extends State<WrongBookTab> {
                     margin: const EdgeInsets.only(bottom: 10),
                     padding: const EdgeInsets.all(14),
                     decoration: BoxDecoration(
-                      color: AppColors.panel,
+                      color: context.palette.panel,
                       borderRadius: BorderRadius.circular(12),
-                      border: Border.all(color: AppColors.cardBorder),
+                      border: Border.all(color: context.palette.cardBorder),
                     ),
                     child: Wrap(
                       spacing: 10,
@@ -182,7 +182,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                                     style: TextStyle(
                                       fontSize: 13.5,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.ink,
+                                      color: context.palette.ink,
                                     ),
                                   ),
                                   Container(
@@ -191,14 +191,14 @@ class _WrongBookTabState extends State<WrongBookTab> {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.dangerSoft,
+                                      color: context.palette.dangerSoft,
                                       borderRadius: BorderRadius.circular(5),
                                     ),
                                     child: Text(
                                       '错 ${entry.wrongCount} 次',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: AppColors.danger,
+                                        color: context.palette.danger,
                                       ),
                                     ),
                                   ),
@@ -210,7 +210,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                                 '${entry.userNote.trim().isNotEmpty ? ' · 笔记：${entry.userNote}' : ''}',
                                 style: TextStyle(
                                   fontSize: 12.5,
-                                  color: AppColors.inkSoft,
+                                  color: context.palette.inkSoft,
                                 ),
                               ),
                             ],
@@ -241,7 +241,7 @@ class _WrongBookTabState extends State<WrongBookTab> {
                                   : '移回待攻克',
                               variant: AppButtonVariant.ghost,
                               size: AppButtonSize.compact,
-                              foregroundColor: AppColors.greenDeep,
+                              foregroundColor: context.palette.greenDeep,
                               loading:
                                   _busyActionKey ==
                                   'toggle:${entry.questionKey}',

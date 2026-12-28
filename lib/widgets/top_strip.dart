@@ -30,7 +30,7 @@ class TopStrip extends StatelessWidget {
       height: 52,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+        border: Border(bottom: BorderSide(color: context.palette.cardBorder)),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -43,14 +43,14 @@ class TopStrip extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
               decoration: BoxDecoration(
-                color: AppColors.panelTint,
+                color: context.palette.panelTint,
                 borderRadius: BorderRadius.circular(20),
-                border: Border.all(color: AppColors.border),
+                border: Border.all(color: context.palette.border),
               ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 14, color: AppColors.inkSoft),
+                  Icon(icon, size: 14, color: context.palette.inkSoft),
                   const SizedBox(width: 7),
                   Flexible(
                     child: Text(
@@ -59,7 +59,7 @@ class TopStrip extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12.5,
                         fontWeight: FontWeight.w500,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                       overflow: TextOverflow.ellipsis,
                     ),
@@ -70,7 +70,7 @@ class TopStrip extends StatelessWidget {
                       width: 6,
                       height: 6,
                       decoration: BoxDecoration(
-                        color: AppColors.green,
+                        color: context.palette.green,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -113,7 +113,7 @@ class TopStrip extends StatelessWidget {
                         semanticLabel: '刷新最近任务',
                         size: 36,
                         iconSize: 16.5,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                         loading: libraryLoading,
                         onPressed: libraryLoading ? null : app.refreshLibrary,
                       ),
@@ -148,7 +148,7 @@ class _StripIcon extends StatelessWidget {
       semanticLabel: tooltip,
       size: 36,
       iconSize: 16.5,
-      color: AppColors.inkSoft,
+      color: context.palette.inkSoft,
       onPressed: onTap,
     );
   }

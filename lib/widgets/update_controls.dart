@@ -74,19 +74,19 @@ class _UpdateControlsState extends State<UpdateControls> {
     if (update == null || !mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
-      barrierColor: AppColors.dialogBarrier,
+      barrierColor: context.palette.dialogBarrier,
       builder: (context) => AlertDialog(
-        backgroundColor: AppColors.panel,
+        backgroundColor: context.palette.panel,
         title: Text(
           '发现新版本 ${update.version}',
-          style: TextStyle(color: AppColors.ink),
+          style: TextStyle(color: context.palette.ink),
         ),
         content: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 520),
           child: SingleChildScrollView(
             child: Text(
               update.notes.isEmpty ? '暂无更新说明。' : update.notes,
-              style: TextStyle(color: AppColors.inkSoft, height: 1.55),
+              style: TextStyle(color: context.palette.inkSoft, height: 1.55),
             ),
           ),
         ),
@@ -126,9 +126,9 @@ class _UpdateControlsState extends State<UpdateControls> {
                 : '正在读取应用版本…');
         final subtitleColor = _controller.message != null
             ? (_controller.messageIsError
-                  ? AppColors.danger
-                  : AppColors.greenDeep)
-            : AppColors.muted;
+                  ? context.palette.danger
+                  : context.palette.greenDeep)
+            : context.palette.muted;
         final buttonLabel = _controller.downloading
             ? '下载中…'
             : (_controller.checking ? '检查中…' : '检查更新');
@@ -136,10 +136,10 @@ class _UpdateControlsState extends State<UpdateControls> {
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
           decoration: BoxDecoration(
-            color: AppColors.panel,
+            color: context.palette.panel,
             borderRadius: BorderRadius.circular(AppRadii.card),
-            border: Border.all(color: AppColors.cardBorder),
-            boxShadow: AppColors.isDark
+            border: Border.all(color: context.palette.cardBorder),
+            boxShadow: context.palette.isDark
                 ? null
                 : const [
                     BoxShadow(
@@ -167,7 +167,7 @@ class _UpdateControlsState extends State<UpdateControls> {
                           style: TextStyle(
                             fontSize: 13.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                         const SizedBox(height: 2),

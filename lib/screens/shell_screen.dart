@@ -453,18 +453,18 @@ class _ShellScreenState extends State<ShellScreen> {
     final confirmed = await showDialog<bool>(
       context: context,
       builder: (dialogContext) => AlertDialog(
-        backgroundColor: AppColors.panel,
+        backgroundColor: context.palette.panel,
         title: Text(
           title,
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
           ),
         ),
         content: Text(
           message,
-          style: TextStyle(fontSize: 13.5, height: 1.5, color: AppColors.inkSoft),
+          style: TextStyle(fontSize: 13.5, height: 1.5, color: context.palette.inkSoft),
         ),
         actions: [
           TextButton(
@@ -474,7 +474,7 @@ class _ShellScreenState extends State<ShellScreen> {
           FilledButton(
             onPressed: () => Navigator.of(dialogContext).pop(true),
             style: FilledButton.styleFrom(
-              backgroundColor: AppColors.danger,
+              backgroundColor: context.palette.danger,
               foregroundColor: Colors.white,
             ),
             child: const Text('仍然关闭'),
@@ -736,7 +736,7 @@ class _ShellScreenState extends State<ShellScreen> {
   @override
   Widget build(BuildContext context) {
     final scaffold = Scaffold(
-      backgroundColor: AppColors.bg,
+      backgroundColor: context.palette.bg,
       body: Column(
         children: [
           if (widget.customChrome)
@@ -762,9 +762,9 @@ class _ShellScreenState extends State<ShellScreen> {
                           child: RepaintBoundary(
                             child: Container(
                               decoration: BoxDecoration(
-                                color: AppColors.panel,
+                                color: context.palette.panel,
                                 borderRadius: BorderRadius.circular(18),
-                                border: Border.all(color: AppColors.border),
+                                border: Border.all(color: context.palette.border),
                                 boxShadow: const [
                                   BoxShadow(
                                     color: Color(0x06000000),
@@ -837,16 +837,16 @@ class _FileDropOverlay extends StatelessWidget {
 
     return ColoredBox(
       key: const ValueKey('file-drop-overlay'),
-      color: AppColors.panel.withValues(alpha: 0.86),
+      color: context.palette.panel.withValues(alpha: 0.86),
       child: Center(
         child: Container(
           constraints: const BoxConstraints(maxWidth: 420),
           margin: const EdgeInsets.all(24),
           padding: const EdgeInsets.symmetric(horizontal: 32, vertical: 28),
           decoration: BoxDecoration(
-            color: AppColors.panel,
+            color: context.palette.panel,
             borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: AppColors.accent, width: 1.5),
+            border: Border.all(color: context.palette.accent, width: 1.5),
             boxShadow: const [
               BoxShadow(
                 color: Color(0x14000000),
@@ -862,11 +862,11 @@ class _FileDropOverlay extends StatelessWidget {
                 width: 56,
                 height: 56,
                 decoration: BoxDecoration(
-                  color: AppColors.greenSoft,
+                  color: context.palette.greenSoft,
                   shape: BoxShape.circle,
-                  border: Border.all(color: AppColors.greenBorder),
+                  border: Border.all(color: context.palette.greenBorder),
                 ),
-                child: Icon(icon, size: 28, color: AppColors.accent),
+                child: Icon(icon, size: 28, color: context.palette.accent),
               ),
               const SizedBox(height: 16),
               Text(
@@ -875,14 +875,14 @@ class _FileDropOverlay extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 18,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
               const SizedBox(height: 6),
               Text(
                 state.hint,
                 textAlign: TextAlign.center,
-                style: TextStyle(fontSize: 13, color: AppColors.muted),
+                style: TextStyle(fontSize: 13, color: context.palette.muted),
               ),
             ],
           ),

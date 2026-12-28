@@ -141,9 +141,9 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
           child: Container(
             padding: const EdgeInsets.all(16),
             decoration: BoxDecoration(
-              color: AppColors.panelTint,
+              color: context.palette.panelTint,
               borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.palette.cardBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -167,14 +167,14 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         variant: AppButtonVariant.secondary,
                         size: AppButtonSize.compact,
                         backgroundColor: subscribed
-                            ? AppColors.greenSoft
-                            : AppColors.panel,
+                            ? context.palette.greenSoft
+                            : context.palette.panel,
                         borderColor: subscribed
-                            ? AppColors.greenBorder
-                            : AppColors.border,
+                            ? context.palette.greenBorder
+                            : context.palette.border,
                         foregroundColor: subscribed
-                            ? AppColors.greenDeep
-                            : AppColors.inkSoft,
+                            ? context.palette.greenDeep
+                            : context.palette.inkSoft,
                         loading: _subscribing,
                         onPressed: _subscribing
                             ? null
@@ -216,7 +216,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             style: TextStyle(
                               fontSize: 17,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.ink,
+                              color: context.palette.ink,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -236,7 +236,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             ].join(' · '),
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
@@ -257,10 +257,10 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                       vertical: 8,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.dangerSoft,
+                      color: context.palette.dangerSoft,
                       borderRadius: BorderRadius.circular(8),
                       border: Border.all(
-                        color: AppColors.danger.withValues(alpha: 0.3),
+                        color: context.palette.danger.withValues(alpha: 0.3),
                       ),
                     ),
                     child: Row(
@@ -268,7 +268,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         Icon(
                           Icons.error_outline,
                           size: 14,
-                          color: AppColors.danger,
+                          color: context.palette.danger,
                         ),
                         const SizedBox(width: 8),
                         Expanded(
@@ -277,7 +277,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             maxLines: 2,
                             style: TextStyle(
                               fontSize: 12,
-                              color: AppColors.danger,
+                              color: context.palette.danger,
                             ),
                             overflow: TextOverflow.ellipsis,
                           ),
@@ -315,7 +315,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         height: 22,
                         child: CircularProgressIndicator(
                           strokeWidth: 2,
-                          color: AppColors.green,
+                          color: context.palette.green,
                         ),
                       ),
                       SizedBox(height: 10),
@@ -323,7 +323,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                         '正在整理外部音频源…',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -340,7 +340,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
               ? Center(
                   child: Text(
                     '没有匹配的单集',
-                    style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                    style: TextStyle(fontSize: 12.5, color: context.palette.muted),
                   ),
                 )
               : Column(
@@ -401,7 +401,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                             icon: Icons.expand_more,
                             variant: AppButtonVariant.secondary,
                             size: AppButtonSize.compact,
-                            foregroundColor: AppColors.greenDeep,
+                            foregroundColor: context.palette.greenDeep,
                             onPressed: () =>
                                 setState(() => _visibleEpisodeCount += 20),
                           ),
@@ -422,9 +422,9 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
       key: const ValueKey('podcast-show-intro'),
       padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -434,7 +434,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
               Icon(
                 Icons.info_outline,
                 size: 14,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
               const SizedBox(width: 6),
               Text(
@@ -442,7 +442,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
               const Spacer(),
@@ -452,7 +452,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                   label: _descriptionExpanded ? '收起简介' : '展开全部简介',
                   variant: AppButtonVariant.ghost,
                   size: AppButtonSize.compact,
-                  foregroundColor: AppColors.greenDeep,
+                  foregroundColor: context.palette.greenDeep,
                   onPressed: () => setState(
                     () => _descriptionExpanded = !_descriptionExpanded,
                   ),
@@ -470,7 +470,7 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.55,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                   ),
                 ),
@@ -483,18 +483,18 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.55,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               )
           else if (controller.feedLoading)
             Text(
               '正在加载节目详细介绍…',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: context.palette.muted),
             )
           else
             Text(
               '该节目暂未提供详细介绍，可先浏览下方单集简介与试听。',
-              style: TextStyle(fontSize: 12, color: AppColors.muted),
+              style: TextStyle(fontSize: 12, color: context.palette.muted),
             ),
         ],
       ),
@@ -537,12 +537,12 @@ class _EpisodeRowCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
           color: isPlayingPreview
-              ? AppColors.green
-              : (hasGenerated ? AppColors.greenBorder : AppColors.cardBorder),
+              ? context.palette.green
+              : (hasGenerated ? context.palette.greenBorder : context.palette.cardBorder),
         ),
       ),
       child: Row(
@@ -559,7 +559,7 @@ class _EpisodeRowCard extends StatelessWidget {
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
                     height: 1.35,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -568,7 +568,7 @@ class _EpisodeRowCard extends StatelessWidget {
                   metaParts.join(' · '),
                   style: TextStyle(
                     fontSize: 12,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
                 if (episode.summary.isNotEmpty) ...[
@@ -579,7 +579,7 @@ class _EpisodeRowCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.5,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                     overflow: TextOverflow.ellipsis,
                   ),
@@ -604,14 +604,14 @@ class _EpisodeRowCard extends StatelessWidget {
                     variant: AppButtonVariant.secondary,
                     size: AppButtonSize.compact,
                     foregroundColor: isPlayingPreview
-                        ? AppColors.greenDeep
-                        : AppColors.inkSoft,
+                        ? context.palette.greenDeep
+                        : context.palette.inkSoft,
                     backgroundColor: isPlayingPreview
-                        ? AppColors.greenSoft
-                        : AppColors.panel,
+                        ? context.palette.greenSoft
+                        : context.palette.panel,
                     borderColor: isPlayingPreview
-                        ? AppColors.greenBorder
-                        : AppColors.border,
+                        ? context.palette.greenBorder
+                        : context.palette.border,
                     onPressed: onPreview,
                   ),
                   const SizedBox(width: 8),
@@ -621,9 +621,9 @@ class _EpisodeRowCard extends StatelessWidget {
                       icon: Icons.headphones_outlined,
                       variant: AppButtonVariant.secondary,
                       size: AppButtonSize.compact,
-                      backgroundColor: AppColors.greenSoft,
-                      borderColor: AppColors.greenBorder,
-                      foregroundColor: AppColors.greenDeep,
+                      backgroundColor: context.palette.greenSoft,
+                      borderColor: context.palette.greenBorder,
+                      foregroundColor: context.palette.greenDeep,
                       onPressed: generatedEpisode!.isClip
                           ? onGenerate
                           : onOpenGenerated,
@@ -684,9 +684,9 @@ class _FeedErrorBox extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
-            color: AppColors.panelTint,
+            color: context.palette.panelTint,
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.cardBorder),
+            border: Border.all(color: context.palette.cardBorder),
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -694,7 +694,7 @@ class _FeedErrorBox extends StatelessWidget {
               Icon(
                 Icons.cloud_off_outlined,
                 size: 28,
-                color: AppColors.danger,
+                color: context.palette.danger,
               ),
               const SizedBox(height: 10),
               Text(
@@ -703,7 +703,7 @@ class _FeedErrorBox extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 12.5,
                   height: 1.6,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
               const SizedBox(height: 14),
@@ -761,9 +761,9 @@ class PodcastArtworkTile extends StatelessWidget {
       width: size,
       height: size,
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: AppColors.greenBorder),
+        border: Border.all(color: context.palette.greenBorder),
       ),
       alignment: Alignment.center,
       child: Text(
@@ -771,7 +771,7 @@ class PodcastArtworkTile extends StatelessWidget {
         style: TextStyle(
           fontSize: size * 0.3,
           fontWeight: FontWeight.w700,
-          color: AppColors.greenDeep,
+          color: context.palette.greenDeep,
           letterSpacing: 0.4,
         ),
       ),
@@ -864,8 +864,8 @@ class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
   @override
   Widget build(BuildContext context) {
     final borderColor = _focused
-        ? AppColors.focusRing
-        : (_hovered ? AppColors.borderStrong : AppColors.border);
+        ? context.palette.focusRing
+        : (_hovered ? context.palette.borderStrong : context.palette.border);
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
@@ -873,7 +873,7 @@ class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
         duration: const Duration(milliseconds: 120),
         height: AppControlSizes.button,
         decoration: BoxDecoration(
-          color: AppColors.panel,
+          color: context.palette.panel,
           borderRadius: BorderRadius.circular(AppRadii.md),
           border: Border.all(
             color: borderColor,
@@ -883,7 +883,7 @@ class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
         child: Row(
           children: [
             const SizedBox(width: 10),
-            Icon(Icons.search_rounded, size: 16, color: AppColors.muted),
+            Icon(Icons.search_rounded, size: 16, color: context.palette.muted),
             const SizedBox(width: 8),
             Expanded(
               child: TextField(
@@ -896,7 +896,7 @@ class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
                   fontFamily: AppTypography.fontFamily,
                   fontSize: 13,
                   height: 1.25,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
                 decoration: InputDecoration(
                   isCollapsed: true,
@@ -908,7 +908,7 @@ class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
                   hintStyle: TextStyle(
                     fontFamily: AppTypography.fontFamily,
                     fontSize: 13,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
               ),
@@ -922,7 +922,7 @@ class _EpisodeFilterFieldState extends State<_EpisodeFilterField> {
                   semanticLabel: '清除筛选',
                   size: 32,
                   iconSize: 15,
-                  iconColor: AppColors.muted,
+                  iconColor: context.palette.muted,
                   onPressed: () {
                     widget.controller.clear();
                     widget.onClear();

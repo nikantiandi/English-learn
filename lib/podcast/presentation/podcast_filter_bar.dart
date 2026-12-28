@@ -114,7 +114,7 @@ class PodcastFilterBar extends StatelessWidget {
             label: '重置筛选',
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.compact,
-            foregroundColor: AppColors.greenDeep,
+            foregroundColor: context.palette.greenDeep,
             onPressed: () => onChanged(const PodcastFilterState()),
           ),
       ],
@@ -153,7 +153,7 @@ class _FilterDropDown<T> extends StatelessWidget {
             child: Row(
               children: [
                 if (entry.key == value)
-                  Icon(Icons.check, size: 14, color: AppColors.greenDeep)
+                  Icon(Icons.check, size: 14, color: context.palette.greenDeep)
                 else
                   const SizedBox(width: 14),
                 const SizedBox(width: 6),

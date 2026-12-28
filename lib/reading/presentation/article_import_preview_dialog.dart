@@ -23,7 +23,7 @@ Future<ArticleImportResult> showArticleImportPreviewDialog(
 }) async {
   final result = await showDialog<ArticleImportResult>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _ArticleImportPreviewDialog(
       preview: preview,
       reading: reading,
@@ -343,9 +343,9 @@ class _ArticleImportPreviewDialogState
       loading: _busy,
       variant: AppButtonVariant.secondary,
       size: AppButtonSize.regular,
-      backgroundColor: AppColors.greenSoft,
-      borderColor: AppColors.greenBorder,
-      foregroundColor: AppColors.greenDeep,
+      backgroundColor: context.palette.greenSoft,
+      borderColor: context.palette.greenBorder,
+      foregroundColor: context.palette.greenDeep,
       onPressed: _busy ? null : _confirmAndOrganize,
     );
 
@@ -368,7 +368,7 @@ class _ArticleImportPreviewDialogState
               organizeButton,
               Text(
                 progressText,
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
               ),
               AppButton(
                 key: const ValueKey('reading-import-ai-cancel'),
@@ -433,16 +433,16 @@ class _ArticleImportPreviewDialogState
           const SizedBox(height: 6),
           Text(
             summaryParts.join(' · '),
-            style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12, color: context.palette.inkSoft),
           ),
           if (validation != null && validation.needsReview) ...[
             const SizedBox(height: 8),
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.highlight,
+                color: context.palette.highlight,
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: AppColors.highlightBorder),
+                border: Border.all(color: context.palette.highlightBorder),
               ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
@@ -452,7 +452,7 @@ class _ArticleImportPreviewDialogState
                       Icon(
                         Icons.info_outline,
                         size: 16,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                       const SizedBox(width: 6),
                       Expanded(
@@ -463,7 +463,7 @@ class _ArticleImportPreviewDialogState
                           style: TextStyle(
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                       ),
@@ -477,7 +477,7 @@ class _ArticleImportPreviewDialogState
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.45,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                       ),
                   ],
@@ -491,7 +491,7 @@ class _ArticleImportPreviewDialogState
               _notice!,
               style: TextStyle(
                 fontSize: 12.5,
-                color: _noticeIsError ? AppColors.danger : AppColors.inkSoft,
+                color: _noticeIsError ? context.palette.danger : context.palette.inkSoft,
               ),
             ),
           ],
@@ -521,7 +521,7 @@ class _ArticleImportPreviewDialogState
             message,
             style: TextStyle(
               fontSize: 12.5,
-              color: _noticeIsError ? AppColors.danger : AppColors.inkSoft,
+              color: _noticeIsError ? context.palette.danger : context.palette.inkSoft,
             ),
           ),
       ],
@@ -549,11 +549,11 @@ class _ArticleImportPreviewDialogState
         : assessArticleDifficulty(content).difficulty;
     final draft = _current;
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.dialog),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 740),
@@ -565,7 +565,7 @@ class _ArticleImportPreviewDialogState
             children: [
               Semantics(
                 header: true,
-                child: Text('确认导入文章', style: AppTypography.sectionTitle),
+                child: Text('确认导入文章', style: AppTypography.sectionTitleFor(context.palette)),
               ),
               const SizedBox(height: AppSpacing.md),
               Flexible(
@@ -608,9 +608,9 @@ class _ArticleImportPreviewDialogState
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: AppColors.highlight,
+                            color: context.palette.highlight,
                             borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: AppColors.highlightBorder),
+                            border: Border.all(color: context.palette.highlightBorder),
                           ),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
@@ -620,7 +620,7 @@ class _ArticleImportPreviewDialogState
                                   Icon(
                                     Icons.warning_amber_rounded,
                                     size: 16,
-                                    color: AppColors.danger,
+                                    color: context.palette.danger,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
@@ -628,7 +628,7 @@ class _ArticleImportPreviewDialogState
                                     style: TextStyle(
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
-                                      color: AppColors.danger,
+                                      color: context.palette.danger,
                                     ),
                                   ),
                                 ],
@@ -640,7 +640,7 @@ class _ArticleImportPreviewDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                             ],
@@ -652,16 +652,16 @@ class _ArticleImportPreviewDialogState
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: AppColors.greenSoft,
+                            color: context.palette.greenSoft,
                             borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: AppColors.greenBorder),
+                            border: Border.all(color: context.palette.greenBorder),
                           ),
                           child: Text(
                             '这篇文章已经导入过：「${duplicate.title}」。可以直接打开已有文章，避免重复收藏。',
                             style: TextStyle(
                               fontSize: 12.5,
                               height: 1.55,
-                              color: AppColors.greenDeep,
+                              color: context.palette.greenDeep,
                             ),
                           ),
                         ),
@@ -682,7 +682,7 @@ class _ArticleImportPreviewDialogState
                             style: TextStyle(
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                           ),
                           Wrap(
@@ -695,7 +695,7 @@ class _ArticleImportPreviewDialogState
                                   '取消勾选可去除无关段落',
                                   style: TextStyle(
                                     fontSize: 12,
-                                    color: AppColors.muted,
+                                    color: context.palette.muted,
                                   ),
                                 ),
                               if (_tab != _PreviewTab.diff)
@@ -729,9 +729,9 @@ class _ArticleImportPreviewDialogState
                         Container(
                           constraints: const BoxConstraints(maxHeight: 300),
                           decoration: BoxDecoration(
-                            color: AppColors.panelTint,
+                            color: context.palette.panelTint,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.cardBorder),
+                            border: Border.all(color: context.palette.cardBorder),
                           ),
                           child: Material(
                             type: MaterialType.transparency,
@@ -760,7 +760,7 @@ class _ArticleImportPreviewDialogState
                                     '第 ${index + 1} 段',
                                     style: TextStyle(
                                       fontSize: 12,
-                                      color: AppColors.muted,
+                                      color: context.palette.muted,
                                     ),
                                   ),
                                   subtitle: Text(
@@ -771,8 +771,8 @@ class _ArticleImportPreviewDialogState
                                       fontSize: 12.5,
                                       height: 1.5,
                                       color: removed
-                                          ? AppColors.muted
-                                          : AppColors.inkSoft,
+                                          ? context.palette.muted
+                                          : context.palette.inkSoft,
                                       decoration: removed
                                           ? TextDecoration.lineThrough
                                           : null,
@@ -789,7 +789,7 @@ class _ArticleImportPreviewDialogState
                           '至少保留一个正文段落。',
                           style: TextStyle(
                             fontSize: 12.5,
-                            color: AppColors.danger,
+                            color: context.palette.danger,
                           ),
                         ),
                       ],
@@ -850,10 +850,10 @@ class _ValidationBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: isPassed ? AppColors.greenSoft : AppColors.highlight,
+        color: isPassed ? context.palette.greenSoft : context.palette.highlight,
         borderRadius: BorderRadius.circular(99),
         border: Border.all(
-          color: isPassed ? AppColors.greenBorder : AppColors.highlightBorder,
+          color: isPassed ? context.palette.greenBorder : context.palette.highlightBorder,
         ),
       ),
       child: Row(
@@ -862,7 +862,7 @@ class _ValidationBadge extends StatelessWidget {
           Icon(
             isPassed ? Icons.check_circle_outline : Icons.warning_amber_rounded,
             size: 14,
-            color: isPassed ? AppColors.greenDeep : AppColors.ink,
+            color: isPassed ? context.palette.greenDeep : context.palette.ink,
           ),
           const SizedBox(width: 4),
           Text(
@@ -870,7 +870,7 @@ class _ValidationBadge extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: isPassed ? AppColors.greenDeep : AppColors.ink,
+              color: isPassed ? context.palette.greenDeep : context.palette.ink,
             ),
           ),
         ],
@@ -889,12 +889,12 @@ class _MetaPill extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(10),
       ),
       child: Text(
         text,
-        style: TextStyle(fontSize: 12, color: AppColors.greenDeep),
+        style: TextStyle(fontSize: 12, color: context.palette.greenDeep),
       ),
     );
   }

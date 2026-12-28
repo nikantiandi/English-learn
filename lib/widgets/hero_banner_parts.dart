@@ -144,7 +144,7 @@ class _MascotState extends State<_Mascot> with SingleTickerProviderStateMixin {
                     return CustomPaint(
                       painter: _MascotShadowPainter(
                         scale: factor,
-                        dark: AppColors.isDark,
+                        dark: context.palette.isDark,
                       ),
                     );
                   },
@@ -352,13 +352,13 @@ class _CompactMascotBadgeState extends State<_CompactMascotBadge>
                     width: 58,
                     height: 58,
                     decoration: BoxDecoration(
-                      color: AppColors.panel.withValues(
-                        alpha: AppColors.isDark ? 0.65 : 0.58,
+                      color: context.palette.panel.withValues(
+                        alpha: context.palette.isDark ? 0.65 : 0.58,
                       ),
                       borderRadius: BorderRadius.circular(16),
                       border: Border.all(
-                        color: AppColors.isDark
-                            ? AppColors.border
+                        color: context.palette.isDark
+                            ? context.palette.border
                             : Colors.white.withValues(alpha: 0.72),
                       ),
                       boxShadow: const [
@@ -439,8 +439,8 @@ class _MascotBubble extends StatelessWidget {
               liveRegion: true,
               child: CustomPaint(
                 painter: _SpeechBubblePainter(
-                  fill: AppColors.panelTint,
-                  border: AppColors.cardBorder,
+                  fill: context.palette.panelTint,
+                  border: context.palette.cardBorder,
                   shadowColor: const Color(0x16000000),
                 ),
                 child: Padding(
@@ -452,7 +452,7 @@ class _MascotBubble extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 12,
                         height: 1.4,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                   ),

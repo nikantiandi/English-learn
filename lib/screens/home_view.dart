@@ -93,7 +93,7 @@ class _HomeViewState extends State<HomeView> {
                           behavior: HitTestBehavior.opaque,
                           onTap: () {},
                           child: ColoredBox(
-                            color: AppColors.panel,
+                            color: context.palette.panel,
                             child: Center(
                               child: Padding(
                                 padding: const EdgeInsets.fromLTRB(
@@ -147,7 +147,7 @@ class _ListeningHeader extends StatelessWidget {
       height: 56,
       padding: const EdgeInsets.fromLTRB(24, 8, 12, 8),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+        border: Border(bottom: BorderSide(color: context.palette.cardBorder)),
       ),
       child: Row(
         children: [
@@ -178,9 +178,9 @@ class _ListeningHeader extends StatelessWidget {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.panelTint,
+                  color: context.palette.panelTint,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.palette.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -188,7 +188,7 @@ class _ListeningHeader extends StatelessWidget {
                     Icon(
                       tab == 0 ? Icons.podcasts : Icons.graphic_eq,
                       size: 14,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                     const SizedBox(width: 7),
                     Flexible(
@@ -198,7 +198,7 @@ class _ListeningHeader extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                         overflow: TextOverflow.ellipsis,
                       ),
@@ -209,7 +209,7 @@ class _ListeningHeader extends StatelessWidget {
                         width: 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: AppColors.green,
+                          color: context.palette.green,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -286,7 +286,7 @@ class _ImportTabBody extends StatelessWidget {
                         height: 1.3,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.4,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                   ),
@@ -296,7 +296,7 @@ class _ImportTabBody extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.7,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                   ),
                   const SizedBox(height: 22),
@@ -309,14 +309,14 @@ class _ImportTabBody extends StatelessWidget {
                         Icon(
                           Icons.keyboard_arrow_down,
                           size: 14,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                         SizedBox(width: 4),
                         Text(
                           '在下方粘贴链接或选择本地文件，然后点「开始生成」',
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                       ],
@@ -343,9 +343,9 @@ class _FlowGuide extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(20, 18, 20, 18),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(AppRadii.dialog),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -421,12 +421,12 @@ class _FlowStep extends StatelessWidget {
               width: 30,
               height: 30,
               decoration: BoxDecoration(
-                color: AppColors.panel,
+                color: context.palette.panel,
                 borderRadius: BorderRadius.circular(9),
-                border: Border.all(color: AppColors.cardBorder),
+                border: Border.all(color: context.palette.cardBorder),
               ),
               alignment: Alignment.center,
-              child: Icon(icon, size: 15, color: AppColors.greenDeep),
+              child: Icon(icon, size: 15, color: context.palette.greenDeep),
             ),
             const SizedBox(width: 8),
             Text(
@@ -434,7 +434,7 @@ class _FlowStep extends StatelessWidget {
               style: TextStyle(
                 fontSize: 11.5,
                 letterSpacing: 0.6,
-                color: AppColors.muted,
+                color: context.palette.muted,
               ),
             ),
           ],
@@ -445,7 +445,7 @@ class _FlowStep extends StatelessWidget {
           style: TextStyle(
             fontSize: 13,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
           ),
         ),
         const SizedBox(height: 4),
@@ -454,7 +454,7 @@ class _FlowStep extends StatelessWidget {
           style: TextStyle(
             fontSize: 12,
             height: 1.55,
-            color: AppColors.muted,
+            color: context.palette.muted,
           ),
         ),
       ],
@@ -469,7 +469,7 @@ class _FlowArrow extends StatelessWidget {
   Widget build(BuildContext context) {
     return Padding(
       padding: EdgeInsets.fromLTRB(10, 8, 10, 0),
-      child: Icon(Icons.arrow_forward, size: 13, color: AppColors.muted),
+      child: Icon(Icons.arrow_forward, size: 13, color: context.palette.muted),
     );
   }
 }

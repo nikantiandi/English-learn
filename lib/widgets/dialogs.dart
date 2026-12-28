@@ -6,15 +6,15 @@ import 'ui_primitives.dart';
 Future<void> showHelpDialog(BuildContext context) {
   return showDialog<void>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (dialogContext) {
       return Dialog(
-        backgroundColor: AppColors.panel,
+        backgroundColor: context.palette.panel,
         surfaceTintColor: Colors.transparent,
         elevation: 12,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.dialog),
-          side: BorderSide(color: AppColors.border),
+          side: BorderSide(color: context.palette.border),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 560, maxHeight: 660),
@@ -29,7 +29,7 @@ Future<void> showHelpDialog(BuildContext context) {
                     Icon(
                       Icons.auto_stories_outlined,
                       size: 18,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                     const SizedBox(width: 8),
                     Semantics(
@@ -39,7 +39,7 @@ Future<void> showHelpDialog(BuildContext context) {
                         style: TextStyle(
                           fontSize: 15.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                     ),
@@ -49,7 +49,7 @@ Future<void> showHelpDialog(BuildContext context) {
                       size: 34,
                       iconSize: 16,
                       tooltip: '关闭',
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                       onPressed: () => Navigator.of(dialogContext).pop(),
                     ),
                   ],
@@ -87,7 +87,7 @@ Future<void> showHelpDialog(BuildContext context) {
                           height: 20,
                           margin: const EdgeInsets.only(top: 1),
                           decoration: BoxDecoration(
-                            color: AppColors.greenSoft,
+                            color: context.palette.greenSoft,
                             shape: BoxShape.circle,
                           ),
                           alignment: Alignment.center,
@@ -95,7 +95,7 @@ Future<void> showHelpDialog(BuildContext context) {
                             '$index',
                             style: TextStyle(
                               fontSize: 11,
-                              color: AppColors.greenDeep,
+                              color: context.palette.greenDeep,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -109,7 +109,7 @@ Future<void> showHelpDialog(BuildContext context) {
                                   text: '$title：',
                                   style: TextStyle(
                                     fontWeight: FontWeight.w600,
-                                    color: AppColors.ink,
+                                    color: context.palette.ink,
                                   ),
                                 ),
                                 TextSpan(text: text),
@@ -118,7 +118,7 @@ Future<void> showHelpDialog(BuildContext context) {
                             style: TextStyle(
                               fontSize: 12.8,
                               height: 1.6,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                           ),
                         ),
@@ -131,7 +131,7 @@ Future<void> showHelpDialog(BuildContext context) {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -148,7 +148,7 @@ Future<void> showHelpDialog(BuildContext context) {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                 ),
                 const SizedBox(height: 6),
@@ -190,9 +190,9 @@ class _ShortcutBox extends StatelessWidget {
       width: double.infinity,
       padding: const EdgeInsets.all(10),
       decoration: BoxDecoration(
-        color: AppColors.logBg,
+        color: context.palette.logBg,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Wrap(
         spacing: 14,
@@ -209,7 +209,7 @@ class _ShortcutBox extends StatelessWidget {
                 const SizedBox(width: 6),
                 Text(
                   desc,
-                  style: TextStyle(fontSize: 12, color: AppColors.inkSoft),
+                  style: TextStyle(fontSize: 12, color: context.palette.inkSoft),
                 ),
               ],
             ),

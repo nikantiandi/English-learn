@@ -52,7 +52,7 @@ class _ContentHeader extends StatelessWidget {
       decoration: BoxDecoration(
         border: Border(
           bottom: BorderSide(
-            color: showDivider ? AppColors.cardBorder : Colors.transparent,
+            color: showDivider ? context.palette.cardBorder : Colors.transparent,
           ),
         ),
       ),
@@ -72,7 +72,7 @@ class _ContentHeader extends StatelessWidget {
                       fontSize: 17,
                       fontWeight: FontWeight.w600,
                       height: 1.25,
-                      color: AppColors.ink,
+                      color: context.palette.ink,
                     ),
                   ),
                 ),
@@ -83,7 +83,7 @@ class _ContentHeader extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 12.5,
                       height: 1.45,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                     ),
                   ),
                 ],
@@ -99,7 +99,7 @@ class _ContentHeader extends StatelessWidget {
               semanticLabel: '关闭设置',
               size: 34,
               iconSize: 16,
-              color: AppColors.muted,
+              color: context.palette.muted,
               onPressed: onClose,
             ),
           ],
@@ -141,7 +141,7 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
               children: [
                 Text(
                   '当前界面风格',
-                  style: TextStyle(fontSize: 12, color: AppColors.muted),
+                  style: TextStyle(fontSize: 12, color: context.palette.muted),
                 ),
                 const SizedBox(height: 2),
                 Row(
@@ -152,7 +152,7 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -165,16 +165,16 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
                         vertical: 1.5,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.panelTint,
+                        color: context.palette.panelTint,
                         borderRadius: BorderRadius.circular(999),
-                        border: Border.all(color: AppColors.cardBorder),
+                        border: Border.all(color: context.palette.cardBorder),
                       ),
                       child: Text(
                         style.isDark ? '暗色' : '亮色',
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ),
@@ -192,7 +192,7 @@ class _CurrentThemeSummaryRow extends StatelessWidget {
                           color: swatches[i],
                           borderRadius: BorderRadius.circular(3),
                           border: Border.all(
-                            color: AppColors.border.withValues(alpha: 0.8),
+                            color: context.palette.border.withValues(alpha: 0.8),
                             width: 0.8,
                           ),
                         ),
@@ -265,7 +265,7 @@ class _AiModelControls extends StatelessWidget {
                   child: CircularProgressIndicator(strokeWidth: 1.5),
                 ),
                 const SizedBox(width: 8),
-                Text('正在读取模型配置…', style: settingsCaptionStyle),
+                Text('正在读取模型配置…', style: settingsCaptionStyleOf(context)),
               ],
             ),
           ),
@@ -297,7 +297,7 @@ class _AiModelControls extends StatelessWidget {
                     onSelected: selectWhisper,
                   ),
                   const SizedBox(height: 8),
-                  Text(whisperDescription, style: settingsCaptionStyle),
+                  Text(whisperDescription, style: settingsCaptionStyleOf(context)),
                 ],
               ),
             ),
@@ -316,7 +316,7 @@ class _AiModelControls extends StatelessWidget {
                 icon: Icons.tune,
                 variant: AppButtonVariant.ghost,
                 size: AppButtonSize.compact,
-                foregroundColor: AppColors.greenDeep,
+                foregroundColor: context.palette.greenDeep,
                 onPressed: () => showAiProviderManager(context),
               ),
               AppButton(
@@ -341,14 +341,14 @@ class _AiModelControls extends StatelessWidget {
                         vertical: 12,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.logBg,
+                        color: context.palette.logBg,
                         borderRadius: BorderRadius.circular(AppRadii.sm),
-                        border: Border.all(color: AppColors.cardBorder),
+                        border: Border.all(color: context.palette.cardBorder),
                       ),
                       child: Text(
                         '还没有翻译服务。点击右上角「添加服务」接入 OpenAI 兼容接口，'
                         '然后粘贴 API Key；也可以先在生成选项里开启「跳过翻译」只出英文。',
-                        style: settingsCaptionStyle,
+                        style: settingsCaptionStyleOf(context),
                       ),
                     )
                   else ...[
@@ -375,7 +375,7 @@ class _AiModelControls extends StatelessWidget {
                           Expanded(
                             child: Text(
                               '${active.model} · ${active.baseUrl}',
-                              style: settingsCaptionStyle,
+                              style: settingsCaptionStyleOf(context),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),
@@ -386,7 +386,7 @@ class _AiModelControls extends StatelessWidget {
                             icon: Icons.edit_outlined,
                             variant: AppButtonVariant.ghost,
                             size: AppButtonSize.compact,
-                            foregroundColor: AppColors.inkSoft,
+                            foregroundColor: context.palette.inkSoft,
                             onPressed: () => showAiProviderEditor(
                               context,
                               provider: active,
@@ -417,13 +417,13 @@ class _AiModelControls extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 16),
       padding: const EdgeInsets.fromLTRB(12, 8, 6, 8),
       decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
+        color: context.palette.dangerSoft,
         borderRadius: BorderRadius.circular(9),
-        border: Border.all(color: AppColors.dangerBorder),
+        border: Border.all(color: context.palette.dangerBorder),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 14, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 14, color: context.palette.danger),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
@@ -431,7 +431,7 @@ class _AiModelControls extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 height: 1.5,
-                color: AppColors.danger,
+                color: context.palette.danger,
               ),
             ),
           ),
@@ -439,7 +439,7 @@ class _AiModelControls extends StatelessWidget {
             label: '重试',
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.compact,
-            foregroundColor: AppColors.danger,
+            foregroundColor: context.palette.danger,
             onPressed: app.reloadAiModels,
           ),
         ],
@@ -500,12 +500,12 @@ class _SettingDropdown<T> extends StatelessWidget {
           tooltip: '',
           position: PopupMenuPosition.under,
           offset: const Offset(0, 4),
-          color: AppColors.panel,
+          color: context.palette.panel,
           surfaceTintColor: Colors.transparent,
           elevation: 8,
           shape: RoundedRectangleBorder(
             borderRadius: BorderRadius.circular(10),
-            side: BorderSide(color: AppColors.border),
+            side: BorderSide(color: context.palette.border),
           ),
           constraints: BoxConstraints(
             minWidth: menuWidth,
@@ -526,7 +526,7 @@ class _SettingDropdown<T> extends StatelessWidget {
                             ? Icon(
                                 Icons.check,
                                 size: 14,
-                                color: AppColors.greenDeep,
+                                color: context.palette.greenDeep,
                               )
                             : null,
                       ),
@@ -544,8 +544,8 @@ class _SettingDropdown<T> extends StatelessWidget {
                                     ? FontWeight.w600
                                     : FontWeight.w500,
                                 color: item.value == value
-                                    ? AppColors.ink
-                                    : AppColors.inkSoft,
+                                    ? context.palette.ink
+                                    : context.palette.inkSoft,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -555,7 +555,7 @@ class _SettingDropdown<T> extends StatelessWidget {
                               item.description,
                               style: TextStyle(
                                 fontSize: 12,
-                                color: AppColors.muted,
+                                color: context.palette.muted,
                               ),
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
@@ -627,7 +627,7 @@ class _SettingsNav extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     const SizedBox(height: 1),
@@ -637,7 +637,7 @@ class _SettingsNav extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                     ),
                   ],
@@ -701,7 +701,7 @@ class _SettingsNav extends StatelessWidget {
         Container(
           padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
           decoration: BoxDecoration(
-            border: Border(top: BorderSide(color: AppColors.cardBorder)),
+            border: Border(top: BorderSide(color: context.palette.cardBorder)),
           ),
           child: Wrap(
             spacing: 10,
@@ -715,7 +715,7 @@ class _SettingsNav extends StatelessWidget {
                   const SizedBox(width: 4),
                   Text(
                     '搜索',
-                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    style: TextStyle(fontSize: 11, color: context.palette.muted),
                   ),
                 ],
               ),
@@ -726,7 +726,7 @@ class _SettingsNav extends StatelessWidget {
                   const SizedBox(width: 4),
                   Text(
                     '关闭',
-                    style: TextStyle(fontSize: 11, color: AppColors.muted),
+                    style: TextStyle(fontSize: 11, color: context.palette.muted),
                   ),
                 ],
               ),
@@ -752,7 +752,7 @@ class _NavGroupHeader extends StatelessWidget {
         style: TextStyle(
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
-          color: AppColors.muted,
+          color: context.palette.muted,
           letterSpacing: 0.3,
         ),
       ),
@@ -783,7 +783,7 @@ class _SettingsSearchField extends StatelessWidget {
       clearTooltip: '清除搜索',
       clearButtonKey: const ValueKey('settings-search-clear'),
       semanticLabel: '搜索设置',
-      backgroundColor: AppColors.isDark ? AppColors.bg : AppColors.panel,
+      backgroundColor: context.palette.isDark ? context.palette.bg : context.palette.panel,
       onChanged: onChanged,
       onClear: onClear,
     );
@@ -818,13 +818,13 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
       child: TactilePress(
         pressedScale: 0.98,
         child: Material(
-          color: widget.selected ? AppColors.navActive : Colors.transparent,
+          color: widget.selected ? context.palette.navActive : Colors.transparent,
           borderRadius: BorderRadius.circular(9),
           child: InkWell(
             borderRadius: BorderRadius.circular(9),
             splashFactory: NoSplash.splashFactory,
-            hoverColor: AppColors.hover.withValues(alpha: 0.72),
-            highlightColor: AppColors.hover,
+            hoverColor: context.palette.hover.withValues(alpha: 0.72),
+            highlightColor: context.palette.hover,
             onFocusChange: (f) {
               if (_focused != f) setState(() => _focused = f);
             },
@@ -835,7 +835,7 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
                   ? BoxDecoration(
                       borderRadius: BorderRadius.circular(9),
                       border: Border.all(
-                        color: AppColors.focusRing,
+                        color: context.palette.focusRing,
                         width: 2.0,
                       ),
                     )
@@ -857,7 +857,7 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
                         child: Container(
                           width: 3,
                           decoration: BoxDecoration(
-                            color: AppColors.accent,
+                            color: context.palette.accent,
                             borderRadius: BorderRadius.circular(999),
                           ),
                         ),
@@ -874,8 +874,8 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
                             widget.section.icon,
                             size: 16,
                             color: widget.selected
-                                ? AppColors.ink
-                                : AppColors.inkSoft,
+                                ? context.palette.ink
+                                : context.palette.inkSoft,
                           ),
                           const SizedBox(width: 9),
                           Expanded(
@@ -886,8 +886,8 @@ class _SettingsNavTileState extends State<_SettingsNavTile> {
                               style: TextStyle(
                                 fontSize: 13,
                                 color: widget.selected
-                                    ? AppColors.ink
-                                    : AppColors.inkSoft,
+                                    ? context.palette.ink
+                                    : context.palette.inkSoft,
                                 fontWeight: widget.selected
                                     ? FontWeight.w600
                                     : FontWeight.w400,
@@ -1022,9 +1022,9 @@ class _ShortcutGrid extends StatelessWidget {
                       vertical: 9,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.logBg,
+                      color: context.palette.logBg,
                       borderRadius: BorderRadius.circular(9),
-                      border: Border.all(color: AppColors.cardBorder),
+                      border: Border.all(color: context.palette.cardBorder),
                     ),
                     child: Row(
                       children: [
@@ -1034,7 +1034,7 @@ class _ShortcutGrid extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12.5,
                               height: 1.35,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                             maxLines: 2,
                             overflow: TextOverflow.ellipsis,
@@ -1055,7 +1055,7 @@ class _ShortcutGrid extends StatelessWidget {
                                     style: TextStyle(
                                       fontSize: 10.5,
                                       fontWeight: FontWeight.w500,
-                                      color: AppColors.muted,
+                                      color: context.palette.muted,
                                     ),
                                   ),
                                 ),
@@ -1155,12 +1155,12 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
         pressedScale: 0.985,
         child: Material(
           key: ValueKey('theme-style-${style.name}'),
-          color: selected ? AppColors.greenSoft : AppColors.panelTint,
+          color: selected ? context.palette.greenSoft : context.palette.panelTint,
           borderRadius: BorderRadius.circular(11),
           child: InkWell(
             borderRadius: BorderRadius.circular(11),
             splashFactory: NoSplash.splashFactory,
-            hoverColor: AppColors.hover.withValues(alpha: 0.7),
+            hoverColor: context.palette.hover.withValues(alpha: 0.7),
             onFocusChange: (focused) {
               if (_focused != focused) setState(() => _focused = focused);
             },
@@ -1172,8 +1172,8 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
                 borderRadius: BorderRadius.circular(11),
                 border: Border.all(
                   color: _focused
-                      ? AppColors.focusRing
-                      : (selected ? AppColors.greenBorder : AppColors.border),
+                      ? context.palette.focusRing
+                      : (selected ? context.palette.greenBorder : context.palette.border),
                   width: _focused ? 2.0 : (selected ? 1.5 : 1.0),
                 ),
               ),
@@ -1194,8 +1194,8 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
                                   color: selected
-                                      ? AppColors.greenDeep
-                                      : AppColors.ink,
+                                      ? context.palette.greenDeep
+                                      : context.palette.ink,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -1208,15 +1208,15 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
                                 vertical: 1.5,
                               ),
                               decoration: BoxDecoration(
-                                color: AppColors.panel,
+                                color: context.palette.panel,
                                 borderRadius: BorderRadius.circular(999),
-                                border: Border.all(color: AppColors.cardBorder),
+                                border: Border.all(color: context.palette.cardBorder),
                               ),
                               child: Text(
                                 style.isDark ? '暗色' : '亮色',
                                 style: TextStyle(
                                   fontSize: 11.5,
-                                  color: AppColors.muted,
+                                  color: context.palette.muted,
                                 ),
                               ),
                             ),
@@ -1228,7 +1228,7 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
                         Icon(
                           Icons.check_circle_rounded,
                           size: 16,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         )
                       else
                         Row(
@@ -1243,7 +1243,7 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
                                   color: swatches[i],
                                   shape: BoxShape.circle,
                                   border: Border.all(
-                                    color: AppColors.border.withValues(
+                                    color: context.palette.border.withValues(
                                       alpha: 0.9,
                                     ),
                                     width: 0.7,
@@ -1263,7 +1263,7 @@ class _ThemeStyleTileState extends State<_ThemeStyleTile> {
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.45,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                     ),
                   ),
                 ],
@@ -1497,14 +1497,14 @@ class _UsageMetricTile extends StatelessWidget {
           style: TextStyle(
             fontSize: 16,
             fontWeight: FontWeight.w700,
-            color: AppColors.ink,
+            color: context.palette.ink,
             fontFeatures: const [FontFeature.tabularFigures()],
           ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          style: TextStyle(fontSize: 11.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 11.5, color: context.palette.muted),
         ),
       ],
     );

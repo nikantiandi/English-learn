@@ -26,10 +26,10 @@ class SettingsCard extends StatelessWidget {
     return Container(
       padding: contentPadding ?? const EdgeInsets.all(AppSpacing.lg),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: AppColors.isDark
+        border: Border.all(color: context.palette.cardBorder),
+        boxShadow: context.palette.isDark
             ? null
             : const [
                 BoxShadow(
@@ -48,14 +48,14 @@ class SettingsCard extends StatelessWidget {
                 width: 24,
                 height: 24,
                 decoration: BoxDecoration(
-                  color: AppColors.greenSoft,
+                  color: context.palette.greenSoft,
                   borderRadius: BorderRadius.circular(7),
                   border: Border.all(
-                    color: AppColors.greenBorder.withValues(alpha: 0.65),
+                    color: context.palette.greenBorder.withValues(alpha: 0.65),
                   ),
                 ),
                 alignment: Alignment.center,
-                child: Icon(icon, size: 13.5, color: AppColors.greenDeep),
+                child: Icon(icon, size: 13.5, color: context.palette.greenDeep),
               ),
               const SizedBox(width: 9),
               Expanded(
@@ -64,7 +64,7 @@ class SettingsCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 14,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
               ),
@@ -81,7 +81,7 @@ class SettingsCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.55,
-                color: AppColors.muted,
+                color: context.palette.muted,
               ),
             ),
           ],
@@ -116,10 +116,10 @@ class SettingsGroupCard extends StatelessWidget {
     final visibleChildren = children;
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(AppRadii.card),
-        border: Border.all(color: AppColors.cardBorder),
-        boxShadow: AppColors.isDark
+        border: Border.all(color: context.palette.cardBorder),
+        boxShadow: context.palette.isDark
             ? null
             : const [
                 BoxShadow(
@@ -141,7 +141,7 @@ class SettingsGroupCard extends StatelessWidget {
               ),
               decoration: BoxDecoration(
                 border: Border(
-                  bottom: BorderSide(color: AppColors.cardBorder),
+                  bottom: BorderSide(color: context.palette.cardBorder),
                 ),
               ),
               child: Row(
@@ -151,14 +151,14 @@ class SettingsGroupCard extends StatelessWidget {
                       width: 24,
                       height: 24,
                       decoration: BoxDecoration(
-                        color: AppColors.greenSoft,
+                        color: context.palette.greenSoft,
                         borderRadius: BorderRadius.circular(7),
                         border: Border.all(
-                          color: AppColors.greenBorder.withValues(alpha: 0.65),
+                          color: context.palette.greenBorder.withValues(alpha: 0.65),
                         ),
                       ),
                       alignment: Alignment.center,
-                      child: Icon(icon, size: 13.5, color: AppColors.greenDeep),
+                      child: Icon(icon, size: 13.5, color: context.palette.greenDeep),
                     ),
                     const SizedBox(width: 9),
                   ],
@@ -171,7 +171,7 @@ class SettingsGroupCard extends StatelessWidget {
                           style: TextStyle(
                             fontSize: 14,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                         if (subtitle != null) ...[
@@ -181,7 +181,7 @@ class SettingsGroupCard extends StatelessWidget {
                             style: TextStyle(
                               fontSize: 12.5,
                               height: 1.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                         ],
@@ -200,7 +200,7 @@ class SettingsGroupCard extends StatelessWidget {
               Divider(
                 height: 1,
                 thickness: 1,
-                color: AppColors.cardBorder,
+                color: context.palette.cardBorder,
               ),
             visibleChildren[i],
           ],
@@ -258,7 +258,7 @@ class _SettingsItemRowState extends State<SettingsItemRow> {
                 style: TextStyle(
                   fontSize: 13.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
             ),
@@ -275,7 +275,7 @@ class _SettingsItemRowState extends State<SettingsItemRow> {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.55,
-              color: AppColors.muted,
+              color: context.palette.muted,
             ),
           ),
         ],
@@ -322,8 +322,8 @@ class _SettingsItemRowState extends State<SettingsItemRow> {
         onTap: widget.onTap,
         canRequestFocus: true,
         splashFactory: NoSplash.splashFactory,
-        hoverColor: AppColors.hover.withValues(alpha: 0.45),
-        highlightColor: AppColors.hover.withValues(alpha: 0.65),
+        hoverColor: context.palette.hover.withValues(alpha: 0.45),
+        highlightColor: context.palette.hover.withValues(alpha: 0.65),
         onFocusChange: (focused) {
           if (_focused != focused) setState(() => _focused = focused);
         },
@@ -331,7 +331,7 @@ class _SettingsItemRowState extends State<SettingsItemRow> {
           position: DecorationPosition.foreground,
           decoration: _focused
               ? BoxDecoration(
-                  border: Border.all(color: AppColors.focusRing, width: 2.0),
+                  border: Border.all(color: context.palette.focusRing, width: 2.0),
                 )
               : const BoxDecoration(),
           child: Padding(padding: widget.padding, child: body),
@@ -366,7 +366,7 @@ class SettingsInfoRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: AppColors.muted,
+              color: context.palette.muted,
             ),
           );
           final valueWidget = Text(
@@ -374,7 +374,7 @@ class SettingsInfoRow extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: danger ? AppColors.danger : AppColors.inkSoft,
+              color: danger ? context.palette.danger : context.palette.inkSoft,
             ),
           );
 
@@ -436,17 +436,17 @@ class StatusPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bg = danger
-        ? AppColors.dangerSoft
-        : (active ? AppColors.greenSoft : AppColors.panelTint);
+        ? context.palette.dangerSoft
+        : (active ? context.palette.greenSoft : context.palette.panelTint);
     final border = danger
-        ? AppColors.dangerBorder
-        : (active ? AppColors.greenBorder : AppColors.border);
+        ? context.palette.dangerBorder
+        : (active ? context.palette.greenBorder : context.palette.border);
     final fg = danger
-        ? AppColors.danger
-        : (active ? AppColors.greenDeep : AppColors.muted);
+        ? context.palette.danger
+        : (active ? context.palette.greenDeep : context.palette.muted);
     final dotColor = danger
-        ? AppColors.danger
-        : (active ? AppColors.green : AppColors.muted.withValues(alpha: 0.6));
+        ? context.palette.danger
+        : (active ? context.palette.green : context.palette.muted.withValues(alpha: 0.6));
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),

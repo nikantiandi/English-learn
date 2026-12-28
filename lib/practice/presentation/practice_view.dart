@@ -95,14 +95,14 @@ class _PracticeHeader extends StatelessWidget {
       height: 56,
       padding: const EdgeInsets.fromLTRB(24, 8, 16, 8),
       decoration: BoxDecoration(
-        border: Border(bottom: BorderSide(color: AppColors.cardBorder)),
+        border: Border(bottom: BorderSide(color: context.palette.cardBorder)),
       ),
       child: Row(
         children: [
           SlidingSegmentedControl<int>(
             value: tab,
             onChanged: onTabChanged,
-            focusRingColor: AppColors.focusRing,
+            focusRingColor: context.palette.focusRing,
             options: const [
               SegmentedOption(value: 0, label: '套卷'),
               SegmentedOption(value: 1, label: '专项'),
@@ -121,9 +121,9 @@ class _PracticeHeader extends StatelessWidget {
                   vertical: 7,
                 ),
                 decoration: BoxDecoration(
-                  color: AppColors.panelTint,
+                  color: context.palette.panelTint,
                   borderRadius: BorderRadius.circular(AppRadii.pill),
-                  border: Border.all(color: AppColors.border),
+                  border: Border.all(color: context.palette.border),
                 ),
                 child: Row(
                   mainAxisSize: MainAxisSize.min,
@@ -131,7 +131,7 @@ class _PracticeHeader extends StatelessWidget {
                     Icon(
                       Icons.quiz_outlined,
                       size: 14,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                     const SizedBox(width: 7),
                     Flexible(
@@ -140,7 +140,7 @@ class _PracticeHeader extends StatelessWidget {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
@@ -152,7 +152,7 @@ class _PracticeHeader extends StatelessWidget {
                         width: 6,
                         height: 6,
                         decoration: BoxDecoration(
-                          color: AppColors.green,
+                          color: context.palette.green,
                           shape: BoxShape.circle,
                         ),
                       ),
@@ -201,12 +201,12 @@ class _PracticeErrorStateState extends State<_PracticeErrorState> {
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
-            Icon(Icons.error_outline, size: 34, color: AppColors.danger),
+            Icon(Icons.error_outline, size: 34, color: context.palette.danger),
             const SizedBox(height: 10),
             Text(
               widget.message,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 13, color: AppColors.inkSoft),
+              style: TextStyle(fontSize: 13, color: context.palette.inkSoft),
             ),
             const SizedBox(height: 12),
             AppButton(

@@ -246,10 +246,10 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
               ),
               if (session.slices.length > 1)
                 _buildUnitStrip(controller, session),
-              Divider(height: 1, color: AppColors.cardBorder),
+              Divider(height: 1, color: context.palette.cardBorder),
               if (isNarrow) ...[
                 Container(
-                  color: AppColors.panel,
+                  color: context.palette.panel,
                   padding: const EdgeInsets.symmetric(
                     horizontal: 14,
                     vertical: 8,
@@ -273,7 +273,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                     ],
                   ),
                 ),
-                Divider(height: 1, color: AppColors.cardBorder),
+                Divider(height: 1, color: context.palette.cardBorder),
                 Expanded(
                   child: IndexedStack(
                     index: _narrowPaneIndex,
@@ -286,7 +286,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
                       Expanded(flex: 11, child: passagePane),
-                      VerticalDivider(width: 1, color: AppColors.cardBorder),
+                      VerticalDivider(width: 1, color: context.palette.cardBorder),
                       Expanded(flex: 9, child: answerPane),
                     ],
                   ),
@@ -327,7 +327,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      color: AppColors.panelTint,
+      color: context.palette.panelTint,
       child: Row(
         children: [
           AppButton(
@@ -344,7 +344,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -404,14 +404,14 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
                   ? '模考默认关闭查词，可点击临时切换'
                   : '切换文章点击查词',
               foregroundColor: session.lookupEnabled
-                  ? AppColors.greenDeep
-                  : AppColors.muted,
+                  ? context.palette.greenDeep
+                  : context.palette.muted,
               backgroundColor: session.lookupEnabled
-                  ? AppColors.greenSoft
-                  : AppColors.panel,
+                  ? context.palette.greenSoft
+                  : context.palette.panel,
               borderColor: session.lookupEnabled
-                  ? AppColors.green
-                  : AppColors.border,
+                  ? context.palette.green
+                  : context.palette.border,
               onPressed: controller.toggleSessionLookup,
             ),
             const SizedBox(width: 6),
@@ -448,7 +448,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
   ) {
     return Container(
       height: 44,
-      color: AppColors.panel,
+      color: context.palette.panel,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -682,13 +682,13 @@ class _TimerPillState extends State<_TimerPill> {
   Widget build(BuildContext context) {
     final paused = widget.session.timerPaused;
     final bg = paused
-        ? AppColors.highlight
-        : (_hovered ? AppColors.hover : AppColors.panel);
+        ? context.palette.highlight
+        : (_hovered ? context.palette.hover : context.palette.panel);
     final borderColor = _focused
-        ? AppColors.focusRing
+        ? context.palette.focusRing
         : (paused
-              ? AppColors.highlightBorder
-              : (_hovered ? AppColors.borderStrong : AppColors.border));
+              ? context.palette.highlightBorder
+              : (_hovered ? context.palette.borderStrong : context.palette.border));
 
     return Semantics(
       button: true,
@@ -703,7 +703,7 @@ class _TimerPillState extends State<_TimerPill> {
             onTap: widget.onToggle,
             borderRadius: BorderRadius.circular(AppRadii.md),
             hoverColor: Colors.transparent,
-            highlightColor: AppColors.hover,
+            highlightColor: context.palette.hover,
             onHover: (h) {
               if (_hovered != h) setState(() => _hovered = h);
             },
@@ -726,7 +726,7 @@ class _TimerPillState extends State<_TimerPill> {
                   Icon(
                     paused ? Icons.play_arrow_outlined : Icons.timer_outlined,
                     size: 15,
-                    color: paused ? AppColors.starActive : AppColors.greenDeep,
+                    color: paused ? context.palette.starActive : context.palette.greenDeep,
                   ),
                   const SizedBox(width: 5),
                   ValueListenableBuilder<int>(
@@ -744,7 +744,7 @@ class _TimerPillState extends State<_TimerPill> {
                         style: TextStyle(
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                           fontFeatures: const [FontFeature.tabularFigures()],
                         ),
                       );
@@ -802,9 +802,9 @@ class _PartBOptionPoolBox extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -814,7 +814,7 @@ class _PartBOptionPoolBox extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.inkSoft,
+              color: context.palette.inkSoft,
             ),
           ),
           const SizedBox(height: 8),
@@ -828,8 +828,8 @@ class _PartBOptionPoolBox extends StatelessWidget {
                   fontSize: 12.5,
                   height: 1.5,
                   color: usedLetters[item.label] != null
-                      ? AppColors.muted
-                      : AppColors.ink,
+                      ? context.palette.muted
+                      : context.palette.ink,
                 ),
               ),
             ),
@@ -877,10 +877,10 @@ class _ObjectiveQuestionCard extends StatelessWidget {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: AppColors.panel,
+          color: context.palette.panel,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isFocused ? AppColors.green : AppColors.cardBorder,
+            color: isFocused ? context.palette.green : context.palette.cardBorder,
             width: isFocused ? 1.5 : 1,
           ),
         ),
@@ -895,7 +895,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                     vertical: 3,
                   ),
                   decoration: BoxDecoration(
-                    color: AppColors.greenSoft,
+                    color: context.palette.greenSoft,
                     borderRadius: BorderRadius.circular(6),
                   ),
                   child: Text(
@@ -903,7 +903,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                     style: TextStyle(
                       fontSize: 11.5,
                       fontWeight: FontWeight.w600,
-                      color: AppColors.greenDeep,
+                      color: context.palette.greenDeep,
                     ),
                   ),
                 ),
@@ -913,9 +913,9 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                   size: 34,
                   iconSize: 16,
                   active: isFlagged,
-                  activeColor: AppColors.starActive,
-                  backgroundColor: isFlagged ? AppColors.highlight : null,
-                  borderColor: isFlagged ? AppColors.highlightBorder : null,
+                  activeColor: context.palette.starActive,
+                  backgroundColor: isFlagged ? context.palette.highlight : null,
+                  borderColor: isFlagged ? context.palette.highlightBorder : null,
                   tooltip: isFlagged ? '取消疑问标记' : '标记疑问 (M)',
                   onPressed: onToggleFlag,
                 ),
@@ -929,7 +929,7 @@ class _ObjectiveQuestionCard extends StatelessWidget {
                   fontSize: 13.5,
                   height: 1.55,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
             ],
@@ -998,15 +998,15 @@ class _OptionRowState extends State<_OptionRow> {
   @override
   Widget build(BuildContext context) {
     final bg = widget.selected
-        ? AppColors.greenSoft
+        ? context.palette.greenSoft
         : (_pressed
-              ? AppColors.hover
-              : (_hovered ? AppColors.hover.withValues(alpha: 0.55) : AppColors.panelTint));
+              ? context.palette.hover
+              : (_hovered ? context.palette.hover.withValues(alpha: 0.55) : context.palette.panelTint));
     final borderColor = _focused
-        ? AppColors.focusRing
+        ? context.palette.focusRing
         : (widget.selected
-              ? AppColors.green
-              : (_hovered ? AppColors.borderStrong : AppColors.border));
+              ? context.palette.green
+              : (_hovered ? context.palette.borderStrong : context.palette.border));
 
     return Padding(
       padding: const EdgeInsets.only(bottom: 6),
@@ -1021,9 +1021,9 @@ class _OptionRowState extends State<_OptionRow> {
             onTap: widget.onTap,
             canRequestFocus: true,
             borderRadius: BorderRadius.circular(AppRadii.sm),
-            hoverColor: AppColors.hover.withValues(alpha: 0.4),
-            splashColor: AppColors.green.withValues(alpha: 0.14),
-            highlightColor: AppColors.hover.withValues(alpha: 0.55),
+            hoverColor: context.palette.hover.withValues(alpha: 0.4),
+            splashColor: context.palette.green.withValues(alpha: 0.14),
+            highlightColor: context.palette.hover.withValues(alpha: 0.55),
             onHover: (h) {
               if (_hovered != h) setState(() => _hovered = h);
             },
@@ -1050,12 +1050,12 @@ class _OptionRowState extends State<_OptionRow> {
                     height: 22,
                     alignment: Alignment.center,
                     decoration: BoxDecoration(
-                      color: widget.selected ? AppColors.accent : AppColors.panel,
+                      color: widget.selected ? context.palette.accent : context.palette.panel,
                       shape: BoxShape.circle,
                       border: Border.all(
                         color: widget.selected
-                            ? AppColors.accent
-                            : AppColors.border,
+                            ? context.palette.accent
+                            : context.palette.border,
                       ),
                     ),
                     child: Text(
@@ -1064,8 +1064,8 @@ class _OptionRowState extends State<_OptionRow> {
                         fontSize: 12,
                         fontWeight: FontWeight.w600,
                         color: widget.selected
-                            ? AppColors.onAccent
-                            : AppColors.inkSoft,
+                            ? context.palette.onAccent
+                            : context.palette.inkSoft,
                       ),
                     ),
                   ),
@@ -1078,7 +1078,7 @@ class _OptionRowState extends State<_OptionRow> {
                         height: 1.45,
                         fontWeight:
                             widget.selected ? FontWeight.w600 : FontWeight.w400,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                   ),
@@ -1121,30 +1121,30 @@ class _CompactOptionButton extends StatelessWidget {
         style: ButtonStyle(
           foregroundColor: WidgetStatePropertyAll(
             selected
-                ? AppColors.onAccent
+                ? context.palette.onAccent
                 : usedElsewhere
-                ? AppColors.muted
-                : AppColors.ink,
+                ? context.palette.muted
+                : context.palette.ink,
           ),
           backgroundColor: WidgetStateProperty.resolveWith((states) {
-            if (selected) return AppColors.accent;
-            if (states.contains(WidgetState.pressed)) return AppColors.hover;
+            if (selected) return context.palette.accent;
+            if (states.contains(WidgetState.pressed)) return context.palette.hover;
             if (states.contains(WidgetState.hovered)) {
-              return AppColors.hover.withValues(alpha: 0.72);
+              return context.palette.hover.withValues(alpha: 0.72);
             }
-            return usedElsewhere ? AppColors.panelTint : AppColors.panel;
+            return usedElsewhere ? context.palette.panelTint : context.palette.panel;
           }),
           side: WidgetStateProperty.resolveWith((states) {
             if (states.contains(WidgetState.focused)) {
-              return BorderSide(color: AppColors.focusRing, width: 2.0);
+              return BorderSide(color: context.palette.focusRing, width: 2.0);
             }
             if (selected) {
-              return BorderSide(color: AppColors.accent, width: 1.4);
+              return BorderSide(color: context.palette.accent, width: 1.4);
             }
             if (states.contains(WidgetState.hovered)) {
-              return BorderSide(color: AppColors.borderStrong);
+              return BorderSide(color: context.palette.borderStrong);
             }
-            return BorderSide(color: AppColors.border);
+            return BorderSide(color: context.palette.border);
           }),
           minimumSize: const WidgetStatePropertyAll(Size(44, 34)),
           padding: const WidgetStatePropertyAll(
@@ -1201,9 +1201,9 @@ class _SubjectiveEditorCard extends StatelessWidget {
       margin: const EdgeInsets.only(bottom: 14),
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(12),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1213,7 +1213,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
                 decoration: BoxDecoration(
-                  color: AppColors.greenSoft,
+                  color: context.palette.greenSoft,
                   borderRadius: BorderRadius.circular(6),
                 ),
                 child: Text(
@@ -1221,7 +1221,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 11.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                 ),
               ),
@@ -1231,9 +1231,9 @@ class _SubjectiveEditorCard extends StatelessWidget {
                 size: 34,
                 iconSize: 16,
                 active: isFlagged,
-                activeColor: AppColors.starActive,
-                backgroundColor: isFlagged ? AppColors.highlight : null,
-                borderColor: isFlagged ? AppColors.highlightBorder : null,
+                activeColor: context.palette.starActive,
+                backgroundColor: isFlagged ? context.palette.highlight : null,
+                borderColor: isFlagged ? context.palette.highlightBorder : null,
                 tooltip: isFlagged ? '取消疑问标记' : '标记疑问',
                 onPressed: onToggleFlag,
               ),
@@ -1244,7 +1244,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
             Container(
               padding: const EdgeInsets.all(10),
               decoration: BoxDecoration(
-                color: AppColors.panelTint,
+                color: context.palette.panelTint,
                 borderRadius: BorderRadius.circular(8),
               ),
               child: SelectableText(
@@ -1252,7 +1252,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                 style: TextStyle(
                   fontSize: 13,
                   height: 1.55,
-                  color: AppColors.ink,
+                  color: context.palette.ink,
                 ),
               ),
             ),
@@ -1267,14 +1267,14 @@ class _SubjectiveEditorCard extends StatelessWidget {
             decoration: InputDecoration(
               hintText: isTranslation ? '在此输入中文译文（自动保存草稿）…' : '在此输入英文作文（自动保存草稿）…',
               filled: true,
-              fillColor: AppColors.panelTint,
+              fillColor: context.palette.panelTint,
               border: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: AppColors.border),
+                borderSide: BorderSide(color: context.palette.border),
               ),
               enabledBorder: OutlineInputBorder(
                 borderRadius: BorderRadius.circular(8),
-                borderSide: BorderSide(color: AppColors.border),
+                borderSide: BorderSide(color: context.palette.border),
               ),
             ),
           ),
@@ -1289,7 +1289,7 @@ class _SubjectiveEditorCard extends StatelessWidget {
                         '${item.wordTargetMin != null && item.wordTargetMax != null ? '（建议 ${item.wordTargetMin}–${item.wordTargetMax} 词）' : ''}';
               return Text(
                 countText,
-                style: TextStyle(fontSize: 12, color: AppColors.muted),
+                style: TextStyle(fontSize: 12, color: context.palette.muted),
               );
             },
           ),

@@ -85,7 +85,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     if (targetWords.isEmpty) return;
     final updated = await showDialog<Map<String, VocabReviewState>>(
       context: context,
-      barrierColor: AppColors.dialogBarrier,
+      barrierColor: context.palette.dialogBarrier,
       builder: (_) => VocabFlashcardDialog(
         words: targetWords,
         initialReviewStates: _reviewStates,
@@ -119,13 +119,13 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     final textController = TextEditingController(text: word.note ?? '');
     final saved = await showDialog<bool>(
       context: context,
-      barrierColor: AppColors.dialogBarrier,
+      barrierColor: context.palette.dialogBarrier,
       builder: (dialogContext) => Dialog(
-        backgroundColor: AppColors.panel,
+        backgroundColor: context.palette.panel,
         surfaceTintColor: Colors.transparent,
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(AppRadii.dialog),
-          side: BorderSide(color: AppColors.border),
+          side: BorderSide(color: context.palette.border),
         ),
         child: ConstrainedBox(
           constraints: const BoxConstraints(maxWidth: 420),
@@ -139,7 +139,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                   header: true,
                   child: Text(
                     '编辑笔记 · ${word.lemma}',
-                    style: AppTypography.sectionTitle,
+                    style: AppTypography.sectionTitleFor(context.palette),
                   ),
                 ),
                 const SizedBox(height: AppSpacing.md),
@@ -148,7 +148,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                   autofocus: true,
                   maxLines: 4,
                   minLines: 2,
-                  style: TextStyle(fontSize: 13.5, color: AppColors.ink),
+                  style: TextStyle(fontSize: 13.5, color: context.palette.ink),
                   decoration: const InputDecoration(
                     hintText: '记录记忆技巧、搭配或易错点…',
                     border: OutlineInputBorder(),
@@ -355,14 +355,14 @@ class _SavedWordsViewState extends State<SavedWordsView> {
               controller: _searchController,
               hintText: '搜索单词、释义、原句、笔记或文章',
               onChanged: (_) => setState(() {}),
-              focusRingColor: AppColors.focusRing,
+              focusRingColor: context.palette.focusRing,
             ),
             const SizedBox(height: 10),
             TabBar(
               isScrollable: false,
-              labelColor: AppColors.greenDeep,
-              unselectedLabelColor: AppColors.muted,
-              indicatorColor: AppColors.green,
+              labelColor: context.palette.greenDeep,
+              unselectedLabelColor: context.palette.muted,
+              indicatorColor: context.palette.green,
               dividerColor: Colors.transparent,
               onTap: (index) => setState(() => _tabIndex = index),
               tabs: const [
@@ -729,14 +729,14 @@ class _EntryList extends StatelessWidget {
               style: TextStyle(
                 fontSize: 15,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
             ),
             const SizedBox(height: 6),
             Text(
               emptyHint,
               textAlign: TextAlign.center,
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 12.5, color: context.palette.muted),
             ),
           ],
         ),
@@ -766,13 +766,13 @@ class _SummaryMetric extends StatelessWidget {
           style: TextStyle(
             fontSize: 18,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
           ),
         ),
         const SizedBox(height: 2),
         Text(
           label,
-          style: TextStyle(fontSize: 12, color: AppColors.muted),
+          style: TextStyle(fontSize: 12, color: context.palette.muted),
         ),
       ],
     );
@@ -806,7 +806,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
     final entry = widget.entry;
     final word = entry.word;
     return Material(
-      color: AppColors.panel,
+      color: context.palette.panel,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -819,7 +819,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: _focused ? AppColors.focusRing : AppColors.border,
+              color: _focused ? context.palette.focusRing : context.palette.border,
               width: _focused ? 2.0 : 1.0,
             ),
           ),
@@ -840,7 +840,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                           style: TextStyle(
                             fontSize: 16,
                             fontWeight: FontWeight.w700,
-                            color: AppColors.ink,
+                            color: context.palette.ink,
                           ),
                         ),
                         if (word.pronunciation?.isNotEmpty == true)
@@ -848,7 +848,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                             word.pronunciation!,
                             style: TextStyle(
                               fontSize: 12.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                               fontFamily: 'Consolas',
                             ),
                           ),
@@ -863,7 +863,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                       style: TextStyle(
                         fontSize: 13,
                         height: 1.5,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                     ),
                     if (word.contextMeaning?.trim().isNotEmpty == true) ...[
@@ -872,7 +872,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                         '语境义：${formatContextMeaningPlainText(word.contextMeaning!)}',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         ),
                       ),
                     ],
@@ -882,7 +882,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                         width: double.infinity,
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: AppColors.panelTint,
+                          color: context.palette.panelTint,
                           borderRadius: BorderRadius.circular(8),
                         ),
                         child: Column(
@@ -893,7 +893,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                               style: TextStyle(
                                 fontSize: 13,
                                 height: 1.55,
-                                color: AppColors.inkSoft,
+                                color: context.palette.inkSoft,
                               ),
                             ),
                             if (word.sentenceTranslation?.trim().isNotEmpty ==
@@ -904,7 +904,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                                 style: TextStyle(
                                   fontSize: 12.5,
                                   height: 1.45,
-                                  color: AppColors.muted,
+                                  color: context.palette.muted,
                                 ),
                               ),
                             ],
@@ -918,7 +918,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                         '笔记：${word.note}',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -927,7 +927,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                       _sourceFooter(entry),
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -945,7 +945,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                     icon: Icons.volume_up_outlined,
                     size: AppControlSizes.iconButtonCompact,
                     iconSize: 17,
-                    iconColor: AppColors.inkSoft,
+                    iconColor: context.palette.inkSoft,
                   ),
                   AppIconButton(
                     tooltip: '编辑笔记',
@@ -953,7 +953,7 @@ class _SavedWordCardState extends State<_SavedWordCard> {
                     icon: Icons.edit_note_outlined,
                     size: AppControlSizes.iconButtonCompact,
                     iconSize: 18,
-                    iconColor: AppColors.inkSoft,
+                    iconColor: context.palette.inkSoft,
                   ),
                   AppIconButton(
                     tooltip: '删除收藏',
@@ -1000,7 +1000,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
         ? annotation.selectedText ?? '未命名句子'
         : annotation.note ?? '段落笔记';
     return Material(
-      color: AppColors.panel,
+      color: context.palette.panel,
       borderRadius: BorderRadius.circular(12),
       child: InkWell(
         borderRadius: BorderRadius.circular(12),
@@ -1013,7 +1013,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(12),
             border: Border.all(
-              color: _focused ? AppColors.focusRing : AppColors.border,
+              color: _focused ? context.palette.focusRing : context.palette.border,
               width: _focused ? 2.0 : 1.0,
             ),
           ),
@@ -1023,7 +1023,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
               Icon(
                 isPhrase ? Icons.format_quote : Icons.note_outlined,
                 size: 18,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
               const SizedBox(width: 10),
               Expanded(
@@ -1038,7 +1038,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
                         fontWeight: isPhrase
                             ? FontWeight.w600
                             : FontWeight.w400,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                     ),
                     if (annotation.meaning?.trim().isNotEmpty == true) ...[
@@ -1047,7 +1047,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
                         '释义：${annotation.meaning}',
                         style: TextStyle(
                           fontSize: 12.5,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         ),
                       ),
                     ],
@@ -1059,7 +1059,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                       ),
                     ],
@@ -1073,7 +1073,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
                         style: TextStyle(
                           fontSize: 12.5,
                           height: 1.5,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                       ),
                     ],
@@ -1082,7 +1082,7 @@ class _SavedAnnotationCardState extends State<_SavedAnnotationCard> {
                       '${entry.article.article.title} · 第 ${annotation.paragraphIndex + 1} 段 · ${_formatDate(annotation.createdAt)}',
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -1117,7 +1117,7 @@ class _MetaText extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.greenSoft,
+        color: context.palette.greenSoft,
         borderRadius: BorderRadius.circular(9),
       ),
       child: Text(
@@ -1125,7 +1125,7 @@ class _MetaText extends StatelessWidget {
         style: TextStyle(
           fontSize: 11.5,
           fontWeight: FontWeight.w600,
-          color: AppColors.greenDeep,
+          color: context.palette.greenDeep,
         ),
       ),
     );

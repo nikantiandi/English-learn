@@ -106,6 +106,11 @@ class AppPalette extends ThemeExtension<AppPalette> {
   final Color sliderInactive;
 
   bool get isDark => brightness == Brightness.dark;
+  Color get onDanger => isDark ? const Color(0xFF1A0909) : Colors.white;
+  Color get onStarActive => isDark ? const Color(0xFF1F1606) : Colors.white;
+  Color get dialogBarrier =>
+      isDark ? const Color(0x8F000000) : const Color(0x42000000);
+  Color get savedWordUnderline => isDark ? greenDeep : green;
 
   /// 原色：Qoder 淡黄绿 + 白面板配色（保留全部原始色值）。
   static const classic = AppPalette(
@@ -332,6 +337,77 @@ class AppPalette extends ThemeExtension<AppPalette> {
       sliderInactive: Color.lerp(sliderInactive, other.sliderInactive, t)!,
     );
   }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    return other is AppPalette &&
+        other.brightness == brightness &&
+        other.bg == bg &&
+        other.panel == panel &&
+        other.panelTint == panelTint &&
+        other.border == border &&
+        other.borderStrong == borderStrong &&
+        other.cardBorder == cardBorder &&
+        other.ink == ink &&
+        other.inkSoft == inkSoft &&
+        other.muted == muted &&
+        other.hover == hover &&
+        other.navActive == navActive &&
+        other.accent == accent &&
+        other.onAccent == onAccent &&
+        other.green == green &&
+        other.greenDeep == greenDeep &&
+        other.greenSoft == greenSoft &&
+        other.greenBorder == greenBorder &&
+        other.highlight == highlight &&
+        other.highlightBorder == highlightBorder &&
+        other.starActive == starActive &&
+        other.skeleton == skeleton &&
+        other.focusRing == focusRing &&
+        other.danger == danger &&
+        other.dangerSoft == dangerSoft &&
+        other.dangerBorder == dangerBorder &&
+        other.logBg == logBg &&
+        other.sliderInactive == sliderInactive;
+  }
+
+  @override
+  int get hashCode => Object.hashAll([
+    brightness,
+    bg,
+    panel,
+    panelTint,
+    border,
+    borderStrong,
+    cardBorder,
+    ink,
+    inkSoft,
+    muted,
+    hover,
+    navActive,
+    accent,
+    onAccent,
+    green,
+    greenDeep,
+    greenSoft,
+    greenBorder,
+    highlight,
+    highlightBorder,
+    starActive,
+    skeleton,
+    focusRing,
+    danger,
+    dangerSoft,
+    dangerBorder,
+    logBg,
+    sliderInactive,
+  ]);
+}
+
+/// 便捷从当前 [Theme] 读取 [AppPalette]，自动订阅主题变化。
+extension AppPaletteContext on BuildContext {
+  AppPalette get palette => AppColors.of(this);
 }
 
 /// 全局动态语义色板：随 [AppThemeStyle] 实时切换，并在 `buildAppTheme` 中同步到 [ThemeExtension]。
@@ -376,16 +452,12 @@ abstract final class AppColors {
   static Color get skeleton => _current.skeleton;
   static Color get focusRing => _current.focusRing;
   static Color get danger => _current.danger;
-  static Color get onDanger =>
-      _current.isDark ? const Color(0xFF1A0909) : Colors.white;
+  static Color get onDanger => _current.onDanger;
   static Color get dangerSoft => _current.dangerSoft;
   static Color get dangerBorder => _current.dangerBorder;
-  static Color get onStarActive =>
-      _current.isDark ? const Color(0xFF1F1606) : Colors.white;
-  static Color get dialogBarrier =>
-      _current.isDark ? const Color(0x8F000000) : const Color(0x42000000);
-  static Color get savedWordUnderline =>
-      _current.isDark ? _current.greenDeep : _current.green;
+  static Color get onStarActive => _current.onStarActive;
+  static Color get dialogBarrier => _current.dialogBarrier;
+  static Color get savedWordUnderline => _current.savedWordUnderline;
   static Color get logBg => _current.logBg;
   static Color get sliderInactive => _current.sliderInactive;
 }
@@ -430,69 +502,78 @@ abstract final class AppControlSizes {
 abstract final class AppTypography {
   static const String fontFamily = 'Microsoft YaHei UI';
 
-  static TextStyle get pageTitle => TextStyle(
+  static TextStyle pageTitleFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 21,
     fontWeight: FontWeight.w700,
     height: 1.25,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get sectionTitle => TextStyle(
+  static TextStyle sectionTitleFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 15.5,
     fontWeight: FontWeight.w600,
     height: 1.35,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get cardTitle => TextStyle(
+  static TextStyle cardTitleFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 14,
     fontWeight: FontWeight.w600,
     height: 1.4,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get body => TextStyle(
+  static TextStyle bodyFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 13.5,
     fontWeight: FontWeight.w400,
     height: 1.55,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get label => TextStyle(
+  static TextStyle labelFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 13,
     fontWeight: FontWeight.w500,
     height: 1.35,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get labelStrong => TextStyle(
+  static TextStyle labelStrongFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 13,
     fontWeight: FontWeight.w600,
     height: 1.35,
-    color: AppColors.ink,
+    color: palette.ink,
   );
 
-  static TextStyle get caption => TextStyle(
+  static TextStyle captionFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 12,
     fontWeight: FontWeight.w400,
     height: 1.45,
-    color: AppColors.muted,
+    color: palette.muted,
   );
 
-  static TextStyle get meta => TextStyle(
+  static TextStyle metaFor(AppPalette palette) => TextStyle(
     fontFamily: fontFamily,
     fontSize: 11.5,
     fontWeight: FontWeight.w500,
     height: 1.3,
-    color: AppColors.muted,
+    color: palette.muted,
   );
+
+  static TextStyle get pageTitle => pageTitleFor(AppColors.current);
+  static TextStyle get sectionTitle => sectionTitleFor(AppColors.current);
+  static TextStyle get cardTitle => cardTitleFor(AppColors.current);
+  static TextStyle get body => bodyFor(AppColors.current);
+  static TextStyle get label => labelFor(AppColors.current);
+  static TextStyle get labelStrong => labelStrongFor(AppColors.current);
+  static TextStyle get caption => captionFor(AppColors.current);
+  static TextStyle get meta => metaFor(AppColors.current);
 }
 
 ThemeData buildAppTheme([AppThemeStyle style = AppThemeStyle.classic]) {

@@ -389,18 +389,18 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
       hintText: hint,
       isDense: true,
       filled: true,
-      fillColor: AppColors.bg,
+      fillColor: context.palette.bg,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadii.md),
-        borderSide: BorderSide(color: AppColors.cardBorder),
+        borderSide: BorderSide(color: context.palette.cardBorder),
       ),
       enabledBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadii.md),
-        borderSide: BorderSide(color: AppColors.cardBorder),
+        borderSide: BorderSide(color: context.palette.cardBorder),
       ),
       focusedBorder: OutlineInputBorder(
         borderRadius: BorderRadius.circular(AppRadii.md),
-        borderSide: BorderSide(color: AppColors.green),
+        borderSide: BorderSide(color: context.palette.green),
       ),
     );
   }
@@ -421,10 +421,10 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
           ? Container(
               padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
               decoration: BoxDecoration(
-                color: AppColors.greenSoft,
+                color: context.palette.greenSoft,
                 borderRadius: BorderRadius.circular(999),
                 border: Border.all(
-                  color: AppColors.greenBorder.withValues(alpha: 0.7),
+                  color: context.palette.greenBorder.withValues(alpha: 0.7),
                 ),
               ),
               child: Text(
@@ -432,7 +432,7 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
                 style: TextStyle(
                   fontSize: 11.5,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
               ),
             )
@@ -594,13 +594,13 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
               padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 8),
               decoration: BoxDecoration(
                 color: _statusIsError
-                    ? AppColors.dangerSoft
-                    : AppColors.greenSoft,
+                    ? context.palette.dangerSoft
+                    : context.palette.greenSoft,
                 borderRadius: BorderRadius.circular(AppRadii.md),
                 border: Border.all(
                   color: _statusIsError
-                      ? AppColors.dangerBorder
-                      : AppColors.greenBorder,
+                      ? context.palette.dangerBorder
+                      : context.palette.greenBorder,
                 ),
               ),
               child: Text(
@@ -608,8 +608,8 @@ class _CloudSyncCardState extends State<CloudSyncCard> {
                 style: TextStyle(
                   fontSize: 12.5,
                   color: _statusIsError
-                      ? AppColors.danger
-                      : AppColors.greenDeep,
+                      ? context.palette.danger
+                      : context.palette.greenDeep,
                 ),
               ),
             ),

@@ -236,10 +236,10 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 5, 6, 5),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(13),
         border: Border.all(
-          color: _searchFocused ? AppColors.focusRing : AppColors.border,
+          color: _searchFocused ? context.palette.focusRing : context.palette.border,
           width: _searchFocused ? 2.0 : 1.0,
         ),
       ),
@@ -252,7 +252,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
               icon: Icons.arrow_back,
               variant: AppButtonVariant.ghost,
               size: AppButtonSize.compact,
-              foregroundColor: AppColors.greenDeep,
+              foregroundColor: context.palette.greenDeep,
               onPressed: () => _clearSearch(controller),
             ),
             const SizedBox(width: 4),
@@ -260,7 +260,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             Icon(
               _looksLikeUrl ? Icons.link : Icons.search,
               size: 16,
-              color: AppColors.muted,
+              color: context.palette.muted,
             ),
             const SizedBox(width: 8),
           ],
@@ -271,14 +271,14 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
               focusNode: _searchFocusNode,
               onChanged: (_) => setState(() {}),
               onSubmitted: (_) => _submitInput(),
-              style: TextStyle(fontSize: 13.5, color: AppColors.ink),
+              style: TextStyle(fontSize: 13.5, color: context.palette.ink),
               decoration: InputDecoration(
                 isDense: true,
                 border: InputBorder.none,
                 enabledBorder: InputBorder.none,
                 focusedBorder: InputBorder.none,
                 hintText: '搜中/英文主题找英语播客与单集，或粘贴 RSS / Apple Podcasts 链接…',
-                hintStyle: TextStyle(fontSize: 13, color: AppColors.muted),
+                hintStyle: TextStyle(fontSize: 13, color: context.palette.muted),
               ),
             ),
           ),
@@ -289,7 +289,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
               semanticLabel: '清除搜索',
               size: 34,
               iconSize: 15,
-              iconColor: AppColors.muted,
+              iconColor: context.palette.muted,
               onPressed: () => _clearSearch(controller),
             ),
           const SizedBox(width: 4),
@@ -318,16 +318,16 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 4),
               decoration: BoxDecoration(
-                color: AppColors.greenSoft,
+                color: context.palette.greenSoft,
                 borderRadius: BorderRadius.circular(14),
-                border: Border.all(color: AppColors.greenBorder),
+                border: Border.all(color: context.palette.greenBorder),
               ),
               child: Text(
                 '已转为英文搜索：${terms.join(' / ')}',
                 style: TextStyle(
                   fontSize: 12,
                   fontWeight: FontWeight.w500,
-                  color: AppColors.greenDeep,
+                  color: context.palette.greenDeep,
                 ),
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
@@ -335,7 +335,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             ),
           Text(
             '相关单集 ${controller.searchEpisodeResults.length} 集 · 相关节目 ${controller.searchResults.length} 个（仅英文）',
-            style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+            style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
           ),
         ],
       );
@@ -363,7 +363,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
             icon: Icons.sync_rounded,
             variant: AppButtonVariant.ghost,
             size: AppButtonSize.compact,
-            foregroundColor: AppColors.greenDeep,
+            foregroundColor: context.palette.greenDeep,
             loading: controller.refreshingSubscriptions,
             onPressed: controller.refreshingSubscriptions
                 ? null
@@ -384,13 +384,13 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
               height: 22,
               child: CircularProgressIndicator(
                 strokeWidth: 2,
-                color: AppColors.green,
+                color: context.palette.green,
               ),
             ),
             SizedBox(height: 10),
             Text(
               '正在检索相关英文播客与单集…',
-              style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+              style: TextStyle(fontSize: 12.5, color: context.palette.muted),
             ),
           ],
         ),
@@ -410,7 +410,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
       return Center(
         child: Text(
           emptyMessage,
-          style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+          style: TextStyle(fontSize: 12.5, color: context.palette.muted),
         ),
       );
     }
@@ -493,7 +493,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
           child: Text(
             '未找到与该主题相关的英文播客或单集，可以换个更通用的英文关键词，或直接粘贴 RSS 链接',
             textAlign: TextAlign.center,
-            style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+            style: TextStyle(fontSize: 12.5, color: context.palette.muted),
           ),
         ),
       );
@@ -513,7 +513,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                       Icon(
                         Icons.graphic_eq,
                         size: 15,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                       SizedBox(width: 6),
                       Text(
@@ -521,7 +521,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                       SizedBox(width: 8),
@@ -529,7 +529,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                         '可直接试听或一键生成精听',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -600,7 +600,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                       Icon(
                         Icons.podcasts,
                         size: 15,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                       SizedBox(width: 6),
                       Text(
@@ -608,7 +608,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                         style: TextStyle(
                           fontSize: 13.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                       SizedBox(width: 8),
@@ -616,7 +616,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
                         '点开查看节目详细介绍与单集',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ],
@@ -676,7 +676,7 @@ class _LoadMoreButton extends StatelessWidget {
         icon: Icons.expand_more,
         variant: AppButtonVariant.secondary,
         size: AppButtonSize.compact,
-        foregroundColor: AppColors.greenDeep,
+        foregroundColor: context.palette.greenDeep,
         onPressed: onPressed,
       ),
     );
@@ -718,12 +718,12 @@ class _SearchEpisodeCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.all(14),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
           color: isPlayingPreview
-              ? AppColors.green
-              : (hasGenerated ? AppColors.greenBorder : AppColors.cardBorder),
+              ? context.palette.green
+              : (hasGenerated ? context.palette.greenBorder : context.palette.cardBorder),
         ),
       ),
       child: Column(
@@ -747,7 +747,7 @@ class _SearchEpisodeCard extends StatelessWidget {
                       style: TextStyle(
                         fontSize: 13.5,
                         fontWeight: FontWeight.w600,
-                        color: AppColors.ink,
+                        color: context.palette.ink,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -757,7 +757,7 @@ class _SearchEpisodeCard extends StatelessWidget {
                       metaParts.join(' · '),
                       style: TextStyle(
                         fontSize: 12,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -782,14 +782,14 @@ class _SearchEpisodeCard extends StatelessWidget {
                         variant: AppButtonVariant.secondary,
                         size: AppButtonSize.compact,
                         foregroundColor: isPlayingPreview
-                            ? AppColors.greenDeep
-                            : AppColors.inkSoft,
+                            ? context.palette.greenDeep
+                            : context.palette.inkSoft,
                         backgroundColor: isPlayingPreview
-                            ? AppColors.greenSoft
-                            : AppColors.panel,
+                            ? context.palette.greenSoft
+                            : context.palette.panel,
                         borderColor: isPlayingPreview
-                            ? AppColors.greenBorder
-                            : AppColors.border,
+                            ? context.palette.greenBorder
+                            : context.palette.border,
                         onPressed: onPreview,
                       ),
                       const SizedBox(width: 8),
@@ -801,9 +801,9 @@ class _SearchEpisodeCard extends StatelessWidget {
                           icon: Icons.headphones_outlined,
                           variant: AppButtonVariant.secondary,
                           size: AppButtonSize.compact,
-                          backgroundColor: AppColors.greenSoft,
-                          borderColor: AppColors.greenBorder,
-                          foregroundColor: AppColors.greenDeep,
+                          backgroundColor: context.palette.greenSoft,
+                          borderColor: context.palette.greenBorder,
+                          foregroundColor: context.palette.greenDeep,
                           onPressed: generatedEpisode!.isClip
                               ? onGenerate
                               : onOpenGenerated,
@@ -849,7 +849,7 @@ class _SearchEpisodeCard extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.48,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
               overflow: TextOverflow.ellipsis,
             ),
@@ -895,17 +895,17 @@ class _PodcastShowCard extends StatelessWidget {
         : _fallbackOverview(show);
 
     return Material(
-      color: AppColors.panel,
+      color: context.palette.panel,
       borderRadius: BorderRadius.circular(14),
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
-        hoverColor: AppColors.hover,
+        hoverColor: context.palette.hover,
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.all(14),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(14),
-            border: Border.all(color: AppColors.cardBorder),
+            border: Border.all(color: context.palette.cardBorder),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
@@ -931,7 +931,7 @@ class _PodcastShowCard extends StatelessWidget {
                                 style: TextStyle(
                                   fontSize: 13.5,
                                   fontWeight: FontWeight.w600,
-                                  color: AppColors.ink,
+                                  color: context.palette.ink,
                                 ),
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
@@ -945,14 +945,14 @@ class _PodcastShowCard extends StatelessWidget {
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: AppColors.greenSoft,
+                                  color: context.palette.greenSoft,
                                   borderRadius: BorderRadius.circular(5),
                                 ),
                                 child: Text(
                                   '$newCount 新',
                                   style: TextStyle(
                                     fontSize: 11.5,
-                                    color: AppColors.greenDeep,
+                                    color: context.palette.greenDeep,
                                   ),
                                 ),
                               ),
@@ -967,7 +967,7 @@ class _PodcastShowCard extends StatelessWidget {
                           ].join(' · '),
                           style: TextStyle(
                             fontSize: 12,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
@@ -996,7 +996,7 @@ class _PodcastShowCard extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.48,
-                    color: AppColors.inkSoft,
+                    color: context.palette.inkSoft,
                   ),
                   overflow: TextOverflow.ellipsis,
                 ),
@@ -1023,19 +1023,19 @@ class _InlineErrorBanner extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
       decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
+        color: context.palette.dangerSoft,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.dangerBorder),
+        border: Border.all(color: context.palette.dangerBorder),
       ),
       child: Row(
         children: [
-          Icon(Icons.error_outline, size: 15, color: AppColors.danger),
+          Icon(Icons.error_outline, size: 15, color: context.palette.danger),
           const SizedBox(width: 8),
           Expanded(
             child: Text(
               message,
               maxLines: 2,
-              style: TextStyle(fontSize: 12.5, color: AppColors.danger),
+              style: TextStyle(fontSize: 12.5, color: context.palette.danger),
               overflow: TextOverflow.ellipsis,
             ),
           ),

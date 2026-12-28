@@ -469,10 +469,10 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         : _selectedIndex.clamp(0, results.length - 1);
 
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.borderStrong),
+        side: BorderSide(color: context.palette.borderStrong),
       ),
       alignment: const Alignment(0, -0.35),
       insetPadding: const EdgeInsets.symmetric(horizontal: 32, vertical: 48),
@@ -505,18 +505,18 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                 padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
                 child: Row(
                   children: [
-                    Icon(Icons.search_rounded, size: 20, color: AppColors.muted),
+                    Icon(Icons.search_rounded, size: 20, color: context.palette.muted),
                     const SizedBox(width: 10),
                     Expanded(
                       child: TextField(
                         controller: _queryController,
                         focusNode: _inputFocus,
-                        style: TextStyle(fontSize: 14.5, color: AppColors.ink),
+                        style: TextStyle(fontSize: 14.5, color: context.palette.ink),
                         decoration: InputDecoration(
                           isDense: true,
                           border: InputBorder.none,
                           hintText: '搜索页面、精听剧集、阅读文章、生词或真题…',
-                          hintStyle: TextStyle(color: AppColors.muted),
+                          hintStyle: TextStyle(color: context.palette.muted),
                         ),
                       ),
                     ),
@@ -524,13 +524,13 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                       'Esc',
                       style: TextStyle(
                         fontSize: 11,
-                        color: AppColors.muted,
+                        color: context.palette.muted,
                       ),
                     ),
                   ],
                 ),
               ),
-              Divider(height: 1, color: AppColors.border),
+              Divider(height: 1, color: context.palette.border),
               Flexible(
                 child: results.isEmpty
                     ? Padding(
@@ -539,7 +539,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                           '没有找到匹配的结果',
                           style: TextStyle(
                             fontSize: 13.5,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                         ),
                       )
@@ -564,7 +564,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                 vertical: 10,
                               ),
                               color: selected
-                                  ? AppColors.hover
+                                  ? context.palette.hover
                                   : Colors.transparent,
                               child: Row(
                                 children: [
@@ -572,8 +572,8 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                     item.icon,
                                     size: 18,
                                     color: selected
-                                        ? AppColors.accent
-                                        : AppColors.muted,
+                                        ? context.palette.accent
+                                        : context.palette.muted,
                                   ),
                                   const SizedBox(width: 12),
                                   Expanded(
@@ -591,7 +591,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                             fontWeight: selected
                                                 ? FontWeight.w600
                                                 : FontWeight.w500,
-                                            color: AppColors.ink,
+                                            color: context.palette.ink,
                                           ),
                                         ),
                                         if (item.subtitle != null &&
@@ -602,7 +602,7 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                             overflow: TextOverflow.ellipsis,
                                             style: TextStyle(
                                               fontSize: 11.5,
-                                              color: AppColors.muted,
+                                              color: context.palette.muted,
                                             ),
                                           ),
                                       ],
@@ -615,17 +615,17 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
                                       vertical: 2,
                                     ),
                                     decoration: BoxDecoration(
-                                      color: AppColors.panelTint,
+                                      color: context.palette.panelTint,
                                       borderRadius: BorderRadius.circular(6),
                                       border: Border.all(
-                                        color: AppColors.border,
+                                        color: context.palette.border,
                                       ),
                                     ),
                                     child: Text(
                                       item.shortcut ?? item.group,
                                       style: TextStyle(
                                         fontSize: 11,
-                                        color: AppColors.muted,
+                                        color: context.palette.muted,
                                       ),
                                     ),
                                   ),

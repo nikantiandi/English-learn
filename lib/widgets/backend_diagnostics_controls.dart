@@ -276,9 +276,9 @@ class _BackendDiagnosticsControlsState
                     Container(
                       padding: const EdgeInsets.all(12),
                       decoration: BoxDecoration(
-                        color: AppColors.dangerSoft,
+                        color: context.palette.dangerSoft,
                         borderRadius: BorderRadius.circular(AppRadii.sm),
-                        border: Border.all(color: AppColors.dangerBorder),
+                        border: Border.all(color: context.palette.dangerBorder),
                       ),
                       child: Column(
                         crossAxisAlignment: CrossAxisAlignment.start,
@@ -296,7 +296,7 @@ class _BackendDiagnosticsControlsState
                                     child: Icon(
                                       Icons.error_outline,
                                       size: 14,
-                                      color: AppColors.danger,
+                                      color: context.palette.danger,
                                     ),
                                   ),
                                   const SizedBox(width: 7),
@@ -306,7 +306,7 @@ class _BackendDiagnosticsControlsState
                                       style: TextStyle(
                                         fontSize: 12,
                                         height: 1.5,
-                                        color: AppColors.danger,
+                                        color: context.palette.danger,
                                       ),
                                     ),
                                   ),
@@ -326,13 +326,13 @@ class _BackendDiagnosticsControlsState
                       ),
                       decoration: BoxDecoration(
                         color: _messageIsError
-                            ? AppColors.dangerSoft
-                            : AppColors.greenSoft,
+                            ? context.palette.dangerSoft
+                            : context.palette.greenSoft,
                         borderRadius: BorderRadius.circular(AppRadii.sm),
                         border: Border.all(
                           color: _messageIsError
-                              ? AppColors.dangerBorder
-                              : AppColors.greenBorder,
+                              ? context.palette.dangerBorder
+                              : context.palette.greenBorder,
                         ),
                       ),
                       child: Row(
@@ -346,8 +346,8 @@ class _BackendDiagnosticsControlsState
                                   : Icons.check_circle_outline,
                               size: 14,
                               color: _messageIsError
-                                  ? AppColors.danger
-                                  : AppColors.greenDeep,
+                                  ? context.palette.danger
+                                  : context.palette.greenDeep,
                             ),
                           ),
                           const SizedBox(width: 7),
@@ -358,8 +358,8 @@ class _BackendDiagnosticsControlsState
                                 fontSize: 12,
                                 height: 1.5,
                                 color: _messageIsError
-                                    ? AppColors.danger
-                                    : AppColors.greenDeep,
+                                    ? context.palette.danger
+                                    : context.palette.greenDeep,
                               ),
                             ),
                           ),

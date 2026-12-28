@@ -27,7 +27,7 @@ Future<EpisodePickerSelection?> showEpisodePickerDialog(
 }) {
   return showDialog<EpisodePickerSelection>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _EpisodePickerDialog(result: result, app: app),
   );
 }
@@ -112,10 +112,10 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
     final selectedExisting = _existingFor(_selected);
 
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(16),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 560, maxHeight: 580),
@@ -130,13 +130,13 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                   Icon(
                     Icons.playlist_play_rounded,
                     size: 20,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
                     child: Text(
                       '选择要生成的分集',
-                      style: AppTypography.sectionTitle,
+                      style: AppTypography.sectionTitleFor(context.palette),
                     ),
                   ),
                   AppIconButton(
@@ -144,7 +144,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     size: AppControlSizes.iconButtonCompact,
                     iconSize: 17,
                     tooltip: '关闭',
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                     onPressed: () => Navigator.of(context).pop(),
                   ),
                 ],
@@ -156,7 +156,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                   '共 ${widget.result.episodes.length} 集，请选择要生成哪一集',
                 ].join(' · '),
                 maxLines: 1,
-                style: TextStyle(fontSize: 12.5, color: AppColors.inkSoft),
+                style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
                 overflow: TextOverflow.ellipsis,
               ),
               const SizedBox(height: 12),
@@ -178,7 +178,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                             '没有匹配的分集',
                             style: TextStyle(
                               fontSize: 13,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                         ),
@@ -289,12 +289,12 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
       selected: isSelected,
       label: '第 ${item.index} 集，$titleText',
       child: Material(
-        color: isSelected ? AppColors.greenSoft : AppColors.panel,
+        color: isSelected ? context.palette.greenSoft : context.palette.panel,
         borderRadius: BorderRadius.circular(AppRadii.md),
         child: InkWell(
           borderRadius: BorderRadius.circular(AppRadii.md),
           splashFactory: NoSplash.splashFactory,
-          hoverColor: isSelected ? AppColors.greenSoft : AppColors.hover,
+          hoverColor: isSelected ? context.palette.greenSoft : context.palette.hover,
           onTap: widget.onTap,
           onFocusChange: (focused) {
             if (_focused != focused) setState(() => _focused = focused);
@@ -305,10 +305,10 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
               borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(
                 color: _focused
-                    ? AppColors.focusRing
+                    ? context.palette.focusRing
                     : (isSelected
-                          ? AppColors.greenBorder
-                          : AppColors.cardBorder),
+                          ? context.palette.greenBorder
+                          : context.palette.cardBorder),
                 width: _focused ? 2.0 : 1.0,
               ),
             ),
@@ -320,9 +320,9 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                     vertical: 2,
                   ),
                   decoration: BoxDecoration(
-                    color: isSelected ? AppColors.panel : AppColors.panelTint,
+                    color: isSelected ? context.palette.panel : context.palette.panelTint,
                     borderRadius: BorderRadius.circular(AppRadii.xs),
-                    border: Border.all(color: AppColors.cardBorder),
+                    border: Border.all(color: context.palette.cardBorder),
                   ),
                   child: Text(
                     '第 ${item.index} 集',
@@ -330,8 +330,8 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                       fontSize: 12,
                       fontWeight: FontWeight.w600,
                       color: isSelected
-                          ? AppColors.greenDeep
-                          : AppColors.inkSoft,
+                          ? context.palette.greenDeep
+                          : context.palette.inkSoft,
                     ),
                   ),
                 ),
@@ -340,7 +340,7 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                   child: Text(
                     titleText,
                     maxLines: 1,
-                    style: TextStyle(fontSize: 13, color: AppColors.ink),
+                    style: TextStyle(fontSize: 13, color: context.palette.ink),
                     overflow: TextOverflow.ellipsis,
                   ),
                 ),
@@ -352,14 +352,14 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                       vertical: 2,
                     ),
                     decoration: BoxDecoration(
-                      color: AppColors.greenSoft,
+                      color: context.palette.greenSoft,
                       borderRadius: BorderRadius.circular(5),
                     ),
                     child: Text(
                       existing.isClip ? '已有片段' : '已生成',
                       style: TextStyle(
                         fontSize: 11.5,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                   ),
@@ -374,9 +374,9 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                         vertical: 2,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.panelTint,
+                        color: context.palette.panelTint,
                         borderRadius: BorderRadius.circular(5),
-                        border: Border.all(color: AppColors.cardBorder),
+                        border: Border.all(color: context.palette.cardBorder),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -384,14 +384,14 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                           Icon(
                             Icons.history_rounded,
                             size: 11.5,
-                            color: AppColors.muted,
+                            color: context.palette.muted,
                           ),
                           const SizedBox(width: 3),
                           Text(
                             history.isClip ? '曾转写片段' : '曾转写',
                             style: TextStyle(
                               fontSize: 11.5,
-                              color: AppColors.muted,
+                              color: context.palette.muted,
                             ),
                           ),
                         ],
@@ -405,7 +405,7 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
                     formatClock(item.duration),
                     style: TextStyle(
                       fontSize: 12,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                       fontFeatures: const [FontFeature.tabularFigures()],
                     ),
                   ),

@@ -11,21 +11,20 @@ class HeroIllustration extends StatelessWidget {
     return SizedBox(
       width: 200,
       height: 118,
-      child: CustomPaint(painter: _HeroPainter(AppColors.currentStyle)),
+      child: CustomPaint(painter: _HeroPainter(context.palette)),
     );
   }
 }
 
 class _HeroPainter extends CustomPainter {
-  const _HeroPainter(this.style);
+  const _HeroPainter(this.palette);
 
-  final AppThemeStyle style;
+  final AppPalette palette;
 
   @override
   void paint(Canvas canvas, Size size) {
     final w = size.width;
     final h = size.height;
-    final palette = style.palette;
     final dark = palette.isDark;
 
     final haloColor = dark ? palette.panelTint : const Color(0xFFF8F4DF);
@@ -175,5 +174,5 @@ class _HeroPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _HeroPainter oldDelegate) =>
-      oldDelegate.style != style;
+      oldDelegate.palette != palette;
 }

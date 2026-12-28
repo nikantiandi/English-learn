@@ -81,8 +81,13 @@ DayPhase dayPhaseOf(DateTime time) {
   return DayPhase.night;
 }
 
-SkyPalette skyPaletteOf(DayPhase phase, {bool dark = false}) {
+SkyPalette skyPaletteOf(
+  DayPhase phase, {
+  bool dark = false,
+  AppPalette? appPalette,
+}) {
   if (dark) {
+    final p = appPalette ?? AppColors.current;
     final (Color tint, Color orb, double cloudOpacity) = switch (phase) {
       DayPhase.morning => (const Color(0xFF3E6F62), const Color(0xFFE7C673), 0.38),
       DayPhase.noon => (const Color(0xFF6B653A), const Color(0xFFF0CF75), 0.32),
@@ -90,18 +95,18 @@ SkyPalette skyPaletteOf(DayPhase phase, {bool dark = false}) {
       DayPhase.evening => (const Color(0xFF5D4674), const Color(0xFFE6C9A6), 0.30),
       DayPhase.night => (const Color(0xFF283A4E), const Color(0xFFE8DFC0), 0.22),
     };
-    final topBase = Color.lerp(AppColors.panelTint, tint, 0.34)!;
-    final midBase = Color.lerp(AppColors.panel, tint, 0.14)!;
-    final lowBase = AppColors.panel;
+    final topBase = Color.lerp(p.panelTint, tint, 0.34)!;
+    final midBase = Color.lerp(p.panel, tint, 0.14)!;
+    final lowBase = p.panel;
     return SkyPalette(
       top: topBase,
       mid: midBase,
       low: lowBase,
-      title: AppColors.ink,
-      accent: Color.lerp(AppColors.accent, tint, 0.25)!,
-      cloud: AppColors.ink.withValues(alpha: 0.08),
+      title: p.ink,
+      accent: Color.lerp(p.accent, tint, 0.25)!,
+      cloud: p.ink.withValues(alpha: 0.08),
       orb: orb,
-      star: AppColors.ink.withValues(alpha: 0.85),
+      star: p.ink.withValues(alpha: 0.85),
       cloudOpacity: cloudOpacity,
     );
   }
@@ -644,10 +649,15 @@ class _HeroBannerState extends State<HeroBanner>
   @override
   Widget build(BuildContext context) {
     final phase = dayPhaseOf(_now);
-    final palette = skyPaletteOf(phase, dark: AppColors.isDark);
+    final appPalette = context.palette;
+    final palette = skyPaletteOf(
+      phase,
+      dark: appPalette.isDark,
+      appPalette: appPalette,
+    );
     final greeting = greetingOf(phase, _now);
     final subtitle = _subtitle(greeting);
-    final mascotFilter = mascotColorFilterFor(phase, dark: AppColors.isDark);
+    final mascotFilter = mascotColorFilterFor(phase, dark: context.palette.isDark);
     final mascotPose = mascotPoseFor(
       phase: phase,
       checkedToday: widget.checkedToday,
@@ -678,7 +688,7 @@ class _HeroBannerState extends State<HeroBanner>
                 key: const ValueKey('daily-quote-card'),
                 decoration: BoxDecoration(
                   borderRadius: BorderRadius.circular(20),
-                  border: Border.all(color: AppColors.cardBorder),
+                  border: Border.all(color: context.palette.cardBorder),
                   boxShadow: const [
                     BoxShadow(
                       color: Color(0x0D000000),
@@ -749,8 +759,8 @@ class _HeroBannerState extends State<HeroBanner>
                                           color:
                                               phase == DayPhase.night ||
                                                   phase == DayPhase.evening
-                                              ? AppColors.ink
-                                              : AppColors.inkSoft,
+                                              ? context.palette.ink
+                                              : context.palette.inkSoft,
                                         ),
                                       ),
                                       const SizedBox(height: 18),
@@ -762,7 +772,7 @@ class _HeroBannerState extends State<HeroBanner>
                                         showCheckInAction:
                                             widget.showCheckInAction,
                                         highContrast:
-                                            !AppColors.isDark &&
+                                            !context.palette.isDark &&
                                             (phase == DayPhase.night ||
                                                 phase == DayPhase.evening),
                                         onCheckIn: _handleCheckIn,
@@ -928,9 +938,9 @@ class _StatusRow extends StatelessWidget {
       runSpacing: 5,
       crossAxisAlignment: WrapCrossAlignment.center,
       children: [
-        _valueLabel('$episodeCount', ' 篇精听'),
+        _valueLabel(context, '$episodeCount', ' 篇精听'),
         const _StatusSeparator(),
-        _valueLabel('$streak', ' 天连续'),
+        _valueLabel(context, '$streak', ' 天连续'),
         if (showCheckInAction) ...[
           const _StatusSeparator(),
           _CheckInPill(
@@ -951,7 +961,7 @@ class _StatusRow extends StatelessWidget {
                   height: 6,
                   decoration: BoxDecoration(
                     shape: BoxShape.circle,
-                    color: AppColors.green,
+                    color: context.palette.green,
                   ),
                 ),
                 const SizedBox(width: 5),
@@ -961,7 +971,7 @@ class _StatusRow extends StatelessWidget {
                     fontSize: 12.5,
                     height: 1.3,
                     fontWeight: FontWeight.w600,
-                    color: highContrast ? AppColors.ink : AppColors.greenDeep,
+                    color: highContrast ? context.palette.ink : context.palette.greenDeep,
                   ),
                 ),
               ],
@@ -972,7 +982,7 @@ class _StatusRow extends StatelessWidget {
     );
   }
 
-  Widget _valueLabel(String value, String label) {
+  Widget _valueLabel(BuildContext context, String value, String label) {
     return Text.rich(
       TextSpan(
         children: [
@@ -980,7 +990,7 @@ class _StatusRow extends StatelessWidget {
             text: value,
             style: TextStyle(
               fontWeight: FontWeight.w700,
-              color: AppColors.ink,
+              color: context.palette.ink,
               fontFeatures: [ui.FontFeature.tabularFigures()],
             ),
           ),
@@ -990,7 +1000,7 @@ class _StatusRow extends StatelessWidget {
       style: TextStyle(
         fontSize: 12.5,
         height: 1.3,
-        color: highContrast ? AppColors.ink : AppColors.inkSoft,
+        color: highContrast ? context.palette.ink : context.palette.inkSoft,
       ),
     );
   }
@@ -1024,26 +1034,26 @@ class _CheckInPillState extends State<_CheckInPill> {
 
     final Color bg;
     if (widget.checkedToday) {
-      bg = AppColors.panel.withValues(alpha: AppColors.isDark ? 0.55 : 0.45);
+      bg = context.palette.panel.withValues(alpha: context.palette.isDark ? 0.55 : 0.45);
     } else if (_pressed) {
-      bg = AppColors.isDark
-          ? AppColors.hover
+      bg = context.palette.isDark
+          ? context.palette.hover
           : Colors.white.withValues(alpha: 0.96);
     } else if (_hovered) {
-      bg = AppColors.isDark
-          ? AppColors.hover
+      bg = context.palette.isDark
+          ? context.palette.hover
           : Colors.white.withValues(alpha: 0.92);
     } else {
-      bg = AppColors.panel.withValues(alpha: AppColors.isDark ? 0.82 : 0.72);
+      bg = context.palette.panel.withValues(alpha: context.palette.isDark ? 0.82 : 0.72);
     }
 
     final Color borderColor;
     if (_focused && interactive) {
-      borderColor = AppColors.focusRing;
+      borderColor = context.palette.focusRing;
     } else if (widget.checkedToday) {
-      borderColor = AppColors.green.withValues(alpha: 0.35);
+      borderColor = context.palette.green.withValues(alpha: 0.35);
     } else {
-      borderColor = AppColors.borderStrong;
+      borderColor = context.palette.borderStrong;
     }
 
     return Semantics(
@@ -1105,8 +1115,8 @@ class _CheckInPillState extends State<_CheckInPill> {
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
                         color: widget.checkedToday
-                            ? AppColors.green
-                            : AppColors.muted,
+                            ? context.palette.green
+                            : context.palette.muted,
                       ),
                     ),
                     const SizedBox(width: 6),
@@ -1117,8 +1127,8 @@ class _CheckInPillState extends State<_CheckInPill> {
                         height: 1.3,
                         fontWeight: FontWeight.w600,
                         color: widget.checkedToday
-                            ? AppColors.greenDeep
-                            : AppColors.ink,
+                            ? context.palette.greenDeep
+                            : context.palette.ink,
                       ),
                     ),
                   ],
@@ -1142,7 +1152,7 @@ class _StatusSeparator extends StatelessWidget {
       style: TextStyle(
         fontSize: 12.5,
         height: 1.3,
-        color: AppColors.ink.withValues(alpha: 0.22),
+        color: context.palette.ink.withValues(alpha: 0.22),
       ),
     );
   }
@@ -1224,13 +1234,13 @@ class _QuotePanelState extends State<_QuotePanel> {
       width: double.infinity,
       padding: const EdgeInsets.fromLTRB(18, 16, 18, 14),
       decoration: BoxDecoration(
-        color: AppColors.isDark
-            ? AppColors.panelTint.withValues(alpha: 0.78)
+        color: context.palette.isDark
+            ? context.palette.panelTint.withValues(alpha: 0.78)
             : Colors.white.withValues(alpha: 0.56),
         borderRadius: BorderRadius.circular(14),
         border: Border.all(
-          color: AppColors.isDark
-              ? AppColors.border
+          color: context.palette.isDark
+              ? context.palette.border
               : Colors.white.withValues(alpha: 0.66),
         ),
       ),
@@ -1252,7 +1262,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                     height: 1.5,
                     fontStyle: FontStyle.italic,
                     letterSpacing: 0.1,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
                 const SizedBox(height: 10),
@@ -1266,15 +1276,15 @@ class _QuotePanelState extends State<_QuotePanel> {
                         vertical: 4,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.panel.withValues(alpha: 0.65),
+                        color: context.palette.panel.withValues(alpha: 0.65),
                         borderRadius: BorderRadius.circular(6),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: context.palette.border),
                       ),
                       child: Text(
                         '中文已隐藏，点击显示翻译',
                         style: TextStyle(
                           fontSize: 12,
-                          color: AppColors.muted,
+                          color: context.palette.muted,
                         ),
                       ),
                     ),
@@ -1286,7 +1296,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                     style: TextStyle(
                       fontSize: 13,
                       height: 1.7,
-                      color: AppColors.inkSoft,
+                      color: context.palette.inkSoft,
                     ),
                   ),
               ],
@@ -1305,7 +1315,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                     style: TextStyle(
                       fontSize: 12,
                       height: 1.6,
-                      color: AppColors.muted,
+                      color: context.palette.muted,
                     ),
                   ),
                 ),
@@ -1319,7 +1329,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                 size: 28,
                 iconSize: 15,
                 tooltip: _speaking ? '停止朗读' : '朗读金句',
-                color: _speaking ? AppColors.greenDeep : AppColors.inkSoft,
+                color: _speaking ? context.palette.greenDeep : context.palette.inkSoft,
                 onPressed: _toggleSpeak,
               ),
               AppIconButton(
@@ -1330,7 +1340,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                 size: 28,
                 iconSize: 15,
                 tooltip: _hideChinese ? '显示中文翻译' : '隐藏中文自测',
-                color: _hideChinese ? AppColors.greenDeep : AppColors.inkSoft,
+                color: _hideChinese ? context.palette.greenDeep : context.palette.inkSoft,
                 onPressed: () => setState(() => _hideChinese = !_hideChinese),
               ),
               AppIconButton(
@@ -1339,7 +1349,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                 size: 28,
                 iconSize: 14,
                 tooltip: _copied ? '已复制' : '复制金句',
-                color: _copied ? AppColors.greenDeep : AppColors.inkSoft,
+                color: _copied ? context.palette.greenDeep : context.palette.inkSoft,
                 onPressed: _copyQuote,
               ),
               if (widget.onShuffle != null)
@@ -1349,7 +1359,7 @@ class _QuotePanelState extends State<_QuotePanel> {
                   size: 28,
                   iconSize: 15,
                   tooltip: '换一句',
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                   onPressed: widget.onShuffle,
                 ),
             ],

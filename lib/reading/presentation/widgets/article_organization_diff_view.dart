@@ -19,16 +19,16 @@ class ArticleOrganizationDiffView extends StatelessWidget {
     return Container(
       constraints: const BoxConstraints(maxHeight: 320),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(10),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: summary.blocks.isEmpty
           ? Padding(
               padding: const EdgeInsets.all(16),
               child: Text(
                 '暂无可对比内容。',
-                style: TextStyle(fontSize: 12.5, color: AppColors.muted),
+                style: TextStyle(fontSize: 12.5, color: context.palette.muted),
               ),
             )
           : ListView.separated(
@@ -39,24 +39,26 @@ class ArticleOrganizationDiffView extends StatelessWidget {
               itemBuilder: (context, index) {
                 final block = summary.blocks[index];
                 return switch (block.kind) {
-                  OrganizationDiffKind.unchanged => _buildUnchanged(block),
-                  OrganizationDiffKind.removed => _buildRemoved(block),
-                  OrganizationDiffKind.modified => _buildModified(block),
-                  OrganizationDiffKind.added => _buildAdded(block),
+                  OrganizationDiffKind.unchanged =>
+                    _buildUnchanged(context, block),
+                  OrganizationDiffKind.removed => _buildRemoved(context, block),
+                  OrganizationDiffKind.modified =>
+                    _buildModified(context, block),
+                  OrganizationDiffKind.added => _buildAdded(context, block),
                 };
               },
             ),
     );
   }
 
-  Widget _buildUnchanged(OrganizationDiffBlock block) {
+  Widget _buildUnchanged(BuildContext context, OrganizationDiffBlock block) {
     final text = block.organizedParagraphs.join('\n\n');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -66,7 +68,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w500,
-              color: AppColors.muted,
+              color: context.palette.muted,
             ),
           ),
           const SizedBox(height: 3),
@@ -77,7 +79,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: AppColors.muted,
+              color: context.palette.muted,
             ),
           ),
         ],
@@ -85,14 +87,14 @@ class ArticleOrganizationDiffView extends StatelessWidget {
     );
   }
 
-  Widget _buildRemoved(OrganizationDiffBlock block) {
+  Widget _buildRemoved(BuildContext context, OrganizationDiffBlock block) {
     final text = block.originalParagraphs.join('\n\n');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.dangerSoft,
+        color: context.palette.dangerSoft,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.dangerBorder),
+        border: Border.all(color: context.palette.dangerBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -102,7 +104,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.danger,
+              color: context.palette.danger,
             ),
           ),
           const SizedBox(height: 3),
@@ -111,7 +113,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: AppColors.inkSoft,
+              color: context.palette.inkSoft,
               decoration: TextDecoration.lineThrough,
             ),
           ),
@@ -120,12 +122,12 @@ class ArticleOrganizationDiffView extends StatelessWidget {
     );
   }
 
-  Widget _buildModified(OrganizationDiffBlock block) {
+  Widget _buildModified(BuildContext context, OrganizationDiffBlock block) {
     return Container(
       decoration: BoxDecoration(
-        color: AppColors.panel,
+        color: context.palette.panel,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.greenBorder),
+        border: Border.all(color: context.palette.greenBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -133,7 +135,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
           Container(
             padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
             decoration: BoxDecoration(
-              color: AppColors.greenSoft,
+              color: context.palette.greenSoft,
               borderRadius: const BorderRadius.vertical(
                 top: Radius.circular(7),
               ),
@@ -143,7 +145,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12,
                 fontWeight: FontWeight.w600,
-                color: AppColors.greenDeep,
+                color: context.palette.greenDeep,
               ),
             ),
           ),
@@ -157,7 +159,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -166,16 +168,16 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12,
                     height: 1.45,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 ),
-                Divider(height: 12, color: AppColors.cardBorder),
+                Divider(height: 12, color: context.palette.cardBorder),
                 Text(
                   '整理后',
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                 ),
                 const SizedBox(height: 2),
@@ -184,7 +186,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
                   style: TextStyle(
                     fontSize: 12.5,
                     height: 1.5,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
               ],
@@ -195,14 +197,14 @@ class ArticleOrganizationDiffView extends StatelessWidget {
     );
   }
 
-  Widget _buildAdded(OrganizationDiffBlock block) {
+  Widget _buildAdded(BuildContext context, OrganizationDiffBlock block) {
     final text = block.organizedParagraphs.join('\n\n');
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        color: AppColors.highlight,
+        color: context.palette.highlight,
         borderRadius: BorderRadius.circular(8),
-        border: Border.all(color: AppColors.highlightBorder),
+        border: Border.all(color: context.palette.highlightBorder),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -212,7 +214,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             style: TextStyle(
               fontSize: 12,
               fontWeight: FontWeight.w600,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
           ),
           const SizedBox(height: 3),
@@ -221,7 +223,7 @@ class ArticleOrganizationDiffView extends StatelessWidget {
             style: TextStyle(
               fontSize: 12.5,
               height: 1.5,
-              color: AppColors.ink,
+              color: context.palette.ink,
             ),
           ),
         ],

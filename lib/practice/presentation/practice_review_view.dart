@@ -282,10 +282,10 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             ),
             _buildSummaryBanner(attempt, session),
             if (session.slices.length > 1) _buildSliceStrip(controller, session),
-            Divider(height: 1, color: AppColors.cardBorder),
+            Divider(height: 1, color: context.palette.cardBorder),
             if (isNarrow) ...[
               Container(
-                color: AppColors.panel,
+                color: context.palette.panel,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 14,
                   vertical: 8,
@@ -309,7 +309,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   ],
                 ),
               ),
-              Divider(height: 1, color: AppColors.cardBorder),
+              Divider(height: 1, color: context.palette.cardBorder),
               Expanded(
                 child: IndexedStack(
                   index: _narrowPaneIndex,
@@ -322,7 +322,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
                     Expanded(flex: 11, child: passagePane),
-                    VerticalDivider(width: 1, color: AppColors.cardBorder),
+                    VerticalDivider(width: 1, color: context.palette.cardBorder),
                     Expanded(flex: 9, child: reviewPane),
                   ],
                 ),
@@ -433,7 +433,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-      color: AppColors.panelTint,
+      color: context.palette.panelTint,
       child: Row(
         children: [
           AppButton(
@@ -450,7 +450,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               style: TextStyle(
                 fontSize: 14,
                 fontWeight: FontWeight.w600,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
@@ -462,7 +462,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
             icon: Icons.menu_book_outlined,
             size: 34,
             iconSize: 17,
-            color: AppColors.greenDeep,
+            color: context.palette.greenDeep,
             tooltip: '转入文本阅读精读',
             loading: _importingReading,
             onPressed: _importingReading ? null : () => _importToReading(slice),
@@ -479,14 +479,14 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
               variant: AppButtonVariant.secondary,
               size: AppButtonSize.compact,
               foregroundColor: session.lookupEnabled
-                  ? AppColors.greenDeep
-                  : AppColors.muted,
+                  ? context.palette.greenDeep
+                  : context.palette.muted,
               backgroundColor: session.lookupEnabled
-                  ? AppColors.greenSoft
-                  : AppColors.panel,
+                  ? context.palette.greenSoft
+                  : context.palette.panel,
               borderColor: session.lookupEnabled
-                  ? AppColors.green
-                  : AppColors.border,
+                  ? context.palette.green
+                  : context.palette.border,
               onPressed: controller.toggleSessionLookup,
             ),
             const SizedBox(width: 6),
@@ -640,7 +640,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
 
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
-      color: AppColors.greenSoft,
+      color: context.palette.greenSoft,
       child: Wrap(
         spacing: 16,
         runSpacing: 8,
@@ -657,10 +657,10 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   key: const ValueKey('practice-review-praise-badge'),
                   padding: const EdgeInsets.fromLTRB(5, 2, 9, 2),
                   decoration: BoxDecoration(
-                    color: AppColors.panel.withValues(alpha: 0.78),
+                    color: context.palette.panel.withValues(alpha: 0.78),
                     borderRadius: BorderRadius.circular(999),
                     border: Border.all(
-                      color: AppColors.green.withValues(alpha: 0.35),
+                      color: context.palette.green.withValues(alpha: 0.35),
                     ),
                   ),
                   child: Row(
@@ -673,7 +673,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                         style: TextStyle(
                           fontSize: 11.5,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.greenDeep,
+                          color: context.palette.greenDeep,
                         ),
                       ),
                     ],
@@ -685,7 +685,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                 ),
               if (attempt.subjectiveMaxScore > 0)
@@ -694,7 +694,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   style: TextStyle(
                     fontSize: 13,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
               Text(
@@ -702,7 +702,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                 style: TextStyle(
                   fontSize: 13,
                   fontWeight: FontWeight.w600,
-                  color: AppColors.inkSoft,
+                  color: context.palette.inkSoft,
                 ),
               ),
             ],
@@ -746,7 +746,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
   ) {
     return Container(
       height: 44,
-      color: AppColors.panel,
+      color: context.palette.panel,
       padding: const EdgeInsets.symmetric(horizontal: 14),
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
@@ -813,7 +813,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                 child: Center(
                   child: Text(
                     '当前筛选条件下没有题目。',
-                    style: TextStyle(fontSize: 13, color: AppColors.muted),
+                    style: TextStyle(fontSize: 13, color: context.palette.muted),
                   ),
                 ),
               ),
@@ -874,12 +874,12 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: isFocused ? AppColors.panelTint : AppColors.panel,
+          color: isFocused ? context.palette.panelTint : context.palette.panel,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
             color: isFocused
-                ? AppColors.accent
-                : (isCorrect ? AppColors.greenBorder : AppColors.dangerBorder),
+                ? context.palette.accent
+                : (isCorrect ? context.palette.greenBorder : context.palette.dangerBorder),
             width: isFocused ? 1.8 : 1.0,
           ),
         ),
@@ -902,8 +902,8 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                       ),
                       decoration: BoxDecoration(
                         color: isCorrect
-                            ? AppColors.greenSoft
-                            : AppColors.dangerSoft,
+                            ? context.palette.greenSoft
+                            : context.palette.dangerSoft,
                         borderRadius: BorderRadius.circular(6),
                       ),
                       child: Text(
@@ -912,8 +912,8 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                           fontSize: 12.5,
                           fontWeight: FontWeight.w600,
                           color: isCorrect
-                              ? AppColors.greenDeep
-                              : AppColors.danger,
+                              ? context.palette.greenDeep
+                              : context.palette.danger,
                         ),
                       ),
                     ),
@@ -921,7 +921,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                       '你的选择：${selected.isEmpty ? '未选' : selected} · 标准答案：${q.correctOption}',
                       style: TextStyle(
                         fontSize: 12.5,
-                        color: AppColors.inkSoft,
+                        color: context.palette.inkSoft,
                       ),
                     ),
                   ],
@@ -933,11 +933,11 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                 size: 34,
                 iconSize: 16,
                 active: ans?.isFlagged == true,
-                activeColor: AppColors.starActive,
+                activeColor: context.palette.starActive,
                 backgroundColor:
-                    ans?.isFlagged == true ? AppColors.highlight : null,
+                    ans?.isFlagged == true ? context.palette.highlight : null,
                 borderColor:
-                    ans?.isFlagged == true ? AppColors.highlightBorder : null,
+                    ans?.isFlagged == true ? context.palette.highlightBorder : null,
                 tooltip: ans?.isFlagged == true ? '取消疑问标记' : '标记疑问',
                 onPressed: () => controller.toggleFlag(qKey, slice.unit.unitId),
               ),
@@ -951,7 +951,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                 fontSize: 13.5,
                 height: 1.5,
                 fontWeight: FontWeight.w500,
-                color: AppColors.ink,
+                color: context.palette.ink,
               ),
             ),
           ],
@@ -1058,10 +1058,10 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
         margin: const EdgeInsets.only(bottom: 14),
         padding: const EdgeInsets.all(14),
         decoration: BoxDecoration(
-          color: isFocused ? AppColors.panelTint : AppColors.panel,
+          color: isFocused ? context.palette.panelTint : context.palette.panel,
           borderRadius: BorderRadius.circular(12),
           border: Border.all(
-            color: isFocused ? AppColors.accent : AppColors.cardBorder,
+            color: isFocused ? context.palette.accent : context.palette.cardBorder,
             width: isFocused ? 1.8 : 1.0,
           ),
         ),
@@ -1076,7 +1076,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
               ),
@@ -1101,7 +1101,7 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                   style: TextStyle(
                     fontSize: 13.5,
                     fontWeight: FontWeight.w700,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                     fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
@@ -1126,9 +1126,9 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
           Container(
             padding: const EdgeInsets.all(10),
             decoration: BoxDecoration(
-              color: AppColors.panelTint,
+              color: context.palette.panelTint,
               borderRadius: BorderRadius.circular(8),
-              border: Border.all(color: AppColors.border),
+              border: Border.all(color: context.palette.border),
             ),
             child: SelectableText(
               userText.trim().isEmpty ? '（未填写作答内容）' : userText,
@@ -1136,8 +1136,8 @@ class _PracticeReviewViewState extends State<PracticeReviewView> {
                 fontSize: 13.5,
                 height: 1.6,
                 color: userText.trim().isEmpty
-                    ? AppColors.muted
-                    : AppColors.ink,
+                    ? context.palette.muted
+                    : context.palette.ink,
               ),
             ),
           ),
@@ -1237,20 +1237,20 @@ class _ReviewOptionPill extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final bg = isCorrectOption
-        ? AppColors.greenSoft
-        : (isWrongSelected ? AppColors.dangerSoft : AppColors.panelTint);
+        ? context.palette.greenSoft
+        : (isWrongSelected ? context.palette.dangerSoft : context.palette.panelTint);
     final border = isCorrectOption
-        ? AppColors.greenBorder
-        : (isWrongSelected ? AppColors.dangerBorder : AppColors.border);
+        ? context.palette.greenBorder
+        : (isWrongSelected ? context.palette.dangerBorder : context.palette.border);
     final badgeBg = isCorrectOption
-        ? AppColors.green
-        : (isWrongSelected ? AppColors.danger : AppColors.panel);
+        ? context.palette.green
+        : (isWrongSelected ? context.palette.danger : context.palette.panel);
     final badgeFg = isCorrectOption
-        ? AppColors.onAccent
-        : (isWrongSelected ? AppColors.onDanger : AppColors.inkSoft);
+        ? context.palette.onAccent
+        : (isWrongSelected ? context.palette.onDanger : context.palette.inkSoft);
     final textColor = isCorrectOption
-        ? AppColors.greenDeep
-        : (isWrongSelected ? AppColors.danger : AppColors.inkSoft);
+        ? context.palette.greenDeep
+        : (isWrongSelected ? context.palette.danger : context.palette.inkSoft);
 
     return Container(
       margin: const EdgeInsets.only(bottom: 6),
@@ -1276,7 +1276,7 @@ class _ReviewOptionPill extends StatelessWidget {
               border: Border.all(
                 color: isCorrectOption || isWrongSelected
                     ? badgeBg
-                    : AppColors.border,
+                    : context.palette.border,
               ),
             ),
             child: Text(
@@ -1309,7 +1309,7 @@ class _ReviewOptionPill extends StatelessWidget {
                   ? Icons.check_circle_rounded
                   : Icons.cancel_rounded,
               size: 16,
-              color: isCorrectOption ? AppColors.greenDeep : AppColors.danger,
+              color: isCorrectOption ? context.palette.greenDeep : context.palette.danger,
             ),
           ],
         ],
@@ -1355,7 +1355,7 @@ class _WrongNoteEditor extends StatelessWidget {
                                 width: 6,
                                 height: 6,
                                 decoration: BoxDecoration(
-                                  color: AppColors.starActive,
+                                  color: context.palette.starActive,
                                   shape: BoxShape.circle,
                                 ),
                               ),
@@ -1364,7 +1364,7 @@ class _WrongNoteEditor extends StatelessWidget {
                                 '未保存',
                                 style: TextStyle(
                                   fontSize: 12,
-                                  color: AppColors.starActive,
+                                  color: context.palette.starActive,
                                   fontWeight: FontWeight.w600,
                                 ),
                               ),
@@ -1377,7 +1377,7 @@ class _WrongNoteEditor extends StatelessWidget {
                     minWidth: 20,
                   ),
                 ),
-                style: TextStyle(fontSize: 13, color: AppColors.ink),
+                style: TextStyle(fontSize: 13, color: context.palette.ink),
               ),
             ),
             const SizedBox(width: 8),

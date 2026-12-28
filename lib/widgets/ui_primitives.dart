@@ -146,15 +146,15 @@ class _AppButtonState extends State<AppButton> {
         iconSize = 16.0;
     }
 
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
     final Color fg;
     final Color bg;
     final BorderSide side;
 
     switch (widget.variant) {
       case AppButtonVariant.primary:
-        final baseBg = widget.backgroundColor ?? AppColors.accent;
-        final baseFg = widget.foregroundColor ?? AppColors.onAccent;
+        final baseBg = widget.backgroundColor ?? context.palette.accent;
+        final baseFg = widget.foregroundColor ?? context.palette.onAccent;
         if (!enabled && !widget.loading) {
           bg = baseBg.withValues(alpha: 0.42);
           fg = baseFg.withValues(alpha: 0.72);
@@ -167,7 +167,7 @@ class _AppButtonState extends State<AppButton> {
         } else if (_hovered) {
           bg = Color.lerp(
             baseBg,
-            AppColors.isDark ? Colors.white : AppColors.green,
+            context.palette.isDark ? Colors.white : context.palette.green,
             0.12,
           )!;
           fg = baseFg;
@@ -183,30 +183,30 @@ class _AppButtonState extends State<AppButton> {
           side = BorderSide.none;
         }
       case AppButtonVariant.secondary:
-        final baseBg = widget.backgroundColor ?? AppColors.panelTint;
-        final baseBorder = widget.borderColor ?? AppColors.border;
+        final baseBg = widget.backgroundColor ?? context.palette.panelTint;
+        final baseBorder = widget.borderColor ?? context.palette.border;
         if (!enabled && !widget.loading) {
           bg = baseBg.withValues(alpha: 0.5);
-          fg = AppColors.muted.withValues(alpha: 0.55);
+          fg = context.palette.muted.withValues(alpha: 0.55);
         } else if (widget.loading) {
           bg = baseBg;
-          fg = widget.foregroundColor ?? AppColors.inkSoft;
+          fg = widget.foregroundColor ?? context.palette.inkSoft;
         } else if (_pressed) {
-          bg = AppColors.hover;
-          fg = widget.foregroundColor ?? AppColors.ink;
+          bg = context.palette.hover;
+          fg = widget.foregroundColor ?? context.palette.ink;
         } else if (_hovered) {
-          bg = AppColors.hover.withValues(alpha: 0.85);
-          fg = widget.foregroundColor ?? AppColors.ink;
+          bg = context.palette.hover.withValues(alpha: 0.85);
+          fg = widget.foregroundColor ?? context.palette.ink;
         } else {
           bg = baseBg;
-          fg = widget.foregroundColor ?? AppColors.inkSoft;
+          fg = widget.foregroundColor ?? context.palette.inkSoft;
         }
         if (_focused && interactive) {
           side = BorderSide(color: focusRing, width: 2.0);
         } else if (!enabled && !widget.loading) {
           side = BorderSide(color: baseBorder.withValues(alpha: 0.55));
         } else if ((_hovered || _pressed) && interactive) {
-          side = BorderSide(color: widget.borderColor ?? AppColors.borderStrong);
+          side = BorderSide(color: widget.borderColor ?? context.palette.borderStrong);
         } else {
           side = BorderSide(color: baseBorder);
         }
@@ -214,19 +214,19 @@ class _AppButtonState extends State<AppButton> {
         final baseBg = widget.backgroundColor ?? Colors.transparent;
         if (!enabled && !widget.loading) {
           bg = Colors.transparent;
-          fg = AppColors.muted.withValues(alpha: 0.55);
+          fg = context.palette.muted.withValues(alpha: 0.55);
         } else if (widget.loading) {
           bg = baseBg;
-          fg = widget.foregroundColor ?? AppColors.inkSoft;
+          fg = widget.foregroundColor ?? context.palette.inkSoft;
         } else if (_pressed) {
-          bg = AppColors.hover;
-          fg = widget.foregroundColor ?? AppColors.ink;
+          bg = context.palette.hover;
+          fg = widget.foregroundColor ?? context.palette.ink;
         } else if (_hovered) {
-          bg = AppColors.hover.withValues(alpha: 0.72);
-          fg = widget.foregroundColor ?? AppColors.ink;
+          bg = context.palette.hover.withValues(alpha: 0.72);
+          fg = widget.foregroundColor ?? context.palette.ink;
         } else {
           bg = baseBg;
-          fg = widget.foregroundColor ?? AppColors.inkSoft;
+          fg = widget.foregroundColor ?? context.palette.inkSoft;
         }
         if (_focused && interactive) {
           side = BorderSide(color: focusRing, width: 2.0);
@@ -236,9 +236,9 @@ class _AppButtonState extends State<AppButton> {
           side = BorderSide.none;
         }
       case AppButtonVariant.danger:
-        final baseBg = widget.backgroundColor ?? AppColors.dangerSoft;
-        final baseFg = widget.foregroundColor ?? AppColors.danger;
-        final baseBorder = widget.borderColor ?? AppColors.dangerBorder;
+        final baseBg = widget.backgroundColor ?? context.palette.dangerSoft;
+        final baseFg = widget.foregroundColor ?? context.palette.danger;
+        final baseBorder = widget.borderColor ?? context.palette.dangerBorder;
         if (!enabled && !widget.loading) {
           bg = baseBg.withValues(alpha: 0.45);
           fg = baseFg.withValues(alpha: 0.48);
@@ -246,7 +246,7 @@ class _AppButtonState extends State<AppButton> {
           bg = baseBg.withValues(alpha: 0.85);
           fg = baseFg;
         } else if (_pressed) {
-          bg = Color.lerp(baseBg, AppColors.danger, 0.14)!;
+          bg = Color.lerp(baseBg, context.palette.danger, 0.14)!;
           fg = baseFg;
         } else if (_hovered) {
           bg = baseBg;
@@ -260,7 +260,7 @@ class _AppButtonState extends State<AppButton> {
         } else if (!enabled && !widget.loading) {
           side = BorderSide(color: baseBorder.withValues(alpha: 0.5));
         } else if ((_hovered || _pressed) && interactive) {
-          side = BorderSide(color: widget.borderColor ?? AppColors.danger);
+          side = BorderSide(color: widget.borderColor ?? context.palette.danger);
         } else {
           side = BorderSide(color: baseBorder);
         }
@@ -428,46 +428,46 @@ class _AppIconButtonState extends State<AppIconButton> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final baseColor = widget.iconColor ?? widget.color;
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
 
     final Color fg;
     if (!enabled && !widget.loading) {
-      fg = AppColors.muted.withValues(alpha: 0.48);
+      fg = context.palette.muted.withValues(alpha: 0.48);
     } else if (widget.danger) {
-      fg = widget.iconColor ?? AppColors.danger;
+      fg = widget.iconColor ?? context.palette.danger;
     } else if (widget.active) {
-      fg = widget.activeColor ?? widget.iconColor ?? AppColors.greenDeep;
+      fg = widget.activeColor ?? widget.iconColor ?? context.palette.greenDeep;
     } else if (_hovered || _pressed) {
-      fg = baseColor ?? AppColors.ink;
+      fg = baseColor ?? context.palette.ink;
     } else {
-      fg = baseColor ?? AppColors.inkSoft;
+      fg = baseColor ?? context.palette.inkSoft;
     }
 
     final Color bg;
     if (!enabled && !widget.loading) {
       bg = widget.bordered
-          ? (widget.backgroundColor ?? AppColors.panelTint).withValues(
+          ? (widget.backgroundColor ?? context.palette.panelTint).withValues(
               alpha: 0.55,
             )
           : Colors.transparent;
     } else if (widget.danger && (_hovered || _pressed)) {
       bg = _pressed
-          ? Color.lerp(AppColors.dangerSoft, AppColors.danger, 0.14)!
-          : AppColors.dangerSoft;
+          ? Color.lerp(context.palette.dangerSoft, context.palette.danger, 0.14)!
+          : context.palette.dangerSoft;
     } else if (widget.danger && widget.bordered) {
-      bg = widget.backgroundColor ?? AppColors.dangerSoft.withValues(alpha: 0.6);
+      bg = widget.backgroundColor ?? context.palette.dangerSoft.withValues(alpha: 0.6);
     } else if (widget.active) {
       bg = _pressed
-          ? AppColors.hover
+          ? context.palette.hover
           : (_hovered
-                ? AppColors.hover
-                : (widget.backgroundColor ?? AppColors.greenSoft));
+                ? context.palette.hover
+                : (widget.backgroundColor ?? context.palette.greenSoft));
     } else if (_pressed) {
-      bg = AppColors.hover;
+      bg = context.palette.hover;
     } else if (_hovered) {
-      bg = AppColors.hover.withValues(alpha: 0.85);
+      bg = context.palette.hover.withValues(alpha: 0.85);
     } else if (widget.bordered) {
-      bg = widget.backgroundColor ?? AppColors.panelTint;
+      bg = widget.backgroundColor ?? context.palette.panelTint;
     } else {
       bg = widget.backgroundColor ?? Colors.transparent;
     }
@@ -477,26 +477,26 @@ class _AppIconButtonState extends State<AppIconButton> {
       borderColor = focusRing;
     } else if (!enabled && !widget.loading) {
       if (widget.bordered && widget.danger) {
-        borderColor = (widget.borderColor ?? AppColors.dangerBorder).withValues(
+        borderColor = (widget.borderColor ?? context.palette.dangerBorder).withValues(
           alpha: 0.48,
         );
       } else {
         borderColor = widget.bordered
-            ? (widget.borderColor ?? AppColors.border).withValues(alpha: 0.5)
+            ? (widget.borderColor ?? context.palette.border).withValues(alpha: 0.5)
             : Colors.transparent;
       }
     } else if (widget.danger && (_hovered || _pressed)) {
-      borderColor = widget.borderColor ?? AppColors.danger;
+      borderColor = widget.borderColor ?? context.palette.danger;
     } else if (widget.danger && widget.bordered) {
-      borderColor = widget.borderColor ?? AppColors.dangerBorder;
+      borderColor = widget.borderColor ?? context.palette.dangerBorder;
     } else if (widget.active) {
-      borderColor = widget.borderColor ?? AppColors.greenBorder;
+      borderColor = widget.borderColor ?? context.palette.greenBorder;
     } else if (_hovered || _pressed) {
       borderColor =
           widget.borderColor ??
-          (widget.bordered ? AppColors.borderStrong : AppColors.border);
+          (widget.bordered ? context.palette.borderStrong : context.palette.border);
     } else if (widget.bordered) {
-      borderColor = widget.borderColor ?? AppColors.border;
+      borderColor = widget.borderColor ?? context.palette.border;
     } else {
       borderColor = widget.borderColor ?? Colors.transparent;
     }
@@ -713,14 +713,14 @@ class _SlidingSegmentedControlState<T>
     final fontSize = widget.compact ? 12.0 : 13.0;
     final hasThumb = _thumbLeft != null && _thumbWidth != null;
 
-    final trackBg = widget.trackColor ?? AppColors.logBg;
-    final trackBorder = widget.borderColor ?? AppColors.border;
-    final thumbBg = widget.thumbColor ?? AppColors.accent;
-    final selectedFg = widget.selectedTextColor ?? AppColors.onAccent;
-    final unselectedFg = widget.unselectedTextColor ?? AppColors.inkSoft;
-    final hoverFg = widget.hoverTextColor ?? AppColors.ink;
-    final hoverFill = widget.hoverFillColor ?? AppColors.hover;
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final trackBg = widget.trackColor ?? context.palette.logBg;
+    final trackBorder = widget.borderColor ?? context.palette.border;
+    final thumbBg = widget.thumbColor ?? context.palette.accent;
+    final selectedFg = widget.selectedTextColor ?? context.palette.onAccent;
+    final unselectedFg = widget.unselectedTextColor ?? context.palette.inkSoft;
+    final hoverFg = widget.hoverTextColor ?? context.palette.ink;
+    final hoverFill = widget.hoverFillColor ?? context.palette.hover;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
 
     Widget buildOption(int index) {
       final opt = widget.options[index];
@@ -946,23 +946,23 @@ class _AppChoiceChipState extends State<AppChoiceChip> {
     final enabled = widget.onTap != null;
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
 
     final bg = widget.selected
-        ? (widget.selectedBackgroundColor ?? AppColors.greenSoft)
+        ? (widget.selectedBackgroundColor ?? context.palette.greenSoft)
         : (_pressed && enabled
-              ? AppColors.hover
-              : (_hovered && enabled ? AppColors.hover : AppColors.panelTint));
+              ? context.palette.hover
+              : (_hovered && enabled ? context.palette.hover : context.palette.panelTint));
     final border = (_focused && enabled)
         ? focusRing
         : (widget.selected
-              ? (widget.selectedBorderColor ?? AppColors.greenBorder)
+              ? (widget.selectedBorderColor ?? context.palette.greenBorder)
               : (_hovered && enabled
-                    ? AppColors.borderStrong
-                    : AppColors.border));
+                    ? context.palette.borderStrong
+                    : context.palette.border));
     final fg = widget.selected
-        ? (widget.selectedForegroundColor ?? AppColors.greenDeep)
-        : (_hovered && enabled ? AppColors.ink : AppColors.inkSoft);
+        ? (widget.selectedForegroundColor ?? context.palette.greenDeep)
+        : (_hovered && enabled ? context.palette.ink : context.palette.inkSoft);
 
     final height = widget.compact
         ? AppControlSizes.chip
@@ -1026,7 +1026,7 @@ class _AppChoiceChipState extends State<AppChoiceChip> {
                       margin: const EdgeInsets.only(right: 5),
                       decoration: BoxDecoration(
                         color:
-                            widget.selectedForegroundColor ?? AppColors.green,
+                            widget.selectedForegroundColor ?? context.palette.green,
                         shape: BoxShape.circle,
                       ),
                     ),
@@ -1110,19 +1110,19 @@ class _AppToggleSwitchState extends State<AppToggleSwitch> {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final activePressed = widget.pressed || _localPressed;
-    final activeBg = widget.activeColor ?? AppColors.green;
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final activeBg = widget.activeColor ?? context.palette.green;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
 
     final trackColor = widget.value
         ? activeBg
-        : (_hovered && enabled ? AppColors.border : AppColors.sliderInactive);
+        : (_hovered && enabled ? context.palette.border : context.palette.sliderInactive);
     final borderColor = (_focused && enabled)
         ? focusRing
         : (widget.value
               ? activeBg
               : (_hovered && enabled
-                    ? AppColors.inkSoft
-                    : AppColors.borderStrong));
+                    ? context.palette.inkSoft
+                    : context.palette.borderStrong));
     final borderWidth = (_focused && enabled) ? 2.0 : 1.0;
 
     Widget track = Opacity(
@@ -1351,11 +1351,11 @@ class _AppSearchFieldState extends State<AppSearchField> {
   Widget build(BuildContext context) {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final bg = widget.backgroundColor ?? AppColors.panelTint;
-    final baseBorder = widget.borderColor ?? AppColors.border;
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
-    final ink = widget.textColor ?? AppColors.ink;
-    final hint = widget.hintColor ?? AppColors.muted;
+    final bg = widget.backgroundColor ?? context.palette.panelTint;
+    final baseBorder = widget.borderColor ?? context.palette.border;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
+    final ink = widget.textColor ?? context.palette.ink;
+    final hint = widget.hintColor ?? context.palette.muted;
 
     final Color borderColor;
     final double borderWidth;
@@ -1366,7 +1366,7 @@ class _AppSearchFieldState extends State<AppSearchField> {
       borderColor = baseBorder.withValues(alpha: 0.55);
       borderWidth = 1.0;
     } else if (_hovered) {
-      borderColor = widget.borderColor ?? AppColors.borderStrong;
+      borderColor = widget.borderColor ?? context.palette.borderStrong;
       borderWidth = 1.0;
     } else {
       borderColor = baseBorder;
@@ -1512,7 +1512,7 @@ class _AppDropdownTriggerState extends State<AppDropdownTrigger> {
   Widget build(BuildContext context) {
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
-    final focusRing = widget.focusRingColor ?? AppColors.focusRing;
+    final focusRing = widget.focusRingColor ?? context.palette.focusRing;
     final height = widget.compact
         ? AppControlSizes.buttonCompact
         : AppControlSizes.button;
@@ -1520,43 +1520,43 @@ class _AppDropdownTriggerState extends State<AppDropdownTrigger> {
 
     final Color bg;
     if (!widget.enabled) {
-      bg = (widget.backgroundColor ?? AppColors.panelTint).withValues(
+      bg = (widget.backgroundColor ?? context.palette.panelTint).withValues(
         alpha: 0.5,
       );
     } else if (widget.active) {
       bg = _pressed
-          ? AppColors.hover
-          : (widget.backgroundColor ?? AppColors.greenSoft);
+          ? context.palette.hover
+          : (widget.backgroundColor ?? context.palette.greenSoft);
     } else if (_pressed) {
-      bg = AppColors.hover;
+      bg = context.palette.hover;
     } else if (_hovered) {
-      bg = AppColors.hover.withValues(alpha: 0.85);
+      bg = context.palette.hover.withValues(alpha: 0.85);
     } else {
-      bg = widget.backgroundColor ?? AppColors.panelTint;
+      bg = widget.backgroundColor ?? context.palette.panelTint;
     }
 
     final Color fg;
     if (!widget.enabled) {
-      fg = AppColors.muted.withValues(alpha: 0.55);
+      fg = context.palette.muted.withValues(alpha: 0.55);
     } else if (widget.active) {
-      fg = widget.foregroundColor ?? AppColors.greenDeep;
+      fg = widget.foregroundColor ?? context.palette.greenDeep;
     } else if (_hovered || _pressed) {
-      fg = widget.foregroundColor ?? AppColors.ink;
+      fg = widget.foregroundColor ?? context.palette.ink;
     } else {
-      fg = widget.foregroundColor ?? AppColors.inkSoft;
+      fg = widget.foregroundColor ?? context.palette.inkSoft;
     }
 
     final Color border;
     if (_focused && widget.enabled) {
       border = focusRing;
     } else if (!widget.enabled) {
-      border = (widget.borderColor ?? AppColors.border).withValues(alpha: 0.55);
+      border = (widget.borderColor ?? context.palette.border).withValues(alpha: 0.55);
     } else if (widget.active) {
-      border = widget.borderColor ?? AppColors.greenBorder;
+      border = widget.borderColor ?? context.palette.greenBorder;
     } else if (_hovered || _pressed) {
-      border = widget.borderColor ?? AppColors.borderStrong;
+      border = widget.borderColor ?? context.palette.borderStrong;
     } else {
-      border = widget.borderColor ?? AppColors.border;
+      border = widget.borderColor ?? context.palette.border;
     }
 
     Widget box = AnimatedContainer(
@@ -1704,11 +1704,11 @@ class AppConfirmDialog extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.dialog),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 420),
@@ -1727,20 +1727,20 @@ class AppConfirmDialog extends StatelessWidget {
                       height: 34,
                       decoration: BoxDecoration(
                         color: danger
-                            ? AppColors.dangerSoft
-                            : AppColors.greenSoft,
+                            ? context.palette.dangerSoft
+                            : context.palette.greenSoft,
                         borderRadius: BorderRadius.circular(AppRadii.sm),
                         border: Border.all(
                           color: danger
-                              ? AppColors.dangerBorder
-                              : AppColors.greenBorder,
+                              ? context.palette.dangerBorder
+                              : context.palette.greenBorder,
                         ),
                       ),
                       alignment: Alignment.center,
                       child: Icon(
                         icon,
                         size: 18,
-                        color: danger ? AppColors.danger : AppColors.greenDeep,
+                        color: danger ? context.palette.danger : context.palette.greenDeep,
                       ),
                     ),
                     const SizedBox(width: AppSpacing.md),
@@ -1748,7 +1748,7 @@ class AppConfirmDialog extends StatelessWidget {
                   Expanded(
                     child: Semantics(
                       header: true,
-                      child: Text(title, style: AppTypography.sectionTitle),
+                      child: Text(title, style: AppTypography.sectionTitleFor(context.palette)),
                     ),
                   ),
                 ],
@@ -1757,7 +1757,7 @@ class AppConfirmDialog extends StatelessWidget {
                 const SizedBox(height: AppSpacing.md),
                 Text(
                   message!,
-                  style: AppTypography.body.copyWith(color: AppColors.inkSoft),
+                  style: AppTypography.bodyFor(context.palette).copyWith(color: context.palette.inkSoft),
                 ),
               ],
               if (content != null) ...[
@@ -1807,7 +1807,7 @@ Future<bool?> showAppConfirmDialog(
   return showDialog<bool>(
     context: context,
     barrierDismissible: barrierDismissible,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (context) => AppConfirmDialog(
       title: title,
       message: message,
@@ -1833,13 +1833,13 @@ class AppKeyCap extends StatelessWidget {
       constraints: const BoxConstraints(minWidth: 24),
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(AppRadii.xs),
         border: Border(
-          top: BorderSide(color: AppColors.borderStrong, width: 1),
-          left: BorderSide(color: AppColors.borderStrong, width: 1),
-          right: BorderSide(color: AppColors.borderStrong, width: 1),
-          bottom: BorderSide(color: AppColors.borderStrong, width: 2.2),
+          top: BorderSide(color: context.palette.borderStrong, width: 1),
+          left: BorderSide(color: context.palette.borderStrong, width: 1),
+          right: BorderSide(color: context.palette.borderStrong, width: 1),
+          bottom: BorderSide(color: context.palette.borderStrong, width: 2.2),
         ),
       ),
       alignment: Alignment.center,
@@ -1850,7 +1850,7 @@ class AppKeyCap extends StatelessWidget {
           fontWeight: FontWeight.w600,
           fontFamily: 'Consolas',
           height: 1.1,
-          color: AppColors.ink,
+          color: context.palette.ink,
         ),
       ),
     );

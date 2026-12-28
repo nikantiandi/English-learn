@@ -16,6 +16,7 @@ import '../../services/offline_dictionary_service.dart';
 import '../../services/pronunciation_service.dart';
 import '../../services/word_lookup_service.dart';
 import '../../state/app_state.dart';
+import '../../theme.dart';
 import 'reader_colors.dart';
 import 'reading_tools_sheet.dart';
 import 'widgets/reader_toolbar.dart';
@@ -73,6 +74,13 @@ class _ReadingScreenState extends State<ReadingScreen>
   final Set<int> _autoTranslationAttempted = {};
   bool _restoring = true;
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0);
+  AppPalette _palette = AppColors.current;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _palette = context.palette;
+  }
 
   @override
   void initState() {
@@ -138,7 +146,7 @@ class _ReadingScreenState extends State<ReadingScreen>
       lookupService: _lookupService,
       speechCoordinator: _speechCoordinator,
       articleId: widget.article.id,
-      colors: () => ReaderColors.fromTheme(_controller.settings.pageTheme),
+      colors: () => ReaderColors.fromTheme(_controller.settings.pageTheme, _palette),
     )..addListener(_onOverlayChanged);
     _overlayCoordinator.updateParagraphs(_paragraphs);
     _toolsPanelController = ReaderToolsPanelController(
@@ -476,7 +484,10 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _editAnnotation(ReadingAnnotation annotation) async {
-    final colors = ReaderColors.fromTheme(_controller.settings.pageTheme);
+    final colors = ReaderColors.fromTheme(
+      _controller.settings.pageTheme,
+      _palette,
+    );
     final result = await showReaderAnnotationDialog(
       context,
       annotation,
@@ -502,7 +513,10 @@ class _ReadingScreenState extends State<ReadingScreen>
               item.kind == ReadingAnnotationKind.note,
         )
         .firstOrNull;
-    final colors = ReaderColors.fromTheme(_controller.settings.pageTheme);
+    final colors = ReaderColors.fromTheme(
+      _controller.settings.pageTheme,
+      _palette,
+    );
     final note = await showReaderNoteDialog(context, existing?.note, colors);
     if (note == null || !mounted) return;
     await _controller.saveNote(
@@ -514,7 +528,10 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _openSettings() async {
-    final colors = ReaderColors.fromTheme(_controller.settings.pageTheme);
+    final colors = ReaderColors.fromTheme(
+      _controller.settings.pageTheme,
+      _palette,
+    );
     final isDark =
         ThemeData.estimateBrightnessForColor(colors.background) ==
         Brightness.dark;
@@ -547,7 +564,10 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   Future<void> _editWord(SavedWordContext word) async {
-    final colors = ReaderColors.fromTheme(_controller.settings.pageTheme);
+    final colors = ReaderColors.fromTheme(
+      _controller.settings.pageTheme,
+      _palette,
+    );
     final note = await showReaderWordDialog(context, word, colors);
     if (note == null || !mounted) return;
     await _controller.updateSavedWordNote(word.id, note);
@@ -564,7 +584,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     final savedLemmas = context.select(
       (ReadingController value) => value.savedLemmaSet,
     );
-    final colors = ReaderColors.fromTheme(settings.pageTheme);
+    final colors = ReaderColors.fromTheme(settings.pageTheme, context.palette);
     final wordCount = widget.article.wordCount > 0
         ? widget.article.wordCount
         : countEnglishWords(widget.article.content);

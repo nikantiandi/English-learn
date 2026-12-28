@@ -69,7 +69,7 @@ Future<_ExistingClipAction?> _confirmExistingClipAction(
         style: TextStyle(
           fontSize: 13,
           height: 1.6,
-          color: AppColors.inkSoft,
+          color: dialogContext.palette.inkSoft,
         ),
       ),
       actions: [

@@ -267,7 +267,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                               vertical: 4,
                             ),
                             decoration: BoxDecoration(
-                              color: AppColors.greenSoft,
+                              color: context.palette.greenSoft,
                               borderRadius: BorderRadius.circular(6),
                             ),
                             child: Text(
@@ -275,7 +275,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                               style: TextStyle(
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
-                                color: AppColors.greenDeep,
+                                color: context.palette.greenDeep,
                               ),
                             ),
                           ),
@@ -291,16 +291,16 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                         Container(
                           padding: const EdgeInsets.all(12),
                           decoration: BoxDecoration(
-                            color: AppColors.panelTint,
+                            color: context.palette.panelTint,
                             borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: AppColors.cardBorder),
+                            border: Border.all(color: context.palette.cardBorder),
                           ),
                           child: Text(
                             unit.directions,
                             style: TextStyle(
                               fontSize: (widget.fontSize - 1.5).clamp(12.5, 16.0),
                               height: 1.55,
-                              color: AppColors.inkSoft,
+                              color: context.palette.inkSoft,
                             ),
                           ),
                         ),
@@ -333,7 +333,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     final textStyle = TextStyle(
       fontSize: widget.fontSize,
       height: 1.75,
-      color: AppColors.ink,
+      color: context.palette.ink,
     );
     final widgets = <Widget>[];
     for (var i = 0; i < unit.paragraphs.length; i++) {
@@ -399,13 +399,13 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         chipLabel = wordText != null ? '[$qNum] $wordText' : '[$qNum] $selected';
       }
 
-      Color bg = isActive ? AppColors.greenSoft : AppColors.panelTint;
-      Color fg = isActive ? AppColors.greenDeep : AppColors.ink;
-      Color border = isActive ? AppColors.green : AppColors.border;
+      Color bg = isActive ? context.palette.greenSoft : context.palette.panelTint;
+      Color fg = isActive ? context.palette.greenDeep : context.palette.ink;
+      Color border = isActive ? context.palette.green : context.palette.border;
       if (widget.isSubmitted && ans?.isCorrect != null) {
-        bg = ans!.isCorrect! ? AppColors.greenSoft : AppColors.dangerSoft;
-        fg = ans.isCorrect! ? AppColors.greenDeep : AppColors.danger;
-        border = ans.isCorrect! ? AppColors.green : AppColors.danger;
+        bg = ans!.isCorrect! ? context.palette.greenSoft : context.palette.dangerSoft;
+        fg = ans.isCorrect! ? context.palette.greenDeep : context.palette.danger;
+        border = ans.isCorrect! ? context.palette.green : context.palette.danger;
       }
 
       parts.add((
@@ -456,8 +456,8 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
         span: TextSpan(
           text: ' ${m.group(0)} ',
           style: TextStyle(
-            backgroundColor: AppColors.greenSoft,
-            color: AppColors.greenDeep,
+            backgroundColor: context.palette.greenSoft,
+            color: context.palette.greenDeep,
             fontWeight: FontWeight.w700,
           ),
         ),
@@ -495,7 +495,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                   Icon(
                     Icons.arrow_forward,
                     size: 14,
-                    color: AppColors.muted,
+                    color: context.palette.muted,
                   ),
                 _buildSequenceChip(unit.sequenceSlots[i], paperId),
               ],
@@ -508,9 +508,9 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
             margin: const EdgeInsets.only(bottom: 12),
             padding: const EdgeInsets.all(12),
             decoration: BoxDecoration(
-              color: AppColors.panel,
+              color: context.palette.panel,
               borderRadius: BorderRadius.circular(10),
-              border: Border.all(color: AppColors.cardBorder),
+              border: Border.all(color: context.palette.cardBorder),
             ),
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
@@ -522,7 +522,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                       style: TextStyle(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: AppColors.greenDeep,
+                        color: context.palette.greenDeep,
                       ),
                     ),
                     if (fixedLabels.contains(opt.label.trim().toUpperCase())) ...[
@@ -533,7 +533,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                           vertical: 2,
                         ),
                         decoration: BoxDecoration(
-                          color: AppColors.navActive,
+                          color: context.palette.navActive,
                           borderRadius: BorderRadius.circular(4),
                         ),
                         child: Text(
@@ -541,7 +541,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                           style: TextStyle(
                             fontSize: 12,
                             fontWeight: FontWeight.w600,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                         ),
                       ),
@@ -555,7 +555,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                     style: TextStyle(
                       fontSize: widget.fontSize,
                       height: 1.7,
-                      color: AppColors.ink,
+                      color: context.palette.ink,
                     ),
                     enabled: true,
                     onWordTap: (_, word, pos) =>
@@ -567,7 +567,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
                     style: TextStyle(
                       fontSize: widget.fontSize,
                       height: 1.7,
-                      color: AppColors.ink,
+                      color: context.palette.ink,
                     ),
                   ),
               ],
@@ -583,7 +583,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       return Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
         decoration: BoxDecoration(
-          color: AppColors.navActive,
+          color: context.palette.navActive,
           borderRadius: BorderRadius.circular(6),
         ),
         child: Text(
@@ -591,7 +591,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
           style: TextStyle(
             fontSize: 12,
             fontWeight: FontWeight.w600,
-            color: AppColors.ink,
+            color: context.palette.ink,
           ),
         ),
       );
@@ -603,18 +603,18 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     final isActive = widget.activeQuestionKey == key;
 
     Color bg = (isActive || selected.isNotEmpty)
-        ? AppColors.greenSoft
-        : AppColors.panel;
+        ? context.palette.greenSoft
+        : context.palette.panel;
     Color fg = (isActive || selected.isNotEmpty)
-        ? AppColors.greenDeep
-        : AppColors.muted;
+        ? context.palette.greenDeep
+        : context.palette.muted;
     Color border = (isActive || selected.isNotEmpty)
-        ? AppColors.green
-        : AppColors.border;
+        ? context.palette.green
+        : context.palette.border;
     if (widget.isSubmitted && ans?.isCorrect != null) {
-      bg = ans!.isCorrect! ? AppColors.greenSoft : AppColors.dangerSoft;
-      fg = ans.isCorrect! ? AppColors.greenDeep : AppColors.danger;
-      border = ans.isCorrect! ? AppColors.green : AppColors.danger;
+      bg = ans!.isCorrect! ? context.palette.greenSoft : context.palette.dangerSoft;
+      fg = ans.isCorrect! ? context.palette.greenDeep : context.palette.danger;
+      border = ans.isCorrect! ? context.palette.green : context.palette.danger;
     }
 
     return _InteractivePassageChip(
@@ -637,12 +637,12 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
       onTap: () {
         showDialog<void>(
           context: context,
-          barrierColor: AppColors.dialogBarrier,
+          barrierColor: context.palette.dialogBarrier,
           builder: (dialogContext) => Dialog(
-            backgroundColor: AppColors.panel,
+            backgroundColor: context.palette.panel,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(AppRadii.dialog),
-              side: BorderSide(color: AppColors.border),
+              side: BorderSide(color: context.palette.border),
             ),
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -829,9 +829,9 @@ class _InteractiveRichParagraphState extends State<_InteractiveRichParagraph> {
             text: tok.text,
             style: isHovered
                 ? TextStyle(
-                    backgroundColor: AppColors.hover,
+                    backgroundColor: context.palette.hover,
                     decoration: TextDecoration.underline,
-                    decorationColor: AppColors.muted,
+                    decorationColor: context.palette.muted,
                     decorationStyle: TextDecorationStyle.dotted,
                   )
                 : null,
@@ -886,8 +886,8 @@ class _OcrBadgeButtonState extends State<_OcrBadgeButton> {
           cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: Material(
             color: _hovered && enabled
-                ? AppColors.hover
-                : AppColors.highlight,
+                ? context.palette.hover
+                : context.palette.highlight,
             borderRadius: BorderRadius.circular(6),
             child: InkWell(
               onTap: widget.onTap,
@@ -905,10 +905,10 @@ class _OcrBadgeButtonState extends State<_OcrBadgeButton> {
                   borderRadius: BorderRadius.circular(6),
                   border: Border.all(
                     color: _focused && enabled
-                        ? AppColors.focusRing
+                        ? context.palette.focusRing
                         : (_hovered && enabled
-                              ? AppColors.starActive
-                              : AppColors.highlightBorder),
+                              ? context.palette.starActive
+                              : context.palette.highlightBorder),
                     width: _focused && enabled ? 2.0 : 1.0,
                   ),
                 ),
@@ -917,7 +917,7 @@ class _OcrBadgeButtonState extends State<_OcrBadgeButton> {
                   style: TextStyle(
                     fontSize: 12,
                     fontWeight: FontWeight.w500,
-                    color: AppColors.starActive,
+                    color: context.palette.starActive,
                   ),
                 ),
               ),
@@ -967,8 +967,8 @@ class _InteractivePassageChipState extends State<_InteractivePassageChip> {
   Widget build(BuildContext context) {
     final enabled = widget.onTap != null;
     final effectiveBorder = _focused && enabled
-        ? AppColors.focusRing
-        : (_hovered && enabled ? AppColors.borderStrong : widget.borderColor);
+        ? context.palette.focusRing
+        : (_hovered && enabled ? context.palette.borderStrong : widget.borderColor);
 
     return Semantics(
       button: true,
@@ -981,7 +981,7 @@ class _InteractivePassageChipState extends State<_InteractivePassageChip> {
           cursor: enabled ? SystemMouseCursors.click : SystemMouseCursors.basic,
           child: Material(
             color: _hovered && enabled
-                ? Color.lerp(widget.backgroundColor, AppColors.hover, 0.35)!
+                ? Color.lerp(widget.backgroundColor, context.palette.hover, 0.35)!
                 : widget.backgroundColor,
             borderRadius: BorderRadius.circular(6),
             child: InkWell(
@@ -1039,8 +1039,8 @@ class _WritingImageCardState extends State<_WritingImageCard> {
   @override
   Widget build(BuildContext context) {
     final effectiveBorder = _focused
-        ? AppColors.focusRing
-        : (_hovered ? AppColors.borderStrong : AppColors.cardBorder);
+        ? context.palette.focusRing
+        : (_hovered ? context.palette.borderStrong : context.palette.cardBorder);
 
     return Semantics(
       button: true,
@@ -1050,7 +1050,7 @@ class _WritingImageCardState extends State<_WritingImageCard> {
         child: MouseRegion(
           cursor: SystemMouseCursors.click,
           child: Material(
-            color: AppColors.panel,
+            color: context.palette.panel,
             borderRadius: BorderRadius.circular(10),
             child: InkWell(
               onTap: widget.onTap,
@@ -1088,11 +1088,11 @@ class _WritingImageCardState extends State<_WritingImageCard> {
                     Row(
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
-                        Icon(Icons.zoom_in, size: 14, color: AppColors.muted),
+                        Icon(Icons.zoom_in, size: 14, color: context.palette.muted),
                         const SizedBox(width: 4),
                         Text(
                           '点击图片可放大查看',
-                          style: TextStyle(fontSize: 12, color: AppColors.muted),
+                          style: TextStyle(fontSize: 12, color: context.palette.muted),
                         ),
                       ],
                     ),

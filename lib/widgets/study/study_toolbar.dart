@@ -39,9 +39,9 @@ class StudyToolbar extends StatelessWidget {
       margin: const EdgeInsets.fromLTRB(16, 10, 16, 6),
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 7),
       decoration: BoxDecoration(
-        color: AppColors.panelTint,
+        color: context.palette.panelTint,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: AppColors.cardBorder),
+        border: Border.all(color: context.palette.cardBorder),
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
@@ -97,7 +97,7 @@ class StudyToolbar extends StatelessWidget {
                   Container(
                     width: 1,
                     height: 18,
-                    color: AppColors.cardBorder,
+                    color: context.palette.cardBorder,
                   ),
                   const SizedBox(width: 8),
                   _speedChip(),
@@ -138,7 +138,7 @@ class StudyToolbar extends StatelessWidget {
             child: Row(
               children: [
                 if (speed == rate)
-                  Icon(Icons.check, size: 13, color: AppColors.greenDeep)
+                  Icon(Icons.check, size: 13, color: context.palette.greenDeep)
                 else
                   const SizedBox(width: 13),
                 const SizedBox(width: 6),

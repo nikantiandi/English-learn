@@ -34,7 +34,7 @@ Future<ArticleOrganizeConfirmResult?> showArticleOrganizeConfirmDialog(
 }) {
   return showDialog<ArticleOrganizeConfirmResult>(
     context: context,
-    barrierColor: AppColors.dialogBarrier,
+    barrierColor: context.palette.dialogBarrier,
     builder: (_) => _ArticleOrganizeConfirmDialog(
       initialMode: initialMode,
       wordCount: wordCount,
@@ -156,11 +156,11 @@ class _ArticleOrganizeConfirmDialogState
     final modelName = _availability?.modelName?.trim();
     final blockingReason = _blockingReason;
     return Dialog(
-      backgroundColor: AppColors.panel,
+      backgroundColor: context.palette.panel,
       surfaceTintColor: Colors.transparent,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(AppRadii.dialog),
-        side: BorderSide(color: AppColors.border),
+        side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
         constraints: const BoxConstraints(maxWidth: 540),
@@ -175,7 +175,7 @@ class _ArticleOrganizeConfirmDialogState
                   Icon(
                     Icons.auto_awesome_outlined,
                     size: 18,
-                    color: AppColors.greenDeep,
+                    color: context.palette.greenDeep,
                   ),
                   const SizedBox(width: 8),
                   Expanded(
@@ -184,7 +184,7 @@ class _ArticleOrganizeConfirmDialogState
                       child: Text(
                         '用 AI 整理该文章',
                         overflow: TextOverflow.ellipsis,
-                        style: AppTypography.sectionTitle,
+                        style: AppTypography.sectionTitleFor(context.palette),
                       ),
                     ),
                   ),
@@ -196,23 +196,23 @@ class _ArticleOrganizeConfirmDialogState
                         vertical: 3,
                       ),
                       decoration: BoxDecoration(
-                        color: AppColors.panelTint,
+                        color: context.palette.panelTint,
                         borderRadius: BorderRadius.circular(99),
-                        border: Border.all(color: AppColors.border),
+                        border: Border.all(color: context.palette.border),
                       ),
                       child: Text(
                         '模型：$modelName',
                         style: TextStyle(
                           fontSize: 12,
                           fontWeight: FontWeight.w500,
-                          color: AppColors.inkSoft,
+                          color: context.palette.inkSoft,
                         ),
                       ),
                     )
                   else if (_loadingAvailability)
                     Text(
                       '检查模型中…',
-                      style: TextStyle(fontSize: 12, color: AppColors.muted),
+                      style: TextStyle(fontSize: 12, color: context.palette.muted),
                     ),
                 ],
               ),
@@ -228,7 +228,7 @@ class _ArticleOrganizeConfirmDialogState
                         style: TextStyle(
                           fontSize: 13,
                           fontWeight: FontWeight.w600,
-                          color: AppColors.ink,
+                          color: context.palette.ink,
                         ),
                       ),
                       const SizedBox(height: 8),
@@ -246,9 +246,9 @@ class _ArticleOrganizeConfirmDialogState
                       Container(
                         padding: const EdgeInsets.all(10),
                         decoration: BoxDecoration(
-                          color: AppColors.panelTint,
+                          color: context.palette.panelTint,
                           borderRadius: BorderRadius.circular(9),
-                          border: Border.all(color: AppColors.cardBorder),
+                          border: Border.all(color: context.palette.cardBorder),
                         ),
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
@@ -258,7 +258,7 @@ class _ArticleOrganizeConfirmDialogState
                               style: TextStyle(
                                 fontSize: 12.5,
                                 height: 1.5,
-                                color: AppColors.inkSoft,
+                                color: context.palette.inkSoft,
                               ),
                             ),
                             if (widget.hasExistingDraft)
@@ -269,7 +269,7 @@ class _ArticleOrganizeConfirmDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                               ),
@@ -281,7 +281,7 @@ class _ArticleOrganizeConfirmDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                               ),
@@ -293,7 +293,7 @@ class _ArticleOrganizeConfirmDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                               ),
@@ -305,7 +305,7 @@ class _ArticleOrganizeConfirmDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                               ),
@@ -317,7 +317,7 @@ class _ArticleOrganizeConfirmDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                               ),
@@ -329,7 +329,7 @@ class _ArticleOrganizeConfirmDialogState
                                   style: TextStyle(
                                     fontSize: 12.5,
                                     height: 1.5,
-                                    color: AppColors.inkSoft,
+                                    color: context.palette.inkSoft,
                                   ),
                                 ),
                               ),
@@ -368,7 +368,7 @@ class _ArticleOrganizeConfirmDialogState
                                       BorderRadius.circular(AppRadii.sm),
                                   border: _rulesFocus
                                       ? Border.all(
-                                          color: AppColors.focusRing,
+                                          color: context.palette.focusRing,
                                           width: 2.0,
                                         )
                                       : null,
@@ -381,7 +381,7 @@ class _ArticleOrganizeConfirmDialogState
                                           ? Icons.expand_more
                                           : Icons.chevron_right,
                                       size: 17,
-                                      color: AppColors.inkSoft,
+                                      color: context.palette.inkSoft,
                                     ),
                                     const SizedBox(width: 4),
                                     Text(
@@ -389,7 +389,7 @@ class _ArticleOrganizeConfirmDialogState
                                       style: TextStyle(
                                         fontSize: 12.5,
                                         fontWeight: FontWeight.w500,
-                                        color: AppColors.ink,
+                                        color: context.palette.ink,
                                       ),
                                     ),
                                   ],
@@ -425,7 +425,7 @@ class _ArticleOrganizeConfirmDialogState
                                       BorderRadius.circular(AppRadii.sm),
                                   border: _compactFocus
                                       ? Border.all(
-                                          color: AppColors.focusRing,
+                                          color: context.palette.focusRing,
                                           width: 2.0,
                                         )
                                       : null,
@@ -439,15 +439,15 @@ class _ArticleOrganizeConfirmDialogState
                                           : Icons.check_box_outline_blank,
                                       size: 16,
                                       color: _compactConfirm
-                                          ? AppColors.greenDeep
-                                          : AppColors.muted,
+                                          ? context.palette.greenDeep
+                                          : context.palette.muted,
                                     ),
                                     const SizedBox(width: 5),
                                     Text(
                                       '下次默认收起',
                                       style: TextStyle(
                                         fontSize: 12,
-                                        color: AppColors.inkSoft,
+                                        color: context.palette.inkSoft,
                                       ),
                                     ),
                                   ],
@@ -488,16 +488,16 @@ class _ArticleOrganizeConfirmDialogState
                         Container(
                           padding: const EdgeInsets.all(10),
                           decoration: BoxDecoration(
-                            color: AppColors.dangerSoft,
+                            color: context.palette.dangerSoft,
                             borderRadius: BorderRadius.circular(9),
-                            border: Border.all(color: AppColors.dangerBorder),
+                            border: Border.all(color: context.palette.dangerBorder),
                           ),
                           child: Text(
                             blockingReason,
                             style: TextStyle(
                               fontSize: 12.5,
                               height: 1.5,
-                              color: AppColors.danger,
+                              color: context.palette.danger,
                             ),
                           ),
                         ),
@@ -534,21 +534,21 @@ class _ArticleOrganizeConfirmDialogState
                         backgroundColor:
                             WidgetStateProperty.resolveWith((states) {
                           if (states.contains(WidgetState.disabled)) {
-                            return AppColors.accent.withValues(alpha: 0.42);
+                            return context.palette.accent.withValues(alpha: 0.42);
                           }
-                          return AppColors.accent;
+                          return context.palette.accent;
                         }),
                         foregroundColor:
                             WidgetStateProperty.resolveWith((states) {
                           if (states.contains(WidgetState.disabled)) {
-                            return AppColors.onAccent.withValues(alpha: 0.72);
+                            return context.palette.onAccent.withValues(alpha: 0.72);
                           }
-                          return AppColors.onAccent;
+                          return context.palette.onAccent;
                         }),
                         side: WidgetStateProperty.resolveWith((states) {
                           if (states.contains(WidgetState.focused)) {
                             return BorderSide(
-                              color: AppColors.focusRing,
+                              color: context.palette.focusRing,
                               width: 2.0,
                             );
                           }
@@ -612,7 +612,7 @@ class _ModeOptionCardState extends State<_ModeOptionCard> {
       child: TactilePress(
         pressedScale: 0.99,
         child: Material(
-          color: selected ? AppColors.greenSoft : AppColors.panelTint,
+          color: selected ? context.palette.greenSoft : context.palette.panelTint,
           borderRadius: BorderRadius.circular(AppRadii.md),
           child: InkWell(
             borderRadius: BorderRadius.circular(AppRadii.md),
@@ -627,10 +627,10 @@ class _ModeOptionCardState extends State<_ModeOptionCard> {
                 borderRadius: BorderRadius.circular(AppRadii.md),
                 border: Border.all(
                   color: _focused
-                      ? AppColors.focusRing
+                      ? context.palette.focusRing
                       : (selected
-                            ? AppColors.greenBorder
-                            : AppColors.cardBorder),
+                            ? context.palette.greenBorder
+                            : context.palette.cardBorder),
                   width: _focused ? 2.0 : (selected ? 1.2 : 1.0),
                 ),
               ),
@@ -644,7 +644,7 @@ class _ModeOptionCardState extends State<_ModeOptionCard> {
                           ? Icons.radio_button_checked
                           : Icons.radio_button_unchecked,
                       size: 16,
-                      color: selected ? AppColors.greenDeep : AppColors.muted,
+                      color: selected ? context.palette.greenDeep : context.palette.muted,
                     ),
                   ),
                   const SizedBox(width: 8),
@@ -658,8 +658,8 @@ class _ModeOptionCardState extends State<_ModeOptionCard> {
                             fontSize: 13,
                             fontWeight: FontWeight.w600,
                             color: selected
-                                ? AppColors.greenDeep
-                                : AppColors.ink,
+                                ? context.palette.greenDeep
+                                : context.palette.ink,
                           ),
                         ),
                         const SizedBox(height: 2),
@@ -668,7 +668,7 @@ class _ModeOptionCardState extends State<_ModeOptionCard> {
                           style: TextStyle(
                             fontSize: 12,
                             height: 1.45,
-                            color: AppColors.inkSoft,
+                            color: context.palette.inkSoft,
                           ),
                         ),
                       ],
@@ -701,7 +701,7 @@ class _AiActionItem extends StatelessWidget {
             width: 5,
             height: 5,
             decoration: BoxDecoration(
-              color: AppColors.greenDeep,
+              color: context.palette.greenDeep,
               shape: BoxShape.circle,
             ),
           ),
@@ -713,14 +713,14 @@ class _AiActionItem extends StatelessWidget {
               style: TextStyle(
                 fontSize: 12.5,
                 height: 1.5,
-                color: AppColors.inkSoft,
+                color: context.palette.inkSoft,
               ),
               children: [
                 TextSpan(
                   text: '$title：',
                   style: TextStyle(
                     fontWeight: FontWeight.w600,
-                    color: AppColors.ink,
+                    color: context.palette.ink,
                   ),
                 ),
                 TextSpan(text: detail),

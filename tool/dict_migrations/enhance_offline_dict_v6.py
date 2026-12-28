@@ -55,7 +55,7 @@ from dict_v6_data import (
 from fix_offline_dict_v5 import LEMMA_SHADOWS_TO_DROP
 
 DICT_GZ = (
-    Path(__file__).resolve().parent.parent
+    Path(__file__).resolve().parents[2]
     / "assets"
     / "dictionary"
     / "offline_dict.sqlite.gz"

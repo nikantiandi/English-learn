@@ -37,13 +37,13 @@ import upgrade_offline_dict_v4
 import upgrade_offline_dict_v7
 
 DICT_GZ = (
-    Path(__file__).resolve().parent.parent
+    Path(__file__).resolve().parents[2]
     / "assets"
     / "dictionary"
     / "offline_dict.sqlite.gz"
 )
 DART_SERVICE = (
-    Path(__file__).resolve().parent.parent
+    Path(__file__).resolve().parents[2]
     / "lib"
     / "services"
     / "offline_dictionary_service.dart"

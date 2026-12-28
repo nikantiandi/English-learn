@@ -31,7 +31,7 @@ import tempfile
 from pathlib import Path
 
 DEFAULT_DICT_GZ = (
-    Path(__file__).resolve().parent.parent
+    Path(__file__).resolve().parents[2]
     / "assets"
     / "dictionary"
     / "offline_dict.sqlite.gz"

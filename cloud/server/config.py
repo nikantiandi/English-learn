@@ -38,7 +38,7 @@ def _env_csv_lower_set(name: str) -> frozenset[str]:
 class CloudSettings:
     data_dir: Path
     shared_demo_dir: Path | None = None
-    allow_register: bool = True
+    allow_register: bool = False
     invite_code: str = ""
     max_users: int = 50
     min_free_disk_mb: int = 3072

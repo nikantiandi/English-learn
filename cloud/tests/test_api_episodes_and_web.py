@@ -18,6 +18,7 @@ def test_shared_demo_episode_streaming_and_cross_user_isolation(tmp_path: Path) 
     cfg = CloudSettings(
         data_dir=tmp_path,
         shared_demo_dir=CLOUD_ROOT / "demo",
+        allow_register=True,
         min_free_disk_mb=0,
     )
     app = create_app(cfg)

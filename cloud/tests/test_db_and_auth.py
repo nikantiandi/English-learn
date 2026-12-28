@@ -1248,3 +1248,29 @@ def test_session_management_and_account_deletion_endpoints(tmp_path: Path) -> No
         assert ok_del.status_code == 200
         assert client.get("/api/auth/me", headers=h1).status_code == 401
         assert not (tmp_path / "users" / user_id).exists()
+
+
+def test_default_cloud_settings_disables_registration(tmp_path: Path, monkeypatch) -> None:
+    from fastapi.testclient import TestClient
+
+    from server.app import create_app
+
+    monkeypatch.delenv("ENGLISH_LEARN_CLOUD_ALLOW_REGISTER", raising=False)
+    monkeypatch.setenv("ENGLISH_LEARN_CLOUD_DATA_DIR", str(tmp_path))
+
+    direct = CloudSettings(data_dir=tmp_path)
+    from_env = CloudSettings.from_env()
+    assert direct.allow_register is False
+    assert from_env.allow_register is False
+
+    app = create_app(direct)
+    with TestClient(app) as client:
+        health = client.get("/api/health")
+        assert health.status_code == 200
+        assert health.json()["allowRegister"] is False
+
+        reg = client.post(
+            "/api/auth/register",
+            json={"username": "blocked_user", "password": "password123"},
+        )
+        assert reg.status_code == 403

@@ -104,6 +104,7 @@ def _make_backup_zip(
 def test_health_register_login_me_change_password_and_invite_code(tmp_path: Path) -> None:
     cfg = CloudSettings(
         data_dir=tmp_path,
+        allow_register=True,
         invite_code="SECRET-2026",
         max_users=2,
         min_free_disk_mb=0,
@@ -170,7 +171,7 @@ def test_health_register_login_me_change_password_and_invite_code(tmp_path: Path
 
 
 def test_sync_reading_and_listening_and_backup_lww_merge_preserves_mobile_additions(tmp_path: Path) -> None:
-    cfg = CloudSettings(data_dir=tmp_path, min_free_disk_mb=0)
+    cfg = CloudSettings(data_dir=tmp_path, allow_register=True, min_free_disk_mb=0)
     app = create_app(cfg)
     client = TestClient(app)
 
@@ -256,6 +257,7 @@ def test_backup_quota_auto_pruning_and_disk_floor_protection(tmp_path: Path, mon
     # Small user quota: 120 KB, max_backups=3
     cfg = CloudSettings(
         data_dir=tmp_path,
+        allow_register=True,
         user_quota_bytes=120 * 1024,
         user_max_backups=3,
         min_free_disk_mb=0,
@@ -303,6 +305,7 @@ def test_review_fixes_streaming_limits_winpath_filtering_xff_and_uncompressed_di
     # Issue #1: small limits verify streaming chunk cutoff returns 413 cleanly
     cfg = CloudSettings(
         data_dir=tmp_path,
+        allow_register=True,
         max_backup_bytes=64 * 1024,
         max_episode_bytes=32 * 1024,
         min_free_disk_mb=0,
@@ -415,7 +418,12 @@ def test_review_fixes_streaming_limits_winpath_filtering_xff_and_uncompressed_di
 
 def test_p0_security_headers_proxy_csrf_and_malformed_payloads(tmp_path: Path) -> None:
     # Default config ignores X-Forwarded-Proto when trust_proxy=False
-    cfg = CloudSettings(data_dir=tmp_path, trust_proxy=False, min_free_disk_mb=0)
+    cfg = CloudSettings(
+        data_dir=tmp_path,
+        allow_register=True,
+        trust_proxy=False,
+        min_free_disk_mb=0,
+    )
     app = create_app(cfg)
     client = TestClient(app)
 

@@ -877,7 +877,7 @@ class ReadingController extends ChangeNotifier {
     if (normalized.length > 2 * 1024 * 1024) {
       throw ArgumentError('文章过大，请拆分后再导入');
     }
-    final now = DateTime.now();
+    final now = _clock();
     final metrics = assessArticleDifficulty(normalized);
     final article = ReadingArticle(
       id: _repository.newId(),

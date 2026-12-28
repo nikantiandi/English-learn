@@ -2,29 +2,28 @@
 
 ## 版本
 
-版本号统一在 `pubspec.yaml` 中维护，例如 `1.1.0+2`。发布 tag 使用 `v1.1.0`。
+版本号统一在 `pubspec.yaml` 中维护，例如 `1.2.0+3`。发布 tag 使用 `v1.2.0`。
 
-Inno Setup 脚本默认版本与 pubspec 保持一致；CI 会通过 `/DMyAppVersion=<version>` 覆盖，避免手动不同步。
+Inno Setup 脚本（`installer/english-learn.iss`，必须保留 UTF-8 BOM 头 `EF BB BF`）默认版本与 `pubspec.yaml` 保持一致；CI 会通过 `/DMyAppVersion=<version>` 覆盖，避免手动不同步。
 
 ## CI 流程
 
-- 日常验证：`.github/workflows/ci.yml`（监听 `push` 到 `main`/`master` 与 `pull_request`），运行 `flutter analyze`、`flutter test`、`tool/test_extract_kaoyan_exams.py` 与 `backend/tests`
-- 发布构建：`.github/workflows/windows-release.yml`（监听 `v*` tag 与手动 `workflow_dispatch`）
-
-执行步骤：
-
-1. `flutter pub get`
-2. `flutter analyze`
-3. `flutter test`
-4. Python 真题提取与 BiliSub 后端单元测试
-5. 解析目标版本 `APP_VERSION`
-6. `flutter build windows --release --build-name=$env:APP_VERSION`
-7. 安装 Inno Setup 6
-8. 可选代码签名
-9. 生成安装包
-10. 从 `CHANGELOG.md` 提取对应版本说明并生成 `update-manifest.json`
-11. 上传 Artifact
-12. tag 发布时创建 GitHub Release
+- 共享验证工作流：`.github/workflows/verify.yml`（可复用 `workflow_call`），并行运行 5 个验证任务：
+  1. `shared-tests`（`ubuntu-latest`）：`packages/english_learn_shared` 的 `dart analyze` 与 `dart test`
+  2. `desktop-tests`（`windows-latest`）：桌面端 `flutter analyze`、`flutter test` 与 `tool/test_extract_kaoyan_exams.py`
+  3. `mobile-tests`（`ubuntu-latest`）：`mobile/` 的 `flutter analyze` 与 `flutter test`
+  4. `backend-tests`（`windows-latest`）：`backend/tests` 单元测试
+  5. `cloud-tests`（`ubuntu-latest`）：`cloud/tests` 的 `pytest`
+- 日常验证：`.github/workflows/ci.yml`（监听 `push` 到 `main`/`master` 与 `pull_request`），直接调用 `verify.yml`
+- 发布构建：`.github/workflows/windows-release.yml`（监听 `v*` tag 与手动 `workflow_dispatch`），先等待 `verify.yml` 全部通过再执行打包发布：
+  1. 解析目标版本 `APP_VERSION`
+  2. `flutter build windows --release --build-name=$env:APP_VERSION`
+  3. 安装 Inno Setup 6
+  4. 可选代码签名
+  5. 生成安装包
+  6. 从 `CHANGELOG.md` 提取对应版本说明并生成 `update-manifest.json`
+  7. 上传 Artifact
+  8. tag 发布时创建 GitHub Release
 
 ## 代码签名 Secrets
 
@@ -52,10 +51,10 @@ CI 会生成：
 
 ```json
 {
-  "version": "1.1.0",
-  "downloadUrl": "https://github.com/<owner>/<repo>/releases/download/v1.1.0/English-learn-setup-1.1.0.exe",
+  "version": "1.2.0",
+  "downloadUrl": "https://github.com/<owner>/<repo>/releases/download/v1.2.0/English-learn-setup-1.2.0.exe",
   "sha256": "<installer sha256>",
-  "notes": "English-learn 1.1.0"
+  "notes": "English-learn 1.2.0"
 }
 ```
 

@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Status:** Tasks 1–12 已完成并推送（`0d42188` → `5807d73`）；仅剩 Phase 4（Task 13–14）待推进。
+**Status:** Tasks 1–14 已全部完成并推送（仅 Task 12 Step 1 无障碍桥接复测按约定等待 Flutter 升级至高于 `3.50.0` 后执行）。
 
 **Goal:** 系统性地提升 `English-learn` Windows 桌面端的稳定性、启动与运行时流畅度、原生桌面交互体验及长期可维护性（暂不包含云端同步 HTTPS 改造）。
 
@@ -318,33 +318,33 @@
 
 ## Phase 4：P3 架构与长期可维护性
 
-### Task 13: 依托既有 `AppPalette` 移除 `_ThemeRepaintHost` 全树强刷
+### Task 13: 依托既有 `AppPalette` 移除 `_ThemeRepaintHost` 全树强刷 — DONE (`102cbb1`)
 
 **Files:**
-- Modify: `lib/theme.dart`（补充便捷扩展 `extension AppPaletteContext on BuildContext { AppPalette get palette => ... }`）
-- Modify: 逐批替换 `lib/widgets/`、`lib/screens/`、`lib/reading/`、`lib/practice/` 中的静态 `AppColors.*`
+- Modify: `lib/theme.dart`（补充便捷扩展 `extension AppPaletteContext on BuildContext { AppPalette get palette => ... }`、派生色与 `AppTypography.*For(palette)`）
+- Modify: 逐批替换 `lib/widgets/`、`lib/screens/`、`lib/podcast/`、`lib/reading/`、`lib/practice/` 中的静态 `AppColors.*`
 - Modify: `lib/main.dart`（全部迁移完成后移除 `_ThemeRepaintHost`）
+- Test: `test/theme_propagation_test.dart`
 
-- [ ] **Step 1: 在 `lib/theme.dart` 提供 `context.palette` 访问器，保留 `AppColors` 作为过渡兼容层**
-- [ ] **Step 2: 按目录分批迁移（每批独立 PR/提交 + `flutter analyze` + 对应 Widget 测试）**
-  顺序建议：`widgets/` → `screens/`（外框/总览/设置/个人中心）→ `podcast/` → `practice/` → `reading/` → `study_screen.dart`。
-- [ ] **Step 3: 移除 `_ThemeRepaintHost` 的全树递归 `markNeedsBuild()`，验证切换 4 套主题（经典/松纸/石墨/暖碳）即时生效且无残留旧色**
-- [ ] **Step 4: Commit**
-  `refactor(theme): migrate AppColors statics to AppPalette ThemeExtension`
+- [x] **Step 1: 在 `lib/theme.dart` 提供 `context.palette` 访问器，保留 `AppColors` 作为过渡兼容层**
+- [x] **Step 2: 按目录分批迁移（`widgets/` → `screens/` → `podcast/` → `practice/` → `reading/` → `study_screen.dart`）**
+- [x] **Step 3: 移除 `_ThemeRepaintHost` 的全树递归 `markNeedsBuild()`，验证切换 4 套主题（经典/松纸/石墨/暖碳）即时生效且无残留旧色**
+- [x] **Step 4: Commit**
+  `102cbb1` `refactor(theme): migrate AppColors statics to AppPalette ThemeExtension`
 
 ---
 
-### Task 14: 超大文件渐进拆分
+### Task 14: 超大文件渐进拆分 — DONE (`efabea6`, `36b4b5d`, `9916d14`)
 
 **Files:**
-- Refactor: `lib/screens/study_screen.dart`（当前 2,480 行）
-- Refactor: `lib/reading/data/reading_repository.dart`（当前 1,865 行）
-- Refactor: `lib/state/app_state.dart`（当前 1,749 行）
+- Refactor: `lib/screens/study_screen.dart` → 拆出 `lib/screens/study/{study_episode_loader_mixin,study_playback_mixin,study_word_lookup_mixin,study_shortcuts_mixin}.dart`（`9916d14`）
+- Refactor: `lib/reading/data/reading_repository.dart` → 拆出 `reading_{articles,annotations,vocabulary,cache_and_feeds,backup_and_sync}_mixin.dart`（`efabea6`）
+- Refactor: `lib/state/app_state.dart` → 拆出 `app_state_{check_in,library,task_pipeline}_mixin.dart`（`36b4b5d`）
 
-**拆分原则（保持零行为变更、先测试后移动）：**
-- `study_screen.dart`：拆出音频播放与进度控制器（`study_playback_controller.dart`）、查词浮层协调器（`study_word_lookup_controller.dart`）与快捷键处理模块。
-- `reading_repository.dart`：按表域拆分为文章/进度、标注、生词本、订阅源/AI 缓存 4 个 repository mixin 或委托类。
-- `app_state.dart`：将任务流水线执行与日志状态拆出为 `TaskPipelineController`，打卡/本地历史持久化按需委托。
+**已完成（保持零行为变更与全量测试通过）：**
+- [x] `reading_repository.dart`：按表域拆分为 5 个 mixin（文章/进度、标注、生词本、缓存与订阅源、备份与云同步）。
+- [x] `app_state.dart`：按职责拆分为打卡、听力库与进度、任务流水线与日志 3 个 mixin。
+- [x] `study_screen.dart`：按职责拆分为加载、播放状态机、实时查词与快捷键 4 个 mixin。
 
 ---
 

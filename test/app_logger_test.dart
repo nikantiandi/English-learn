@@ -136,4 +136,18 @@ void main() {
     expect(logText, contains('sk-***'));
     expect(logText, isNot(contains('sk-secret123456789')));
   });
+
+  test('FLUTTER_TEST 环境下启用 suppressInTests 时不写入磁盘日志', () async {
+    final directory = Directory.systemTemp.createTempSync('english_learn_sup_');
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+
+    final logger = AppLogger(baseDir: directory.path, suppressInTests: true);
+    logger.log('TestOnly', StateError('should not persist'));
+    logger.logSync('TestOnly', StateError('should not persist sync'));
+    await logger.flush();
+
+    expect(File(logger.logPath).existsSync(), isFalse);
+  });
 }

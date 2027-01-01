@@ -47,7 +47,8 @@ class AppLogger {
   AppLogger({
     this.baseDir,
     @visibleForTesting this.maxBytes = _defaultMaxBytes,
-  });
+    @visibleForTesting bool? suppressInTests,
+  }) : _suppressInTests = suppressInTests ?? (baseDir == null);
 
   static final AppLogger instance = AppLogger();
 
@@ -55,6 +56,10 @@ class AppLogger {
   final String? baseDir;
   @visibleForTesting
   final int maxBytes;
+  final bool _suppressInTests;
+
+  bool get _isSuppressed =>
+      _suppressInTests && Platform.environment.containsKey('FLUTTER_TEST');
 
   final List<String> _pendingEntries = <String>[];
   Future<void> _writeChain = Future<void>.value();
@@ -145,6 +150,7 @@ class AppLogger {
 
   /// 非阻塞记录日志：同一同步周期内的多条日志会合并为一次异步追加写盘。
   void log(String source, Object error, [StackTrace? stack]) {
+    if (_isSuppressed) return;
     try {
       _pendingEntries.add(_formatEntry(source, error, stack));
       _scheduleDrain();
@@ -155,6 +161,7 @@ class AppLogger {
 
   /// 同步刷盘记录日志（用于致命异常或测试立即断言场景），同时把待写队列一并落盘。
   void logSync(String source, Object error, [StackTrace? stack]) {
+    if (_isSuppressed) return;
     try {
       _pendingEntries.add(_formatEntry(source, error, stack));
       final batch = _pendingEntries.join();

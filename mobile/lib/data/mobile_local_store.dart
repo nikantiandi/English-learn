@@ -1105,6 +1105,7 @@ class MobileLocalStore {
     ];
     var total = 0;
     for (final table in tables) {
+      if (!db.isOpen) return total;
       final rows = await db.rawQuery(
         'SELECT COUNT(*) AS cnt FROM $table WHERE sync_dirty = 1',
       );

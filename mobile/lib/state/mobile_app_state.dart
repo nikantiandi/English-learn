@@ -1105,7 +1105,8 @@ class MobileAppState extends ChangeNotifier {
   Future<SyncSummary?> syncNow({bool forceFullReading = false}) async {
     final s = _session;
     final st = _store;
-    if (s == null || st == null) return null;
+    if (s == null || !_isActiveStore(st)) return null;
+    final activeStore = st!;
     if (_isSyncing) {
       _pendingSync = true;
       _pendingForceFull = _pendingForceFull || forceFullReading;
@@ -1117,7 +1118,7 @@ class MobileAppState extends ChangeNotifier {
     try {
       final coordinator = MobileSyncCoordinator(
         client: cloudClient,
-        store: st,
+        store: activeStore,
         serverUrl: s.serverUrl,
         accessToken: s.accessToken,
         audioCache: _audioCache,
@@ -1125,17 +1126,20 @@ class MobileAppState extends ChangeNotifier {
       final summary = await coordinator.syncAll(
         forceFullReading: forceFullReading,
       );
+      if (!_isActiveStore(activeStore)) return summary;
       try {
         final fetchedStatus = await cloudClient.fetchStatus(
           serverUrl: s.serverUrl,
           token: s.accessToken,
         );
+        if (!_isActiveStore(activeStore)) return summary;
         _accountStatus = fetchedStatus;
-        await st.setSyncCursor(
+        await activeStore.setSyncCursor(
           'cached_account_status_json',
           jsonEncode(fetchedStatus.toJson()),
         );
       } catch (_) {}
+      if (!_isActiveStore(activeStore)) return summary;
       await reloadLocalData();
       return summary;
     } on MobileCloudException catch (e) {
@@ -1298,10 +1302,14 @@ class MobileAppState extends ChangeNotifier {
       artUri: artUri,
       onPersistProgress: (prog) async {
         final storeRef = _store;
-        if (storeRef == null || !storeRef.db.isOpen) return;
-        await storeRef.upsertEpisodeProgress(prog);
+        if (!_isActiveStore(storeRef)) return;
+        final activeStore = storeRef!;
+        await activeStore.upsertEpisodeProgress(prog);
+        if (!_isActiveStore(activeStore)) return;
+        final pendingSyncCount = await activeStore.countPendingDirtyItems();
+        if (!_isActiveStore(activeStore)) return;
         _episodeProgress = {..._episodeProgress, prog.episodeId: prog};
-        _pendingSyncCount = await storeRef.countPendingDirtyItems();
+        _pendingSyncCount = pendingSyncCount;
         notifyListeners();
       },
     );
@@ -1493,9 +1501,10 @@ class MobileAppState extends ChangeNotifier {
     );
     await st.upsertProgress(prog);
     if (!_isActiveStore(st)) return;
-    _readingProgress = {..._readingProgress, articleId: prog};
-    _pendingSyncCount = await st.countPendingDirtyItems();
+    final pendingSyncCount = await st.countPendingDirtyItems();
     if (!_isActiveStore(st)) return;
+    _readingProgress = {..._readingProgress, articleId: prog};
+    _pendingSyncCount = pendingSyncCount;
     if (markCompleted) {
       _maybeAutoCheckIn();
       unawaited(_saveLocalPreferences());
@@ -1530,10 +1539,12 @@ class MobileAppState extends ChangeNotifier {
     );
     await activeStore.upsertAnnotation(ann);
     if (!_isActiveStore(activeStore)) return ann;
-    _annotationCounts = await activeStore.getAnnotationCountsByArticle();
+    final annotationCounts = await activeStore.getAnnotationCountsByArticle();
     if (!_isActiveStore(activeStore)) return ann;
-    _pendingSyncCount = await activeStore.countPendingDirtyItems();
+    final pendingSyncCount = await activeStore.countPendingDirtyItems();
     if (!_isActiveStore(activeStore)) return ann;
+    _annotationCounts = annotationCounts;
+    _pendingSyncCount = pendingSyncCount;
     notifyListeners();
     syncNow().catchError((_) => null);
     return ann;
@@ -1546,7 +1557,8 @@ class MobileAppState extends ChangeNotifier {
     String? color,
   }) async {
     final st = _store;
-    if (st == null || !st.db.isOpen) return;
+    if (!_isActiveStore(st)) return;
+    final activeStore = st!;
     final nowIso = DateTime.now().toUtc().toIso8601String();
     final updated = MobileReadingAnnotation(
       id: existing.id,
@@ -1562,26 +1574,30 @@ class MobileAppState extends ChangeNotifier {
       createdAt: existing.createdAt,
       updatedAt: nowIso,
     );
-    await st.upsertAnnotation(updated);
-    if (!st.db.isOpen) return;
-    _pendingSyncCount = await st.countPendingDirtyItems();
-    if (!st.db.isOpen) return;
+    await activeStore.upsertAnnotation(updated);
+    if (!_isActiveStore(activeStore)) return;
+    final pendingSyncCount = await activeStore.countPendingDirtyItems();
+    if (!_isActiveStore(activeStore)) return;
+    _pendingSyncCount = pendingSyncCount;
     notifyListeners();
     syncNow().catchError((_) => null);
   }
 
   Future<void> deleteAnnotation(String annotationId) async {
     final st = _store;
-    if (st == null || !st.db.isOpen) return;
-    await st.softDeleteAnnotation(
+    if (!_isActiveStore(st)) return;
+    final activeStore = st!;
+    await activeStore.softDeleteAnnotation(
       annotationId,
       DateTime.now().toUtc().toIso8601String(),
     );
-    if (!st.db.isOpen) return;
-    _annotationCounts = await st.getAnnotationCountsByArticle();
-    if (!st.db.isOpen) return;
-    _pendingSyncCount = await st.countPendingDirtyItems();
-    if (!st.db.isOpen) return;
+    if (!_isActiveStore(activeStore)) return;
+    final annotationCounts = await activeStore.getAnnotationCountsByArticle();
+    if (!_isActiveStore(activeStore)) return;
+    final pendingSyncCount = await activeStore.countPendingDirtyItems();
+    if (!_isActiveStore(activeStore)) return;
+    _annotationCounts = annotationCounts;
+    _pendingSyncCount = pendingSyncCount;
     notifyListeners();
     syncNow().catchError((_) => null);
   }
@@ -1728,9 +1744,10 @@ class MobileAppState extends ChangeNotifier {
     );
     await st.upsertVocabReviewState(next);
     if (!_isActiveStore(st)) return next;
-    _vocabReviewStates = {..._vocabReviewStates, wordId: next};
-    _pendingSyncCount = await st.countPendingDirtyItems();
+    final pendingSyncCount = await st.countPendingDirtyItems();
     if (!_isActiveStore(st)) return next;
+    _vocabReviewStates = {..._vocabReviewStates, wordId: next};
+    _pendingSyncCount = pendingSyncCount;
     _maybeAutoCheckIn();
     unawaited(_saveLocalPreferences());
     notifyListeners();

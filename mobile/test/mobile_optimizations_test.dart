@@ -399,4 +399,92 @@ void main() {
       await tempDir.delete(recursive: true);
     });
   });
+
+  test('recordVocabReview and updateReadingProgress commit state atomically after dirty count query', () async {
+    final tempDir = await Directory.systemTemp.createTemp('el_opt_atomic_');
+    final store = await MobileLocalStore.openForUser(tempDir.path, 'u-atomic');
+    try {
+      await store.upsertArticle(
+        const MobileReadingArticle(
+          id: 'art-atomic',
+          title: 'Atomic Progress',
+          content: 'Paragraph one.',
+          sourceType: 'manual',
+          wordCount: 2,
+          createdAt: '2026-12-26T01:00:00Z',
+          updatedAt: '2026-12-26T01:00:00Z',
+        ),
+      );
+      await store.upsertSavedWord(
+        const MobileSavedWord(
+          id: 'w-atomic',
+          lemma: 'atomic',
+          definition: 'adj. 原子的',
+          sourceType: 'reading',
+          createdAt: '2026-12-26T01:00:00Z',
+          updatedAt: '2026-12-26T01:00:00Z',
+        ),
+      );
+      // Clear dirty flags so initial pendingSyncCount is 0.
+      await store.db.execute('UPDATE articles SET sync_dirty = 0');
+      await store.db.execute('UPDATE saved_words SET sync_dirty = 0');
+
+      final state = MobileAppState.forTesting(
+        store: store,
+        audioCache: MobileAudioCache(tempDir),
+        cloudClient: MobileCloudClient(),
+        dictionary: MobileOfflineDictionary(),
+        playback: _OptStubPlayback(),
+      );
+      await state.reloadLocalData();
+      expect(state.pendingSyncCount, 0);
+
+      // Observe state during recordVocabReview: the instant vocabReviewStates
+      // contains 'w-atomic', pendingSyncCount must already be updated and no
+      // further store queries should remain in flight.
+      var reviewNotified = false;
+      void onReviewNotify() {
+        if (state.vocabReviewStates.containsKey('w-atomic')) {
+          reviewNotified = true;
+        }
+      }
+      state.addListener(onReviewNotify);
+      final reviewFuture = state.recordVocabReview('w-atomic', mastered: true);
+      while (!state.vocabReviewStates.containsKey('w-atomic')) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(state.pendingSyncCount, greaterThanOrEqualTo(1));
+      expect(reviewNotified, isTrue);
+      await reviewFuture;
+      state.removeListener(onReviewNotify);
+
+      // Now verify updateReadingProgress commits atomically and closing store
+      // immediately once readingProgress becomes visible never throws.
+      var progressNotified = false;
+      void onProgressNotify() {
+        if (state.readingProgress.containsKey('art-atomic')) {
+          progressNotified = true;
+        }
+      }
+      state.addListener(onProgressNotify);
+      final progressFuture = state.updateReadingProgress(
+        articleId: 'art-atomic',
+        paragraphIndex: 0,
+        percent: 0.5,
+      );
+      while (!state.readingProgress.containsKey('art-atomic')) {
+        await Future<void>.delayed(Duration.zero);
+      }
+      expect(progressNotified, isTrue);
+      expect(state.pendingSyncCount, greaterThanOrEqualTo(2));
+      await store.close();
+      await progressFuture;
+      state.removeListener(onProgressNotify);
+    } finally {
+      if (store.db.isOpen) {
+        await store.close();
+      }
+      await tempDir.delete(recursive: true);
+    }
+  });
 }

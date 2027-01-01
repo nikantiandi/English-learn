@@ -160,7 +160,9 @@ class _ContinueLearningBar extends StatelessWidget {
             available: true,
             draft: draft,
             draftTitle: draftTitle,
-            wrongCount: c.wrongEntries.length,
+            wrongCount: c.wrongEntries
+                .where((e) => e.status == WrongEntryStatus.active)
+                .length,
             paperCount: c.papers.length,
           );
         });
@@ -254,13 +256,26 @@ class _ContinueLearningBar extends StatelessWidget {
           ? '进行中'
           : (practiceSnap.wrongCount > 0 ? '${practiceSnap.wrongCount} 题' : null),
       onTap: () {
-        app.openPractice();
         if (draft != null) {
+          app.openPractice();
           try {
             unawaited(context.read<PracticeController>().resumeAttempt(draft.id));
           } on ProviderNotFoundException {
             // Standalone overview tests may mount without PracticeController.
           }
+        } else if (practiceSnap.wrongCount > 0) {
+          try {
+            final practice = context.read<PracticeController>();
+            practice.requestTab(2);
+            if (practice.activeSession != null) {
+              unawaited(practice.exitActiveView());
+            }
+          } on ProviderNotFoundException {
+            // Standalone overview tests may mount without PracticeController.
+          }
+          app.openPractice();
+        } else {
+          app.openPractice();
         }
       },
     );
@@ -289,7 +304,9 @@ class _ContinueLearningBar extends StatelessWidget {
                   count: readingSnap.savedWordCount,
                   onTap: () {
                     try {
-                      context.read<ReadingController>().requestTab(3);
+                      final reading = context.read<ReadingController>();
+                      reading.closeArticle();
+                      reading.requestTab(3);
                     } on ProviderNotFoundException {
                       // Standalone overview tests may mount without ReadingController.
                     }

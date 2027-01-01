@@ -26,26 +26,20 @@ class _PracticeViewState extends State<PracticeView> {
 
   @override
   Widget build(BuildContext context) {
-    final state = context
-        .select<
-          PracticeController,
-          ({bool loading, String? error, bool hasSession, bool isSubmitted})
-        >(
-          (c) => (
-            loading: c.loading,
-            error: c.error,
-            hasSession: c.activeSession != null,
-            isSubmitted: c.activeSession?.isSubmitted ?? false,
-          ),
-        );
+    final controller = context.watch<PracticeController>();
+    if (widget.active) {
+      _tab = controller.takePendingTabIndex() ?? _tab;
+    }
+    final hasSession = controller.activeSession != null;
+    final isSubmitted = controller.activeSession?.isSubmitted ?? false;
     return LazyPageStack(
-      index: state.hasSession ? 1 : 0,
+      index: hasSession ? 1 : 0,
       transientIndex: 1,
       children: [
-        _library(context, state.loading, state.error),
+        _library(context, controller.loading, controller.error),
         if (!widget.active)
           const SizedBox.shrink()
-        else if (state.isSubmitted)
+        else if (isSubmitted)
           const PracticeReviewView()
         else
           const PracticeSessionView(),

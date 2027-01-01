@@ -1,6 +1,9 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/gestures.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -53,6 +56,8 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   );
 
   final ScrollController _scrollController = ScrollController();
+  final GlobalKey _stackKey = GlobalKey();
+  final GlobalKey _popoverKey = GlobalKey();
   late final WordLookupService _lookupService;
   late final bool _ownsLookupService;
   late final PronunciationService _pronunciation;
@@ -115,6 +120,31 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
           persistentCacheWrite: reading?.cacheWordLookup,
           httpClientFactory: httpClientFactory,
         );
+    HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  bool _onHardwareKey(KeyEvent event) {
+    if (!mounted || _lookupQuery == null) return false;
+    if (event is KeyDownEvent &&
+        event.logicalKey == LogicalKeyboardKey.escape) {
+      _closeLookup();
+      return true;
+    }
+    return false;
+  }
+
+  void _handleOutsidePointerDown(PointerDownEvent event) {
+    if (_lookupQuery == null) return;
+    final popoverBox =
+        _popoverKey.currentContext?.findRenderObject() as RenderBox?;
+    if (popoverBox != null) {
+      final topLeft = popoverBox.localToGlobal(Offset.zero);
+      final rect = topLeft & popoverBox.size;
+      if (rect.contains(event.position)) {
+        return;
+      }
+    }
+    _closeLookup();
   }
 
   @override
@@ -133,6 +163,7 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
 
   @override
   void dispose() {
+    HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _scrollController.dispose();
     if (_ownsLookupService) {
       _lookupService.dispose();
@@ -260,85 +291,108 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
 
     return LayoutBuilder(
       builder: (context, constraints) {
-        return Stack(
-          children: [
-            SingleChildScrollView(
-              controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
-              child: Center(
-                child: ConstrainedBox(
-                  constraints: const BoxConstraints(maxWidth: 780),
-                  child: Column(
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      Wrap(
-                        spacing: 8,
-                        runSpacing: 6,
-                        crossAxisAlignment: WrapCrossAlignment.center,
+        return Listener(
+          behavior: HitTestBehavior.translucent,
+          onPointerDown: _handleOutsidePointerDown,
+          child: Stack(
+            key: _stackKey,
+            children: [
+              NotificationListener<UserScrollNotification>(
+                onNotification: (notification) {
+                  if (notification.direction != ScrollDirection.idle &&
+                      _lookupQuery != null) {
+                    _closeLookup();
+                  }
+                  return false;
+                },
+                child: SingleChildScrollView(
+                  controller: _scrollController,
+                  padding: const EdgeInsets.fromLTRB(22, 18, 22, 32),
+                  child: Center(
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 780),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
                         children: [
-                          Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 8,
-                              vertical: 4,
-                            ),
-                            decoration: BoxDecoration(
-                              color: context.palette.greenSoft,
-                              borderRadius: BorderRadius.circular(6),
-                            ),
-                            child: Text(
-                              '${paper.year} ${paper.examType.displayName} · ${unit.title}',
-                              style: TextStyle(
-                                fontSize: 12.5,
-                                fontWeight: FontWeight.w600,
-                                color: context.palette.greenDeep,
+                          Wrap(
+                            spacing: 8,
+                            runSpacing: 6,
+                            crossAxisAlignment: WrapCrossAlignment.center,
+                            children: [
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: context.palette.greenSoft,
+                                  borderRadius: BorderRadius.circular(6),
+                                ),
+                                child: Text(
+                                  '${paper.year} ${paper.examType.displayName} · ${unit.title}',
+                                  style: TextStyle(
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w600,
+                                    color: context.palette.greenDeep,
+                                  ),
+                                ),
+                              ),
+                              if (summary.sourceQuality == 'ocr_cleaned')
+                                _OcrBadgeButton(
+                                  tooltip: summary.qualityNote,
+                                  onTap: widget.onOpenSourcePdf,
+                                ),
+                            ],
+                          ),
+                          if (unit.directions.trim().isNotEmpty) ...[
+                            const SizedBox(height: 12),
+                            Container(
+                              padding: const EdgeInsets.all(12),
+                              decoration: BoxDecoration(
+                                color: context.palette.panelTint,
+                                borderRadius: BorderRadius.circular(10),
+                                border: Border.all(
+                                  color: context.palette.cardBorder,
+                                ),
+                              ),
+                              child: Text(
+                                unit.directions,
+                                style: TextStyle(
+                                  fontSize: (widget.fontSize - 1.5).clamp(
+                                    12.5,
+                                    16.0,
+                                  ),
+                                  height: 1.55,
+                                  color: context.palette.inkSoft,
+                                ),
                               ),
                             ),
-                          ),
-                          if (summary.sourceQuality == 'ocr_cleaned')
-                            _OcrBadgeButton(
-                              tooltip: summary.qualityNote,
-                              onTap: widget.onOpenSourcePdf,
-                            ),
+                          ],
+                          const SizedBox(height: 16),
+                          if (unit.sectionKind == SectionKind.partB &&
+                              unit.partBSubtype ==
+                                  PartBSubtype.paragraphOrdering)
+                            _buildOrderingPane(unit, paper.paperId)
+                          else
+                            ..._buildParagraphWidgets(unit, paper),
+                          for (final item in widget.slice.visibleSubjectiveItems)
+                            if (item.imageAssetPath != null) ...[
+                              const SizedBox(height: 14),
+                              _buildWritingImage(
+                                context,
+                                item.imageAssetPath!,
+                              ),
+                            ],
                         ],
                       ),
-                      if (unit.directions.trim().isNotEmpty) ...[
-                        const SizedBox(height: 12),
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          decoration: BoxDecoration(
-                            color: context.palette.panelTint,
-                            borderRadius: BorderRadius.circular(10),
-                            border: Border.all(color: context.palette.cardBorder),
-                          ),
-                          child: Text(
-                            unit.directions,
-                            style: TextStyle(
-                              fontSize: (widget.fontSize - 1.5).clamp(12.5, 16.0),
-                              height: 1.55,
-                              color: context.palette.inkSoft,
-                            ),
-                          ),
-                        ),
-                      ],
-                      const SizedBox(height: 16),
-                      if (unit.sectionKind == SectionKind.partB &&
-                          unit.partBSubtype == PartBSubtype.paragraphOrdering)
-                        _buildOrderingPane(unit, paper.paperId)
-                      else
-                        ..._buildParagraphWidgets(unit, paper),
-                      for (final item in widget.slice.visibleSubjectiveItems)
-                        if (item.imageAssetPath != null) ...[
-                          const SizedBox(height: 14),
-                          _buildWritingImage(context, item.imageAssetPath!),
-                        ],
-                    ],
+                    ),
                   ),
                 ),
               ),
-            ),
-            if (_lookupQuery != null && _lookupAnchorGlobal != null)
-              _buildPositionedPopover(constraints),
-          ],
+              if (_lookupQuery != null && _lookupAnchorGlobal != null)
+                _buildPositionedPopover(constraints),
+            ],
+          ),
         );
       },
     );
@@ -685,38 +739,58 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   }
 
   Widget _buildPositionedPopover(BoxConstraints constraints) {
-    final box = context.findRenderObject() as RenderBox?;
+    final box = _stackKey.currentContext?.findRenderObject() as RenderBox?;
     final local = box != null
         ? box.globalToLocal(_lookupAnchorGlobal!)
-        : const Offset(40, 40);
-    final left = local.dx.clamp(12.0, (constraints.maxWidth - 332).clamp(12.0, 2000.0));
-    final top = (local.dy + 20).clamp(12.0, (constraints.maxHeight - 292).clamp(12.0, 2000.0));
+        : Offset(constraints.maxWidth / 2, constraints.maxHeight / 2);
+    final popoverWidth = math.min(
+      320.0,
+      math.max(200.0, constraints.maxWidth - 24.0),
+    );
+    final maxLeft = math.max(12.0, constraints.maxWidth - popoverWidth - 12.0);
+    final left = (local.dx - 40).clamp(12.0, maxLeft).toDouble();
+    final belowTop = local.dy + 16;
+    double? top;
+    double? bottom;
+    if (belowTop + 260 <= constraints.maxHeight - 8) {
+      top = belowTop.clamp(12.0, math.max(12.0, constraints.maxHeight - 120.0));
+    } else {
+      final maxBottom = math.max(12.0, constraints.maxHeight - 120.0);
+      bottom = (constraints.maxHeight - local.dy + 14)
+          .clamp(12.0, maxBottom)
+          .toDouble();
+    }
     return Positioned(
       left: left,
       top: top,
-      child: StudyWordPopover(
-        query: _lookupQuery!,
-        loading: _lookupLoading,
-        result: _lookupResult,
-        error: _lookupError,
-        saved: _lookupSaved,
-        saving: _lookupSaving,
-        onSpeak: () {
-          final target = _lookupResult?.lemma ?? _lookupQuery ?? '';
-          if (target.isNotEmpty) {
-            _pronunciation.speak(target);
-          }
-        },
-        onSave: _saveLookedUpWord,
-        onRetry: () {
-          final q = _lookupQuery;
-          final ctx = _lookupSentenceContext ?? '';
-          final pos = _lookupAnchorGlobal ?? Offset.zero;
-          if (q != null) _onWordTap(q, ctx, pos);
-        },
-        onClose: _closeLookup,
-        onPointerEnter: () {},
-        onPointerExit: () {},
+      bottom: bottom,
+      child: KeyedSubtree(
+        key: _popoverKey,
+        child: StudyWordPopover(
+          key: const ValueKey('practice-word-popover'),
+          query: _lookupQuery!,
+          loading: _lookupLoading,
+          result: _lookupResult,
+          error: _lookupError,
+          saved: _lookupSaved,
+          saving: _lookupSaving,
+          onSpeak: () {
+            final target = _lookupResult?.lemma ?? _lookupQuery ?? '';
+            if (target.isNotEmpty) {
+              _pronunciation.speak(target);
+            }
+          },
+          onSave: _saveLookedUpWord,
+          onRetry: () {
+            final q = _lookupQuery;
+            final ctx = _lookupSentenceContext ?? '';
+            final pos = _lookupAnchorGlobal ?? Offset.zero;
+            if (q != null) _onWordTap(q, ctx, pos);
+          },
+          onClose: _closeLookup,
+          onPointerEnter: () {},
+          onPointerExit: () {},
+        ),
       ),
     );
   }

@@ -41,13 +41,15 @@ class _DailyPoint {
     required this.date,
     required this.primary,
     this.secondary = 0,
+    this.tertiary = 0,
   });
 
   final DateTime date;
   final double primary;
   final double secondary;
+  final double tertiary;
 
-  double get total => primary + secondary;
+  double get total => primary + secondary + tertiary;
 }
 
 class _MetricSpec {
@@ -63,6 +65,8 @@ class _MetricSpec {
     required this.primaryLegend,
     this.secondaryColor,
     this.secondaryLegend,
+    this.tertiaryColor,
+    this.tertiaryLegend,
   });
 
   final String id;
@@ -76,8 +80,11 @@ class _MetricSpec {
   final String primaryLegend;
   final Color? secondaryColor;
   final String? secondaryLegend;
+  final Color? tertiaryColor;
+  final String? tertiaryLegend;
 
   bool get isStacked => secondaryColor != null && secondaryLegend != null;
+  bool get hasTertiary => tertiaryColor != null && tertiaryLegend != null;
 }
 
 /// 参考 CC Switch 用量统计布局的学习统计面板。
@@ -313,7 +320,8 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
 
     switch (activeModule) {
       case _StatsModule.all:
-        final totalStudySec = (totalListenSec + totalReadSec).round();
+        final totalStudySec =
+            (totalListenSec + totalReadSec + totalPracticeSec).round();
         final list = <_MetricSpec>[
           _MetricSpec(
             id: 'all-study-time',
@@ -322,13 +330,15 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
             unit: '分钟',
             subtitle:
                 '精听 ${_formatMinutesValue(totalListenSec.round())}'
-                ' · 阅读 ${_formatMinutesValue(totalReadSec.round())}',
+                ' · 阅读 ${_formatMinutesValue(totalReadSec.round())}'
+                '${practice != null ? ' · 练习 ${_formatMinutesValue(totalPracticeSec.round())}' : ''}',
             points: List.generate(
               count,
               (i) => _DailyPoint(
                 date: days[i],
                 primary: listenSecByDay[i] / 60.0,
                 secondary: readSecByDay[i] / 60.0,
+                tertiary: practiceSecByDay[i] / 60.0,
               ),
             ),
             format: _MetricFormat.minutes,
@@ -336,6 +346,8 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
             primaryLegend: '听力精听',
             secondaryColor: readColor,
             secondaryLegend: '文本阅读',
+            tertiaryColor: practice != null ? practiceColor : null,
+            tertiaryLegend: practice != null ? '题目练习' : null,
           ),
           _MetricSpec(
             id: 'all-listening',
@@ -933,6 +945,13 @@ class _LearningUsageStatsPanelState extends State<LearningUsageStatsPanel> {
                                     color: activeMetric.secondaryColor!,
                                     label: activeMetric.secondaryLegend!,
                                   ),
+                                  if (activeMetric.hasTertiary) ...[
+                                    const SizedBox(width: 12),
+                                    _LegendItem(
+                                      color: activeMetric.tertiaryColor!,
+                                      label: activeMetric.tertiaryLegend!,
+                                    ),
+                                  ],
                                 ],
                               ],
                             ),
@@ -1437,6 +1456,7 @@ class _DailyBarChart extends StatelessWidget {
                         maxValue: niceMax,
                         primaryColor: metric.primaryColor,
                         secondaryColor: metric.secondaryColor,
+                        tertiaryColor: metric.tertiaryColor,
                         gridColor: context.palette.cardBorder,
                         hoverBandColor: context.palette.hover.withValues(alpha: 0.65),
                         axisTextColor: context.palette.muted,
@@ -1547,6 +1567,14 @@ class _ChartTooltipCard extends StatelessWidget {
               label: metric.secondaryLegend!,
               value: formatValue(point.secondary),
             ),
+            if (metric.hasTertiary) ...[
+              const SizedBox(height: 3),
+              _TooltipMetricRow(
+                color: metric.tertiaryColor!,
+                label: metric.tertiaryLegend!,
+                value: formatValue(point.tertiary),
+              ),
+            ],
             const SizedBox(height: 4),
             Divider(height: 1, thickness: 1, color: context.palette.cardBorder),
             const SizedBox(height: 4),
@@ -1630,6 +1658,7 @@ class _BarChartPainter extends CustomPainter {
     required this.maxValue,
     required this.primaryColor,
     required this.secondaryColor,
+    this.tertiaryColor,
     required this.gridColor,
     required this.hoverBandColor,
     required this.axisTextColor,
@@ -1646,6 +1675,7 @@ class _BarChartPainter extends CustomPainter {
   final double maxValue;
   final Color primaryColor;
   final Color? secondaryColor;
+  final Color? tertiaryColor;
   final Color gridColor;
   final Color hoverBandColor;
   final Color axisTextColor;
@@ -1711,6 +1741,9 @@ class _BarChartPainter extends CustomPainter {
     final secondaryPaint = secondaryColor != null
         ? (Paint()..color = secondaryColor!)
         : null;
+    final tertiaryPaint = tertiaryColor != null
+        ? (Paint()..color = tertiaryColor!)
+        : null;
 
     for (var i = 0; i < count; i++) {
       final pt = points[i];
@@ -1719,43 +1752,41 @@ class _BarChartPainter extends CustomPainter {
 
       if (pt.total <= 0) {
         // 空值保持干净基线，不画假柱体
-      } else if (secondaryPaint == null || pt.secondary <= 0) {
-        final h = math.max(2.5, (pt.primary / maxValue).clamp(0.0, 1.0) * plotHeight);
-        final rect = RRect.fromRectAndCorners(
-          Rect.fromLTWH(left, plotBottom - h, barWidth, h),
-          topLeft: radius,
-          topRight: radius,
-        );
-        canvas.drawRRect(rect, primaryPaint);
-      } else if (pt.primary <= 0) {
-        final h = math.max(
-          2.5,
-          (pt.secondary / maxValue).clamp(0.0, 1.0) * plotHeight,
-        );
-        final rect = RRect.fromRectAndCorners(
-          Rect.fromLTWH(left, plotBottom - h, barWidth, h),
-          topLeft: radius,
-          topRight: radius,
-        );
-        canvas.drawRRect(rect, secondaryPaint);
       } else {
-        // 堆叠柱：底层 primary（精听），顶层 secondary（阅读）
+        final segments = <(double, Paint)>[
+          if (pt.primary > 0) (pt.primary, primaryPaint),
+          if (secondaryPaint != null && pt.secondary > 0)
+            (pt.secondary, secondaryPaint),
+          if (tertiaryPaint != null && pt.tertiary > 0)
+            (pt.tertiary, tertiaryPaint),
+        ];
         final totalH = math.max(
-          4.0,
+          segments.length > 1 ? 4.0 : 2.5,
           (pt.total / maxValue).clamp(0.0, 1.0) * plotHeight,
         );
-        final pH = (pt.primary / pt.total) * totalH;
-        final sH = totalH - pH;
-        canvas.drawRect(
-          Rect.fromLTWH(left, plotBottom - pH, barWidth, pH),
-          primaryPaint,
-        );
-        final topRect = RRect.fromRectAndCorners(
-          Rect.fromLTWH(left, plotBottom - pH - sH, barWidth, sH),
-          topLeft: radius,
-          topRight: radius,
-        );
-        canvas.drawRRect(topRect, secondaryPaint);
+        var currentBottom = plotBottom;
+        for (var s = 0; s < segments.length; s++) {
+          final (value, paint) = segments[s];
+          final isTop = s == segments.length - 1;
+          final segH = isTop
+              ? (currentBottom - (plotBottom - totalH))
+              : (value / pt.total) * totalH;
+          if (segH <= 0) continue;
+          final top = currentBottom - segH;
+          if (isTop) {
+            canvas.drawRRect(
+              RRect.fromRectAndCorners(
+                Rect.fromLTWH(left, top, barWidth, segH),
+                topLeft: radius,
+                topRight: radius,
+              ),
+              paint,
+            );
+          } else {
+            canvas.drawRect(Rect.fromLTWH(left, top, barWidth, segH), paint);
+          }
+          currentBottom = top;
+        }
       }
 
       // X 轴日期刻度
@@ -1778,6 +1809,7 @@ class _BarChartPainter extends CustomPainter {
         oldDelegate.maxValue != maxValue ||
         oldDelegate.primaryColor != primaryColor ||
         oldDelegate.secondaryColor != secondaryColor ||
+        oldDelegate.tertiaryColor != tertiaryColor ||
         oldDelegate.gridColor != gridColor ||
         oldDelegate.hoverBandColor != hoverBandColor ||
         oldDelegate.axisTextColor != axisTextColor ||

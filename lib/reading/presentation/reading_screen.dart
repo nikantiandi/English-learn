@@ -36,11 +36,13 @@ class ReadingScreen extends StatefulWidget {
   const ReadingScreen({
     super.key,
     required this.article,
+    this.active = true,
     this.lookupService,
     this.ttsService,
   });
 
   final ReadingArticle article;
+  final bool active;
   final WordLookupService? lookupService;
   final ReadingTtsService? ttsService;
 
@@ -74,6 +76,7 @@ class _ReadingScreenState extends State<ReadingScreen>
   Timer? _translationDebounce;
   final Set<int> _autoTranslationAttempted = {};
   bool _restoring = true;
+  bool _appLifecycleResumed = true;
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0);
   AppPalette _palette = AppColors.current;
 
@@ -179,6 +182,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     );
     _scrollController.addListener(_scheduleScrollSync);
     WidgetsBinding.instance.addObserver(this);
+    _activityTracker.setAppActive(widget.active);
     _activityTracker.start();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
@@ -189,6 +193,16 @@ class _ReadingScreenState extends State<ReadingScreen>
   @override
   void didUpdateWidget(covariant ReadingScreen oldWidget) {
     super.didUpdateWidget(oldWidget);
+    if (oldWidget.active != widget.active) {
+      _activityTracker.setAppActive(widget.active && _appLifecycleResumed);
+      if (!widget.active) {
+        unawaited(_activityTracker.flush());
+        if (_ttsController.isPlaying) {
+          unawaited(_ttsController.pause());
+        }
+        unawaited(_pronunciation.stop());
+      }
+    }
     final articleChanged = oldWidget.article.id != widget.article.id;
     final contentChanged = oldWidget.article.content != widget.article.content;
     final metadataChanged =
@@ -233,7 +247,8 @@ class _ReadingScreenState extends State<ReadingScreen>
 
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
-    _activityTracker.setAppActive(state == AppLifecycleState.resumed);
+    _appLifecycleResumed = state == AppLifecycleState.resumed;
+    _activityTracker.setAppActive(widget.active && _appLifecycleResumed);
   }
 
   @override

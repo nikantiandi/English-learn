@@ -385,6 +385,7 @@ mixin _StudyPlaybackMixin
       _stopAfterArmed = false;
       _stopAfterStartedAt = DateTime.now();
     }
+    _armPendingSeek(sentence.startTime, sentenceEnd: sentence.endTime);
     player.seek(sentence.startTime);
     player.play();
   }
@@ -423,6 +424,7 @@ mixin _StudyPlaybackMixin
       _setPosition(sentence.startTime, force: true);
       _recordReached(index);
       if (_autoFollow) _scrollToRaw(index);
+      _armPendingSeek(sentence.startTime, sentenceEnd: sentence.endTime);
       player.seek(sentence.startTime);
       player.play();
     }

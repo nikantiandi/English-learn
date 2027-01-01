@@ -107,6 +107,22 @@ class _ReadingViewState extends State<ReadingView> {
     final controller = context.watch<ReadingController>();
     if (widget.active) {
       _tab = controller.takePendingTabIndex() ?? _tab;
+      AppState? app;
+      try {
+        app = Provider.of<AppState>(context, listen: false);
+      } on ProviderNotFoundException {
+        app = null;
+      }
+      if (app?.pendingDroppedDocumentPath != null) {
+        _tab = 2;
+        if (controller.activeArticle != null) {
+          WidgetsBinding.instance.addPostFrameCallback((_) {
+            if (mounted && controller.activeArticle != null) {
+              controller.closeArticle();
+            }
+          });
+        }
+      }
     }
     final article = controller.activeArticle;
     return LazyPageStack(
@@ -114,10 +130,11 @@ class _ReadingViewState extends State<ReadingView> {
       transientIndex: 1,
       children: [
         _library(controller),
-        if (widget.active && article != null)
+        if (article != null)
           ReadingScreen(
             key: ValueKey('reading-screen-${article.id}'),
             article: article,
+            active: widget.active,
           )
         else
           const SizedBox.shrink(),

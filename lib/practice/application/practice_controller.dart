@@ -130,6 +130,20 @@ class PracticeController extends ChangeNotifier {
   int _sessionGeneration = 0;
   bool _disposed = false;
   Future<void>? _initFuture;
+  int? _pendingTabIndex;
+
+  /// 请求题目练习主页切换到指定子页签（0=套卷，1=专项，2=错题本，3=记录）。
+  void requestTab(int index) {
+    _pendingTabIndex = index;
+    _safeNotify();
+  }
+
+  /// 消费待切换的子页签索引（一次性）。
+  int? takePendingTabIndex() {
+    final next = _pendingTabIndex;
+    _pendingTabIndex = null;
+    return next;
+  }
 
   List<ExamPaperSummary> get papers => manifest?.papers ?? const [];
 

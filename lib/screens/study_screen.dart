@@ -324,9 +324,65 @@ class _StudyScreenState extends _StudyScreenStateBase
     _rate = _app.preferences.speed;
     _sentenceBySentence = _app.preferences.sentenceBySentence;
     _autoFollow = _app.preferences.autoFollow;
+    _app.addListener(_onAppStateChanged);
     _beginEpisodeLoad(widget.episode ?? _app.activeEpisode, initial: true);
     _itemPositions.itemPositions.addListener(_onItemPositionsChanged);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  void _onAppStateChanged() {
+    if (_disposed || !mounted) return;
+    _consumeSameEpisodePendingJump();
+  }
+
+  void _consumeSameEpisodePendingJump() {
+    final episode = _episode;
+    final sentences = _sentences;
+    if (episode == null ||
+        sentences == null ||
+        sentences.isEmpty ||
+        _switchingEpisode) {
+      return;
+    }
+    final pendingJump = _app.takePendingStudySentenceIndex(episode.dirPath);
+    if (pendingJump == null) return;
+    final target = pendingJump.clamp(0, sentences.length - 1);
+    if (_onlyStarred && !_starred.contains(target)) {
+      setState(() {
+        _onlyStarred = false;
+        _invalidateIndexCaches();
+      });
+    }
+    final sentence = sentences[target];
+    _loopIndex = null;
+    _stopAfterIndex = null;
+    _stopAfterArmed = false;
+    _stopAfterStartedAt = null;
+    _holdActiveIndex = null;
+    _pausedAtSentenceEnd = false;
+    _pendingJumpTarget = null;
+    _playbackLastIndex = target;
+    _active.value = target;
+    _setPosition(sentence.startTime, force: true);
+    _progressDirty = true;
+    _recordReached(target);
+    _scrollToRaw(target);
+    final player = _player;
+    if (player != null && _ready.value) {
+      _armPendingSeek(sentence.startTime, sentenceEnd: sentence.endTime);
+      player.seek(sentence.startTime);
+    }
+    unawaited(_flushProgress());
+  }
+
+  void _speakLookedUpWord(String word) {
+    final target = word.trim();
+    if (target.isEmpty) return;
+    final player = _player;
+    if (player != null && _playing.value) {
+      unawaited(player.pause());
+    }
+    unawaited(_pronunciation.speak(target));
   }
 
   @override
@@ -336,11 +392,14 @@ class _StudyScreenState extends _StudyScreenStateBase
     if (nextEpisode?.dirPath != _episode?.dirPath) {
       _flushProgressDeferred();
       _beginEpisodeLoad(nextEpisode, initial: false);
+    } else {
+      _consumeSameEpisodePendingJump();
     }
   }
 
   @override
   void dispose() {
+    _app.removeListener(_onAppStateChanged);
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _itemPositions.itemPositions.removeListener(_onItemPositionsChanged);
     _disposed = true;
@@ -860,12 +919,8 @@ class _StudyScreenState extends _StudyScreenStateBase
                   error: _lookupError,
                   saved: _lookupSaved,
                   saving: _lookupSaving,
-                  onSpeak: () {
-                    final target = (_lookupResult?.lemma ?? query).trim();
-                    if (target.isNotEmpty) {
-                      unawaited(_pronunciation.speak(target));
-                    }
-                  },
+                  onSpeak: () =>
+                      _speakLookedUpWord(_lookupResult?.lemma ?? query),
                   onSave: () => unawaited(_saveLookedUpWord()),
                   onRetry:
                       _lookupCanRetry &&

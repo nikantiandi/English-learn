@@ -293,6 +293,7 @@ class _ShellScreenState extends State<ShellScreen> {
     try {
       await Future.wait<void>([
         _persistWindowBounds(),
+        AppLogger.instance.flush(),
         if (_app != null) _app!.flushPendingUserDataSaves(),
         if (practice != null) practice.flushPendingSaves(),
       ]);

@@ -8,7 +8,7 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
 void main() {
-  test('错误日志写入指定目录并包含来源、异常和堆栈', () {
+  test('错误日志异步写入指定目录并包含来源、异常和堆栈', () async {
     final directory = Directory.systemTemp.createTempSync('english_learn_log_');
     addTearDown(() {
       if (directory.existsSync()) directory.deleteSync(recursive: true);
@@ -16,6 +16,7 @@ void main() {
 
     final logger = AppLogger(baseDir: directory.path);
     logger.log('TestSource', StateError('boom'), StackTrace.current);
+    await logger.flush();
 
     final file = File(logger.logPath);
     expect(file.existsSync(), isTrue);
@@ -25,7 +26,51 @@ void main() {
     expect(text, contains('app_logger_test.dart'));
   });
 
-  test('写入日志前脱敏代理凭据、Bearer Token 与 API Key', () {
+  test('连续高频日志在微批异步落盘后保持顺序且支持同步直写', () async {
+    final directory = Directory.systemTemp.createTempSync('english_learn_log_');
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+
+    final logger = AppLogger(baseDir: directory.path);
+    logger.log('Burst', 'entry-1');
+    logger.log('Burst', 'entry-2');
+    logger.log('Burst', 'entry-3');
+    await logger.flush();
+
+    logger.logSync('Fatal', StateError('crash-now'));
+
+    final text = File(logger.logPath).readAsStringSync();
+    final idx1 = text.indexOf('entry-1');
+    final idx2 = text.indexOf('entry-2');
+    final idx3 = text.indexOf('entry-3');
+    final idxFatal = text.indexOf('crash-now');
+    expect(idx1, greaterThanOrEqualTo(0));
+    expect(idx2, greaterThan(idx1));
+    expect(idx3, greaterThan(idx2));
+    expect(idxFatal, greaterThan(idx3));
+  });
+
+  test('异步日志超过上限时自动轮转至 app.older.log', () async {
+    final directory = Directory.systemTemp.createTempSync('english_learn_rot_');
+    addTearDown(() {
+      if (directory.existsSync()) directory.deleteSync(recursive: true);
+    });
+
+    final logger = AppLogger(baseDir: directory.path, maxBytes: 120);
+    logger.log('Rotate', 'A' * 150);
+    await logger.flush();
+    logger.log('Rotate', 'second-batch');
+    await logger.flush();
+
+    final older = File(p.join(logger.logDirectory, 'app.older.log'));
+    final current = File(logger.logPath);
+    expect(older.existsSync(), isTrue);
+    expect(older.readAsStringSync(), contains('A' * 150));
+    expect(current.readAsStringSync(), contains('second-batch'));
+  });
+
+  test('写入日志前脱敏代理凭据、Bearer Token 与 API Key', () async {
     final directory = Directory.systemTemp.createTempSync('english_learn_log_');
     addTearDown(() {
       if (directory.existsSync()) directory.deleteSync(recursive: true);
@@ -39,6 +84,7 @@ void main() {
         'Authorization: Bearer eyJhbGciOiJIUzI1NiJ9.payload and sk-1234567890abcdef',
       ),
     );
+    await logger.flush();
 
     final text = File(logger.logPath).readAsStringSync();
     expect(text, isNot(contains('superpass')));
@@ -67,7 +113,7 @@ void main() {
     expect(sanitized, contains('sk-***'));
   });
 
-  test('exportDiagnosticBundle 打包脱敏日志和环境信息', () async {
+  test('exportDiagnosticBundle 自动刷盘并打包脱敏日志和环境信息', () async {
     final directory = Directory.systemTemp.createTempSync('english_learn_diag_');
     addTearDown(() {
       if (directory.existsSync()) directory.deleteSync(recursive: true);

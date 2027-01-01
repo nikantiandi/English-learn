@@ -156,6 +156,7 @@ abstract class _AppStateBase extends ChangeNotifier {
   ({String dirPath, int sentenceIndex})? _pendingStudyJump;
   String? _pendingDroppedMediaPath;
   final List<String> _pendingDroppedMediaQueue = <String>[];
+  int? _pendingHomeTabIndex;
   String? _pendingDroppedDocumentPath;
   final List<String> _pendingDroppedDocumentQueue = <String>[];
   bool settingsOpen = false;
@@ -380,17 +381,39 @@ class AppState extends _AppStateBase
     notifyListeners();
   }
 
+  /// 请求听力工作台切换到指定子页签（0=发现音频，1=链接/本地导入）。
+  void requestHomeTab(int index) {
+    _pendingHomeTabIndex = index;
+    notifyListeners();
+  }
+
+  /// 消费听力工作台待切换子页签（一次性）。
+  int? takePendingHomeTabIndex() {
+    final next = _pendingHomeTabIndex;
+    _pendingHomeTabIndex = null;
+    return next;
+  }
+
   /// 接收从窗口拖入的本地音视频路径并切到听力工作台。
   void acceptDroppedMediaFile(String path) {
     acceptDroppedMediaFiles([path]);
   }
 
-  /// 批量接收从窗口拖入的本地音视频路径，首条立即可用，其余保留在待处理队列。
-  void acceptDroppedMediaFiles(List<String> paths) {
-    final normalized = [
-      for (final raw in paths)
-        if (raw.trim().isNotEmpty) raw.trim(),
-    ];
+  /// 批量接收从窗口拖入的本地音视频路径，自动去重排队并切到听力导入页。
+  void acceptDroppedMediaFiles(List<String> paths, {bool navigate = true}) {
+    final existing = <String>{
+      if (_pendingDroppedMediaPath != null)
+        _pendingDroppedMediaPath!.toLowerCase(),
+      for (final queued in _pendingDroppedMediaQueue) queued.toLowerCase(),
+    };
+    final normalized = <String>[];
+    for (final raw in paths) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      if (existing.add(trimmed.toLowerCase())) {
+        normalized.add(trimmed);
+      }
+    }
     if (normalized.isEmpty) return;
     if (_pendingDroppedMediaPath == null) {
       _pendingDroppedMediaPath = normalized.first;
@@ -400,7 +423,10 @@ class AppState extends _AppStateBase
     } else {
       _pendingDroppedMediaQueue.addAll(normalized);
     }
-    view = AppView.home;
+    _pendingHomeTabIndex = 1;
+    if (navigate) {
+      view = AppView.home;
+    }
     notifyListeners();
   }
 
@@ -438,7 +464,7 @@ class AppState extends _AppStateBase
   }
 
   /// 批量接收从窗口拖入的阅读文档路径，自动去重排队并切到深度阅读工作台。
-  void acceptDroppedDocumentFiles(List<String> paths) {
+  void acceptDroppedDocumentFiles(List<String> paths, {bool navigate = true}) {
     final existing = <String>{
       if (_pendingDroppedDocumentPath != null)
         _pendingDroppedDocumentPath!.toLowerCase(),
@@ -461,7 +487,9 @@ class AppState extends _AppStateBase
     } else {
       _pendingDroppedDocumentQueue.addAll(normalized);
     }
-    view = AppView.reading;
+    if (navigate) {
+      view = AppView.reading;
+    }
     notifyListeners();
   }
 

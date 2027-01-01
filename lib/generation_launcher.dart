@@ -9,7 +9,7 @@ import 'widgets/generation_options_dialog.dart';
 
 enum _ExistingClipAction { cancel, openExisting, configureNew }
 
-Future<void> launchGeneration(
+Future<bool> launchGeneration(
   BuildContext context, {
   required GenerationRequest request,
   bool forceRegenerate = false,
@@ -23,22 +23,22 @@ Future<void> launchGeneration(
   if (existing != null && !forceRegenerate) {
     if (!existing.isClip) {
       app.openEpisode(existing);
-      return;
+      return true;
     }
     final action = await _confirmExistingClipAction(context, existing);
     if (action == null ||
         action == _ExistingClipAction.cancel ||
         !context.mounted) {
-      return;
+      return false;
     }
     if (action == _ExistingClipAction.openExisting) {
       app.openEpisode(existing);
-      return;
+      return true;
     }
   }
 
   final options = await showGenerationOptionsDialog(context, request: request);
-  if (options == null || !context.mounted) return;
+  if (options == null || !context.mounted) return false;
 
   final wasRunning = app.phase == TaskPhase.running;
   final queueBefore = app.taskQueue.length;
@@ -72,6 +72,7 @@ Future<void> launchGeneration(
       ),
     );
   }
+  return true;
 }
 
 /// 批量发起多条精听生成任务：共用一次生成设置，按序自动串行生成。
@@ -81,8 +82,8 @@ Future<int> launchBatchGeneration(
 }) async {
   if (requests.isEmpty) return 0;
   if (requests.length == 1) {
-    await launchGeneration(context, request: requests.first);
-    return 1;
+    final launched = await launchGeneration(context, request: requests.first);
+    return launched ? 1 : 0;
   }
   final app = context.read<AppState>();
   final first = requests.first;

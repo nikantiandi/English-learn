@@ -24,6 +24,42 @@ class HomeView extends StatefulWidget {
 
 class _HomeViewState extends State<HomeView> {
   int _tab = 1;
+  AppState? _app;
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    final app = Provider.of<AppState>(context, listen: false);
+    if (!identical(_app, app)) {
+      _app?.removeListener(_consumePendingHomeTab);
+      _app = app;
+      app.addListener(_consumePendingHomeTab);
+      _consumePendingHomeTab(fromDependencies: true);
+    }
+  }
+
+  @override
+  void dispose() {
+    _app?.removeListener(_consumePendingHomeTab);
+    super.dispose();
+  }
+
+  void _consumePendingHomeTab({bool fromDependencies = false}) {
+    final app = _app;
+    if (app == null || !mounted) return;
+    final next = app.takePendingHomeTabIndex();
+    if (next == null || _tab == next) return;
+    if (fromDependencies) {
+      _tab = next;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        _maybePodcastController(context)?.stopPreview();
+      });
+    } else {
+      _maybePodcastController(context)?.stopPreview();
+      setState(() => _tab = next);
+    }
+  }
 
   PodcastController? _maybePodcastController(BuildContext context) {
     try {

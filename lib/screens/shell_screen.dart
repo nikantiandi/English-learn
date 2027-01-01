@@ -130,8 +130,7 @@ class _ShellScreenState extends State<ShellScreen> {
   List<DetectedGameOverlay> _detectedOverlays = const <DetectedGameOverlay>[];
   bool _overlayWarningDismissed = false;
   Timer? _overlayCheckTimer;
-  StreamSubscription<List<String>>? _fileDropSub;
-  StreamSubscription<List<String>>? _documentDropSub;
+  StreamSubscription<FileDropBatch>? _fileDropBatchSub;
   StreamSubscription<FileDropHoverState?>? _dropHoverSub;
   FileDropHoverState? _dropHoverState;
   StreamSubscription<void>? _trayRestoreSub;
@@ -170,16 +169,9 @@ class _ShellScreenState extends State<ShellScreen> {
     _scheduleAutoBackup();
     _scheduleSilentUpdateCheck();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
-    _fileDropSub = FileDropService.instance.onMediaFilesDropped.listen((paths) {
-      if (!mounted) return;
-      _app?.acceptDroppedMediaFiles(paths);
-    });
-    _documentDropSub = FileDropService.instance.onDocumentFilesDropped.listen((
-      paths,
-    ) {
-      if (!mounted) return;
-      _app?.acceptDroppedDocumentFiles(paths);
-    });
+    _fileDropBatchSub = FileDropService.instance.onBatchDropped.listen(
+      _handleDroppedBatch,
+    );
     _dropHoverSub = FileDropService.instance.onHoverStateChanged.listen((
       hover,
     ) {
@@ -197,6 +189,67 @@ class _ShellScreenState extends State<ShellScreen> {
       _windowListener = window.addListener(_handleWindowEvent);
     } catch (_) {
       // 窗口事件不可用时忽略，刷新按钮仍然可用。
+    }
+  }
+
+  void _handleDroppedBatch(FileDropBatch batch) {
+    if (!mounted) return;
+    final app = _app;
+    if (app == null) return;
+    ReadingController? reading;
+    try {
+      reading = context.read<ReadingController>();
+    } on ProviderNotFoundException {
+      reading = null;
+    }
+
+    if (batch.isMixed) {
+      final stayInReading = app.view == AppView.reading;
+      reading?.closeArticle();
+      reading?.requestTab(2);
+      if (stayInReading) {
+        app.acceptDroppedMediaFiles(batch.mediaPaths, navigate: false);
+        app.acceptDroppedDocumentFiles(batch.documentPaths, navigate: true);
+      } else {
+        app.acceptDroppedDocumentFiles(batch.documentPaths, navigate: false);
+        app.acceptDroppedMediaFiles(batch.mediaPaths, navigate: true);
+      }
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      messenger
+        ?..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            content: Text(
+              stayInReading
+                  ? '已载入 ${batch.documentPaths.length} 个阅读文档，另有 ${batch.mediaPaths.length} 个音视频已暂存至听力工作台'
+                  : '已载入 ${batch.mediaPaths.length} 个音视频，另有 ${batch.documentPaths.length} 个文档已暂存至深度阅读',
+            ),
+            behavior: SnackBarBehavior.floating,
+            duration: const Duration(seconds: 4),
+            action: SnackBarAction(
+              label: stayInReading ? '前往听力' : '前往阅读',
+              onPressed: () {
+                if (stayInReading) {
+                  app.requestHomeTab(1);
+                  app.openHome();
+                } else {
+                  reading?.closeArticle();
+                  reading?.requestTab(2);
+                  app.openReading();
+                }
+              },
+            ),
+          ),
+        );
+      return;
+    }
+
+    if (batch.hasMedia) {
+      app.acceptDroppedMediaFiles(batch.mediaPaths);
+    } else if (batch.hasDocuments) {
+      reading?.closeArticle();
+      reading?.requestTab(2);
+      app.acceptDroppedDocumentFiles(batch.documentPaths);
     }
   }
 
@@ -829,8 +882,7 @@ class _ShellScreenState extends State<ShellScreen> {
     _overlayCheckTimer?.cancel();
     _updateController?.setInstallerLifecycleHandlers();
     _updateController = null;
-    unawaited(_fileDropSub?.cancel());
-    unawaited(_documentDropSub?.cancel());
+    unawaited(_fileDropBatchSub?.cancel());
     unawaited(_dropHoverSub?.cancel());
     unawaited(_trayRestoreSub?.cancel());
     unawaited(_trayNotificationClickSub?.cancel());

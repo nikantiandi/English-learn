@@ -4,12 +4,48 @@
 #include <ole2.h>
 #include <shellapi.h>
 
+#include <array>
 #include <atomic>
+#include <cwctype>
+#include <string>
+#include <string_view>
 #include <utility>
 
 namespace {
 
 constexpr UINT kMaxDragPreviewPaths = 200;
+
+constexpr std::array<std::wstring_view, 20> kSupportedDropExtensions = {
+    // 音视频
+    L"mp3", L"m4a", L"aac", L"wav", L"flac", L"ogg", L"opus", L"mp4", L"mkv",
+    L"mov", L"webm", L"avi", L"flv",
+    // 阅读文档
+    L"txt", L"md", L"markdown", L"epub", L"pdf", L"html", L"htm",
+};
+
+bool IsSupportedDropPath(const std::wstring& path) {
+  if (path.empty()) return false;
+  const DWORD attrs = ::GetFileAttributesW(path.c_str());
+  if (attrs != INVALID_FILE_ATTRIBUTES &&
+      (attrs & FILE_ATTRIBUTE_DIRECTORY) != 0) {
+    return false;
+  }
+  const size_t sep = path.find_last_of(L"\\/");
+  const size_t dot = path.find_last_of(L'.');
+  if (dot == std::wstring::npos ||
+      (sep != std::wstring::npos && dot < sep) ||
+      dot + 1 >= path.size()) {
+    return false;
+  }
+  std::wstring ext = path.substr(dot + 1);
+  for (wchar_t& ch : ext) {
+    ch = static_cast<wchar_t>(std::towlower(ch));
+  }
+  for (const auto supported : kSupportedDropExtensions) {
+    if (ext == supported) return true;
+  }
+  return false;
+}
 
 bool HasFileDropFormat(IDataObject* data_object) {
   if (data_object == nullptr) return false;
@@ -17,26 +53,54 @@ bool HasFileDropFormat(IDataObject* data_object) {
   return data_object->QueryGetData(&fmt) == S_OK;
 }
 
-flutter::EncodableList ExtractPathsFromDataObject(IDataObject* data_object,
-                                                  UINT max_count) {
+struct ExtractedDropData {
   flutter::EncodableList paths;
-  if (data_object == nullptr) return paths;
+  bool has_supported = false;
+};
+
+ExtractedDropData ExtractDropDataFromDataObject(IDataObject* data_object,
+                                                UINT max_count) {
+  ExtractedDropData result;
+  if (data_object == nullptr) return result;
 
   FORMATETC fmt = {CF_HDROP, nullptr, DVASPECT_CONTENT, -1, TYMED_HGLOBAL};
   STGMEDIUM stg = {};
   if (FAILED(data_object->GetData(&fmt, &stg))) {
-    return paths;
+    return result;
   }
   if (stg.tymed == TYMED_HGLOBAL && stg.hGlobal != nullptr) {
     HDROP hdrop = static_cast<HDROP>(::GlobalLock(stg.hGlobal));
     if (hdrop != nullptr) {
-      paths = FileDropBridge::ExtractPathsFromHdrop(hdrop, max_count);
+      UINT count = ::DragQueryFileW(hdrop, 0xFFFFFFFF, nullptr, 0);
+      if (max_count > 0 && count > max_count) {
+        count = max_count;
+      }
+      result.paths.reserve(count);
+      for (UINT i = 0; i < count; ++i) {
+        const UINT length = ::DragQueryFileW(hdrop, i, nullptr, 0);
+        if (length == 0) continue;
+        std::wstring wide_path(length + 1, L'\0');
+        ::DragQueryFileW(hdrop, i, wide_path.data(), length + 1);
+        wide_path.resize(length);
+        if (!IsSupportedDropPath(wide_path)) continue;
+        result.has_supported = true;
+        const int utf8_len = ::WideCharToMultiByte(
+            CP_UTF8, 0, wide_path.data(), static_cast<int>(wide_path.size()),
+            nullptr, 0, nullptr, nullptr);
+        if (utf8_len > 0) {
+          std::string utf8_path(utf8_len, '\0');
+          ::WideCharToMultiByte(
+              CP_UTF8, 0, wide_path.data(), static_cast<int>(wide_path.size()),
+              utf8_path.data(), utf8_len, nullptr, nullptr);
+          result.paths.emplace_back(std::move(utf8_path));
+        }
+      }
       ::GlobalUnlock(stg.hGlobal);
     }
   }
   // 切勿对 IDataObject 返回的 HGLOBAL 调用 DragFinish，应由 ReleaseStgMedium 释放。
   ::ReleaseStgMedium(&stg);
-  return paths;
+  return result;
 }
 
 DWORD PickDropEffect(DWORD allowed_effects, bool has_files) {
@@ -85,16 +149,20 @@ class FileDropBridge::DropTarget final : public IDropTarget {
                            POINTL pt, DWORD* effect) override {
     (void)key_state;
     (void)pt;
-    const bool has_files = HasFileDropFormat(data_object);
-    last_effect_ =
-        effect != nullptr ? PickDropEffect(*effect, has_files) : DROPEFFECT_NONE;
+    const bool has_format = HasFileDropFormat(data_object);
+    ExtractedDropData data;
+    if (has_format) {
+      data = ExtractDropDataFromDataObject(data_object, kMaxDragPreviewPaths);
+    }
+    last_effect_ = effect != nullptr
+                       ? PickDropEffect(*effect, data.has_supported)
+                       : DROPEFFECT_NONE;
     if (effect != nullptr) {
       *effect = last_effect_;
     }
-    if (has_files && bridge_ != nullptr) {
+    if (data.has_supported && bridge_ != nullptr) {
       entered_ = true;
-      bridge_->HandleDragEnter(
-          ExtractPathsFromDataObject(data_object, kMaxDragPreviewPaths));
+      bridge_->HandleDragEnter(std::move(data.paths));
     } else {
       entered_ = false;
     }
@@ -128,17 +196,22 @@ class FileDropBridge::DropTarget final : public IDropTarget {
                       DWORD* effect) override {
     (void)key_state;
     (void)pt;
-    const bool has_files = HasFileDropFormat(data_object);
+    const bool has_format = HasFileDropFormat(data_object);
+    ExtractedDropData data;
+    if (has_format) {
+      data = ExtractDropDataFromDataObject(data_object, 0);
+    }
     const DWORD resolved_effect =
-        effect != nullptr ? PickDropEffect(*effect, has_files) : DROPEFFECT_NONE;
+        effect != nullptr ? PickDropEffect(*effect, data.has_supported)
+                          : DROPEFFECT_NONE;
     if (effect != nullptr) {
       *effect = resolved_effect;
     }
     last_effect_ = DROPEFFECT_NONE;
     entered_ = false;
     if (bridge_ != nullptr) {
-      if (has_files) {
-        bridge_->HandleDrop(ExtractPathsFromDataObject(data_object, 0));
+      if (data.has_supported) {
+        bridge_->HandleDrop(std::move(data.paths));
       } else {
         bridge_->HandleDragLeave();
       }

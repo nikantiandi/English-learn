@@ -74,7 +74,7 @@ class FileDropHoverState {
 
   String get hint {
     if (mediaCount > 0 && documentCount > 0) {
-      return '音视频将加入精听队列，文档将打开深度阅读';
+      return '音视频与阅读文档将分别载入对应工作台';
     }
     if (mediaCount > 0) {
       return '支持 mp3、m4a、wav、mp4、mkv 等常见格式';
@@ -113,6 +113,22 @@ FileDropHoverState? classifyDroppedPaths(List<String> paths) {
   );
 }
 
+/// 单次拖放操作分类后的受支持路径批次（便于混合拖放时统一路由）。
+@immutable
+class FileDropBatch {
+  const FileDropBatch({
+    this.mediaPaths = const <String>[],
+    this.documentPaths = const <String>[],
+  });
+
+  final List<String> mediaPaths;
+  final List<String> documentPaths;
+
+  bool get hasMedia => mediaPaths.isNotEmpty;
+  bool get hasDocuments => documentPaths.isNotEmpty;
+  bool get isMixed => hasMedia && hasDocuments;
+}
+
 /// 监听 Windows 原生 `IDropTarget` / `WM_DROPFILES` 拖放通道并广播悬停状态与文件路径。
 class FileDropService {
   FileDropService._() {
@@ -133,6 +149,8 @@ class FileDropService {
       StreamController<String>.broadcast();
   final StreamController<List<String>> _documentBatchController =
       StreamController<List<String>>.broadcast();
+  final StreamController<FileDropBatch> _batchController =
+      StreamController<FileDropBatch>.broadcast();
   final StreamController<FileDropHoverState?> _hoverController =
       StreamController<FileDropHoverState?>.broadcast();
   FileDropHoverState? _hoverState;
@@ -142,6 +160,7 @@ class FileDropService {
   Stream<String> get onDocumentFileDropped => _documentController.stream;
   Stream<List<String>> get onDocumentFilesDropped =>
       _documentBatchController.stream;
+  Stream<FileDropBatch> get onBatchDropped => _batchController.stream;
   Stream<FileDropHoverState?> get onHoverStateChanged =>
       _hoverController.stream;
   FileDropHoverState? get currentHoverState => _hoverState;
@@ -204,15 +223,25 @@ class FileDropService {
       }
     }
 
-    if (mediaPaths.isNotEmpty) {
-      _mediaBatchController.add(List<String>.unmodifiable(mediaPaths));
-      for (final path in mediaPaths) {
+    final unmodifiableMedia = List<String>.unmodifiable(mediaPaths);
+    final unmodifiableDocuments = List<String>.unmodifiable(documentPaths);
+    if (unmodifiableMedia.isNotEmpty || unmodifiableDocuments.isNotEmpty) {
+      _batchController.add(
+        FileDropBatch(
+          mediaPaths: unmodifiableMedia,
+          documentPaths: unmodifiableDocuments,
+        ),
+      );
+    }
+    if (unmodifiableMedia.isNotEmpty) {
+      _mediaBatchController.add(unmodifiableMedia);
+      for (final path in unmodifiableMedia) {
         _mediaController.add(path);
       }
     }
-    if (documentPaths.isNotEmpty) {
-      _documentBatchController.add(List<String>.unmodifiable(documentPaths));
-      for (final path in documentPaths) {
+    if (unmodifiableDocuments.isNotEmpty) {
+      _documentBatchController.add(unmodifiableDocuments);
+      for (final path in unmodifiableDocuments) {
         _documentController.add(path);
       }
     }

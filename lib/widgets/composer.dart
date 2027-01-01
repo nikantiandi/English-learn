@@ -284,7 +284,7 @@ class _ComposerState extends State<_Composer> {
     }
     final local = _localFile;
     if (local != null) {
-      await launchGeneration(
+      final launched = await launchGeneration(
         context,
         request: GenerationRequest(
           url: local.path,
@@ -292,6 +292,9 @@ class _ComposerState extends State<_Composer> {
           title: local.name.isNotEmpty ? local.name : p.basename(local.path),
         ),
       );
+      if (launched && mounted) {
+        setState(_localFiles.clear);
+      }
       return;
     }
     final raw = _controller.text.trim();

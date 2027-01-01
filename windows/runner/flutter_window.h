@@ -31,8 +31,16 @@ class FlutterWindow : public Win32Window {
                          LPARAM const lparam) noexcept override;
 
  private:
+  void RevealWindowAfterFirstFrame();
+
   // The project to run.
   flutter::DartProject project_;
+
+  // True until the window has been shown for the first time after startup.
+  bool waiting_for_initial_frame_ = false;
+
+  // Cached Flutter view HWND so OnDestroy can cleanly remove its subclass.
+  HWND flutter_view_hwnd_ = nullptr;
 
   // The Flutter instance hosted by this window.
   std::unique_ptr<flutter::FlutterViewController> flutter_controller_;

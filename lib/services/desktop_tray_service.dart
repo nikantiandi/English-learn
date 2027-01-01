@@ -113,6 +113,36 @@ class DesktopTrayService {
     }
   }
 
+  /// 升级启动安装程序前释放原生单实例互斥锁，避免 Inno Setup 报「应用正在运行」。
+  Future<bool> releaseSingleInstanceMutex() async {
+    if (!isSupported) return false;
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'releaseSingleInstanceMutex',
+      );
+      return result == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
+  /// 若安装程序启动失败，重新申请单实例互斥锁。
+  Future<bool> reacquireSingleInstanceMutex() async {
+    if (!isSupported) return false;
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'reacquireSingleInstanceMutex',
+      );
+      return result == true;
+    } on MissingPluginException {
+      return false;
+    } on PlatformException {
+      return false;
+    }
+  }
+
   void dispose() {
     if (isSupported) {
       _channel.setMethodCallHandler(null);

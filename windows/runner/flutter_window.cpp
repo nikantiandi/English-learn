@@ -70,21 +70,20 @@ bool FlutterWindow::OnCreate() {
       GetHandle(), flutter_controller_->engine()->messenger());
   file_drop_bridge_ = std::make_unique<FileDropBridge>(
       flutter_controller_->engine()->messenger());
-  SetChildContent(flutter_controller_->view()->GetNativeWindow());
-  ::SetWindowSubclass(flutter_controller_->view()->GetNativeWindow(),
-                      BlockAccessibilityProbe, 1, 0);
+  flutter_view_hwnd_ = flutter_controller_->view()->GetNativeWindow();
+  SetChildContent(flutter_view_hwnd_);
+  ::SetWindowSubclass(flutter_view_hwnd_, BlockAccessibilityProbe, 1, 0);
   const bool top_drop_ok = file_drop_bridge_->AttachWindow(GetHandle());
-  const bool view_drop_ok = file_drop_bridge_->AttachWindow(
-      flutter_controller_->view()->GetNativeWindow());
+  const bool view_drop_ok =
+      file_drop_bridge_->AttachWindow(flutter_view_hwnd_);
   if (!top_drop_ok && !view_drop_ok) {
     // 若 OLE RegisterDragDrop 失败，保留 WM_DROPFILES 作为兜底导入方式。
     ::DragAcceptFiles(GetHandle(), TRUE);
   }
 
-  flutter_controller_->engine()->SetNextFrameCallback([&]() {
-    if (!::IsWindowVisible(GetHandle())) {
-      this->Show();
-    }
+  waiting_for_initial_frame_ = true;
+  flutter_controller_->engine()->SetNextFrameCallback([this]() {
+    RevealWindowAfterFirstFrame();
   });
 
   // Flutter can complete the first frame before the "show window" callback is
@@ -95,7 +94,27 @@ bool FlutterWindow::OnCreate() {
   return true;
 }
 
+void FlutterWindow::RevealWindowAfterFirstFrame() {
+  if (!waiting_for_initial_frame_) {
+    return;
+  }
+  waiting_for_initial_frame_ = false;
+  HWND hwnd = GetHandle();
+  if (hwnd != nullptr && !::IsWindowVisible(hwnd)) {
+    if (::IsZoomed(hwnd)) {
+      ::ShowWindow(hwnd, SW_SHOWMAXIMIZED);
+    } else {
+      this->Show();
+    }
+  }
+}
+
 void FlutterWindow::OnDestroy() {
+  waiting_for_initial_frame_ = false;
+  if (flutter_view_hwnd_ != nullptr) {
+    ::RemoveWindowSubclass(flutter_view_hwnd_, BlockAccessibilityProbe, 1);
+    flutter_view_hwnd_ = nullptr;
+  }
   if (file_drop_bridge_) {
     file_drop_bridge_->Detach();
     file_drop_bridge_.reset();
@@ -117,6 +136,20 @@ void FlutterWindow::RequestNextContentFrame(std::function<void()> callback) {
     return;
   }
 
+  // 启动阶段 window_manager 修改标题栏样式或恢复窗口位置会触发 WM_SIZE，
+  // 若直接覆写引擎的单一 SetNextFrameCallback，会丢弃 OnCreate 的首帧显示回调。
+  // 在首次显示完成前将首帧显示与 resize 回调串联起来。
+  if (waiting_for_initial_frame_) {
+    flutter_controller_->engine()->SetNextFrameCallback(
+        [this, cb = std::move(callback)]() {
+          RevealWindowAfterFirstFrame();
+          if (cb) {
+            cb();
+          }
+        });
+    return;
+  }
+
   // The resize itself already makes the engine produce a frame, so forcing one
   // here would only add a synchronous render on top of the window move.
   flutter_controller_->engine()->SetNextFrameCallback(std::move(callback));
@@ -130,6 +163,10 @@ FlutterWindow::MessageHandler(HWND hwnd, UINT const message,
   // 这是稳定性保护，不影响键盘、鼠标和输入法文本通道。
   if (message == WM_GETOBJECT && !IsAccessibilityBridgeEnabled()) {
     return 0;
+  }
+
+  if (message == WM_SHOWWINDOW && wparam == TRUE) {
+    waiting_for_initial_frame_ = false;
   }
 
   // 引擎每收到一条 WM_SIZE 就会重建一次交换链。快速拖拽时一帧内会来好几条，

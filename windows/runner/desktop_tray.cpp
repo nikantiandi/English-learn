@@ -19,6 +19,8 @@ constexpr UINT kMenuIdExit = 1002;
 DesktopTray::DesktopTray(HWND hwnd, flutter::BinaryMessenger* messenger)
     : hwnd_(hwnd),
       taskbar_created_msg_(::RegisterWindowMessageW(L"TaskbarCreated")),
+      wake_existing_window_msg_(
+          ::RegisterWindowMessageW(kWakeExistingWindowMessageName)),
       channel_(
           std::make_unique<flutter::MethodChannel<flutter::EncodableValue>>(
               messenger, "bilisub_studio/desktop_tray",
@@ -30,6 +32,9 @@ DesktopTray::DesktopTray(HWND hwnd, flutter::BinaryMessenger* messenger)
 }
 
 DesktopTray::~DesktopTray() {
+  if (alive_) {
+    *alive_ = false;
+  }
   if (channel_) {
     channel_->SetMethodCallHandler(nullptr);
     channel_.reset();
@@ -133,16 +138,20 @@ void DesktopTray::ShowContextMenu() {
   ::AppendMenuW(menu, MF_SEPARATOR, 0, nullptr);
   ::AppendMenuW(menu, MF_STRING, kMenuIdExit, L"退出");
 
+  const HWND hwnd = hwnd_;
+  const auto alive = alive_;
   POINT cursor = {};
   ::GetCursorPos(&cursor);
-  ::SetForegroundWindow(hwnd_);
+  ::SetForegroundWindow(hwnd);
   const UINT command = ::TrackPopupMenu(
       menu, TPM_RIGHTBUTTON | TPM_NONOTIFY | TPM_RETURNCMD, cursor.x, cursor.y,
-      0, hwnd_, nullptr);
-  ::PostMessageW(hwnd_, WM_NULL, 0, 0);
+      0, hwnd, nullptr);
+  if (::IsWindow(hwnd)) {
+    ::PostMessageW(hwnd, WM_NULL, 0, 0);
+  }
   ::DestroyMenu(menu);
 
-  if (!channel_) return;
+  if (!*alive || !channel_) return;
   if (command == kMenuIdRestore) {
     channel_->InvokeMethod("onRestoreRequested", nullptr);
   } else if (command == kMenuIdExit) {
@@ -158,10 +167,20 @@ bool DesktopTray::HandleMessage(UINT message, WPARAM wparam, LPARAM lparam) {
     }
     return false;
   }
+  if (wake_existing_window_msg_ != 0 && message == wake_existing_window_msg_) {
+    if (icon_visible_) {
+      HideIcon();
+    }
+    if (channel_) {
+      channel_->InvokeMethod("onRestoreRequested", nullptr);
+    }
+    return true;
+  }
   if (message != kTrayCallbackMessage) return false;
 
   const UINT event = LOWORD(lparam);
   switch (event) {
+    case WM_LBUTTONUP:
     case WM_LBUTTONDBLCLK:
       if (channel_) {
         channel_->InvokeMethod("onRestoreRequested", nullptr);
@@ -230,6 +249,15 @@ void DesktopTray::HandleMethodCall(
     }
     result->Success(
         flutter::EncodableValue(ShowNotification(title, body, is_error)));
+    return;
+  }
+  if (method == "releaseSingleInstanceMutex") {
+    ReleaseSingleInstanceMutex();
+    result->Success(flutter::EncodableValue(true));
+    return;
+  }
+  if (method == "reacquireSingleInstanceMutex") {
+    result->Success(flutter::EncodableValue(ReacquireSingleInstanceMutex()));
     return;
   }
   result->NotImplemented();

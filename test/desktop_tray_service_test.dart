@@ -112,11 +112,15 @@ void main() {
         isTrue,
       );
       expect(await service.hideIcon(), isTrue);
+      expect(await service.releaseSingleInstanceMutex(), isTrue);
+      expect(await service.reacquireSingleInstanceMutex(), isTrue);
 
       expect(recorded.map((c) => c.method).toList(), [
         'showIcon',
         'showNotification',
         'hideIcon',
+        'releaseSingleInstanceMutex',
+        'reacquireSingleInstanceMutex',
       ]);
       expect(recorded[0].arguments, {'tooltip': '后台运行中'});
       expect(recorded[1].arguments, {

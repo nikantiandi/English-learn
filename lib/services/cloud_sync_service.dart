@@ -381,24 +381,29 @@ class CloudSyncService {
         },
     ]);
 
-    final audioBytes = await audioFile.readAsBytes();
+    final audioLength = await audioFile.length();
     final audioName = p.basename(audioPath);
     final boundary =
         '----EnglishLearnBoundary${DateTime.now().microsecondsSinceEpoch}${Random().nextInt(99999)}';
-    final body = _buildMultipartBody(
+    final prefixBytes = _buildMultipartPrefix(
       boundary: boundary,
       fields: {'meta': metaJson, 'sentences': sentencesJson},
       fileField: 'audio',
       fileName: audioName,
-      fileBytes: audioBytes,
     );
+    final suffixBytes = Uint8List.fromList(utf8.encode('\r\n--$boundary--\r\n'));
 
     final json = await _requestJson(
       method: 'POST',
       uri: _buildUri(serverUrl, '/api/episodes/$episodeId'),
       token: _requireToken(token),
-      bodyBytes: body,
       contentType: 'multipart/form-data; boundary=$boundary',
+      contentLength: prefixBytes.length + audioLength + suffixBytes.length,
+      bodyWriter: (request) async {
+        request.add(prefixBytes);
+        await request.addStream(audioFile.openRead());
+        request.add(suffixBytes);
+      },
       timeout: const Duration(minutes: 5),
     );
     return CloudEpisodeSummary.fromJson(json);
@@ -419,12 +424,11 @@ class CloudSyncService {
     );
   }
 
-  Uint8List _buildMultipartBody({
+  Uint8List _buildMultipartPrefix({
     required String boundary,
     required Map<String, String> fields,
     required String fileField,
     required String fileName,
-    required Uint8List fileBytes,
   }) {
     final builder = BytesBuilder(copy: false);
     for (final entry in fields.entries) {
@@ -445,8 +449,6 @@ class CloudSyncService {
         'Content-Type: application/octet-stream\r\n\r\n',
       ),
     );
-    builder.add(fileBytes);
-    builder.add(utf8.encode('\r\n--$boundary--\r\n'));
     return builder.takeBytes();
   }
 
@@ -455,6 +457,8 @@ class CloudSyncService {
     required Uri uri,
     String? token,
     Uint8List? bodyBytes,
+    int? contentLength,
+    Future<void> Function(HttpClientRequest request)? bodyWriter,
     String? contentType,
     Duration timeout = const Duration(seconds: 25),
   }) async {
@@ -463,6 +467,8 @@ class CloudSyncService {
       uri: uri,
       token: token,
       bodyBytes: bodyBytes,
+      contentLength: contentLength,
+      bodyWriter: bodyWriter,
       contentType: contentType,
       timeout: timeout,
     );
@@ -479,6 +485,8 @@ class CloudSyncService {
     required Uri uri,
     String? token,
     Uint8List? bodyBytes,
+    int? contentLength,
+    Future<void> Function(HttpClientRequest request)? bodyWriter,
     String? contentType,
     Duration timeout = const Duration(seconds: 25),
   }) async {
@@ -496,7 +504,12 @@ class CloudSyncService {
       if (contentType != null) {
         request.headers.set(HttpHeaders.contentTypeHeader, contentType);
       }
-      if (bodyBytes != null) {
+      if (bodyWriter != null) {
+        if (contentLength != null) {
+          request.contentLength = contentLength;
+        }
+        await bodyWriter(request);
+      } else if (bodyBytes != null) {
         request.contentLength = bodyBytes.length;
         request.add(bodyBytes);
       }

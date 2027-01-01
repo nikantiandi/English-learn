@@ -95,14 +95,32 @@ class Episode {
 
   bool get isClip => clipStartSeconds != null || clipEndSeconds != null;
 
+  static const int maxCachedSentenceEpisodes = 12;
+  static final List<Episode> _lruCachedEpisodes = <Episode>[];
+
   List<Sentence>? _cache;
 
   List<Sentence>? get cachedSentences => _cache;
 
+  void _touchSentenceCache(List<Sentence> sentences) {
+    _cache = sentences;
+    _lruCachedEpisodes.remove(this);
+    _lruCachedEpisodes.add(this);
+    while (_lruCachedEpisodes.length > maxCachedSentenceEpisodes) {
+      final evicted = _lruCachedEpisodes.removeAt(0);
+      if (!identical(evicted, this)) {
+        evicted._cache = null;
+      }
+    }
+  }
+
   String get title => folder;
 
   Future<List<Sentence>> loadSentences() async {
-    if (_cache != null) return _cache!;
+    if (_cache != null) {
+      _touchSentenceCache(_cache!);
+      return _cache!;
+    }
 
     var best = <Sentence>[];
     var bestZh = -1;
@@ -131,7 +149,7 @@ class Episode {
         // 单个文件损坏时继续尝试另一个。
       }
     }
-    _cache = best;
+    _touchSentenceCache(best);
     return best;
   }
 }

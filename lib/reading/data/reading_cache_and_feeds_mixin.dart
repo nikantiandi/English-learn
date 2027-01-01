@@ -64,6 +64,12 @@ String? _encodeCachedExamples(List<DictionaryExample> examples) {
 }
 
 mixin _ReadingCacheAndFeedsMixin on _ReadingRepositoryBase {
+  static const int maxAiCacheEntries = 3000;
+  static const int maxWordLookupCacheEntries = 2000;
+  static const int _pruneIntervalWrites = 20;
+
+  int _aiCacheWriteCount = 0;
+  int _wordLookupCacheWriteCount = 0;
   Future<String?> getCachedAi(String kind, String text) async {
     final key = '$kind|$text';
     final row = await (_db.select(
@@ -136,6 +142,22 @@ mixin _ReadingCacheAndFeedsMixin on _ReadingRepositoryBase {
             createdAt: DateTime.now().toUtc().toIso8601String(),
           ),
         );
+    _aiCacheWriteCount++;
+    if (_aiCacheWriteCount >= _pruneIntervalWrites) {
+      _aiCacheWriteCount = 0;
+      await pruneAiCache();
+    }
+  }
+
+  /// 限制 AI 缓存条目上限，按时间清理最旧记录，避免 SQLite 体积无限增长。
+  Future<void> pruneAiCache({int maxEntries = maxAiCacheEntries}) async {
+    await _db.customStatement(
+      'DELETE FROM reading_ai_cache WHERE key IN ('
+      'SELECT key FROM reading_ai_cache '
+      'ORDER BY created_at DESC LIMIT -1 OFFSET ?'
+      ')',
+      [maxEntries],
+    );
   }
 
   /// 从 SQLite 读取持久化在线查词缓存，按候选词优先级返回首个未过期命中结果。
@@ -255,6 +277,32 @@ mixin _ReadingCacheAndFeedsMixin on _ReadingRepositoryBase {
         );
       }
     });
+    _wordLookupCacheWriteCount++;
+    if (_wordLookupCacheWriteCount >= _pruneIntervalWrites) {
+      _wordLookupCacheWriteCount = 0;
+      await pruneWordLookupCache();
+    }
+  }
+
+  /// 清理过期在线查词缓存并按更新时间裁剪至条目上限。
+  Future<void> pruneWordLookupCache({
+    int maxEntries = maxWordLookupCacheEntries,
+  }) async {
+    final cutoff = _clock()
+        .toUtc()
+        .subtract(wordLookupCacheTtl)
+        .toIso8601String();
+    await _db.customStatement(
+      'DELETE FROM word_lookup_cache WHERE updated_at < ?',
+      [cutoff],
+    );
+    await _db.customStatement(
+      'DELETE FROM word_lookup_cache WHERE key IN ('
+      'SELECT key FROM word_lookup_cache '
+      'ORDER BY updated_at DESC LIMIT -1 OFFSET ?'
+      ')',
+      [maxEntries],
+    );
   }
 
   Future<List<ReadingCustomFeed>> listCustomFeeds() async {

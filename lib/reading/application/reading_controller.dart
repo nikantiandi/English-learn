@@ -190,7 +190,11 @@ abstract class _ReadingControllerBase extends ChangeNotifier {
       final cacheStats = await _repository.getAiCacheStats();
       aiCacheEntries = cacheStats.entries;
       aiCacheBytes = cacheStats.bytes;
-      await _repository.backfillArticleStats();
+      if (await _repository.getSetting('article_stats_backfilled_v1') !=
+          'true') {
+        await _repository.backfillArticleStats();
+        await _repository.setSetting('article_stats_backfilled_v1', 'true');
+      }
       final dbPath = _db.filePath;
       if (dbPath != null && dbPath.isNotEmpty) {
         await _repository.migrateLegacyVocabularySqlite(

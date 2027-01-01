@@ -1,3 +1,4 @@
+import 'dart:collection';
 import 'dart:convert';
 
 import 'package:flutter/services.dart';
@@ -10,12 +11,16 @@ abstract interface class KaoyanAssetRepository {
 }
 
 class BundleKaoyanAssetRepository implements KaoyanAssetRepository {
-  BundleKaoyanAssetRepository({AssetBundle? bundle})
-      : _bundle = bundle ?? rootBundle;
+  BundleKaoyanAssetRepository({
+    AssetBundle? bundle,
+    this.maxCachedPapers = 6,
+  }) : _bundle = bundle ?? rootBundle;
 
   final AssetBundle _bundle;
+  final int maxCachedPapers;
   KaoyanManifest? _manifestCache;
-  final Map<String, ExamPaper> _paperCache = <String, ExamPaper>{};
+  final LinkedHashMap<String, ExamPaper> _paperCache =
+      LinkedHashMap<String, ExamPaper>();
 
   @override
   Future<KaoyanManifest> loadManifest() async {
@@ -30,12 +35,18 @@ class BundleKaoyanAssetRepository implements KaoyanAssetRepository {
 
   @override
   Future<ExamPaper> loadPaper(String paperAssetPath) async {
-    final cached = _paperCache[paperAssetPath];
-    if (cached != null) return cached;
+    final cached = _paperCache.remove(paperAssetPath);
+    if (cached != null) {
+      _paperCache[paperAssetPath] = cached;
+      return cached;
+    }
     final raw = await _bundle.loadString(paperAssetPath);
     final decoded = jsonDecode(raw) as Map<String, dynamic>;
     final paper = ExamPaper.fromJson(decoded);
     _paperCache[paperAssetPath] = paper;
+    while (_paperCache.length > maxCachedPapers) {
+      _paperCache.remove(_paperCache.keys.first);
+    }
     return paper;
   }
 }

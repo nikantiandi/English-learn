@@ -41,6 +41,39 @@ class ReadingAiCoordinator {
   int _active = 0;
   int _generation = 0;
   bool _disposed = false;
+  Timer? _streamNotifyTimer;
+  DateTime? _lastStreamNotifyAt;
+  bool _streamNotifyPending = false;
+
+  void _scheduleStreamNotify() {
+    if (_disposed) return;
+    final now = DateTime.now();
+    final last = _lastStreamNotifyAt;
+    if (last == null ||
+        now.difference(last) >= const Duration(milliseconds: 50)) {
+      _streamNotifyTimer?.cancel();
+      _streamNotifyTimer = null;
+      _streamNotifyPending = false;
+      _lastStreamNotifyAt = now;
+      _notifyListeners();
+      return;
+    }
+    _streamNotifyPending = true;
+    _streamNotifyTimer ??= Timer(const Duration(milliseconds: 50), () {
+      _streamNotifyTimer = null;
+      if (_disposed || !_streamNotifyPending) return;
+      _streamNotifyPending = false;
+      _lastStreamNotifyAt = DateTime.now();
+      _notifyListeners();
+    });
+  }
+
+  void _cancelStreamNotify() {
+    _streamNotifyTimer?.cancel();
+    _streamNotifyTimer = null;
+    _streamNotifyPending = false;
+    _lastStreamNotifyAt = null;
+  }
 
   final _draftsInFlight = <String, Future<ArticleOrganizationOutcome>>{};
 
@@ -567,16 +600,19 @@ class ReadingAiCoordinator {
         onPartial: (partial) {
           if (!isCurrent()) return;
           streamingTranslations = {...streamingTranslations, index: partial};
-          _notifyListeners();
+          _scheduleStreamNotify();
         },
       );
       if (!isCurrent()) return;
+      _cancelStreamNotify();
       translations = {...translations, index: result};
     } catch (error) {
       if (!isCurrent()) return;
+      _cancelStreamNotify();
       translationErrors = {...translationErrors, index: '$error'};
     } finally {
       if (isCurrent()) {
+        _cancelStreamNotify();
         translationLoading = {...translationLoading}..remove(index);
         streamingTranslations = {...streamingTranslations}..remove(index);
         _notifyListeners();
@@ -586,6 +622,7 @@ class ReadingAiCoordinator {
 
   void clearQueue() {
     _generation++;
+    _cancelStreamNotify();
     _pending.clear();
     translationLoading = const {};
     streamingTranslations = const {};

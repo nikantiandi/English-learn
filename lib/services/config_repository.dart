@@ -19,6 +19,9 @@ class ConfigRepository {
 
   final String filePath;
   Future<void> _queue = Future<void>.value();
+  Map<String, dynamic>? _cachedRaw;
+  int? _cachedMtimeMicros;
+  int? _cachedFileSize;
 
   Future<Map<String, dynamic>> read() {
     return _enqueue(_readFile);
@@ -45,10 +48,38 @@ class ConfigRepository {
     return completer.future;
   }
 
+  static Object? _cloneValue(Object? value) {
+    if (value is Map) {
+      return <String, dynamic>{
+        for (final entry in value.entries)
+          entry.key.toString(): _cloneValue(entry.value),
+      };
+    }
+    if (value is List) {
+      return [for (final item in value) _cloneValue(item)];
+    }
+    return value;
+  }
+
+  static Map<String, dynamic> _cloneMap(Map<String, dynamic> source) {
+    return _cloneValue(source)! as Map<String, dynamic>;
+  }
+
   Future<Map<String, dynamic>> _readFile() async {
     final file = File(filePath);
     if (!await file.exists()) {
+      _cachedRaw = null;
+      _cachedMtimeMicros = null;
+      _cachedFileSize = null;
       throw const ConfigRepositoryException('找不到应用配置文件。');
+    }
+    final stat = await file.stat();
+    final mtimeMicros = stat.modified.microsecondsSinceEpoch;
+    final fileSize = stat.size;
+    if (_cachedRaw != null &&
+        _cachedMtimeMicros == mtimeMicros &&
+        _cachedFileSize == fileSize) {
+      return _cloneMap(_cachedRaw!);
     }
     try {
       final rawText = (await file.readAsString(
@@ -56,8 +87,15 @@ class ConfigRepository {
       )).replaceFirst('\uFEFF', '');
       final decoded = jsonDecode(rawText);
       if (decoded is! Map) throw const FormatException();
-      return Map<String, dynamic>.from(decoded);
+      final parsed = Map<String, dynamic>.from(decoded);
+      _cachedRaw = _cloneMap(parsed);
+      _cachedMtimeMicros = mtimeMicros;
+      _cachedFileSize = fileSize;
+      return parsed;
     } catch (_) {
+      _cachedRaw = null;
+      _cachedMtimeMicros = null;
+      _cachedFileSize = null;
       throw const ConfigRepositoryException('应用配置文件不是有效的 JSON。');
     }
   }
@@ -72,6 +110,15 @@ class ConfigRepository {
     try {
       await temp.writeAsString(text, encoding: utf8, flush: true);
       await atomicReplaceFile(temp.path, file.path);
+      final stat = await file.stat();
+      _cachedRaw = _cloneMap(raw);
+      _cachedMtimeMicros = stat.modified.microsecondsSinceEpoch;
+      _cachedFileSize = stat.size;
+    } catch (_) {
+      _cachedRaw = null;
+      _cachedMtimeMicros = null;
+      _cachedFileSize = null;
+      rethrow;
     } finally {
       if (await temp.exists()) await temp.delete();
     }

@@ -351,6 +351,48 @@ void _releaseExtractionLock(
   _deleteQuietly(lockFile, log: log);
 }
 
+/// 在后台 Isolate 中校验只读词库结构、版本及可选 `PRAGMA quick_check(1)`，避免阻塞 UI 线程。
+bool _validateDictionaryInIsolate(
+  String dbPath,
+  String expectedVersion,
+  bool runIntegrityCheck,
+) {
+  const requiredTables = {'entries', 'lemmas', 'examples', 'meta'};
+  sqlite.Database? db;
+  try {
+    db = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
+    final tables = <String>{
+      for (final row in db.select(
+        "SELECT name FROM sqlite_master WHERE type = 'table'",
+      ))
+        if (row['name'] is String) row['name'] as String,
+    };
+    if (!requiredTables.every(tables.contains)) {
+      return false;
+    }
+    if (runIntegrityCheck) {
+      final quickCheck = db.select('PRAGMA quick_check(1)');
+      if (quickCheck.isEmpty ||
+          quickCheck.first.values.first.toString() != 'ok') {
+        return false;
+      }
+    }
+    final versionRows = db.select(
+      "SELECT value FROM meta WHERE key = 'version' LIMIT 1",
+    );
+    final storedVersion = versionRows.isEmpty
+        ? null
+        : _nullIfBlank(versionRows.first['value']);
+    return storedVersion == expectedVersion;
+  } catch (_) {
+    return false;
+  } finally {
+    try {
+      db?.close();
+    } catch (_) {}
+  }
+}
+
 /// 基于本地只读 SQLite 的完整离线英汉词典（ECDICT + Tatoeba 双语例句）。
 ///
 /// 首次查询或调用 [warmUp] 时按单飞异步解压到用户数据目录并打开只读句柄；
@@ -399,12 +441,6 @@ class OfflineDictionary {
   static const Duration defaultMaxRetryBackoff = Duration(minutes: 5);
   static const Duration defaultStaleLockAge = Duration(seconds: 60);
   static const Duration defaultStaleTempAge = Duration(minutes: 5);
-  static const Set<String> _requiredTables = {
-    'entries',
-    'lemmas',
-    'examples',
-    'meta',
-  };
   static const Duration _lockTimeout = Duration(seconds: 15);
   static const int _sqliteCorruptCode = 11;
   static const int _sqliteNotADbCode = 26;
@@ -592,91 +628,42 @@ class OfflineDictionary {
     _loaded = true;
   }
 
-  /// 打开并校验只读词库：必需表与 `meta.version`，按需执行 `PRAGMA quick_check`。
-  sqlite.Database? _tryOpenAndValidate(
+  /// 打开、校验并准备查询语句，返回独立句柄而不修改实例状态；
+  /// 在后台 Isolate 完成结构/版本/完整性校验，再在主线程快速打开只读句柄，避免首启卡帧。
+  Future<_PreparedDbHandle?> _openValidatedAsync(
     String dbPath, {
     required bool runIntegrityCheck,
-  }) {
+  }) async {
+    if (_disposed) return null;
+    if (runIntegrityCheck) {
+      _integrityCheckCount++;
+    }
+    final expectedVersion = versionTag;
+    final valid = await Isolate.run(
+      () => _validateDictionaryInIsolate(
+        dbPath,
+        expectedVersion,
+        runIntegrityCheck,
+      ),
+    );
+    if (!valid || _disposed) return null;
     sqlite.Database? db;
     try {
       db = sqlite.sqlite3.open(dbPath, mode: sqlite.OpenMode.readOnly);
-      final tables = <String>{
-        for (final row in db.select(
-          "SELECT name FROM sqlite_master WHERE type = 'table'",
-        ))
-          if (row['name'] is String) row['name'] as String,
-      };
-      if (!_requiredTables.every(tables.contains)) {
-        _log('Dictionary DB $dbPath missing required tables: $tables');
+      if (_disposed) {
         db.close();
         return null;
       }
-      if (runIntegrityCheck) {
-        _integrityCheckCount++;
-        final quickCheck = db.select('PRAGMA quick_check(1)');
-        if (quickCheck.isEmpty ||
-            quickCheck.first.values.first.toString() != 'ok') {
-          _log('Dictionary DB $dbPath failed PRAGMA quick_check');
-          db.close();
-          return null;
-        }
-      }
-      final versionRows = db.select(
-        "SELECT value FROM meta WHERE key = 'version' LIMIT 1",
-      );
-      final storedVersion = versionRows.isEmpty
-          ? null
-          : _nullIfBlank(versionRows.first['value']);
-      if (storedVersion != versionTag) {
-        _log(
-          'Dictionary DB $dbPath version mismatch: '
-          'found=$storedVersion, expected=$versionTag',
-        );
-        db.close();
-        return null;
-      }
-      return db;
-    } catch (error) {
-      _log('Failed to open/validate dictionary DB $dbPath: $error');
-      try {
-        db?.close();
-      } catch (closeError) {
-        _log('Failed to close invalid dictionary DB $dbPath: $closeError');
-      }
-      return null;
-    }
-  }
-
-  /// 打开、校验并准备查询语句，返回独立句柄而不修改实例状态；
-  /// 任一步失败或已释放时都会先关闭全部预编译语句再关闭数据库句柄。
-  _PreparedDbHandle? _openValidated(
-    String dbPath, {
-    required bool runIntegrityCheck,
-  }) {
-    if (_disposed) return null;
-    final db = _tryOpenAndValidate(
-      dbPath,
-      runIntegrityCheck: runIntegrityCheck,
-    );
-    if (db == null) return null;
-    if (_disposed) {
-      try {
-        db.close();
-      } catch (error) {
-        _log('Failed to close database after dispose: $error');
-      }
-      return null;
-    }
-    try {
       final handle = _prepareHandle(db);
       if (_disposed) {
         handle.close(log: _log);
         return null;
       }
       return handle;
-    } catch (_) {
+    } catch (error) {
+      _log('Failed to open validated dictionary DB $dbPath: $error');
       try {
-        db.close();
+        db?.close();
       } catch (closeError) {
         _log('Failed to close database after statement error: $closeError');
       }
@@ -785,19 +772,22 @@ class OfflineDictionary {
     }
     if (lockFile == null) {
       // 未拿到锁（另一个实例正在解压或目录不可写）：尝试直接打开已就绪的库。
-      return _openValidated(dbPath, runIntegrityCheck: true);
+      return _openValidatedAsync(dbPath, runIntegrityCheck: true);
     }
     try {
       // 双重检查：等待锁期间其他实例可能已完成解压。
       final existing = File(dbPath);
       if (existing.existsSync() && existing.lengthSync() > 0) {
-        final opened = _openValidated(dbPath, runIntegrityCheck: true);
+        final opened = await _openValidatedAsync(
+          dbPath,
+          runIntegrityCheck: true,
+        );
         if (opened != null) return opened;
         _deleteQuietly(existing, log: _log);
       }
       final extracted = await _extractAssetTo(dbPath);
       if (!extracted || _disposed) return null;
-      final opened = _openValidated(dbPath, runIntegrityCheck: true);
+      final opened = await _openValidatedAsync(dbPath, runIntegrityCheck: true);
       if (opened == null && !_disposed) {
         _deleteQuietly(File(dbPath), log: _log);
       }
@@ -815,7 +805,7 @@ class OfflineDictionary {
       final dbFile = File(dbPath);
 
       if (dbFile.existsSync() && dbFile.lengthSync() > 0) {
-        opened = _openValidated(
+        opened = await _openValidatedAsync(
           dbPath,
           runIntegrityCheck: _needsIntegrityCheck,
         );

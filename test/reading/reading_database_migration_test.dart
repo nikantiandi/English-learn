@@ -143,7 +143,7 @@ void main() {
     addTearDown(db.close);
     final repository = ReadingRepository(db);
 
-    expect(db.schemaVersion, 13);
+    expect(db.schemaVersion, 14);
     expect(db.isFts5Available, isTrue);
     expect(await repository.searchArticleIds('tomorrow'), {'article-1'});
     final wordCols = await db
@@ -379,7 +379,7 @@ void main() {
       db,
       clock: () => DateTime.utc(2026, 12, 23),
     );
-    expect(db.schemaVersion, 13);
+    expect(db.schemaVersion, 14);
     expect(db.isFts5Available, isTrue);
     final wordCols = await db
         .customSelect('PRAGMA table_info(reading_saved_words)')
@@ -443,7 +443,7 @@ void main() {
     final db = ReadingDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final repository = ReadingRepository(db);
-    expect(db.schemaVersion, 13);
+    expect(db.schemaVersion, 14);
     expect(db.isFts5Available, isTrue);
     expect(await repository.searchArticleIds('survive'), {'article-v6'});
     final wordCols = await db

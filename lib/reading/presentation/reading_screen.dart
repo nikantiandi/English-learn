@@ -59,6 +59,8 @@ class _ReadingScreenState extends State<ReadingScreen>
   final Map<int, double> _paragraphOffsets = {};
   final Map<int, double> _paragraphExtents = {};
   bool _scrollSyncScheduled = false;
+  Timer? _scrollGeometryThrottleTimer;
+  bool _scrollGeometryPending = false;
   final _readerFocusNode = FocusNode(debugLabel: 'reader-shortcuts');
   late final WordLookupService _lookupService;
   late final bool _ownsLookupService;
@@ -254,6 +256,7 @@ class _ReadingScreenState extends State<ReadingScreen>
   @override
   void dispose() {
     _translationDebounce?.cancel();
+    _scrollGeometryThrottleTimer?.cancel();
     WidgetsBinding.instance.removeObserver(this);
     _overlayCoordinator.removeListener(_onOverlayChanged);
     _overlayCoordinator.dispose();
@@ -308,7 +311,25 @@ class _ReadingScreenState extends State<ReadingScreen>
   }
 
   void _scheduleScrollSync() {
-    if (_restoring || _scrollSyncScheduled) return;
+    if (_restoring) return;
+    if (_scrollGeometryThrottleTimer != null) {
+      _scrollGeometryPending = true;
+      return;
+    }
+    _scrollGeometryThrottleTimer = Timer(
+      const Duration(milliseconds: 80),
+      () {
+        _scrollGeometryThrottleTimer = null;
+        if (!mounted || _restoring || !_scrollGeometryPending) return;
+        _scrollGeometryPending = false;
+        _scheduleScrollSyncFrame();
+      },
+    );
+    _scheduleScrollSyncFrame();
+  }
+
+  void _scheduleScrollSyncFrame() {
+    if (_scrollSyncScheduled) return;
     _scrollSyncScheduled = true;
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _scrollSyncScheduled = false;

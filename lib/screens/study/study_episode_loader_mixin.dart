@@ -431,7 +431,7 @@ mixin _StudyEpisodeLoaderMixin on _StudyScreenStateBase {
       _pendingListenedSeconds += 1;
       _progressDirty = true;
       _ticksSinceSave += 1;
-      if (_ticksSinceSave >= 5) {
+      if (_ticksSinceSave >= 15) {
         _ticksSinceSave = 0;
         unawaited(_flushProgress());
       }

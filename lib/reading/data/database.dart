@@ -28,7 +28,7 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 13;
+  int get schemaVersion => 14;
 
   bool _fts5Available = true;
   bool get isFts5Available => _fts5Available;
@@ -40,12 +40,20 @@ class ReadingDatabase extends _$ReadingDatabase {
         'ON reading_articles(deleted_at, updated_at)',
     'CREATE INDEX IF NOT EXISTS idx_reading_annotations_article '
         'ON reading_annotations(article_id, paragraph_index)',
+    'CREATE INDEX IF NOT EXISTS idx_reading_annotations_created '
+        'ON reading_annotations(created_at)',
     'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_article '
         'ON reading_saved_words(article_id, created_at)',
     'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_source '
         'ON reading_saved_words(source_type, source_id, created_at)',
     'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_lemma '
         'ON reading_saved_words(lemma)',
+    'CREATE INDEX IF NOT EXISTS idx_reading_saved_words_created '
+        'ON reading_saved_words(created_at)',
+    'CREATE INDEX IF NOT EXISTS idx_word_lookup_cache_updated '
+        'ON word_lookup_cache(updated_at)',
+    'CREATE INDEX IF NOT EXISTS idx_reading_ai_cache_created '
+        'ON reading_ai_cache(created_at)',
   ];
 
   Future<void> _ensureIndexes() async {
@@ -251,6 +259,9 @@ class ReadingDatabase extends _$ReadingDatabase {
         if (from < 13) {
           await _ensureFullTextSearch(forceRebuild: true);
         }
+        if (from < 14) {
+          await _ensureIndexes();
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
@@ -258,8 +269,10 @@ class ReadingDatabase extends _$ReadingDatabase {
           await customStatement('PRAGMA journal_mode = WAL');
           await customStatement('PRAGMA busy_timeout = 5000');
         }
-        await _ensureIndexes();
-        await _ensureFullTextSearch();
+        if (details.wasCreated || details.hadUpgrade) {
+          await _ensureIndexes();
+          await _ensureFullTextSearch();
+        }
       },
     );
   }

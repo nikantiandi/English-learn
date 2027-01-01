@@ -126,7 +126,50 @@ class PracticeController extends ChangeNotifier {
   final Set<Future<void>> _inFlightSubjectiveWrites = <Future<void>>{};
   final ValueNotifier<int> sessionElapsedSeconds = ValueNotifier<int>(0);
   Timer? _tickTimer;
+  Timer? _aiStreamNotifyTimer;
+  DateTime? _lastAiStreamNotifyAt;
+  bool _aiStreamNotifyPending = false;
   bool _pausedByNavigation = false;
+
+  void _scheduleAiStreamNotify() {
+    if (_disposed) return;
+    final now = DateTime.now();
+    final last = _lastAiStreamNotifyAt;
+    if (last == null ||
+        now.difference(last) >= const Duration(milliseconds: 50)) {
+      _aiStreamNotifyTimer?.cancel();
+      _aiStreamNotifyTimer = null;
+      _aiStreamNotifyPending = false;
+      _lastAiStreamNotifyAt = now;
+      _safeNotify();
+      return;
+    }
+    _aiStreamNotifyPending = true;
+    _aiStreamNotifyTimer ??= Timer(const Duration(milliseconds: 50), () {
+      _aiStreamNotifyTimer = null;
+      if (_disposed || !_aiStreamNotifyPending) return;
+      _aiStreamNotifyPending = false;
+      _lastAiStreamNotifyAt = DateTime.now();
+      _safeNotify();
+    });
+  }
+
+  void _flushAiStreamNotify() {
+    _aiStreamNotifyTimer?.cancel();
+    _aiStreamNotifyTimer = null;
+    if (_aiStreamNotifyPending) {
+      _aiStreamNotifyPending = false;
+      _lastAiStreamNotifyAt = DateTime.now();
+      _safeNotify();
+    }
+  }
+
+  void _cancelAiStreamNotify() {
+    _aiStreamNotifyTimer?.cancel();
+    _aiStreamNotifyTimer = null;
+    _aiStreamNotifyPending = false;
+    _lastAiStreamNotifyAt = null;
+  }
   int _sessionGeneration = 0;
   bool _disposed = false;
   Future<void>? _initFuture;
@@ -1247,9 +1290,12 @@ class PracticeController extends ChangeNotifier {
         onPartial: (partial) {
           if (_disposed || gen != _sessionGeneration) return;
           aiStreamingByKey[qKey] = partial;
-          _safeNotify();
+          _scheduleAiStreamNotify();
         },
       );
+      if (gen == _sessionGeneration) {
+        _flushAiStreamNotify();
+      }
       final rec = AiExplanationRecord(
         cacheKey: _objectiveExplainCacheKey(
           qKey,
@@ -1278,6 +1324,7 @@ class PracticeController extends ChangeNotifier {
         aiErrorsByKey[qKey] = (message: 'AI 讲题失败：$e', isConfigMissing: false);
       }
     } finally {
+      _cancelAiStreamNotify();
       if (gen == _sessionGeneration) {
         aiLoadingKeys.remove(qKey);
         aiStreamingByKey.remove(qKey);
@@ -1432,6 +1479,7 @@ class PracticeController extends ChangeNotifier {
   void dispose() {
     _disposed = true;
     _stopTickTimer();
+    _cancelAiStreamNotify();
     sessionElapsedSeconds.dispose();
     _ai.dispose();
     unawaited(_flushBeforeClose());

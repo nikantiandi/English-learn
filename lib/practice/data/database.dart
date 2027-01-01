@@ -56,7 +56,9 @@ class PracticeDatabase extends _$PracticeDatabase {
           await customStatement('PRAGMA journal_mode = WAL');
           await customStatement('PRAGMA busy_timeout = 5000');
         }
-        await _ensureIndexes();
+        if (details.wasCreated || details.hadUpgrade) {
+          await _ensureIndexes();
+        }
       },
     );
   }

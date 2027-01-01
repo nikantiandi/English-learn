@@ -35,9 +35,8 @@ class ReaderActivityTracker {
        _lastSavedPercent = progress?.percent ?? -1,
        _lastSavedParagraph = progress?.paragraphIndex ?? -1 {
     _lastActivityTick = _clock();
-    _countedWords = countEnglishWords(
-      _paragraphs.take(_maxParagraphIndex + 1).join('\n\n'),
-    );
+    _prefixWordCounts = _buildPrefixWordCounts(_paragraphs);
+    _countedWords = _cumulativeWordsUpTo(_maxParagraphIndex);
     _progressNotifier.value = _progressPercent;
   }
 
@@ -46,6 +45,24 @@ class ReaderActivityTracker {
   final ValueNotifier<double> _progressNotifier;
   final DateTime Function() _clock;
   List<String> _paragraphs;
+  late List<int> _prefixWordCounts;
+
+  static List<int> _buildPrefixWordCounts(List<String> paragraphs) {
+    if (paragraphs.isEmpty) return const <int>[];
+    final result = List<int>.filled(paragraphs.length, 0);
+    var running = 0;
+    for (var i = 0; i < paragraphs.length; i++) {
+      running += countEnglishWords(paragraphs[i]);
+      result[i] = running;
+    }
+    return result;
+  }
+
+  int _cumulativeWordsUpTo(int paragraphIndex) {
+    if (_prefixWordCounts.isEmpty) return 0;
+    final clamped = paragraphIndex.clamp(0, _prefixWordCounts.length - 1);
+    return _prefixWordCounts[clamped];
+  }
   Timer? _saveTimer;
   Timer? _activityTimer;
   Future<void> _saveChain = Future<void>.value();
@@ -94,12 +111,11 @@ class ReaderActivityTracker {
   void updateParagraphs(List<String> paragraphs, ReadingProgress? progress) {
     _saveTimer?.cancel();
     _paragraphs = List<String>.unmodifiable(paragraphs);
+    _prefixWordCounts = _buildPrefixWordCounts(_paragraphs);
     final lastIndex = paragraphs.isEmpty ? 0 : paragraphs.length - 1;
     _maxParagraphIndex = (progress?.paragraphIndex ?? 0).clamp(0, lastIndex);
     _latestParagraphIndex = _maxParagraphIndex;
-    _countedWords = countEnglishWords(
-      _paragraphs.take(_maxParagraphIndex + 1).join('\n\n'),
-    );
+    _countedWords = _cumulativeWordsUpTo(_maxParagraphIndex);
     _countedCompletion = progress?.completedAt != null;
     _progressPercent = progress?.percent ?? 0;
     _progressNotifier.value = _progressPercent;
@@ -189,9 +205,7 @@ class ReaderActivityTracker {
         ? now.difference(_lastActivityTick).inSeconds
         : 0;
     _lastActivityTick = now;
-    final cumulativeWords = countEnglishWords(
-      _paragraphs.take(_maxParagraphIndex + 1).join('\n\n'),
-    );
+    final cumulativeWords = _cumulativeWordsUpTo(_maxParagraphIndex);
     final delta = calculateReadingActivityDelta(
       activeSeconds: seconds,
       cumulativeWords: cumulativeWords,

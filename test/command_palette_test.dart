@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:bilisub_studio/config.dart';
 import 'package:bilisub_studio/models.dart';
 import 'package:bilisub_studio/practice/application/practice_controller.dart';
@@ -6,6 +8,12 @@ import 'package:bilisub_studio/practice/data/kaoyan_asset_repository.dart';
 import 'package:bilisub_studio/practice/domain/models.dart';
 import 'package:bilisub_studio/practice/services/pdf_launcher_service.dart';
 import 'package:bilisub_studio/practice/services/practice_ai_service.dart';
+import 'package:bilisub_studio/reading/application/reading_controller.dart';
+import 'package:bilisub_studio/reading/data/database.dart' as reading_db;
+import 'package:bilisub_studio/reading/domain/models.dart';
+import 'package:bilisub_studio/reading/presentation/saved_words_view.dart';
+import 'package:bilisub_studio/reading/presentation/vocab_flashcard_dialog.dart';
+import 'package:bilisub_studio/reading/services/vocab_review_store.dart';
 import 'package:bilisub_studio/state/app_state.dart';
 import 'package:bilisub_studio/theme.dart';
 import 'package:bilisub_studio/widgets/command_palette_dialog.dart';
@@ -336,6 +344,131 @@ void main() {
 
     expect(matchCalls, afterArrow);
   });
+
+  testWidgets(
+    'reading quick actions close active article and target import/vocab/flashcards',
+    (tester) async {
+      final readingDb = reading_db.ReadingDatabase(NativeDatabase.memory());
+      final reading = ReadingController(db: readingDb);
+      final fakeApp = _FakeAppState(const []);
+      addTearDown(() async {
+        fakeApp.dispose();
+        reading.dispose();
+        await readingDb.close();
+      });
+
+      await reading.init();
+      reading.activeArticle = ReadingArticle(
+        id: 'art-1',
+        title: 'Sample Article',
+        content: 'Paragraph one.',
+        sourceType: ReadingSourceType.paste,
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+
+      late List<CommandPaletteItem> builtItems;
+      await tester.pumpWidget(
+        MultiProvider(
+          providers: [
+            ChangeNotifierProvider<AppState>.value(value: fakeApp),
+            ChangeNotifierProvider<ReadingController>.value(value: reading),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) {
+                builtItems = buildCommandPaletteItems(context);
+                return const SizedBox.shrink();
+              },
+            ),
+          ),
+        ),
+      );
+
+      final importAction = builtItems.firstWhere(
+        (i) => i.id == 'action:import_article',
+      );
+      await importAction.onSelect();
+      expect(fakeApp.lastView, AppView.reading);
+      expect(reading.activeArticle, isNull);
+      expect(reading.takePendingTabIndex(), 2);
+
+      reading.activeArticle = ReadingArticle(
+        id: 'art-2',
+        title: 'Another Article',
+        content: 'Paragraph two.',
+        sourceType: ReadingSourceType.paste,
+        createdAt: DateTime.utc(2026, 12, 1),
+        updatedAt: DateTime.utc(2026, 12, 1),
+      );
+      final vocabAction = builtItems.firstWhere(
+        (i) => i.id == 'action:open_vocab',
+      );
+      await vocabAction.onSelect();
+      expect(fakeApp.lastView, AppView.reading);
+      expect(reading.activeArticle, isNull);
+      expect(reading.takePendingTabIndex(), 3);
+      expect(reading.takePendingFlashcardReview(), isFalse);
+
+      final flashcardAction = builtItems.firstWhere(
+        (i) => i.id == 'action:start_flashcards',
+      );
+      await flashcardAction.onSelect();
+      expect(fakeApp.lastView, AppView.reading);
+      expect(reading.takePendingTabIndex(), 3);
+      expect(reading.takePendingFlashcardReview(), isTrue);
+    },
+  );
+
+  testWidgets(
+    'SavedWordsView opens VocabFlashcardDialog when flashcard review is requested',
+    (tester) async {
+      final tempDir = Directory.systemTemp.createTempSync('palette_flashcard_');
+      final readingDb = reading_db.ReadingDatabase(NativeDatabase.memory());
+      final reading = ReadingController(db: readingDb);
+      final reviewStore = VocabReviewStore(baseDir: tempDir.path);
+      addTearDown(() async {
+        reviewStore.dispose();
+        reading.dispose();
+        await readingDb.close();
+        if (tempDir.existsSync()) tempDir.deleteSync(recursive: true);
+      });
+
+      await reading.init();
+      reading.savedWords = [
+        SavedWordEntry(
+          word: SavedWordContext(
+            id: 'w-1',
+            lemma: 'resilient',
+            definition: '有韧性的',
+            sentence: 'She remained resilient under pressure.',
+            paragraphIndex: 0,
+            createdAt: DateTime.utc(2026, 12, 1),
+          ),
+        ),
+      ];
+      reading.requestFlashcardReview();
+
+      await tester.pumpWidget(
+        ChangeNotifierProvider<ReadingController>.value(
+          value: reading,
+          child: MaterialApp(
+            theme: buildAppTheme(AppThemeStyle.classic),
+            home: Scaffold(
+              body: SavedWordsView(
+                onOpenContext: (_, _) {},
+                reviewStore: reviewStore,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+
+      expect(find.byType(VocabFlashcardDialog), findsOneWidget);
+      expect(reading.takePendingFlashcardReview(), isFalse);
+    },
+  );
 }
 
 class _CountingCommandPaletteItem extends CommandPaletteItem {

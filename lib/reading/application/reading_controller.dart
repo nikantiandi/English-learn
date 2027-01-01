@@ -138,6 +138,7 @@ class ReadingController extends ChangeNotifier {
   bool get hasActiveArticle => activeArticle != null;
 
   int? _pendingTabIndex;
+  bool _pendingFlashcardReview = false;
 
   void requestTab(int index) {
     _pendingTabIndex = index;
@@ -148,6 +149,18 @@ class ReadingController extends ChangeNotifier {
     final next = _pendingTabIndex;
     _pendingTabIndex = null;
     return next;
+  }
+
+  void requestFlashcardReview() {
+    _pendingTabIndex = 3;
+    _pendingFlashcardReview = true;
+    notifyListeners();
+  }
+
+  bool takePendingFlashcardReview() {
+    final pending = _pendingFlashcardReview;
+    _pendingFlashcardReview = false;
+    return pending;
   }
 
   @override

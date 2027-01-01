@@ -47,6 +47,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
   _NotebookSort _sort = _NotebookSort.recent;
   int _tabIndex = 0;
   bool _exporting = false;
+  bool _flashcardDialogOpen = false;
 
   @override
   void initState() {
@@ -82,22 +83,27 @@ class _SavedWordsViewState extends State<SavedWordsView> {
   }
 
   Future<void> _openFlashcards(List<SavedWordEntry> targetWords) async {
-    if (targetWords.isEmpty) return;
-    final updated = await showDialog<Map<String, VocabReviewState>>(
-      context: context,
-      barrierColor: context.palette.dialogBarrier,
-      builder: (_) => VocabFlashcardDialog(
-        words: targetWords,
-        initialReviewStates: _reviewStates,
-        pronunciation: _pronunciation,
-        onRecordReview: (wordId, {required mastered}) =>
-            _reviewStore.recordReview(wordId, mastered: mastered),
-      ),
-    );
-    if (updated != null && mounted) {
-      setState(() => _reviewStates = updated);
-    } else {
-      await _loadReviewStates();
+    if (targetWords.isEmpty || _flashcardDialogOpen) return;
+    _flashcardDialogOpen = true;
+    try {
+      final updated = await showDialog<Map<String, VocabReviewState>>(
+        context: context,
+        barrierColor: context.palette.dialogBarrier,
+        builder: (_) => VocabFlashcardDialog(
+          words: targetWords,
+          initialReviewStates: _reviewStates,
+          pronunciation: _pronunciation,
+          onRecordReview: (wordId, {required mastered}) =>
+              _reviewStore.recordReview(wordId, mastered: mastered),
+        ),
+      );
+      if (updated != null && mounted) {
+        setState(() => _reviewStates = updated);
+      } else {
+        await _loadReviewStates();
+      }
+    } finally {
+      _flashcardDialogOpen = false;
     }
   }
 
@@ -211,6 +217,24 @@ class _SavedWordsViewState extends State<SavedWordsView> {
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReadingController>();
+    if (TickerMode.valuesOf(context).enabled &&
+        !controller.loading &&
+        controller.takePendingFlashcardReview()) {
+      final targetWords = List<SavedWordEntry>.of(controller.savedWords);
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        if (targetWords.isEmpty) {
+          ScaffoldMessenger.maybeOf(context)?.showSnackBar(
+            const SnackBar(
+              content: Text('生词本暂无可复习生词，先在阅读或精听中收藏几个生词吧'),
+              behavior: SnackBarBehavior.floating,
+            ),
+          );
+          return;
+        }
+        unawaited(_openFlashcards(targetWords));
+      });
+    }
     final query = _searchController.text.trim().toLowerCase();
     final articles = <String, String>{
       for (final entry in controller.savedWords)

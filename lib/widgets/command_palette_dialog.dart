@@ -161,28 +161,40 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
       id: 'action:import_article',
       group: '快捷操作',
       title: '导入阅读文章',
-      subtitle: '前往深度阅读导入网页、文档或正文',
+      subtitle: '直达深度阅读「链接 / 本地导入」页',
       icon: Icons.note_add_outlined,
       keywords: 'import article epub pdf md txt web',
-      onSelect: app.openReading,
+      onSelect: () {
+        reading?.closeArticle();
+        reading?.requestTab(2);
+        app.openReading();
+      },
     ),
     CommandPaletteItem(
       id: 'action:open_vocab',
       group: '快捷操作',
       title: '打开生词本',
-      subtitle: '查看跨模块收藏的生词与语境例句',
+      subtitle: '直达统一积累本查看跨模块生词与例句',
       icon: Icons.bookmarks_outlined,
       keywords: 'vocab vocabulary notebook saved words',
-      onSelect: app.openReading,
+      onSelect: () {
+        reading?.closeArticle();
+        reading?.requestTab(3);
+        app.openReading();
+      },
     ),
     CommandPaletteItem(
       id: 'action:start_flashcards',
       group: '快捷操作',
       title: '开始生词闪卡',
-      subtitle: '前往深度阅读开启生词间隔复习',
+      subtitle: '直达积累本并开启生词间隔复习',
       icon: Icons.style_outlined,
       keywords: 'flashcard review srs vocab quiz',
-      onSelect: app.openReading,
+      onSelect: () {
+        reading?.closeArticle();
+        reading?.requestFlashcardReview();
+        app.openReading();
+      },
     ),
     CommandPaletteItem(
       id: 'action:backup_now',

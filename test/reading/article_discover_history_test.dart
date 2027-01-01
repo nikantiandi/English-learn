@@ -85,7 +85,7 @@ void main() {
     );
     await tester.pumpAndSettle();
 
-    final expectedDate = formatSourceHistoryDate(now, now: now);
+    final expectedDate = formatSourceHistoryDate(now);
     expect(find.textContaining('已导入 1 篇'), findsOneWidget);
     expect(find.text('打开阅读'), findsOneWidget);
     expect(find.text('已导入 · $expectedDate'), findsOneWidget);

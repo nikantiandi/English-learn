@@ -1,6 +1,91 @@
 part of 'reading_repository.dart';
 
 mixin _ReadingArticlesMixin on _ReadingRepositoryBase {
+  static final RegExp _ftsTokenPattern = RegExp(r"^[A-Za-z0-9][A-Za-z0-9'-]*$");
+
+  /// 将适合 FTS5 的拉丁/数字检索词构造为安全的前缀 AND 查询；
+  /// 对包含中文、特殊标点或过短单字符的输入返回 null，交由全正文 LIKE 兜底。
+  static String? buildFts5MatchQuery(String rawQuery) {
+    final trimmed = rawQuery.trim();
+    if (trimmed.isEmpty) return null;
+    final parts = trimmed.split(RegExp(r'\s+')).where((part) => part.isNotEmpty);
+    final tokens = <String>[];
+    for (final part in parts) {
+      if (part.length < 2 || !_ftsTokenPattern.hasMatch(part)) {
+        return null;
+      }
+      final escaped = part.replaceAll('"', '""');
+      tokens.add('"$escaped"*');
+    }
+    return tokens.isEmpty ? null : tokens.join(' ');
+  }
+
+  static String _escapeLikePattern(String value) {
+    return value
+        .replaceAll(r'\', r'\\')
+        .replaceAll('%', r'\%')
+        .replaceAll('_', r'\_');
+  }
+
+  /// 基于 SQLite FTS5 + 全正文 LIKE 兜底检索匹配的文章 ID 集合（覆盖标题、元数据与完整正文）。
+  Future<Set<String>> searchArticleIds(
+    String rawQuery, {
+    bool deletedOnly = false,
+  }) async {
+    final query = rawQuery.trim();
+    if (query.isEmpty) return const <String>{};
+    final deletedClause = deletedOnly
+        ? 'a.deleted_at IS NOT NULL'
+        : 'a.deleted_at IS NULL';
+
+    final ftsQuery = _db.isFts5Available ? buildFts5MatchQuery(query) : null;
+    if (ftsQuery != null) {
+      try {
+        final ftsRows = await _db
+            .customSelect(
+              'SELECT a.id '
+              'FROM reading_articles_fts f '
+              'JOIN reading_articles a ON a.rowid = f.rowid '
+              'WHERE reading_articles_fts MATCH ? AND $deletedClause',
+              variables: [Variable<String>(ftsQuery)],
+            )
+            .get();
+        if (ftsRows.isNotEmpty) {
+          return {for (final row in ftsRows) row.read<String>('id')};
+        }
+      } catch (_) {
+        // FTS5 语法或虚拟表异常时回退到全正文 LIKE 检索。
+      }
+    }
+
+    final terms = query
+        .toLowerCase()
+        .split(RegExp(r'\s+'))
+        .where((term) => term.isNotEmpty)
+        .toList(growable: false);
+    if (terms.isEmpty) return const <String>{};
+    const haystack =
+        "LOWER(a.title || ' ' || COALESCE(a.author, '') || ' ' || "
+        "COALESCE(a.site_name, '') || ' ' || COALESCE(a.folder, '') || ' ' || "
+        "COALESCE(a.tags, '') || ' ' || COALESCE(a.summary, '') || ' ' || "
+        'a.content)';
+    final clauses = List<String>.filled(
+      terms.length,
+      "$haystack LIKE ? ESCAPE '\\'",
+    ).join(' AND ');
+    final likeRows = await _db
+        .customSelect(
+          'SELECT a.id FROM reading_articles a '
+          'WHERE $deletedClause AND $clauses',
+          variables: [
+            for (final term in terms)
+              Variable<String>('%${_escapeLikePattern(term)}%'),
+          ],
+        )
+        .get();
+    return {for (final row in likeRows) row.read<String>('id')};
+  }
+
   Future<List<ArticleListItem>> listArticles() =>
       _listArticles(includeContent: true);
 

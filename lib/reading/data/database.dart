@@ -28,7 +28,10 @@ class ReadingDatabase extends _$ReadingDatabase {
   final String? filePath;
 
   @override
-  int get schemaVersion => 12;
+  int get schemaVersion => 13;
+
+  bool _fts5Available = true;
+  bool get isFts5Available => _fts5Available;
 
   static const _indexes = [
     'CREATE INDEX IF NOT EXISTS idx_reading_articles_updated '
@@ -51,12 +54,114 @@ class ReadingDatabase extends _$ReadingDatabase {
     }
   }
 
+  Future<void> _ensureFullTextSearch({bool forceRebuild = false}) async {
+    try {
+      final existing = await customSelect(
+        "SELECT name FROM sqlite_master "
+        "WHERE type = 'table' AND name = 'reading_articles_fts'",
+      ).get();
+      final existed = existing.isNotEmpty;
+      await customStatement('''
+        CREATE VIRTUAL TABLE IF NOT EXISTS reading_articles_fts USING fts5(
+          title,
+          author,
+          site_name,
+          folder,
+          tags,
+          summary,
+          content,
+          content='reading_articles',
+          content_rowid='rowid',
+          tokenize='unicode61 remove_diacritics 2'
+        )
+      ''');
+      await customStatement('''
+        CREATE TRIGGER IF NOT EXISTS reading_articles_fts_ai
+        AFTER INSERT ON reading_articles BEGIN
+          INSERT INTO reading_articles_fts(
+            rowid, title, author, site_name, folder, tags, summary, content
+          )
+          VALUES (
+            new.rowid,
+            new.title,
+            COALESCE(new.author, ''),
+            COALESCE(new.site_name, ''),
+            COALESCE(new.folder, ''),
+            COALESCE(new.tags, ''),
+            COALESCE(new.summary, ''),
+            new.content
+          );
+        END
+      ''');
+      await customStatement('''
+        CREATE TRIGGER IF NOT EXISTS reading_articles_fts_ad
+        AFTER DELETE ON reading_articles BEGIN
+          INSERT INTO reading_articles_fts(
+            reading_articles_fts, rowid, title, author, site_name, folder, tags, summary, content
+          )
+          VALUES (
+            'delete',
+            old.rowid,
+            old.title,
+            COALESCE(old.author, ''),
+            COALESCE(old.site_name, ''),
+            COALESCE(old.folder, ''),
+            COALESCE(old.tags, ''),
+            COALESCE(old.summary, ''),
+            old.content
+          );
+        END
+      ''');
+      await customStatement('''
+        CREATE TRIGGER IF NOT EXISTS reading_articles_fts_au
+        AFTER UPDATE ON reading_articles BEGIN
+          INSERT INTO reading_articles_fts(
+            reading_articles_fts, rowid, title, author, site_name, folder, tags, summary, content
+          )
+          VALUES (
+            'delete',
+            old.rowid,
+            old.title,
+            COALESCE(old.author, ''),
+            COALESCE(old.site_name, ''),
+            COALESCE(old.folder, ''),
+            COALESCE(old.tags, ''),
+            COALESCE(old.summary, ''),
+            old.content
+          );
+          INSERT INTO reading_articles_fts(
+            rowid, title, author, site_name, folder, tags, summary, content
+          )
+          VALUES (
+            new.rowid,
+            new.title,
+            COALESCE(new.author, ''),
+            COALESCE(new.site_name, ''),
+            COALESCE(new.folder, ''),
+            COALESCE(new.tags, ''),
+            COALESCE(new.summary, ''),
+            new.content
+          );
+        END
+      ''');
+      if (!existed || forceRebuild) {
+        await customStatement(
+          "INSERT INTO reading_articles_fts(reading_articles_fts) VALUES('rebuild')",
+        );
+      }
+      _fts5Available = true;
+    } catch (_) {
+      _fts5Available = false;
+    }
+  }
+
   @override
   MigrationStrategy get migration {
     return MigrationStrategy(
       onCreate: (m) async {
         await m.createAll();
         await _ensureIndexes();
+        await _ensureFullTextSearch();
       },
       onUpgrade: (m, from, to) async {
         if (from < 2) {
@@ -143,6 +248,9 @@ class ReadingDatabase extends _$ReadingDatabase {
             "WHERE updated_at IS NULL OR TRIM(updated_at) = ''",
           );
         }
+        if (from < 13) {
+          await _ensureFullTextSearch(forceRebuild: true);
+        }
       },
       beforeOpen: (details) async {
         await customStatement('PRAGMA foreign_keys = ON');
@@ -151,6 +259,7 @@ class ReadingDatabase extends _$ReadingDatabase {
           await customStatement('PRAGMA busy_timeout = 5000');
         }
         await _ensureIndexes();
+        await _ensureFullTextSearch();
       },
     );
   }

@@ -375,4 +375,48 @@ void main() {
       '全部难度',
     );
   });
+
+  testWidgets('文章库搜索通过 FTS5 检索超过 800 字符预览之外的正文', (tester) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 860));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final db = ReadingDatabase(NativeDatabase.memory());
+    final reading = ReadingController(db: db);
+    addTearDown(reading.dispose);
+    addTearDown(db.close);
+    await reading.init();
+
+    final filler = List<String>.filled(240, 'background').join(' ');
+    await reading.importText(
+      title: 'Deep Tail Article',
+      content: '$filler hidden xylophone conclusion.',
+    );
+    await reading.importText(
+      title: 'Unrelated Article',
+      content: 'Completely different short paragraph.',
+    );
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<ReadingController>.value(
+        value: reading,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: ArticleLibraryView(
+              onImport: () {},
+              onDiscover: () {},
+              onOpen: (_) {},
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.enterText(find.byType(TextField).first, 'xylophone');
+    await tester.pump(const Duration(milliseconds: 260));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Deep Tail Article'), findsOneWidget);
+    expect(find.text('Unrelated Article'), findsNothing);
+  });
 }

@@ -248,6 +248,11 @@ class ReadingController extends ChangeNotifier {
     loadCustomFeeds: false,
   );
 
+  Future<Set<String>> searchArticleIds(
+    String query, {
+    bool deletedOnly = false,
+  }) => _repository.searchArticleIds(query, deletedOnly: deletedOnly);
+
   Future<void> refreshSavedWords() => refresh(
     loadArticles: false,
     loadSavedAnnotations: false,

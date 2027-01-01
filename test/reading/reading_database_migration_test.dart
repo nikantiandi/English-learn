@@ -1,7 +1,7 @@
 import 'dart:io';
 
 import 'package:bilisub_studio/practice/data/database.dart';
-import 'package:bilisub_studio/reading/data/database.dart';
+import 'package:bilisub_studio/reading/data/database.dart' hide ReadingArticle;
 import 'package:bilisub_studio/reading/data/reading_repository.dart';
 import 'package:bilisub_studio/reading/domain/models.dart';
 import 'package:bilisub_studio/services/offline_dictionary_service.dart';
@@ -83,7 +83,7 @@ const _v4Statements = [
 ];
 
 void main() {
-  test('v4 reading.sqlite 无损迁移到 v12 并保留旧数据', () async {
+  test('v4 reading.sqlite 无损迁移到 v13 并保留旧数据且重建 FTS5 索引', () async {
     final directory = await Directory.systemTemp.createTemp(
       'reading-migration-',
     );
@@ -143,7 +143,9 @@ void main() {
     addTearDown(db.close);
     final repository = ReadingRepository(db);
 
-    expect(db.schemaVersion, 12);
+    expect(db.schemaVersion, 13);
+    expect(db.isFts5Available, isTrue);
+    expect(await repository.searchArticleIds('tomorrow'), {'article-1'});
     final wordCols = await db
         .customSelect('PRAGMA table_info(reading_saved_words)')
         .get();
@@ -377,7 +379,8 @@ void main() {
       db,
       clock: () => DateTime.utc(2026, 12, 23),
     );
-    expect(db.schemaVersion, 12);
+    expect(db.schemaVersion, 13);
+    expect(db.isFts5Available, isTrue);
     final wordCols = await db
         .customSelect('PRAGMA table_info(reading_saved_words)')
         .get();
@@ -440,7 +443,9 @@ void main() {
     final db = ReadingDatabase(NativeDatabase(file));
     addTearDown(db.close);
     final repository = ReadingRepository(db);
-    expect(db.schemaVersion, 12);
+    expect(db.schemaVersion, 13);
+    expect(db.isFts5Available, isTrue);
+    expect(await repository.searchArticleIds('survive'), {'article-v6'});
     final wordCols = await db
         .customSelect('PRAGMA table_info(reading_saved_words)')
         .get();
@@ -546,5 +551,79 @@ void main() {
         .customSelect('PRAGMA busy_timeout')
         .getSingle();
     expect(practiceRow.data.values.single, 5000);
+  });
+
+  test('FTS5 全文检索覆盖 800 字符后正文并随增删改自动同步', () async {
+    final db = ReadingDatabase(NativeDatabase.memory());
+    addTearDown(db.close);
+    final repository = ReadingRepository(db);
+    final now = DateTime.utc(2027, 1, 1);
+    final filler = List<String>.filled(260, 'ordinary').join(' ');
+
+    await repository.insertArticle(
+      ReadingArticle(
+        id: 'long-1',
+        title: 'Long Essay',
+        content: '$filler ephemeral quantum breakthrough 量子计算指南',
+        sourceType: ReadingSourceType.paste,
+        folder: 'Science',
+        tags: const ['physics'],
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+    await repository.insertArticle(
+      ReadingArticle(
+        id: 'short-2',
+        title: 'Short Note',
+        content: 'Just a simple note about daily habits.',
+        sourceType: ReadingSourceType.paste,
+        createdAt: now,
+        updatedAt: now,
+      ),
+    );
+
+    expect(db.isFts5Available, isTrue);
+    // 超过 800 字符的正文词、前缀、多词 AND、词中子串、中文均可检索到。
+    expect(await repository.searchArticleIds('ephemeral'), {'long-1'});
+    expect(await repository.searchArticleIds('ephem'), {'long-1'});
+    expect(await repository.searchArticleIds('ephemeral breakthrough'), {
+      'long-1',
+    });
+    expect(await repository.searchArticleIds('phemer'), {'long-1'});
+    expect(await repository.searchArticleIds('量子计算'), {'long-1'});
+    // 特殊字符不会触发 FTS5 语法错误。
+    expect(
+      await repository.searchArticleIds('"ephemeral" OR * % _'),
+      isA<Set<String>>(),
+    );
+
+    // 更新正文后触发器自动刷新 FTS5：旧词失效、新词命中。
+    await repository.updateArticle(
+      ReadingArticle(
+        id: 'long-1',
+        title: 'Long Essay',
+        content: '$filler serendipity nebula',
+        sourceType: ReadingSourceType.paste,
+        createdAt: now,
+        updatedAt: now.add(const Duration(minutes: 1)),
+      ),
+    );
+    expect(await repository.searchArticleIds('ephemeral'), isEmpty);
+    expect(await repository.searchArticleIds('serendipity'), {'long-1'});
+
+    // 软删除与恢复
+    await repository.deleteArticle('long-1');
+    expect(await repository.searchArticleIds('serendipity'), isEmpty);
+    expect(
+      await repository.searchArticleIds('serendipity', deletedOnly: true),
+      {'long-1'},
+    );
+    await repository.restoreArticle('long-1');
+    expect(await repository.searchArticleIds('serendipity'), {'long-1'});
+
+    // 永久删除
+    await repository.permanentlyDeleteArticle('long-1');
+    expect(await repository.searchArticleIds('serendipity'), isEmpty);
   });
 }

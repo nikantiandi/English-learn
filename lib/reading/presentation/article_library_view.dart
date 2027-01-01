@@ -57,6 +57,8 @@ class ArticleLibraryView extends StatefulWidget {
 }
 
 class _ArticleLibraryViewState extends State<ArticleLibraryView> {
+  static const Duration _searchDebounceDuration = Duration(milliseconds: 160);
+
   final _searchController = TextEditingController();
   _ArticleFilter _filter = _ArticleFilter.all;
   _ArticleSort _sort = _ArticleSort.recentRead;
@@ -66,32 +68,116 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
   bool _batchMode = false;
   final Set<String> _selectedArticleIds = {};
 
+  Timer? _searchDebounce;
+  int _searchRevision = 0;
+  String _ftsQuery = '';
+  Set<String>? _ftsMatchedIds;
+
+  // 派生状态缓存：避免无关 UI 刷新重复遍历与排序文章列表。
+  List<ArticleListItem>? _cachedMetaSource;
+  List<String> _cachedFolders = const [];
+  List<String> _cachedTags = const [];
+  ArticleListItem? _cachedContinueItem;
+
+  List<ArticleListItem>? _cachedFilterSource;
+  String _cachedQuery = '';
+  Set<String>? _cachedFtsIds;
+  _ArticleFilter? _cachedFilter;
+  _ArticleSort? _cachedSort;
+  ArticleDifficulty? _cachedDifficulty;
+  String? _cachedFolder;
+  String? _cachedTag;
+  List<ArticleListItem> _cachedFiltered = const [];
+
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     super.dispose();
   }
 
-  @override
-  Widget build(BuildContext context) {
-    final controller = context.watch<ReadingController>();
-    final query = _searchController.text.trim().toLowerCase();
-    final folders = {
-      for (final item in controller.articles)
+  void _onSearchChanged(String raw) {
+    final normalized = raw.trim().toLowerCase();
+    _searchDebounce?.cancel();
+    _searchRevision++;
+    if (normalized.isEmpty) {
+      setState(() {
+        _ftsQuery = '';
+        _ftsMatchedIds = null;
+      });
+      return;
+    }
+    setState(() {});
+    final revision = _searchRevision;
+    _searchDebounce = Timer(_searchDebounceDuration, () {
+      unawaited(_runFullTextSearch(normalized, revision));
+    });
+  }
+
+  Future<void> _runFullTextSearch(String normalizedQuery, int revision) async {
+    if (!mounted) return;
+    final controller = context.read<ReadingController>();
+    try {
+      final matched = await controller.searchArticleIds(normalizedQuery);
+      if (!mounted || revision != _searchRevision) return;
+      setState(() {
+        _ftsQuery = normalizedQuery;
+        _ftsMatchedIds = matched;
+      });
+    } catch (_) {
+      // 全正文查询异常时保留本地摘要匹配结果，不中断输入体验。
+    }
+  }
+
+  void _refreshDerivedMetadata(List<ArticleListItem> articles) {
+    if (identical(_cachedMetaSource, articles)) return;
+    final hadPrevious = _cachedMetaSource != null;
+    _cachedMetaSource = articles;
+    _cachedFolders = {
+      for (final item in articles)
         if (item.article.folder?.isNotEmpty == true) item.article.folder!,
     }.toList()..sort();
-    final tags = {
-      for (final item in controller.articles) ...item.article.tags,
+    _cachedTags = {
+      for (final item in articles) ...item.article.tags,
     }.toList()..sort();
-    final effectiveFolder = folders.contains(_folderFilter)
-        ? _folderFilter
-        : null;
-    final effectiveTag = tags.contains(_tagFilter) ? _tagFilter : null;
-    final filtered =
-        controller.articles
+    _cachedContinueItem = articles
+        .where((item) => item.isStarted && !item.isCompleted)
+        .firstOrNull;
+    final activeQuery = _searchController.text.trim().toLowerCase();
+    if (hadPrevious && activeQuery.isNotEmpty) {
+      final revision = ++_searchRevision;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        unawaited(_runFullTextSearch(activeQuery, revision));
+      });
+    }
+  }
+
+  List<ArticleListItem> _computeFiltered({
+    required List<ArticleListItem> articles,
+    required String query,
+    required Set<String>? activeFtsIds,
+    required String? effectiveFolder,
+    required String? effectiveTag,
+  }) {
+    if (identical(_cachedFilterSource, articles) &&
+        _cachedQuery == query &&
+        identical(_cachedFtsIds, activeFtsIds) &&
+        _cachedFilter == _filter &&
+        _cachedSort == _sort &&
+        _cachedDifficulty == _difficulty &&
+        _cachedFolder == effectiveFolder &&
+        _cachedTag == effectiveTag) {
+      return _cachedFiltered;
+    }
+    final next =
+        articles
             .where((item) {
-              if (query.isNotEmpty && !item.searchText.contains(query)) {
-                return false;
+              if (query.isNotEmpty) {
+                if (activeFtsIds != null) {
+                  if (!activeFtsIds.contains(item.article.id)) return false;
+                } else if (!item.searchText.contains(query)) {
+                  return false;
+                }
               }
               if (_difficulty != null &&
                   item.article.difficulty != _difficulty) {
@@ -127,9 +213,42 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
               ),
             };
           });
-    final continueItem = controller.articles
-        .where((item) => item.isStarted && !item.isCompleted)
-        .firstOrNull;
+    _cachedFilterSource = articles;
+    _cachedQuery = query;
+    _cachedFtsIds = activeFtsIds;
+    _cachedFilter = _filter;
+    _cachedSort = _sort;
+    _cachedDifficulty = _difficulty;
+    _cachedFolder = effectiveFolder;
+    _cachedTag = effectiveTag;
+    _cachedFiltered = next;
+    return next;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final articles = context.select<ReadingController, List<ArticleListItem>>(
+      (c) => c.articles,
+    );
+    _refreshDerivedMetadata(articles);
+    final query = _searchController.text.trim().toLowerCase();
+    final activeFtsIds = query.isNotEmpty && _ftsQuery == query
+        ? _ftsMatchedIds
+        : null;
+    final folders = _cachedFolders;
+    final tags = _cachedTags;
+    final effectiveFolder = folders.contains(_folderFilter)
+        ? _folderFilter
+        : null;
+    final effectiveTag = tags.contains(_tagFilter) ? _tagFilter : null;
+    final filtered = _computeFiltered(
+      articles: articles,
+      query: query,
+      activeFtsIds: activeFtsIds,
+      effectiveFolder: effectiveFolder,
+      effectiveTag: effectiveTag,
+    );
+    final continueItem = _cachedContinueItem;
 
     final hasActiveFilters =
         _filter != _ArticleFilter.all ||
@@ -143,14 +262,14 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          _TodayReadingCard(stats: controller.todayReadingStats),
+          const _TodayReadingCardHost(),
           const SizedBox(height: 12),
           LayoutBuilder(
             builder: (context, constraints) {
               final searchField = AppSearchField(
                 controller: _searchController,
                 hintText: '搜索标题或正文',
-                onChanged: (_) => setState(() {}),
+                onChanged: _onSearchChanged,
                 focusRingColor: context.palette.focusRing,
               );
               final batchButton = AppButton(
@@ -168,24 +287,29 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   context.read<ReadingController>().refreshAiCacheStats(),
                 ),
                 onSelected: _handleDataAction,
-                itemBuilder: (context) => [
-                  PopupMenuItem(
-                    value: _DataAction.clearAiCache,
-                    child: Text('清理 AI 缓存（${controller.aiCacheEntries} 条）'),
-                  ),
-                  const PopupMenuItem(
-                    value: _DataAction.backup,
-                    child: Text('备份阅读数据'),
-                  ),
-                  const PopupMenuItem(
-                    value: _DataAction.restore,
-                    child: Text('恢复阅读数据'),
-                  ),
-                  const PopupMenuItem(
-                    value: _DataAction.openDirectory,
-                    child: Text('打开数据目录'),
-                  ),
-                ],
+                itemBuilder: (context) {
+                  final entries = context
+                      .read<ReadingController>()
+                      .aiCacheEntries;
+                  return [
+                    PopupMenuItem(
+                      value: _DataAction.clearAiCache,
+                      child: Text('清理 AI 缓存（$entries 条）'),
+                    ),
+                    const PopupMenuItem(
+                      value: _DataAction.backup,
+                      child: Text('备份阅读数据'),
+                    ),
+                    const PopupMenuItem(
+                      value: _DataAction.restore,
+                      child: Text('恢复阅读数据'),
+                    ),
+                    const PopupMenuItem(
+                      value: _DataAction.openDirectory,
+                      child: Text('打开数据目录'),
+                    ),
+                  ];
+                },
                 child: const AppDropdownTrigger(
                   label: '数据',
                   icon: Icons.dataset_outlined,
@@ -360,8 +484,12 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                   size: AppButtonSize.compact,
                   foregroundColor: context.palette.greenDeep,
                   onPressed: () {
+                    _searchDebounce?.cancel();
+                    _searchRevision++;
                     _searchController.clear();
                     setState(() {
+                      _ftsQuery = '';
+                      _ftsMatchedIds = null;
                       _filter = _ArticleFilter.all;
                       _difficulty = null;
                       _folderFilter = null;
@@ -452,7 +580,7 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                 ? _EmptyState(
                     onImport: widget.onImport,
                     onDiscover: widget.onDiscover,
-                    hasArticles: controller.articles.isNotEmpty,
+                    hasArticles: articles.isNotEmpty,
                   )
                 : ListView.separated(
                     itemCount: filtered.length,
@@ -472,8 +600,12 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
                             widget.onOpen(item);
                           }
                         },
-                        onAction: (action) =>
-                            _handleAction(context, controller, item, action),
+                        onAction: (action) => _handleAction(
+                          context,
+                          context.read<ReadingController>(),
+                          item,
+                          action,
+                        ),
                       );
                     },
                   ),
@@ -1089,6 +1221,18 @@ class _LibraryFilterMenu<T> extends StatelessWidget {
         tooltip: tooltip ?? label,
       ),
     );
+  }
+}
+
+class _TodayReadingCardHost extends StatelessWidget {
+  const _TodayReadingCardHost();
+
+  @override
+  Widget build(BuildContext context) {
+    final stats = context.select<ReadingController, ReadingDailyStats>(
+      (c) => c.todayReadingStats,
+    );
+    return _TodayReadingCard(stats: stats);
   }
 }
 

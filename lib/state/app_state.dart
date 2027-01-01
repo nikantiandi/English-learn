@@ -5,6 +5,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:path/path.dart' as p;
 
 import '../config.dart';
+import '../generation_models.dart';
 import '../models.dart';
 import '../services/ai_model_store.dart';
 import '../services/app_logger.dart';
@@ -163,7 +164,15 @@ abstract class _AppStateBase extends ChangeNotifier {
   TaskPhase phase = TaskPhase.idle;
   final List<LogEntry> logs = [];
   final List<String> steps = List<String>.generate(5, (_) => '');
+  final List<QueuedGenerationTask> _taskQueue = <QueuedGenerationTask>[];
+  int _taskQueueSeq = 0;
   int stepIndex = -1;
+
+  List<QueuedGenerationTask> get taskQueue =>
+      List<QueuedGenerationTask>.unmodifiable(_taskQueue);
+  bool get hasQueuedTasks => _taskQueue.isNotEmpty;
+  bool get hasActiveOrQueuedTasks =>
+      phase == TaskPhase.running || _taskQueue.isNotEmpty;
   String? taskUrl;
   DateTime? taskStartedAt;
   int? taskPage;
@@ -405,6 +414,20 @@ class AppState extends _AppStateBase
       _pendingDroppedMediaPath = null;
     }
     return next;
+  }
+
+  /// 一次性取出所有待处理的拖入音视频路径（用于多文件批量入队）。
+  List<String> takeAllPendingDroppedMediaPaths() {
+    final paths = <String>[];
+    if (_pendingDroppedMediaPath != null) {
+      paths.add(_pendingDroppedMediaPath!);
+      _pendingDroppedMediaPath = null;
+    }
+    if (_pendingDroppedMediaQueue.isNotEmpty) {
+      paths.addAll(_pendingDroppedMediaQueue);
+      _pendingDroppedMediaQueue.clear();
+    }
+    return paths;
   }
 
   /// 接收从窗口拖入的阅读文档路径并切到深度阅读工作台。

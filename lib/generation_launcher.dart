@@ -40,6 +40,8 @@ Future<void> launchGeneration(
   final options = await showGenerationOptionsDialog(context, request: request);
   if (options == null || !context.mounted) return;
 
+  final wasRunning = app.phase == TaskPhase.running;
+  final queueBefore = app.taskQueue.length;
   await app.startTask(
     url: request.url,
     page: request.page,
@@ -54,6 +56,81 @@ Future<void> launchGeneration(
     clipStartSeconds: options.startSeconds,
     clipEndSeconds: options.endSeconds,
   );
+  if (wasRunning && context.mounted) {
+    final added = app.taskQueue.length > queueBefore;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          added
+              ? '已加入精听生成队列（当前待执行 ${app.taskQueue.length} 项）'
+              : '该任务已在生成或排队中',
+        ),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+}
+
+/// 批量发起多条精听生成任务：共用一次生成设置，按序自动串行生成。
+Future<int> launchBatchGeneration(
+  BuildContext context, {
+  required List<GenerationRequest> requests,
+}) async {
+  if (requests.isEmpty) return 0;
+  if (requests.length == 1) {
+    await launchGeneration(context, request: requests.first);
+    return 1;
+  }
+  final app = context.read<AppState>();
+  final first = requests.first;
+  final options = await showGenerationOptionsDialog(
+    context,
+    request: GenerationRequest(
+      url: first.url,
+      isLocal: first.isLocal,
+      directAudio: first.directAudio,
+      title: '批量生成 ${requests.length} 个音视频（首个：${first.title ?? first.url}）',
+      series: first.series,
+    ),
+  );
+  if (options == null || !context.mounted) return 0;
+
+  final now = DateTime.now();
+  final tasks = <QueuedGenerationTask>[
+    for (var i = 0; i < requests.length; i++)
+      QueuedGenerationTask(
+        id: 'batch-${now.microsecondsSinceEpoch}-$i',
+        url: requests[i].url,
+        page: requests[i].page,
+        isLocal: requests[i].isLocal,
+        directAudio: requests[i].directAudio,
+        title: requests[i].title,
+        series: requests[i].series,
+        feedUrl: requests[i].feedUrl,
+        guid: requests[i].guid,
+        skipTranslate: options.skipTranslate,
+        withPhone: options.withPhone,
+        clipStartSeconds: options.startSeconds,
+        clipEndSeconds: options.endSeconds,
+        enqueuedAt: now,
+      ),
+  ];
+  final count = await app.enqueueTasks(tasks);
+  if (count > 0 && context.mounted) {
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('已将 $count 个精听任务加入队列，将依次自动生成'),
+        behavior: SnackBarBehavior.floating,
+        duration: const Duration(seconds: 3),
+      ),
+    );
+  }
+  return count;
 }
 
 Future<_ExistingClipAction?> _confirmExistingClipAction(

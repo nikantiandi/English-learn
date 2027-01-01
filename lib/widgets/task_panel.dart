@@ -175,6 +175,7 @@ class _TaskPanelState extends State<TaskPanel> {
           children: [
             _header(context, app),
             _steps(app),
+            if (app.taskQueue.isNotEmpty) _queueBar(context, app),
             const SizedBox(height: 2),
             Expanded(child: _logArea(app)),
             _footer(context, app),
@@ -272,6 +273,26 @@ class _TaskPanelState extends State<TaskPanel> {
                       style: TextStyle(
                         fontSize: 11.5,
                         color: context.palette.inkSoft,
+                      ),
+                    ),
+                  ),
+                if (app.taskQueue.isNotEmpty)
+                  Container(
+                    key: const ValueKey('task-queue-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 7,
+                      vertical: 2,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.palette.accent.withValues(alpha: 0.12),
+                      borderRadius: BorderRadius.circular(5),
+                    ),
+                    child: Text(
+                      '排队 +${app.taskQueue.length}',
+                      style: TextStyle(
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w600,
+                        color: context.palette.accent,
                       ),
                     ),
                   ),
@@ -398,6 +419,99 @@ class _TaskPanelState extends State<TaskPanel> {
           ),
         ),
       ],
+    );
+  }
+
+  Widget _queueBar(BuildContext context, AppState app) {
+    final queue = app.taskQueue;
+    return Container(
+      key: const ValueKey('task-queue-bar'),
+      height: 30,
+      margin: const EdgeInsets.fromLTRB(14, 2, 14, 2),
+      padding: const EdgeInsets.only(left: 8, right: 4),
+      decoration: BoxDecoration(
+        color: context.palette.panelTint,
+        borderRadius: BorderRadius.circular(8),
+        border: Border.all(color: context.palette.cardBorder),
+      ),
+      child: Row(
+        children: [
+          Icon(
+            Icons.queue_music_outlined,
+            size: 13.5,
+            color: context.palette.muted,
+          ),
+          const SizedBox(width: 5),
+          Text(
+            '待执行 (${queue.length})',
+            style: TextStyle(
+              fontSize: 11.5,
+              fontWeight: FontWeight.w600,
+              color: context.palette.inkSoft,
+            ),
+          ),
+          const SizedBox(width: 8),
+          Expanded(
+            child: ListView.separated(
+              scrollDirection: Axis.horizontal,
+              itemCount: queue.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 6),
+              itemBuilder: (context, index) {
+                final item = queue[index];
+                return Center(
+                  child: Container(
+                    padding: const EdgeInsets.fromLTRB(7, 2, 3, 2),
+                    decoration: BoxDecoration(
+                      color: context.palette.panel,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: context.palette.border),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        ConstrainedBox(
+                          constraints: const BoxConstraints(maxWidth: 160),
+                          child: Text(
+                            item.displayTitle,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 11,
+                              color: context.palette.inkSoft,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 2),
+                        InkWell(
+                          key: ValueKey('task-queue-remove-${item.id}'),
+                          borderRadius: BorderRadius.circular(4),
+                          onTap: () => app.removeQueuedTask(item.id),
+                          child: Padding(
+                            padding: const EdgeInsets.all(2),
+                            child: Icon(
+                              Icons.close,
+                              size: 12,
+                              color: context.palette.muted,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+          const SizedBox(width: 4),
+          AppButton(
+            key: const ValueKey('task-queue-clear'),
+            label: '清空',
+            variant: AppButtonVariant.ghost,
+            size: AppButtonSize.compact,
+            onPressed: app.clearTaskQueue,
+          ),
+        ],
+      ),
     );
   }
 
@@ -544,13 +658,25 @@ class _TaskPanelState extends State<TaskPanel> {
         children: [
           Expanded(
             child: Text(
-              '任务已停止，可以重新开始。',
+              app.taskQueue.isEmpty
+                  ? '任务已停止，可以重新开始。'
+                  : '任务已停止，队列仍有 ${app.taskQueue.length} 项待执行。',
               style: TextStyle(fontSize: 12, color: context.palette.muted),
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
             ),
           ),
-          const SizedBox(width: 8),
+          if (app.taskQueue.isNotEmpty) ...[
+            const SizedBox(width: 8),
+            AppButton(
+              key: const ValueKey('task-resume-queue'),
+              label: '继续队列 (${app.taskQueue.length})',
+              variant: AppButtonVariant.primary,
+              size: AppButtonSize.compact,
+              onPressed: app.resumeTaskQueue,
+            ),
+          ],
+          const SizedBox(width: 6),
           AppButton(
             label: '重新开始',
             variant: AppButtonVariant.ghost,

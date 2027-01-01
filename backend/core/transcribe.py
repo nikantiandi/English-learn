@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import difflib
+import gc
 import json
 import os
 import re
@@ -135,11 +136,48 @@ def _resolve_model(cfg: dict) -> tuple[str, bool]:
     return name, False
 
 
+_MODEL_CACHE_ENABLED = False
+_CACHED_MODEL_KEY: tuple[str, str, str, str | None, bool] | None = None
+_CACHED_MODEL = None
+
+
+def set_model_cache_enabled(enabled: bool) -> None:
+    """启用或关闭进程内 Whisper 模型热缓存（常驻 Worker 模式开启）。"""
+    global _MODEL_CACHE_ENABLED
+    _MODEL_CACHE_ENABLED = bool(enabled)
+    if not _MODEL_CACHE_ENABLED:
+        unload_cached_model()
+
+
+def has_cached_model() -> bool:
+    return _CACHED_MODEL is not None
+
+
+def unload_cached_model() -> bool:
+    """释放常驻缓存的 Whisper 模型，及时归还显存与内存。"""
+    global _CACHED_MODEL_KEY, _CACHED_MODEL
+    had_model = _CACHED_MODEL is not None
+    _CACHED_MODEL_KEY = None
+    _CACHED_MODEL = None
+    if had_model:
+        gc.collect()
+    return had_model
+
+
 def _load_model(cfg: dict):
+    global _CACHED_MODEL_KEY, _CACHED_MODEL
     _patch_av()
     requested_device = str(cfg.get("device") or "auto").strip().lower()
     requested_compute = str(cfg.get("compute_type") or "auto").strip().lower()
     download_root = _resolve_download_root(cfg)
+    model_ref, local = _resolve_model(cfg)
+    cache_key = (model_ref, requested_device, requested_compute, download_root, local)
+
+    if _MODEL_CACHE_ENABLED and _CACHED_MODEL is not None:
+        if _CACHED_MODEL_KEY == cache_key:
+            print(f"  [热启动] 复用已加载模型 {cfg['model']}")
+            return _CACHED_MODEL
+        unload_cached_model()
 
     use_cuda = False
     if requested_device == "auto":
@@ -154,7 +192,6 @@ def _load_model(cfg: dict):
     from faster_whisper import WhisperModel
 
     print(f"  加载模型 {cfg['model']}（首次运行会下载，约 3GB）...")
-    model_ref, local = _resolve_model(cfg)
 
     if use_cuda:
         cuda_device = "cuda" if requested_device == "auto" else requested_device
@@ -162,7 +199,7 @@ def _load_model(cfg: dict):
             "float16" if requested_compute in ("", "auto") else requested_compute
         )
         try:
-            return WhisperModel(
+            model = WhisperModel(
                 model_ref,
                 device=cuda_device,
                 compute_type=cuda_compute,
@@ -171,27 +208,32 @@ def _load_model(cfg: dict):
             )
         except Exception as err:  # noqa: BLE001
             print(f"  [降级] CUDA 初始化失败，已自动切换为 CPU (int8)：{err}")
-            return WhisperModel(
+            model = WhisperModel(
                 model_ref,
                 device="cpu",
                 compute_type="int8",
                 download_root=download_root,
                 local_files_only=local,
             )
+    else:
+        cpu_device = "cpu" if requested_device == "auto" else requested_device
+        cpu_compute = (
+            "int8"
+            if requested_compute in ("", "auto", "float16")
+            else requested_compute
+        )
+        model = WhisperModel(
+            model_ref,
+            device=cpu_device,
+            compute_type=cpu_compute,
+            download_root=download_root,
+            local_files_only=local,
+        )
 
-    cpu_device = "cpu" if requested_device == "auto" else requested_device
-    cpu_compute = (
-        "int8"
-        if requested_compute in ("", "auto", "float16")
-        else requested_compute
-    )
-    return WhisperModel(
-        model_ref,
-        device=cpu_device,
-        compute_type=cpu_compute,
-        download_root=download_root,
-        local_files_only=local,
-    )
+    if _MODEL_CACHE_ENABLED:
+        _CACHED_MODEL_KEY = cache_key
+        _CACHED_MODEL = model
+    return model
 
 
 def _norm_words(text: str) -> list[str]:

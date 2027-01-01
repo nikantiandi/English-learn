@@ -9,6 +9,49 @@ import 'package:bilisub_studio/state/app_state.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:path/path.dart' as p;
 
+class _FakeQueuedPipelineService extends PipelineService {
+  _FakeQueuedPipelineService()
+    : super(bilisubRoot: r'D:\__nonexistent__', usePersistentWorker: false);
+
+  final List<String> startedUrls = <String>[];
+  final List<Completer<PipelineOutcome>> _gates =
+      <Completer<PipelineOutcome>>[];
+
+  Completer<PipelineOutcome> get currentGate => _gates.last;
+
+  @override
+  Future<PipelineOutcome> run({
+    required String url,
+    required bool skipTranslate,
+    required bool phone,
+    int? page,
+    bool directAudio = false,
+    String? title,
+    String? series,
+    String? feedUrl,
+    String? guid,
+    double? clipStartSeconds,
+    double? clipEndSeconds,
+    bool resume = false,
+    required void Function(String line, bool isError) onLog,
+  }) async {
+    startedUrls.add(url);
+    onLog('[1/5] 解析 $url', false);
+    final gate = Completer<PipelineOutcome>();
+    _gates.add(gate);
+    return gate.future;
+  }
+
+  @override
+  Future<void> cancel() async {
+    if (_gates.isNotEmpty && !_gates.last.isCompleted) {
+      _gates.last.complete(
+        const PipelineOutcome(PipelineStatus.cancelled, '已停止'),
+      );
+    }
+  }
+}
+
 void main() {
   test('优先提取 stdout 中的 [失败] 中文提示而非原始 stderr', () {
     final message = PipelineService.extractFailureMessage(
@@ -269,5 +312,181 @@ void main() {
       same(ep),
     );
     expect(app.findGeneratedEpisode(sourceGuid: 'missing'), isNull);
+  });
+
+  test('常驻 Worker 模式跨任务复用同一 Python 进程、同步环境变量并支持取消后重启', () async {
+    final pythonSrc = File(r'D:\BiliSub\.venv\Scripts\python.exe');
+    if (!pythonSrc.existsSync()) return;
+
+    final dir = await Directory.systemTemp.createTemp('pipeline_worker_');
+    addTearDown(() => dir.delete(recursive: true));
+    await File(p.join(dir.path, 'main.py')).writeAsString('''
+import json, os, sys, time
+PREFIX = "__BILISUB_WORKER_EVENT__ "
+if "--worker" in sys.argv:
+    print(PREFIX + json.dumps({"event": "ready", "pid": os.getpid()}), flush=True)
+    for raw in sys.stdin:
+        req = json.loads(raw)
+        cmd = req.get("cmd")
+        if cmd == "shutdown":
+            print(PREFIX + json.dumps({"event": "shutdown"}), flush=True)
+            break
+        if cmd == "run":
+            env = req.get("env") or {}
+            url = req.get("url") or ""
+            print(f"[1/5] worker pid={os.getpid()} url={url} key={env.get('DEEPSEEK_API_KEY', '')}", flush=True)
+            if url == "hang":
+                time.sleep(30)
+            if url == "fail":
+                print("[失败] 模拟失败摘要", flush=True)
+                print(PREFIX + json.dumps({"event": "done", "id": req.get("id"), "ok": False, "error": "模拟失败摘要"}), flush=True)
+            else:
+                print(PREFIX + json.dumps({"event": "done", "id": req.get("id"), "ok": True}), flush=True)
+''');
+
+    var apiKey = 'sk-key-1';
+    final service = PipelineService(
+      bilisubRoot: dir.path,
+      pythonExeOverride: pythonSrc.path,
+      activeApiKeyLoader: () async => apiKey,
+      workerIdleTimeoutSeconds: 30,
+    );
+    addTearDown(service.shutdownWorker);
+
+    final logs1 = <String>[];
+    final res1 = await service
+        .run(
+          url: 'https://example.com/1',
+          skipTranslate: false,
+          phone: false,
+          onLog: (line, _) => logs1.add(line),
+        )
+        .timeout(const Duration(seconds: 8));
+    expect(res1.status, PipelineStatus.success);
+    expect(service.hasWarmWorker, isTrue);
+    final pid1 = service.activeWorkerPid;
+    expect(pid1, isNotNull);
+    expect(logs1.any((l) => l.contains('key=sk-key-1')), isTrue);
+
+    apiKey = 'sk-key-2';
+    final logs2 = <String>[];
+    final res2 = await service
+        .run(
+          url: 'https://example.com/2',
+          skipTranslate: false,
+          phone: false,
+          onLog: (line, _) => logs2.add(line),
+        )
+        .timeout(const Duration(seconds: 8));
+    expect(res2.status, PipelineStatus.success);
+    expect(service.activeWorkerPid, pid1);
+    expect(logs2.any((l) => l.contains('key=sk-key-2')), isTrue);
+
+    final resFail = await service
+        .run(
+          url: 'fail',
+          skipTranslate: true,
+          phone: false,
+          onLog: (_, _) {},
+        )
+        .timeout(const Duration(seconds: 8));
+    expect(resFail.status, PipelineStatus.failure);
+    expect(resFail.message, '模拟失败摘要');
+    expect(service.activeWorkerPid, pid1);
+
+    // 取消运行中任务会中止当前 Worker，下一次运行自动拉起全新进程。
+    final hangFuture = service.run(
+      url: 'hang',
+      skipTranslate: true,
+      phone: false,
+      onLog: (_, _) {},
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 300));
+    await service.cancel();
+    final resCancel = await hangFuture.timeout(const Duration(seconds: 5));
+    expect(resCancel.status, PipelineStatus.cancelled);
+    expect(service.hasWarmWorker, isFalse);
+
+    final resAfterCancel = await service
+        .run(
+          url: 'https://example.com/3',
+          skipTranslate: true,
+          phone: false,
+          onLog: (_, _) {},
+        )
+        .timeout(const Duration(seconds: 8));
+    expect(resAfterCancel.status, PipelineStatus.success);
+    expect(service.activeWorkerPid, isNotNull);
+    expect(service.activeWorkerPid, isNot(pid1));
+
+    await service.shutdownWorker();
+    expect(service.hasWarmWorker, isFalse);
+  });
+
+  test('AppState 任务队列自动串行推进、去重，且停止后可手动继续队列', () async {
+    const config = AppConfig(
+      bilisubRoot: r'D:\__nonexistent__',
+      outputDir: r'D:\__nonexistent__\output',
+      whisperModel: 'large-v3',
+      chatModel: 'deepseek-chat',
+    );
+    final fakePipeline = _FakeQueuedPipelineService();
+    final app = AppState(config, pipelineService: fakePipeline);
+    addTearDown(app.dispose);
+
+    final firstFuture = app.startTask(
+      url: r'D:\audio\ep1.mp3',
+      isLocal: true,
+      title: 'ep1.mp3',
+    );
+    expect(app.phase, TaskPhase.running);
+    expect(fakePipeline.startedUrls, [r'D:\audio\ep1.mp3']);
+
+    // 运行中继续提交会进入队列并去重
+    await app.startTask(
+      url: r'D:\audio\ep2.mp3',
+      isLocal: true,
+      title: 'ep2.mp3',
+    );
+    await app.startTask(
+      url: r'D:\audio\ep2.mp3',
+      isLocal: true,
+      title: 'ep2.mp3',
+    );
+    await app.startTask(
+      url: r'D:\audio\ep3.mp3',
+      isLocal: true,
+      title: 'ep3.mp3',
+    );
+    expect(app.taskQueue.map((t) => t.title).toList(), ['ep2.mp3', 'ep3.mp3']);
+
+    // 完成 ep1 -> 自动启动 ep2
+    fakePipeline.currentGate.complete(
+      const PipelineOutcome(PipelineStatus.success),
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 30));
+    expect(fakePipeline.startedUrls, [r'D:\audio\ep1.mp3', r'D:\audio\ep2.mp3']);
+    expect(app.taskQueue.map((t) => t.title).toList(), ['ep3.mp3']);
+
+    // 取消 ep2 -> 停在 stopped 且保留 ep3，不自动推进
+    await app.cancelTask();
+    await firstFuture;
+    expect(app.phase, TaskPhase.stopped);
+    expect(app.taskQueue.map((t) => t.title).toList(), ['ep3.mp3']);
+
+    // 手动继续队列 -> 启动并完成 ep3
+    final resumeFuture = app.resumeTaskQueue();
+    await Future<void>.delayed(const Duration(milliseconds: 20));
+    expect(fakePipeline.startedUrls, [
+      r'D:\audio\ep1.mp3',
+      r'D:\audio\ep2.mp3',
+      r'D:\audio\ep3.mp3',
+    ]);
+    fakePipeline.currentGate.complete(
+      const PipelineOutcome(PipelineStatus.success),
+    );
+    await resumeFuture;
+    expect(app.phase, TaskPhase.success);
+    expect(app.taskQueue, isEmpty);
   });
 }

@@ -114,8 +114,10 @@ class _ComposerState extends State<_Composer> {
   AppState? _app;
   bool _urlFocused = false;
   String? _lastAutoPage;
-  XFile? _localFile;
+  final List<XFile> _localFiles = <XFile>[];
   bool _probing = false;
+
+  XFile? get _localFile => _localFiles.isEmpty ? null : _localFiles.first;
 
   @override
   void initState() {
@@ -137,12 +139,52 @@ class _ComposerState extends State<_Composer> {
   }
 
   void _consumeDroppedMediaIfAny() {
-    final dropped = _app?.takePendingDroppedMediaPath();
-    if (dropped == null || !mounted) return;
+    final app = _app;
+    if (app == null || !mounted) return;
+    final droppedPaths = app.takeAllPendingDroppedMediaPaths();
+    if (droppedPaths.isEmpty) return;
+
+    // 已有任务在运行时直接把拖入文件追加进串行队列，避免被 TaskPanel 遮挡看不到输入框。
+    if (app.phase == TaskPhase.running) {
+      final now = DateTime.now();
+      final tasks = <QueuedGenerationTask>[
+        for (var i = 0; i < droppedPaths.length; i++)
+          QueuedGenerationTask(
+            id: 'drop-${now.microsecondsSinceEpoch}-$i',
+            url: droppedPaths[i],
+            isLocal: true,
+            title: p.basename(droppedPaths[i]),
+            skipTranslate: app.skipTranslate,
+            withPhone: app.withPhone,
+            enqueuedAt: now,
+          ),
+      ];
+      app.enqueueTasks(tasks).then((added) {
+        if (!mounted || added <= 0) return;
+        ScaffoldMessenger.maybeOf(context)
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('已将 $added 个拖入的音视频加入生成队列'),
+              behavior: SnackBarBehavior.floating,
+              duration: const Duration(seconds: 3),
+            ),
+          );
+      });
+      return;
+    }
+
     _controller.clear();
     _lastAutoPage = null;
     _pageController.clear();
-    setState(() => _localFile = XFile(dropped, name: p.basename(dropped)));
+    setState(() {
+      final existing = _localFiles.map((f) => f.path).toSet();
+      for (final path in droppedPaths) {
+        if (existing.add(path)) {
+          _localFiles.add(XFile(path, name: p.basename(path)));
+        }
+      }
+    });
   }
 
   void _onUrlFocusChanged() {
@@ -152,8 +194,8 @@ class _ComposerState extends State<_Composer> {
   }
 
   void _onTextChanged() {
-    if (_controller.text.trim().isNotEmpty && _localFile != null) {
-      _localFile = null;
+    if (_controller.text.trim().isNotEmpty && _localFiles.isNotEmpty) {
+      _localFiles.clear();
     }
     final bili = isBilibiliInput(_controller.text);
     final match = bili
@@ -225,9 +267,24 @@ class _ComposerState extends State<_Composer> {
     final podcast = _maybePodcastController();
     podcast?.stopPreview();
 
+    if (_localFiles.length > 1) {
+      final requests = [
+        for (final file in _localFiles)
+          GenerationRequest(
+            url: file.path,
+            isLocal: true,
+            title: file.name.isNotEmpty ? file.name : p.basename(file.path),
+          ),
+      ];
+      final queued = await launchBatchGeneration(context, requests: requests);
+      if (queued > 0 && mounted) {
+        setState(_localFiles.clear);
+      }
+      return;
+    }
     final local = _localFile;
     if (local != null) {
-      launchGeneration(
+      await launchGeneration(
         context,
         request: GenerationRequest(
           url: local.path,
@@ -393,14 +450,29 @@ class _ComposerState extends State<_Composer> {
   Future<void> _pickFile() async {
     try {
       final picker = widget.onPickLocalFile;
-      final file = picker != null
-          ? await picker()
-          : await openFile(acceptedTypeGroups: const [_mediaTypes]);
-      if (file == null || !mounted) return;
+      if (picker != null) {
+        final file = await picker();
+        if (file == null || !mounted) return;
+        _controller.clear();
+        _lastAutoPage = null;
+        _pageController.clear();
+        setState(() {
+          _localFiles
+            ..clear()
+            ..add(file);
+        });
+        return;
+      }
+      final files = await openFiles(acceptedTypeGroups: const [_mediaTypes]);
+      if (files.isEmpty || !mounted) return;
       _controller.clear();
       _lastAutoPage = null;
       _pageController.clear();
-      setState(() => _localFile = file);
+      setState(() {
+        _localFiles
+          ..clear()
+          ..addAll(files);
+      });
     } catch (error) {
       if (!mounted) return;
       ScaffoldMessenger.of(context)
@@ -416,7 +488,12 @@ class _ComposerState extends State<_Composer> {
   }
 
   void _clearLocalFile() {
-    setState(() => _localFile = null);
+    setState(_localFiles.clear);
+  }
+
+  void _removeLocalFileAt(int index) {
+    if (index < 0 || index >= _localFiles.length) return;
+    setState(() => _localFiles.removeAt(index));
   }
 
   @override
@@ -450,18 +527,69 @@ class _ComposerState extends State<_Composer> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (local != null)
+          if (_localFiles.length == 1)
             Padding(
               padding: const EdgeInsets.only(top: 6, bottom: 2),
               child: Align(
                 alignment: Alignment.centerLeft,
                 child: _LocalFileChip(
-                  fileName: local.name.isNotEmpty
+                  fileName: local!.name.isNotEmpty
                       ? local.name
                       : p.basename(local.path),
                   fullPath: local.path,
                   onClear: _clearLocalFile,
                 ),
+              ),
+            )
+          else if (_localFiles.length > 1)
+            Padding(
+              padding: const EdgeInsets.only(top: 6, bottom: 2),
+              child: Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  Container(
+                    key: const ValueKey('composer-batch-count-badge'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 8,
+                      vertical: 4,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.palette.panelTint,
+                      borderRadius: BorderRadius.circular(AppRadii.sm),
+                      border: Border.all(color: context.palette.border),
+                    ),
+                    child: Text(
+                      '批量 ${_localFiles.length} 个文件',
+                      style: TextStyle(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w600,
+                        color: context.palette.greenDeep,
+                      ),
+                    ),
+                  ),
+                  for (var i = 0; i < _localFiles.length; i++)
+                    _LocalFileChip(
+                      chipKey: i == 0
+                          ? const ValueKey('composer-local-file-chip')
+                          : ValueKey('composer-local-file-chip-$i'),
+                      clearKey: i == 0
+                          ? const ValueKey('composer-local-file-clear')
+                          : ValueKey('composer-local-file-clear-$i'),
+                      fileName: _localFiles[i].name.isNotEmpty
+                          ? _localFiles[i].name
+                          : p.basename(_localFiles[i].path),
+                      fullPath: _localFiles[i].path,
+                      onClear: () => _removeLocalFileAt(i),
+                    ),
+                  AppButton(
+                    label: '清空',
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
+                    onPressed: _clearLocalFile,
+                  ),
+                ],
               ),
             ),
           Focus(
@@ -494,7 +622,9 @@ class _ComposerState extends State<_Composer> {
                 focusedBorder: InputBorder.none,
                 isDense: true,
                 contentPadding: const EdgeInsets.symmetric(vertical: 11),
-                hintText: local != null
+                hintText: _localFiles.length > 1
+                    ? '已选择 ${_localFiles.length} 个本地音视频，点「开始生成」自动按序批量生成…'
+                    : local != null
                     ? '已选择本地音视频，按 Ctrl+Enter 或点「开始生成」，或输入链接替换…'
                     : '粘贴视频链接 / 分享文案，拖入本地音视频，或点左下角「+」选择…',
                 hintStyle: TextStyle(fontSize: 14, color: context.palette.muted),
@@ -560,18 +690,22 @@ class _LocalFileChip extends StatelessWidget {
     required this.fileName,
     required this.fullPath,
     required this.onClear,
+    this.chipKey = const ValueKey('composer-local-file-chip'),
+    this.clearKey = const ValueKey('composer-local-file-clear'),
   });
 
   final String fileName;
   final String fullPath;
   final VoidCallback onClear;
+  final Key chipKey;
+  final Key clearKey;
 
   @override
   Widget build(BuildContext context) {
     return Tooltip(
       message: fullPath,
       child: Container(
-        key: const ValueKey('composer-local-file-chip'),
+        key: chipKey,
         padding: const EdgeInsets.fromLTRB(10, 3, 4, 3),
         decoration: BoxDecoration(
           color: context.palette.greenSoft,
@@ -602,7 +736,7 @@ class _LocalFileChip extends StatelessWidget {
             ),
             const SizedBox(width: 4),
             AppIconButton(
-              key: const ValueKey('composer-local-file-clear'),
+              key: clearKey,
               icon: Icons.close,
               size: 28,
               iconSize: 14,

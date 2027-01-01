@@ -421,4 +421,69 @@ void main() {
     expect(find.textContaining('代理连接失败'), findsOneWidget);
     expect(state4.phase, TaskPhase.idle);
   });
+
+  testWidgets('多文件拖入在 Composer 中显示批量芯片，并支持在 TaskPanel 查看和操控队列', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(1280, 800));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+
+    final state = _testState();
+    await tester.pumpWidget(_wrap(state, const ComposerArea()));
+
+    state.acceptDroppedMediaFiles([
+      r'D:\Videos\clip_01.mp4',
+      r'D:\Videos\clip_02.mp4',
+    ]);
+    await tester.pumpAndSettle();
+
+    expect(find.byKey(const ValueKey('composer-batch-count-badge')), findsOneWidget);
+    expect(find.text('批量 2 个文件'), findsOneWidget);
+    expect(find.text('clip_01.mp4'), findsOneWidget);
+    expect(find.text('clip_02.mp4'), findsOneWidget);
+
+    // 验证 TaskPanel 展示排队徽章、队列栏、移除单项与停止后的继续队列按钮
+    state.phase = TaskPhase.running;
+    state.stepIndex = 2;
+    state.taskUrl = r'D:\Videos\clip_00.mp4';
+    state.taskIsLocal = true;
+    await state.startTask(
+      url: r'D:\Videos\clip_01.mp4',
+      isLocal: true,
+      title: 'clip_01.mp4',
+    );
+    await state.startTask(
+      url: r'D:\Videos\clip_02.mp4',
+      isLocal: true,
+      title: 'clip_02.mp4',
+    );
+    await tester.pumpWidget(_wrap(state, const TaskPanel()));
+    await tester.pump();
+
+    expect(find.byKey(const ValueKey('task-queue-badge')), findsOneWidget);
+    expect(find.text('排队 +2'), findsOneWidget);
+    expect(find.byKey(const ValueKey('task-queue-bar')), findsOneWidget);
+    expect(find.text('clip_01.mp4'), findsOneWidget);
+    expect(find.text('clip_02.mp4'), findsOneWidget);
+
+    // 移除队列第一项
+    final firstId = state.taskQueue.first.id;
+    await tester.tap(find.byKey(ValueKey('task-queue-remove-$firstId')));
+    await tester.pump();
+    expect(state.taskQueue, hasLength(1));
+    expect(find.text('排队 +1'), findsOneWidget);
+
+    // 停止状态下展示“继续队列”按钮
+    state.phase = TaskPhase.stopped;
+    await tester.pumpWidget(_wrap(state, const TaskPanel()));
+    await tester.pump();
+    expect(find.byKey(const ValueKey('task-resume-queue')), findsOneWidget);
+
+    // 清空队列
+    await tester.tap(find.byKey(const ValueKey('task-queue-clear')));
+    await tester.pump();
+    expect(state.taskQueue, isEmpty);
+    expect(find.byKey(const ValueKey('task-queue-bar')), findsNothing);
+    expect(tester.takeException(), isNull);
+  });
 }

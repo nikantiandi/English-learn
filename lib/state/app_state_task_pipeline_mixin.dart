@@ -101,6 +101,66 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
     await _persistTaskHistory();
   }
 
+  String? get _activeTaskDedupeKey {
+    if (phase != TaskPhase.running || taskUrl == null) return null;
+    return '${taskUrl!.trim()}|${taskPage ?? ''}|$taskIsLocal|$taskDirectAudio|'
+        '${taskGuid?.trim() ?? ''}|${taskClipStartSeconds ?? ''}|'
+        '${taskClipEndSeconds ?? ''}';
+  }
+
+  QueuedGenerationTask? _buildValidatedTask({
+    required String url,
+    int? page,
+    bool isLocal = false,
+    bool directAudio = false,
+    String? title,
+    String? series,
+    String? feedUrl,
+    String? guid,
+    bool? skipTranslate,
+    bool? withPhone,
+    double? clipStartSeconds,
+    double? clipEndSeconds,
+    bool resume = false,
+  }) {
+    final trimmed = url.trim();
+    if (trimmed.isEmpty) return null;
+    if (clipStartSeconds != null &&
+        (!clipStartSeconds.isFinite || clipStartSeconds < 0)) {
+      return null;
+    }
+    if (clipEndSeconds != null &&
+        (!clipEndSeconds.isFinite ||
+            clipEndSeconds <= (clipStartSeconds ?? 0))) {
+      return null;
+    }
+    final effectivePage = (isLocal || directAudio) ? null : page;
+    return QueuedGenerationTask(
+      id: 'q-${DateTime.now().microsecondsSinceEpoch}-${++_taskQueueSeq}',
+      url: trimmed,
+      page: effectivePage,
+      isLocal: isLocal,
+      directAudio: directAudio,
+      title: title?.trim(),
+      series: series?.trim(),
+      feedUrl: feedUrl?.trim(),
+      guid: guid?.trim(),
+      skipTranslate: skipTranslate ?? this.skipTranslate,
+      withPhone: withPhone ?? this.withPhone,
+      clipStartSeconds: clipStartSeconds,
+      clipEndSeconds: clipEndSeconds,
+      resume: resume,
+      enqueuedAt: DateTime.now(),
+    );
+  }
+
+  bool _isDuplicateTask(QueuedGenerationTask candidate) {
+    final key = candidate.dedupeKey;
+    if (_activeTaskDedupeKey == key) return true;
+    return _taskQueue.any((existing) => existing.dedupeKey == key);
+  }
+
+  /// 发起单条生成任务：若当前已有任务在运行，则自动加入串行队列等待执行。
   Future<void> startTask({
     required String url,
     int? page,
@@ -116,21 +176,115 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
     double? clipEndSeconds,
     bool resume = false,
   }) async {
-    final trimmed = url.trim();
-    if (trimmed.isEmpty || phase == TaskPhase.running || _starting) return;
-    if (clipStartSeconds != null &&
-        (!clipStartSeconds.isFinite || clipStartSeconds < 0)) {
-      return;
-    }
-    if (clipEndSeconds != null &&
-        (!clipEndSeconds.isFinite ||
-            clipEndSeconds <= (clipStartSeconds ?? 0))) {
+    final task = _buildValidatedTask(
+      url: url,
+      page: page,
+      isLocal: isLocal,
+      directAudio: directAudio,
+      title: title,
+      series: series,
+      feedUrl: feedUrl,
+      guid: guid,
+      skipTranslate: skipTranslate,
+      withPhone: withPhone,
+      clipStartSeconds: clipStartSeconds,
+      clipEndSeconds: clipEndSeconds,
+      resume: resume,
+    );
+    if (task == null) return;
+
+    if (phase == TaskPhase.running || _starting) {
+      if (!_isDuplicateTask(task)) {
+        _taskQueue.add(task);
+        notifyListeners();
+      }
       return;
     }
 
-    final effectivePage = (isLocal || directAudio) ? null : page;
-    final effectiveSkipTranslate = skipTranslate ?? this.skipTranslate;
-    final effectiveWithPhone = withPhone ?? this.withPhone;
+    await _runTaskLoop(task);
+  }
+
+  /// 批量入队多条精听任务；若当前空闲立即启动首条，其余自动依次串行执行。
+  Future<int> enqueueTasks(List<QueuedGenerationTask> tasks) async {
+    if (tasks.isEmpty) return 0;
+    final accepted = <QueuedGenerationTask>[];
+    final seen = <String>{
+      ?_activeTaskDedupeKey,
+      for (final item in _taskQueue) item.dedupeKey,
+    };
+    for (final raw in tasks) {
+      final validated = _buildValidatedTask(
+        url: raw.url,
+        page: raw.page,
+        isLocal: raw.isLocal,
+        directAudio: raw.directAudio,
+        title: raw.title,
+        series: raw.series,
+        feedUrl: raw.feedUrl,
+        guid: raw.guid,
+        skipTranslate: raw.skipTranslate,
+        withPhone: raw.withPhone,
+        clipStartSeconds: raw.clipStartSeconds,
+        clipEndSeconds: raw.clipEndSeconds,
+        resume: raw.resume,
+      );
+      if (validated == null) continue;
+      if (!seen.add(validated.dedupeKey)) continue;
+      accepted.add(validated);
+    }
+    if (accepted.isEmpty) return 0;
+
+    if (phase == TaskPhase.running || _starting) {
+      _taskQueue.addAll(accepted);
+      notifyListeners();
+      return accepted.length;
+    }
+
+    final first = accepted.first;
+    if (accepted.length > 1) {
+      _taskQueue.addAll(accepted.skip(1));
+    }
+    unawaited(_runTaskLoop(first));
+    return accepted.length;
+  }
+
+  void removeQueuedTask(String taskId) {
+    final before = _taskQueue.length;
+    _taskQueue.removeWhere((item) => item.id == taskId);
+    if (_taskQueue.length != before) {
+      notifyListeners();
+    }
+  }
+
+  void clearTaskQueue() {
+    if (_taskQueue.isEmpty) return;
+    _taskQueue.clear();
+    notifyListeners();
+  }
+
+  Future<void> resumeTaskQueue() async {
+    if (phase == TaskPhase.running || _starting || _taskQueue.isEmpty) return;
+    final next = _taskQueue.removeAt(0);
+    await _runTaskLoop(next);
+  }
+
+  Future<void> _runTaskLoop(QueuedGenerationTask initialTask) async {
+    QueuedGenerationTask? current = initialTask;
+    while (current != null && !_disposed) {
+      final status = await _executeSingleTask(current);
+      if (_disposed) break;
+      if (status == PipelineStatus.cancelled) {
+        // 用户主动停止当前任务时暂停推进，保留剩余队列由用户决定继续或清空。
+        break;
+      }
+      if (_taskQueue.isEmpty) {
+        break;
+      }
+      current = _taskQueue.removeAt(0);
+    }
+  }
+
+  Future<PipelineStatus> _executeSingleTask(QueuedGenerationTask task) async {
     final before = episodes.map((episode) => episode.dirPath).toSet();
     _starting = true;
     phase = TaskPhase.running;
@@ -139,39 +293,40 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
       steps[i] = '';
     }
     stepIndex = 0;
-    taskUrl = trimmed;
+    taskUrl = task.url;
     taskStartedAt = DateTime.now();
-    taskPage = effectivePage;
-    taskIsLocal = isLocal;
-    taskDirectAudio = directAudio;
-    taskTitle = title?.trim();
-    taskSeries = series?.trim();
-    taskFeedUrl = feedUrl?.trim();
-    taskGuid = guid?.trim();
-    taskClipStartSeconds = clipStartSeconds;
-    taskClipEndSeconds = clipEndSeconds;
-    taskSkipTranslate = effectiveSkipTranslate;
-    taskWithPhone = effectiveWithPhone;
-    taskResume = resume;
+    taskPage = task.page;
+    taskIsLocal = task.isLocal;
+    taskDirectAudio = task.directAudio;
+    taskTitle = task.title;
+    taskSeries = task.series;
+    taskFeedUrl = task.feedUrl;
+    taskGuid = task.guid;
+    taskClipStartSeconds = task.clipStartSeconds;
+    taskClipEndSeconds = task.clipEndSeconds;
+    taskSkipTranslate = task.skipTranslate;
+    taskWithPhone = task.withPhone;
+    taskResume = task.resume;
     taskError = null;
     lastGenerated = null;
     _recordTaskStarted();
     notifyListeners();
 
+    PipelineStatus finalStatus = PipelineStatus.failure;
     try {
       final outcome = await _pipelineService.run(
-        url: trimmed,
-        page: effectivePage,
-        skipTranslate: effectiveSkipTranslate,
-        phone: effectiveWithPhone,
-        directAudio: directAudio,
+        url: task.url,
+        page: task.page,
+        skipTranslate: task.skipTranslate,
+        phone: task.withPhone,
+        directAudio: task.directAudio,
         title: taskTitle,
         series: taskSeries,
         feedUrl: taskFeedUrl,
         guid: taskGuid,
-        clipStartSeconds: clipStartSeconds,
-        clipEndSeconds: clipEndSeconds,
-        resume: resume,
+        clipStartSeconds: task.clipStartSeconds,
+        clipEndSeconds: task.clipEndSeconds,
+        resume: task.resume,
         onLog: (line, isError) {
           logs.add(LogEntry(line, isError));
           if (logs.length > 900) logs.removeRange(0, 200);
@@ -189,6 +344,7 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
         },
       );
 
+      finalStatus = outcome.status;
       switch (outcome.status) {
         case PipelineStatus.success:
           await refreshLibrary();
@@ -228,52 +384,74 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
             );
           }
           _recordTaskFinished(TaskPhase.success);
-          logs.add(const LogEntry('完成，已加入最近任务。', false));
-          _emitTaskCompleted(
-            TaskCompletionNotice(
-              success: true,
-              title: '精听任务已完成',
-              message: lastGenerated?.title ?? taskTitle ?? '点击查看生成的剧集。',
-              episode: lastGenerated,
+          logs.add(
+            LogEntry(
+              _taskQueue.isEmpty
+                  ? '完成，已加入最近任务。'
+                  : '完成，即将自动开始队列下一项（剩余 ${_taskQueue.length} 项）…',
+              false,
             ),
           );
+          if (_taskQueue.isEmpty) {
+            _emitTaskCompleted(
+              TaskCompletionNotice(
+                success: true,
+                title: '精听任务已完成',
+                message: lastGenerated?.title ?? taskTitle ?? '点击查看生成的剧集。',
+                episode: lastGenerated,
+              ),
+            );
+          }
         case PipelineStatus.cancelled:
           phase = TaskPhase.stopped;
           _recordTaskFinished(TaskPhase.stopped);
-          logs.add(const LogEntry('任务已停止。', false));
+          logs.add(
+            LogEntry(
+              _taskQueue.isEmpty
+                  ? '任务已停止。'
+                  : '当前任务已停止（队列中仍有 ${_taskQueue.length} 项待执行）。',
+              false,
+            ),
+          );
         case PipelineStatus.failure:
           phase = TaskPhase.failure;
           taskError = outcome.message;
           _recordTaskFinished(TaskPhase.failure, error: outcome.message);
           logs.add(LogEntry('生成失败：${outcome.message}', true));
-          _emitTaskCompleted(
-            TaskCompletionNotice(
-              success: false,
-              title: '精听任务失败',
-              message: outcome.message.isNotEmpty
-                  ? outcome.message
-                  : '点击返回工作台查看任务日志。',
-            ),
-          );
+          if (_taskQueue.isEmpty) {
+            _emitTaskCompleted(
+              TaskCompletionNotice(
+                success: false,
+                title: '精听任务失败',
+                message: outcome.message.isNotEmpty
+                    ? outcome.message
+                    : '点击返回工作台查看任务日志。',
+              ),
+            );
+          }
       }
     } catch (error) {
+      finalStatus = PipelineStatus.failure;
       phase = TaskPhase.failure;
       taskError = '$error';
       _recordTaskFinished(TaskPhase.failure, error: '$error');
       logs.add(LogEntry('$error', true));
-      _emitTaskCompleted(
-        TaskCompletionNotice(
-          success: false,
-          title: '精听任务失败',
-          message: '$error',
-        ),
-      );
+      if (_taskQueue.isEmpty) {
+        _emitTaskCompleted(
+          TaskCompletionNotice(
+            success: false,
+            title: '精听任务失败',
+            message: '$error',
+          ),
+        );
+      }
     } finally {
       _logNotifyTimer?.cancel();
       _logNotifyTimer = null;
       _starting = false;
       notifyListeners();
     }
+    return finalStatus;
   }
 
   void _scheduleLogNotify() {
@@ -312,6 +490,7 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
   void dismissTask() {
     phase = TaskPhase.idle;
     logs.clear();
+    _taskQueue.clear();
     stepIndex = -1;
     taskError = null;
     taskUrl = null;

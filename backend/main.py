@@ -14,7 +14,9 @@ os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
 import argparse
 import json
 import math
+import queue
 import sys
+import threading
 import time
 import webbrowser
 from pathlib import Path
@@ -366,6 +368,161 @@ def run_pipeline(
     return html
 
 
+WORKER_EVENT_PREFIX = "__BILISUB_WORKER_EVENT__ "
+_WORKER_ENV_KEYS = frozenset(
+    {
+        "ENGLISH_LEARN_CONFIG_PATH",
+        "DEEPSEEK_API_KEY",
+        "ENGLISH_LEARN_PROXY_URL",
+        "HTTP_PROXY",
+        "HTTPS_PROXY",
+        "ALL_PROXY",
+        "NO_PROXY",
+        "http_proxy",
+        "https_proxy",
+        "all_proxy",
+        "no_proxy",
+        "HF_ENDPOINT",
+    }
+)
+
+
+def _emit_worker_event(payload: dict) -> None:
+    sys.stdout.flush()
+    sys.stderr.flush()
+    print(
+        f"{WORKER_EVENT_PREFIX}{json.dumps(payload, ensure_ascii=False)}",
+        flush=True,
+    )
+
+
+def _apply_worker_env(env_patch: dict | None) -> None:
+    if not isinstance(env_patch, dict):
+        return
+    for key in _WORKER_ENV_KEYS:
+        if key not in env_patch:
+            continue
+        val = env_patch.get(key)
+        if val is None or str(val) == "":
+            os.environ.pop(key, None)
+        else:
+            os.environ[key] = str(val)
+    os.environ.setdefault("HF_ENDPOINT", "https://hf-mirror.com")
+
+
+def run_worker(idle_timeout: float = 300.0) -> int:
+    """常驻热启动 Worker：通过 stdin JSON-Line 串行执行精听管线，复用 Whisper 模型。"""
+    from core import transcribe
+
+    transcribe.set_model_cache_enabled(True)
+    cmd_queue: queue.Queue[str | None] = queue.Queue()
+
+    def _stdin_reader() -> None:
+        try:
+            for line in sys.stdin:
+                cmd_queue.put(line)
+        except Exception:  # noqa: BLE001
+            pass
+        finally:
+            cmd_queue.put(None)
+
+    reader = threading.Thread(target=_stdin_reader, daemon=True)
+    reader.start()
+
+    try:
+        _emit_worker_event({"event": "ready", "pid": os.getpid()})
+        timeout = float(idle_timeout) if idle_timeout and idle_timeout > 0 else None
+        while True:
+            try:
+                raw = cmd_queue.get(timeout=timeout)
+            except queue.Empty:
+                transcribe.unload_cached_model()
+                _emit_worker_event({"event": "idle_exit"})
+                return 0
+
+            if raw is None:
+                return 0
+            text = raw.strip()
+            if not text:
+                continue
+
+            try:
+                req = json.loads(text)
+            except ValueError as err:
+                _emit_worker_event(
+                    {"event": "error", "error": f"无效的 Worker 指令：{err}"}
+                )
+                continue
+
+            if not isinstance(req, dict):
+                _emit_worker_event(
+                    {"event": "error", "error": "Worker 指令必须是 JSON 对象"}
+                )
+                continue
+
+            cmd = str(req.get("cmd") or "").strip().lower()
+            if cmd == "shutdown":
+                transcribe.unload_cached_model()
+                _emit_worker_event({"event": "shutdown"})
+                return 0
+            if cmd == "unload":
+                unloaded = transcribe.unload_cached_model()
+                _emit_worker_event({"event": "unloaded", "unloaded": unloaded})
+                continue
+            if cmd == "ping":
+                _emit_worker_event(
+                    {
+                        "event": "pong",
+                        "model_loaded": transcribe.has_cached_model(),
+                    }
+                )
+                continue
+            if cmd != "run":
+                _emit_worker_event(
+                    {"event": "error", "error": f"未知 Worker 指令：{cmd}"}
+                )
+                continue
+
+            task_id = str(req.get("id") or "")
+            _emit_worker_event({"event": "started", "id": task_id})
+            try:
+                fetch.cleanup_stale_temp_cookie_files()
+                _apply_worker_env(req.get("env"))
+                cfg = load_config()
+                model_override = (req.get("model") or "").strip()
+                if model_override:
+                    cfg["whisper"]["model"] = model_override
+                url = str(req.get("url") or "").strip()
+                if not url:
+                    raise ValueError("缺少视频链接或本地文件路径。")
+                run_pipeline(
+                    url,
+                    cfg,
+                    page=req.get("page"),
+                    skip_translate=bool(req.get("skip_translate", False)),
+                    log=lambda m: print(m, flush=True),
+                    phone=bool(req.get("phone", False)),
+                    series=req.get("series"),
+                    direct_audio=bool(req.get("direct_audio", False)),
+                    title_override=req.get("title"),
+                    feed_url=req.get("feed_url"),
+                    guid=req.get("guid"),
+                    clip_start=req.get("start"),
+                    clip_end=req.get("end"),
+                    resume=bool(req.get("resume", False)),
+                )
+                _emit_worker_event({"event": "done", "id": task_id, "ok": True})
+            except Exception as err:  # noqa: BLE001
+                msg = fetch.format_fetch_error(err)
+                print(f"\n[失败] {msg}", flush=True)
+                _emit_worker_event(
+                    {"event": "done", "id": task_id, "ok": False, "error": msg}
+                )
+    finally:
+        transcribe.unload_cached_model()
+        transcribe.set_model_cache_enabled(False)
+
+
 def main() -> int:
     fetch.cleanup_stale_temp_cookie_files()
     ap = argparse.ArgumentParser(description="多平台视频或本地音视频转双语精听材料")
@@ -397,7 +554,21 @@ def main() -> int:
     ap.add_argument("--skip-translate", action="store_true", help="跳过翻译")
     ap.add_argument("--phone", action="store_true", help="额外生成含音频的单文件手机版")
     ap.add_argument("--model", help="覆盖 Whisper 模型，如 medium / large-v3")
+    ap.add_argument(
+        "--worker",
+        action="store_true",
+        help="以常驻热启动 Worker 模式运行，跨任务复用已加载的 Whisper 模型",
+    )
+    ap.add_argument(
+        "--idle-timeout",
+        type=float,
+        default=300.0,
+        help="Worker 空闲超时秒数（默认 300 秒，超时后自动释放模型并退出）",
+    )
     args = ap.parse_args()
+
+    if args.worker:
+        return run_worker(idle_timeout=args.idle_timeout)
 
     is_json_subcommand = any(
         x is not None

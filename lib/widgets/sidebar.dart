@@ -124,6 +124,7 @@ class _SidebarState extends State<Sidebar> {
             int stepIndex,
             String? taskTitle,
             bool taskIsLocal,
+            int queuedCount,
           })
         >(
           (app) => (
@@ -139,6 +140,7 @@ class _SidebarState extends State<Sidebar> {
             stepIndex: app.stepIndex,
             taskTitle: app.taskTitle,
             taskIsLocal: app.taskIsLocal,
+            queuedCount: app.taskQueue.length,
           ),
         );
     final app = context.read<AppState>();
@@ -192,6 +194,7 @@ class _SidebarState extends State<Sidebar> {
                 phase: snapshot.phase,
                 stepIndex: snapshot.stepIndex,
                 taskIsLocal: snapshot.taskIsLocal,
+                queuedCount: snapshot.queuedCount,
               );
             }
             return Padding(
@@ -379,6 +382,7 @@ class _SidebarState extends State<Sidebar> {
                       stepIndex: snapshot.stepIndex,
                       taskTitle: snapshot.taskTitle,
                       taskIsLocal: snapshot.taskIsLocal,
+                      queuedCount: snapshot.queuedCount,
                       onTap: app.openHome,
                     ),
                   ],
@@ -404,6 +408,7 @@ class _SidebarState extends State<Sidebar> {
     required TaskPhase phase,
     required int stepIndex,
     required bool taskIsLocal,
+    required int queuedCount,
   }) {
     final profileSelected = view == AppView.profile;
     return Padding(
@@ -464,6 +469,7 @@ class _SidebarState extends State<Sidebar> {
               phase: phase,
               stepIndex: stepIndex,
               taskIsLocal: taskIsLocal,
+              queuedCount: queuedCount,
               onTap: app.openHome,
             ),
             const SizedBox(height: 8),
@@ -1268,6 +1274,7 @@ class _BackgroundTaskBanner extends StatelessWidget {
     required this.stepIndex,
     required this.taskTitle,
     required this.taskIsLocal,
+    required this.queuedCount,
     required this.onTap,
   });
 
@@ -1275,12 +1282,14 @@ class _BackgroundTaskBanner extends StatelessWidget {
   final int stepIndex;
   final String? taskTitle;
   final bool taskIsLocal;
+  final int queuedCount;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final steps = ['解析', taskIsLocal ? '提取' : '下载', '转写', '切句', '翻译'];
     final clampedStep = stepIndex.clamp(0, steps.length - 1);
+    final queueSuffix = queuedCount > 0 ? ' · 排队 +$queuedCount' : '';
     final (
       Color bg,
       Color border,
@@ -1292,7 +1301,7 @@ class _BackgroundTaskBanner extends StatelessWidget {
         context.palette.greenSoft,
         context.palette.greenBorder,
         context.palette.greenDeep,
-        '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}',
+        '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}$queueSuffix',
         Icons.graphic_eq,
       ),
       TaskPhase.success => (
@@ -1402,20 +1411,24 @@ class _CollapsedTaskIndicator extends StatelessWidget {
     required this.phase,
     required this.stepIndex,
     required this.taskIsLocal,
+    required this.queuedCount,
     required this.onTap,
   });
 
   final TaskPhase phase;
   final int stepIndex;
   final bool taskIsLocal;
+  final int queuedCount;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     final steps = ['解析', taskIsLocal ? '提取' : '下载', '转写', '切句', '翻译'];
     final clampedStep = stepIndex.clamp(0, steps.length - 1);
+    final queueSuffix = queuedCount > 0 ? '（排队 +$queuedCount）' : '';
     final tooltip = switch (phase) {
-      TaskPhase.running => '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}',
+      TaskPhase.running =>
+        '生成中 ${clampedStep + 1}/5 · ${steps[clampedStep]}$queueSuffix',
       TaskPhase.success => '精听生成完成 · 点击查看',
       TaskPhase.failure => '精听生成失败 · 点击查看',
       TaskPhase.stopped => '精听任务已停止 · 点击查看',

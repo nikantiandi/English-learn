@@ -256,7 +256,7 @@ class _ShellScreenState extends State<ShellScreen> {
 
   ({String title, String message})? _resolveCloseGuardReason() {
     final app = _app;
-    final hasRunningTask = app?.phase == TaskPhase.running;
+    final hasRunningTask = app?.hasActiveOrQueuedTasks == true;
     AccountSyncController? accountSync;
     try {
       accountSync = context.read<AccountSyncController?>();
@@ -382,7 +382,7 @@ class _ShellScreenState extends State<ShellScreen> {
     final app = _app;
     if (shouldMinimizeToTrayOnClose(
       settingEnabled: app?.preferences.minimizeToTrayWhenRunning == true,
-      hasRunningTask: app?.phase == TaskPhase.running,
+      hasRunningTask: app?.hasActiveOrQueuedTasks == true,
       isTraySupported: _window != null && _trayService.isSupported,
     )) {
       _closingInProgress = true;

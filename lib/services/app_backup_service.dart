@@ -163,6 +163,19 @@ class AppBackupService {
 
   String get autoBackupDirectory => p.join(dataDirectory, 'auto_backups');
 
+  /// 在把本地备份文件读入内存前先校验体积上限，避免超大文件导致内存峰值或 OOM。
+  static Future<Uint8List> readBackupFileBytes(String filePath) async {
+    final file = File(filePath);
+    if (!await file.exists()) {
+      throw const AppBackupException('找不到所选的备份文件。');
+    }
+    final length = await file.length();
+    if (length > maxArchiveBytes) {
+      throw const AppBackupException('备份文件超过 150MB，无法导入。');
+    }
+    return file.readAsBytes();
+  }
+
   /// 若距离上次自动快照已超过 [interval]，则生成新的全量 `.zip` 备份并仅保留最近 [keep] 份。
   Future<File?> runAutoBackupIfDue({
     Duration interval = const Duration(days: 7),
@@ -276,6 +289,8 @@ class AppBackupService {
     Uint8List bytes, {
     Future<void> Function(String raw)? importReading,
     Future<void> Function(String raw)? importPractice,
+    Future<String> Function()? exportReading,
+    Future<String> Function()? exportPractice,
   }) async {
     if (bytes.length > maxArchiveBytes) {
       throw const AppBackupException('备份文件超过 150MB，无法导入。');
@@ -289,19 +304,34 @@ class AppBackupService {
     final statePayloads = validated.statePayloads;
     final knownStateFiles = validated.knownStateFiles;
 
-    // 恢复前快照现有 JSON 状态文件，发生异常时原子回滚，避免留下半恢复状态。
+    // 恢复前快照现有数据库与 JSON 状态文件，发生异常时原子回滚，避免留下半恢复状态。
     final stateSnapshots = <String, Uint8List?>{};
     for (final fileName in jsonStateFiles) {
       final target = File(p.join(dataDirectory, fileName));
       stateSnapshots[fileName] =
           await target.exists() ? await target.readAsBytes() : null;
     }
+    String? readingSnapshot;
+    if (readingRaw != null && importReading != null && exportReading != null) {
+      readingSnapshot = await exportReading();
+    }
+    String? practiceSnapshot;
+    if (practiceRaw != null &&
+        importPractice != null &&
+        exportPractice != null) {
+      practiceSnapshot = await exportPractice();
+    }
+
+    var readingMutated = false;
+    var practiceMutated = false;
 
     try {
       if (readingRaw != null && importReading != null) {
+        readingMutated = true;
         await importReading(readingRaw);
       }
       if (practiceRaw != null && importPractice != null) {
+        practiceMutated = true;
         await importPractice(practiceRaw);
       }
       for (final fileName in jsonStateFiles) {
@@ -316,6 +346,22 @@ class AppBackupService {
         }
       }
     } catch (_) {
+      if (practiceMutated &&
+          practiceSnapshot != null &&
+          importPractice != null) {
+        try {
+          await importPractice(practiceSnapshot);
+        } catch (_) {
+          // Best-effort rollback for practice DB.
+        }
+      }
+      if (readingMutated && readingSnapshot != null && importReading != null) {
+        try {
+          await importReading(readingSnapshot);
+        } catch (_) {
+          // Best-effort rollback for reading DB.
+        }
+      }
       for (final entry in stateSnapshots.entries) {
         final target = File(p.join(dataDirectory, entry.key));
         try {

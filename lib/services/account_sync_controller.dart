@@ -557,7 +557,7 @@ class AccountSyncController extends ChangeNotifier {
         await app.flushPendingUserDataSaves();
       }
       if (reviews != null) {
-        await reviews.flushPendingWrites();
+        await reviews.flushPendingSaves();
       }
       final result = await _syncCoordinator.syncNow(
         allowAccountRebind: allowAccountRebind,
@@ -614,11 +614,17 @@ class AccountSyncController extends ChangeNotifier {
     }
   }
 
+  Future<void> _flushAllDataSourcesBeforeBackup() async {
+    await Future.wait<void>([
+      if (_appState != null) _appState!.flushPendingUserDataSaves(),
+      if (_practice != null) _practice!.flushPendingSaves(),
+      if (_vocabReviewStore != null) _vocabReviewStore!.flushPendingSaves(),
+      if (_aiUsageStore != null) _aiUsageStore!.flushPendingSaves(),
+    ]);
+  }
+
   Future<Uint8List> createBackupSnapshotBytes() async {
-    final app = _appState;
-    if (app != null) {
-      await app.flushPendingUserDataSaves();
-    }
+    await _flushAllDataSourcesBeforeBackup();
     return _backupService.createBackupBytes(
       exportReading: _reading?.exportAllData,
       exportPractice: _practice?.exportAllData,
@@ -680,6 +686,7 @@ class AccountSyncController extends ChangeNotifier {
     }
 
     restoringBackup = true;
+    _debounceTimer?.cancel();
     statusMessage = null;
     statusIsError = false;
     _safeNotify();
@@ -689,7 +696,10 @@ class AccountSyncController extends ChangeNotifier {
         serverUrl: cloud.serverUrl,
         token: token,
       );
-      await restoreLocalBackupBytes(bytes, reconcileCloudAfterRestore: true);
+      await _restoreLocalBackupBytesCore(
+        bytes,
+        reconcileCloudAfterRestore: true,
+      );
       final reloaded = await _cloudSyncStore.load();
       if (!_disposed) {
         cloud = reloaded;
@@ -715,18 +725,36 @@ class AccountSyncController extends ChangeNotifier {
     Uint8List bytes, {
     bool reconcileCloudAfterRestore = false,
   }) async {
+    if (busy) {
+      throw const CloudSyncException('当前正在执行其他云端同步或备份操作，请稍候。');
+    }
+    restoringBackup = true;
+    _debounceTimer?.cancel();
+    _safeNotify();
+    try {
+      await _restoreLocalBackupBytesCore(
+        bytes,
+        reconcileCloudAfterRestore: reconcileCloudAfterRestore,
+      );
+    } finally {
+      restoringBackup = false;
+      _safeNotify();
+    }
+  }
+
+  Future<void> _restoreLocalBackupBytesCore(
+    Uint8List bytes, {
+    required bool reconcileCloudAfterRestore,
+  }) async {
     final app = _appState;
     final reviews = _vocabReviewStore;
-    if (app != null) {
-      await app.flushPendingUserDataSaves();
-    }
-    if (reviews != null) {
-      await reviews.flushPendingWrites();
-    }
+    await _flushAllDataSourcesBeforeBackup();
     await _backupService.restoreBackupBytes(
       bytes,
       importReading: _reading?.importAllData,
       importPractice: _practice?.importAllData,
+      exportReading: _reading?.exportAllData,
+      exportPractice: _practice?.exportAllData,
     );
     if (app != null) {
       await app.reloadUserData();
@@ -765,6 +793,13 @@ class AccountSyncController extends ChangeNotifier {
       );
       if (app != null) {
         await app.reloadUserData();
+      }
+    } else if (cloud.isLoggedIn) {
+      // 本地恢复旧备份后重置同步墓碑和增量游标，防止下次同步误删云端较新记录。
+      await _syncCoordinator.resetSyncStateForLocalRestore();
+      final reloaded = await _cloudSyncStore.load();
+      if (!_disposed) {
+        cloud = reloaded;
       }
     }
   }

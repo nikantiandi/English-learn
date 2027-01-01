@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:path/path.dart' as p;
 
 import 'app_paths.dart';
@@ -138,6 +140,19 @@ class CloudSyncStore {
       p.join(AppPaths.resolveDataDirectory(override: baseDir), _fileName);
 
   late final JsonStateFile _state = JsonStateFile(_filePath);
+  Future<void> _opChain = Future<void>.value();
+
+  Future<T> _serialized<T>(Future<T> Function() action) {
+    final completer = Completer<T>();
+    _opChain = _opChain.catchError((_) {}).then((_) async {
+      try {
+        completer.complete(await action());
+      } catch (error, stack) {
+        completer.completeError(error, stack);
+      }
+    });
+    return completer.future;
+  }
 
   String? _nonEmpty(Object? raw) {
     if (raw is! String) return null;
@@ -191,7 +206,7 @@ class CloudSyncStore {
     required String serverUrl,
     String? token,
     bool clearToken = false,
-  }) async {
+  }) => _serialized(() async {
     final trimmedUrl = serverUrl.trim();
     final normalizedUrl = trimmedUrl.isEmpty
         ? ''
@@ -210,7 +225,7 @@ class CloudSyncStore {
     );
     await _persist(next);
     return next;
-  }
+  });
 
   Future<CloudSyncSettings> saveAccountSession({
     required String serverUrl,
@@ -218,7 +233,7 @@ class CloudSyncStore {
     required String userId,
     required String username,
     required String displayName,
-  }) async {
+  }) => _serialized(() async {
     final normalizedUrl = normalizeCloudServerUrl(serverUrl);
     await _secrets.write(cloudSyncTokenSecretKey, accessToken.trim());
     final current = await load();
@@ -231,9 +246,9 @@ class CloudSyncStore {
     );
     await _persist(next);
     return next;
-  }
+  });
 
-  Future<CloudSyncSettings> clearAccountSession() async {
+  Future<CloudSyncSettings> clearAccountSession() => _serialized(() async {
     await _secrets.delete(cloudSyncTokenSecretKey);
     final current = await load();
     final next = current.copyWith(
@@ -242,14 +257,14 @@ class CloudSyncStore {
     );
     await _persist(next);
     return next;
-  }
+  });
 
   Future<CloudSyncSettings> recordSyncSuccess({
     required String boundUserId,
     required DateTime syncedAt,
     int? readingSinceSeq,
     int? listeningSinceSeq,
-  }) async {
+  }) => _serialized(() async {
     final current = await load();
     final utc = syncedAt.toUtc();
     final next = current.copyWith(
@@ -261,20 +276,31 @@ class CloudSyncStore {
     );
     await _persist(next);
     return next;
-  }
+  });
 
-  Future<CloudSyncSettings> setAutoSyncEnabled(bool enabled) async {
+  Future<CloudSyncSettings> clearSyncCursors() => _serialized(() async {
     final current = await load();
-    final next = current.copyWith(autoSyncEnabled: enabled);
+    if (current.readingSinceSeq == null && current.listeningSinceSeq == null) {
+      return current;
+    }
+    final next = current.copyWith(clearSyncCursors: true);
     await _persist(next);
     return next;
-  }
+  });
+
+  Future<CloudSyncSettings> setAutoSyncEnabled(bool enabled) =>
+      _serialized(() async {
+        final current = await load();
+        final next = current.copyWith(autoSyncEnabled: enabled);
+        await _persist(next);
+        return next;
+      });
 
   Future<CloudSyncSettings> recordBackupSuccess({
     required DateTime syncedAt,
     required String sha256,
     required int sizeBytes,
-  }) async {
+  }) => _serialized(() async {
     final current = await load();
     final next = current.copyWith(
       lastBackupAt: syncedAt.toUtc(),
@@ -283,7 +309,7 @@ class CloudSyncStore {
     );
     await _persist(next);
     return next;
-  }
+  });
 
   Future<void> _persist(CloudSyncSettings settings) async {
     final payload = <String, Object?>{

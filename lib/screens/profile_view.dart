@@ -6,7 +6,6 @@ import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
-import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
 import '../reading/application/reading_controller.dart';
@@ -14,7 +13,6 @@ import '../services/account_sync_controller.dart';
 import '../services/app_backup_service.dart';
 import '../services/check_in_store.dart';
 import '../services/desktop_sync_coordinator.dart';
-import '../services/listening_progress_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -209,7 +207,7 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   Future<void> _exportLocalBackup(AccountSyncController controller) async {
-    if (_backingUp || _restoring) return;
+    if (_backingUp || _restoring || controller.busy) return;
     final now = DateTime.now();
     final stamp =
         '${now.year}${now.month.toString().padLeft(2, '0')}${now.day.toString().padLeft(2, '0')}';
@@ -246,7 +244,7 @@ class _ProfileViewState extends State<ProfileView> {
   }
 
   Future<void> _restoreLocalBackup(AccountSyncController controller) async {
-    if (_backingUp || _restoring) return;
+    if (_backingUp || _restoring || controller.busy) return;
     final picked = await openFile(
       acceptedTypeGroups: const [
         XTypeGroup(label: 'ZIP 备份文件', extensions: ['zip']),
@@ -267,7 +265,7 @@ class _ProfileViewState extends State<ProfileView> {
 
     setState(() => _restoring = true);
     try {
-      final bytes = await File(picked.path).readAsBytes();
+      final bytes = await AppBackupService.readBackupFileBytes(picked.path);
       await controller.restoreLocalBackupBytes(bytes);
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -337,12 +335,8 @@ class _ProfileViewState extends State<ProfileView> {
 
   Widget _buildPage(BuildContext context, AccountSyncController controller) {
     final app = context.read<AppState>();
-    final episodes = context.select((AppState s) => s.episodes);
-    final listening = context.select((AppState s) => s.listeningProgress);
     final checkInRecords = context.select((AppState s) => s.checkInRecords);
     final checkedDays = checkInRecords.keys.toSet();
-    final reading = context.watch<ReadingController?>();
-    final practice = context.watch<PracticeController?>();
 
     final streakDays = _computeCurrentStreak(checkedDays);
     final todayChecked = checkedDays.contains(
@@ -424,16 +418,12 @@ class _ProfileViewState extends State<ProfileView> {
                     const SizedBox(height: 16),
                     switch (_activeTab) {
                       _ProfileTab.account => _buildAccountTab(controller),
-                      _ProfileTab.stats => _buildStatsTab(
+                      _ProfileTab.stats => _ProfileStatsTab(
                         app: app,
-                        episodes: episodes,
-                        listening: listening,
                         checkInRecords: checkInRecords,
                         checkedDaysCount: checkedDays.length,
                         streakDays: streakDays,
                         todayChecked: todayChecked,
-                        reading: reading,
-                        practice: practice,
                       ),
                       _ProfileTab.data => _buildDataTab(
                         app: app,
@@ -933,99 +923,6 @@ class _ProfileViewState extends State<ProfileView> {
     );
   }
 
-  Widget _buildStatsTab({
-    required AppState app,
-    required List<Episode> episodes,
-    required ListeningProgressData listening,
-    required Map<DateTime, Set<CheckInSource>> checkInRecords,
-    required int checkedDaysCount,
-    required int streakDays,
-    required bool todayChecked,
-    required ReadingController? reading,
-    required PracticeController? practice,
-  }) {
-    final totalMinutes = listening.totalListenedSeconds ~/ 60;
-    final todayMinutes = listening.todayListenedSeconds() ~/ 60;
-    final reading30Minutes =
-        (reading?.readingTrend.fold<int>(
-              0,
-              (sum, day) => sum + day.activeSeconds,
-            ) ??
-            0) ~/
-        60;
-    final reading30Words =
-        reading?.readingTrend.fold<int>(0, (sum, day) => sum + day.wordsRead) ??
-        0;
-    final savedWordCount = reading?.savedWords.length ?? 0;
-    final annotationCount = reading?.savedAnnotations.length ?? 0;
-
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        _StatGrid(
-          maxColumns: 4,
-          tiles: [
-            _StatTile(
-              icon: Icons.local_fire_department_outlined,
-              label: '累计打卡',
-              value: '$checkedDaysCount',
-              unit: '天',
-              subtitle: todayChecked
-                  ? '今日已打卡 · 连续 $streakDays 天'
-                  : (streakDays > 0 ? '连续 $streakDays 天' : '今日待打卡'),
-              accent: true,
-            ),
-            _StatTile(
-              icon: Icons.timer_outlined,
-              label: '累计精听',
-              value: '$totalMinutes',
-              unit: '分钟',
-              subtitle: '今日 $todayMinutes 分钟',
-            ),
-            _StatTile(
-              icon: Icons.auto_stories_outlined,
-              label: '近 30 天阅读',
-              value: '$reading30Minutes',
-              unit: '分钟',
-              subtitle: '累计 $reading30Words 词',
-            ),
-            _StatTile(
-              icon: Icons.bookmark_border_rounded,
-              label: '积累本生词',
-              value: '$savedWordCount',
-              unit: '词',
-              subtitle: '短语与笔记 $annotationCount 条',
-              onTap: reading == null
-                  ? null
-                  : () {
-                      reading.closeArticle();
-                      reading.requestTab(3);
-                      app.openReading();
-                    },
-            ),
-          ],
-        ),
-        const SizedBox(height: 18),
-        LearningUsageStatsPanel(
-          episodes: episodes,
-          listening: listening,
-          checkInRecords: checkInRecords,
-          reading: reading,
-          practice: practice,
-          onOpenListening: app.openHome,
-          onOpenNotebook: reading == null
-              ? null
-              : () {
-                  reading.closeArticle();
-                  reading.requestTab(3);
-                  app.openReading();
-                },
-          onOpenPractice: practice == null ? null : app.openPractice,
-        ),
-      ],
-    );
-  }
-
   Widget _buildDataTab({
     required AppState app,
     required AccountSyncController controller,
@@ -1096,7 +993,7 @@ class _ProfileViewState extends State<ProfileView> {
                 variant: AppButtonVariant.primary,
                 size: AppButtonSize.compact,
                 loading: _backingUp,
-                onPressed: _backingUp || _restoring
+                onPressed: _backingUp || _restoring || controller.busy
                     ? null
                     : () => _exportLocalBackup(controller),
               ),
@@ -1110,7 +1007,7 @@ class _ProfileViewState extends State<ProfileView> {
                 label: _restoring ? '正在恢复…' : '恢复备份 (.zip)',
                 size: AppButtonSize.compact,
                 loading: _restoring,
-                onPressed: _backingUp || _restoring
+                onPressed: _backingUp || _restoring || controller.busy
                     ? null
                     : () => _restoreLocalBackup(controller),
               ),
@@ -1144,6 +1041,134 @@ class _ProfileViewState extends State<ProfileView> {
               ),
             ),
           ],
+        ),
+      ],
+    );
+  }
+}
+
+class _ProfileStatsTab extends StatelessWidget {
+  const _ProfileStatsTab({
+    required this.app,
+    required this.checkInRecords,
+    required this.checkedDaysCount,
+    required this.streakDays,
+    required this.todayChecked,
+  });
+
+  final AppState app;
+  final Map<DateTime, Set<CheckInSource>> checkInRecords;
+  final int checkedDaysCount;
+  final int streakDays;
+  final bool todayChecked;
+
+  @override
+  Widget build(BuildContext context) {
+    final episodes = context.select((AppState s) => s.episodes);
+    final listening = context.select((AppState s) => s.listeningProgress);
+    final readingSnapshot = context.select(
+      (ReadingController? r) => r == null
+          ? null
+          : (
+              trend: r.readingTrend,
+              savedWordCount: r.savedWords.length,
+              annotationCount: r.savedAnnotations.length,
+            ),
+    );
+    final practiceRevision = context.select(
+      (PracticeController? p) => p == null
+          ? null
+          : (
+              attemptsLen: p.attemptHistory.length,
+              wrongLen: p.wrongEntries.length,
+              sectionStatsLen: p.sectionStats.length,
+            ),
+    );
+    final reading = context.read<ReadingController?>();
+    final practice = practiceRevision == null
+        ? null
+        : context.read<PracticeController?>();
+
+    final totalMinutes = listening.totalListenedSeconds ~/ 60;
+    final todayMinutes = listening.todayListenedSeconds() ~/ 60;
+    final reading30Minutes =
+        (readingSnapshot?.trend.fold<int>(
+              0,
+              (sum, day) => sum + day.activeSeconds,
+            ) ??
+            0) ~/
+        60;
+    final reading30Words =
+        readingSnapshot?.trend.fold<int>(
+          0,
+          (sum, day) => sum + day.wordsRead,
+        ) ??
+        0;
+    final savedWordCount = readingSnapshot?.savedWordCount ?? 0;
+    final annotationCount = readingSnapshot?.annotationCount ?? 0;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        _StatGrid(
+          maxColumns: 4,
+          tiles: [
+            _StatTile(
+              icon: Icons.local_fire_department_outlined,
+              label: '累计打卡',
+              value: '$checkedDaysCount',
+              unit: '天',
+              subtitle: todayChecked
+                  ? '今日已打卡 · 连续 $streakDays 天'
+                  : (streakDays > 0 ? '连续 $streakDays 天' : '今日待打卡'),
+              accent: true,
+            ),
+            _StatTile(
+              icon: Icons.timer_outlined,
+              label: '累计精听',
+              value: '$totalMinutes',
+              unit: '分钟',
+              subtitle: '今日 $todayMinutes 分钟',
+            ),
+            _StatTile(
+              icon: Icons.auto_stories_outlined,
+              label: '近 30 天阅读',
+              value: '$reading30Minutes',
+              unit: '分钟',
+              subtitle: '累计 $reading30Words 词',
+            ),
+            _StatTile(
+              icon: Icons.bookmark_border_rounded,
+              label: '积累本生词',
+              value: '$savedWordCount',
+              unit: '词',
+              subtitle: '短语与笔记 $annotationCount 条',
+              onTap: reading == null
+                  ? null
+                  : () {
+                      reading.closeArticle();
+                      reading.requestTab(3);
+                      app.openReading();
+                    },
+            ),
+          ],
+        ),
+        const SizedBox(height: 18),
+        LearningUsageStatsPanel(
+          episodes: episodes,
+          listening: listening,
+          checkInRecords: checkInRecords,
+          reading: reading,
+          practice: practice,
+          onOpenListening: app.openHome,
+          onOpenNotebook: reading == null
+              ? null
+              : () {
+                  reading.closeArticle();
+                  reading.requestTab(3);
+                  app.openReading();
+                },
+          onOpenPractice: practice == null ? null : app.openPractice,
         ),
       ],
     );

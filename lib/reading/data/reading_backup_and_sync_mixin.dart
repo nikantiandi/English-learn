@@ -336,64 +336,131 @@ mixin _ReadingBackupAndSyncMixin on _ReadingRepositoryBase {
       ];
     }
 
+    final remoteArticles = asMapList(normalizedRemote['articles']);
+    final remoteProgress = asMapList(normalizedRemote['progress']);
+    final remoteAnnotations = asMapList(normalizedRemote['annotations']);
+    final remoteSavedWords = asMapList(normalizedRemote['savedWords']);
+    final remoteAiCache = asMapList(normalizedRemote['aiCache']);
+
+    Future<
+      ({
+        int articleCount,
+        Set<String> activeWordIds,
+        Set<String> activeAnnotationIds,
+      })
+    >
+    queryActiveSummary() async {
+      final countRow = await _db
+          .customSelect(
+            'SELECT COUNT(*) AS c FROM reading_articles WHERE deleted_at IS NULL',
+          )
+          .getSingle();
+      final wordIdRows = await _db
+          .customSelect('SELECT id FROM reading_saved_words')
+          .get();
+      final annIdRows = await _db
+          .customSelect('SELECT id FROM reading_annotations')
+          .get();
+      return (
+        articleCount: countRow.read<int>('c'),
+        activeWordIds: {for (final r in wordIdRows) r.read<String>('id')},
+        activeAnnotationIds: {for (final r in annIdRows) r.read<String>('id')},
+      );
+    }
+
+    // 远端无任何变更时跳过全表扫描，只执行轻量主键与计数查询。
+    if (remoteArticles.isEmpty &&
+        remoteProgress.isEmpty &&
+        remoteAnnotations.isEmpty &&
+        remoteSavedWords.isEmpty &&
+        remoteAiCache.isEmpty) {
+      final summary = await queryActiveSummary();
+      return (
+        updated: false,
+        articleCount: summary.articleCount,
+        savedWordCount: summary.activeWordIds.length,
+        activeWordIds: summary.activeWordIds,
+        activeAnnotationIds: summary.activeAnnotationIds,
+      );
+    }
+
     var updated = false;
     return _db.transaction(() async {
       // 1. Articles (LWW + preserve tombstone on timestamp tie)
-      final localArticles = {
-        for (final row in await _db.select(_db.readingArticles).get())
-          row.id: row,
-      };
-      final knownArticleIds = localArticles.keys.toSet();
-      for (final r in asMapList(normalizedRemote['articles'])) {
-        final id = r['id'] as String?;
-        if (id == null || id.isEmpty) continue;
-        final existing = localArticles[id];
-        final incUpdated = nullIfEmpty(r['updatedAt']) ?? nowIso;
-        final incDeleted = nullIfEmpty(r['deletedAt']);
-        if (existing != null) {
-          if (!isNewerOrEqual(incUpdated, existing.updatedAt)) continue;
-          if (parseUtc(incUpdated) == parseUtc(existing.updatedAt) &&
-              existing.deletedAt != null &&
-              incDeleted == null) {
-            continue;
+      final knownArticleIds = <String>{};
+      if (remoteArticles.isNotEmpty) {
+        final localArticleMeta = await _db
+            .customSelect(
+              'SELECT id, updated_at, deleted_at FROM reading_articles',
+            )
+            .get();
+        final localArticles = {
+          for (final row in localArticleMeta)
+            row.read<String>('id'): (
+              updatedAt: row.read<String>('updated_at'),
+              deletedAt: row.readNullable<String>('deleted_at'),
+            ),
+        };
+        knownArticleIds.addAll(localArticles.keys);
+        for (final r in remoteArticles) {
+          final id = r['id'] as String?;
+          if (id == null || id.isEmpty) continue;
+          final existing = localArticles[id];
+          final incUpdated = nullIfEmpty(r['updatedAt']) ?? nowIso;
+          final incDeleted = nullIfEmpty(r['deletedAt']);
+          if (existing != null) {
+            if (!isNewerOrEqual(incUpdated, existing.updatedAt)) continue;
+            if (parseUtc(incUpdated) == parseUtc(existing.updatedAt) &&
+                existing.deletedAt != null &&
+                incDeleted == null) {
+              continue;
+            }
           }
+          final rawContent = (r['content'] as String?) ?? '';
+          final content = rawContent.isNotEmpty ? rawContent : ' ';
+          final title = (r['title'] as String?)?.isNotEmpty == true
+              ? r['title'] as String
+              : 'Untitled';
+          final companion = db.ReadingArticlesCompanion.insert(
+            id: id,
+            title: title,
+            content: content,
+            sourceType: (r['sourceType'] as String?)?.isNotEmpty == true
+                ? r['sourceType'] as String
+                : 'paste',
+            sourceName: Value(nullIfEmpty(r['sourceName'])),
+            author: Value(nullIfEmpty(r['author'])),
+            publishedAt: Value(nullIfEmpty(r['publishedAt'])),
+            summary: Value(nullIfEmpty(r['summary'])),
+            siteName: Value(nullIfEmpty(r['siteName'])),
+            wordCount: Value((r['wordCount'] as num?)?.toInt() ?? 0),
+            difficulty: Value(nullIfEmpty(r['difficulty'])),
+            folder: Value(nullIfEmpty(r['folder'])),
+            tags: Value(nullIfEmpty(r['tags'])),
+            createdAt: nullIfEmpty(r['createdAt']) ?? nowIso,
+            updatedAt: incUpdated,
+            deletedAt: Value(incDeleted),
+          );
+          await _db.into(_db.readingArticles).insertOnConflictUpdate(companion);
+          knownArticleIds.add(id);
+          updated = true;
         }
-        final rawContent = (r['content'] as String?) ?? '';
-        final content = rawContent.isNotEmpty ? rawContent : ' ';
-        final title = (r['title'] as String?)?.isNotEmpty == true
-            ? r['title'] as String
-            : 'Untitled';
-        final companion = db.ReadingArticlesCompanion.insert(
-          id: id,
-          title: title,
-          content: content,
-          sourceType: (r['sourceType'] as String?)?.isNotEmpty == true
-              ? r['sourceType'] as String
-              : 'paste',
-          sourceName: Value(nullIfEmpty(r['sourceName'])),
-          author: Value(nullIfEmpty(r['author'])),
-          publishedAt: Value(nullIfEmpty(r['publishedAt'])),
-          summary: Value(nullIfEmpty(r['summary'])),
-          siteName: Value(nullIfEmpty(r['siteName'])),
-          wordCount: Value((r['wordCount'] as num?)?.toInt() ?? 0),
-          difficulty: Value(nullIfEmpty(r['difficulty'])),
-          folder: Value(nullIfEmpty(r['folder'])),
-          tags: Value(nullIfEmpty(r['tags'])),
-          createdAt: nullIfEmpty(r['createdAt']) ?? nowIso,
-          updatedAt: incUpdated,
-          deletedAt: Value(incDeleted),
-        );
-        await _db.into(_db.readingArticles).insertOnConflictUpdate(companion);
-        knownArticleIds.add(id);
-        updated = true;
+      } else if (remoteProgress.isNotEmpty ||
+          remoteAnnotations.isNotEmpty ||
+          remoteSavedWords.isNotEmpty) {
+        final idRows = await _db
+            .customSelect('SELECT id FROM reading_articles')
+            .get();
+        knownArticleIds.addAll(idRows.map((r) => r.read<String>('id')));
       }
 
       // 2. Progress (LWW + preserve earliest completedAt; skip orphan FKs)
+      if (remoteProgress.isNotEmpty) {
       final localProgress = {
         for (final row in await _db.select(_db.readingProgressRows).get())
           row.articleId: row,
       };
-      for (final r in asMapList(normalizedRemote['progress'])) {
+      for (final r in remoteProgress) {
         final articleId = r['articleId'] as String?;
         if (articleId == null ||
             articleId.isEmpty ||
@@ -462,12 +529,15 @@ mixin _ReadingBackupAndSyncMixin on _ReadingRepositoryBase {
         }
       }
 
+      }
+
       // 3. Annotations (LWW + tombstone delete; skip orphan FKs)
+      if (remoteAnnotations.isNotEmpty) {
       final localAnns = {
         for (final row in await _db.select(_db.readingAnnotations).get())
           row.id: row,
       };
-      for (final r in asMapList(normalizedRemote['annotations'])) {
+      for (final r in remoteAnnotations) {
         final id = r['id'] as String?;
         if (id == null || id.isEmpty) continue;
         final existing = localAnns[id];
@@ -515,12 +585,15 @@ mixin _ReadingBackupAndSyncMixin on _ReadingRepositoryBase {
         }
       }
 
+      }
+
       // 4. Saved Words (LWW + tombstone delete; detach missing articleId safely)
+      if (remoteSavedWords.isNotEmpty) {
       final localWords = {
         for (final row in await _db.select(_db.readingSavedWords).get())
           row.id: row,
       };
-      for (final r in asMapList(normalizedRemote['savedWords'])) {
+      for (final r in remoteSavedWords) {
         final id = r['id'] as String?;
         if (id == null || id.isEmpty) continue;
         final existing = localWords[id];
@@ -577,12 +650,15 @@ mixin _ReadingBackupAndSyncMixin on _ReadingRepositoryBase {
         }
       }
 
+      }
+
       // 5. AI Cache (LWW by createdAt)
+      if (remoteAiCache.isNotEmpty) {
       final localAi = {
         for (final row in await _db.select(_db.readingAiCacheRows).get())
           row.key: row,
       };
-      for (final r in asMapList(normalizedRemote['aiCache'])) {
+      for (final r in remoteAiCache) {
         final key = r['key'] as String?;
         if (key == null || key.isEmpty) continue;
         final existing = localAi[key];
@@ -602,15 +678,15 @@ mixin _ReadingBackupAndSyncMixin on _ReadingRepositoryBase {
         }
       }
 
-      final finalArticles = await _db.select(_db.readingArticles).get();
-      final finalWords = await _db.select(_db.readingSavedWords).get();
-      final finalAnns = await _db.select(_db.readingAnnotations).get();
+      }
+
+      final summary = await queryActiveSummary();
       return (
         updated: updated,
-        articleCount: finalArticles.where((a) => a.deletedAt == null).length,
-        savedWordCount: finalWords.length,
-        activeWordIds: {for (final w in finalWords) w.id},
-        activeAnnotationIds: {for (final a in finalAnns) a.id},
+        articleCount: summary.articleCount,
+        savedWordCount: summary.activeWordIds.length,
+        activeWordIds: summary.activeWordIds,
+        activeAnnotationIds: summary.activeAnnotationIds,
       );
     });
   }

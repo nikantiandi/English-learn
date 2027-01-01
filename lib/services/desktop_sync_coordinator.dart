@@ -7,6 +7,7 @@ import '../models.dart';
 import '../reading/data/reading_backup.dart';
 import '../reading/domain/vocab_review.dart';
 import 'app_paths.dart';
+import 'atomic_file_writer.dart';
 import 'cloud_sync_service.dart';
 import 'cloud_sync_store.dart';
 import 'listening_progress_service.dart';
@@ -76,12 +77,26 @@ class _TombstoneTracker {
   }) async {
     final file = File(filePath);
     await file.parent.create(recursive: true);
-    await file.writeAsString(
-      jsonEncode({
-        'wordIds': wordIds.toList()..sort(),
-        'annIds': annIds.toList()..sort(),
-      }),
+    final temp = File(
+      '$filePath.tmp-$pid-${DateTime.now().microsecondsSinceEpoch}',
     );
+    try {
+      await temp.writeAsString(
+        jsonEncode({
+          'wordIds': wordIds.toList()..sort(),
+          'annIds': annIds.toList()..sort(),
+        }),
+        encoding: utf8,
+        flush: true,
+      );
+      await atomicReplaceFile(temp.path, file.path);
+    } finally {
+      if (await temp.exists()) {
+        try {
+          await temp.delete();
+        } catch (_) {}
+      }
+    }
   }
 
   Future<void> clear() async {
@@ -351,7 +366,7 @@ class DesktopSyncCoordinator {
           'aiCache': remoteAiCache,
         };
         final mergeRes = await applyRemoteReading(normalizedRemote);
-        readingUpdated = mergeRes.updated;
+        if (mergeRes.updated) readingUpdated = true;
         articleCount = mergeRes.articleCount;
         savedWordCount = mergeRes.savedWordCount;
 
@@ -415,14 +430,15 @@ class DesktopSyncCoordinator {
           nowIso,
         );
 
-        readingUpdated =
+        final localReadingChanged =
             !_sameRows(latestArticles, mergedArticles, 'id') ||
             !_sameRows(latestProgress, mergedProgress, 'articleId') ||
             !_sameRows(latestAnnotations, mergedAnnotations, 'id') ||
             !_sameRows(latestSavedWords, mergedWords, 'id') ||
             !_sameRows(latestAiCache, mergedAiCache, 'key');
+        if (localReadingChanged) readingUpdated = true;
 
-        if (readingUpdated) {
+        if (localReadingChanged) {
           final mergedDoc = ReadingBackupDocument.fromRows(
             articles: mergedArticles,
             progress: mergedProgress,
@@ -550,6 +566,14 @@ class DesktopSyncCoordinator {
     );
   }
 
+  /// 本地恢复旧版 ZIP 备份后清理同步墓碑与增量游标，确保下次同步执行全量拉取合并，
+  /// 不会误将云端较新的文章、标注或生词当作本地删除。
+  Future<void> resetSyncStateForLocalRestore() async {
+    final settings = await store.load();
+    await _tombstonesFor(settings.userId ?? '').clear();
+    await store.clearSyncCursors();
+  }
+
   /// Restoring an older desktop ZIP backup clears local tombstone tracking first
   /// so a subsequent pull merges all newer mobile articles/words cleanly.
   Future<DesktopSyncResult> reconcileAfterBackupRestore({
@@ -573,8 +597,7 @@ class DesktopSyncCoordinator {
     Future<void> Function(String dirPath, EpisodeProgress progress)?
         onUpdateListeningProgress,
   }) async {
-    final settings = await store.load();
-    await _tombstonesFor(settings.userId ?? '').clear();
+    await resetSyncStateForLocalRestore();
     return syncNow(
       allowAccountRebind: allowAccountRebind,
       emitLocalTombstones: false,
@@ -893,6 +916,10 @@ class DesktopSyncCoordinator {
           'sentenceTranslation': _nullIfEmpty(r['sentenceTranslation']),
           'paragraphIndex': (r['paragraphIndex'] as num?)?.toInt() ?? 0,
           'createdAt': _nullIfEmpty(r['createdAt']) ?? nowIso,
+          'updatedAt':
+              _nullIfEmpty(r['updatedAt']) ??
+              _nullIfEmpty(r['createdAt']) ??
+              nowIso,
         };
       }
     }

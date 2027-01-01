@@ -823,6 +823,9 @@ class _ShellScreenState extends State<ShellScreen> {
     if (!mounted) return;
     ReadingController? reading;
     PracticeController? practice;
+    VocabReviewStore? vocabReview;
+    AiUsageStore? aiUsage;
+    AccountSyncController? accountSync;
     try {
       reading = context.read<ReadingController>();
     } on ProviderNotFoundException {
@@ -833,8 +836,30 @@ class _ShellScreenState extends State<ShellScreen> {
     } on ProviderNotFoundException {
       practice = null;
     }
-    if (reading == null || practice == null) return;
     try {
+      vocabReview = context.read<VocabReviewStore>();
+    } on ProviderNotFoundException {
+      vocabReview = null;
+    }
+    try {
+      aiUsage = context.read<AiUsageStore>();
+    } on ProviderNotFoundException {
+      aiUsage = null;
+    }
+    try {
+      accountSync = context.read<AccountSyncController?>();
+    } on ProviderNotFoundException {
+      accountSync = null;
+    }
+    if (reading == null || practice == null) return;
+    if (accountSync?.busy == true) return;
+    try {
+      await Future.wait<void>([
+        if (_app != null) _app!.flushPendingUserDataSaves(),
+        practice.flushPendingSaves(),
+        if (vocabReview != null) vocabReview.flushPendingSaves(),
+        if (aiUsage != null) aiUsage.flushPendingSaves(),
+      ]);
       await AppBackupService().runAutoBackupIfDue(
         exportReading: reading.exportAllData,
         exportPractice: practice.exportAllData,

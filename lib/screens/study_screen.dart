@@ -78,7 +78,8 @@ abstract class _StudyScreenStateBase extends State<StudyScreen> {
 
   late final AppState _app;
   ReadingController? _reading;
-  final PronunciationService _pronunciation = SystemPronunciationService();
+  late final PronunciationService _pronunciation;
+  late final bool _ownsPronunciation;
   late final WordLookupService _wordLookupService;
   late final bool _ownsWordLookupService;
   Player? _player;
@@ -290,6 +291,14 @@ class _StudyScreenState extends _StudyScreenStateBase
     } catch (_) {
       offlineDictionary = null;
     }
+    PronunciationService? sharedPronunciation;
+    try {
+      sharedPronunciation = context.read<PronunciationService>();
+    } catch (_) {
+      sharedPronunciation = null;
+    }
+    _ownsPronunciation = sharedPronunciation == null;
+    _pronunciation = sharedPronunciation ?? SystemPronunciationService();
     WordLookupService? sharedWordLookupService;
     if (widget.wordLookupService == null) {
       try {
@@ -341,7 +350,11 @@ class _StudyScreenState extends _StudyScreenStateBase
     if (_ownsWordLookupService) {
       _wordLookupService.dispose();
     }
-    _pronunciation.dispose();
+    if (_ownsPronunciation) {
+      _pronunciation.dispose();
+    } else {
+      unawaited(_pronunciation.stop());
+    }
     _flushProgressDeferred();
     for (final subscription in _subscriptions) {
       unawaited(subscription.cancel());

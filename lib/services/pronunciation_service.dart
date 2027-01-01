@@ -4,6 +4,10 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:media_kit/media_kit.dart';
+
+import 'app_http_client.dart';
+import 'pronunciation_audio_cache.dart';
 
 /// 英文发音口音（用于系统 SAPI5 / PowerShell / 朗读条）。
 enum PronunciationAccent {
@@ -43,11 +47,159 @@ class PronunciationAccentPreference {
   }
 }
 
+/// 全局共享的“优先在线真人单词发音”开关。
+class HumanPronunciationPreference {
+  HumanPronunciationPreference._();
+
+  static final ValueNotifier<bool> notifier = ValueNotifier<bool>(true);
+
+  static bool get current => notifier.value;
+
+  static void set(bool enabled) {
+    if (notifier.value != enabled) {
+      notifier.value = enabled;
+    }
+  }
+}
+
 /// 单词本地发音接口。
 abstract interface class PronunciationService {
   Future<void> speak(String text);
   Future<void> stop();
   void dispose();
+}
+
+/// 真人音频播放抽象（便于单元测试替换 `media_kit` 播放器）。
+abstract interface class PronunciationAudioPlayer {
+  Future<void> playFile(String path);
+  Future<void> stop();
+  void dispose();
+}
+
+/// 基于 `media_kit` 的懒加载短音频播放器。
+class MediaKitPronunciationAudioPlayer implements PronunciationAudioPlayer {
+  Player? _player;
+  bool _disposed = false;
+
+  Player? _ensurePlayer() {
+    if (_disposed) return null;
+    if (_player != null) return _player;
+    try {
+      return _player = Player();
+    } catch (_) {
+      return null;
+    }
+  }
+
+  @override
+  Future<void> playFile(String path) async {
+    final player = _ensurePlayer();
+    if (player == null) {
+      throw StateError('MediaKit Player unavailable');
+    }
+    await player.open(Media(Uri.file(path).toString()), play: true);
+  }
+
+  @override
+  Future<void> stop() async {
+    final player = _player;
+    if (player == null) return;
+    try {
+      await player.stop();
+    } catch (_) {
+      // 忽略停止时的底层异常。
+    }
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    final player = _player;
+    _player = null;
+    if (player != null) {
+      unawaited(player.dispose().catchError((_) {}));
+    }
+  }
+}
+
+/// 优先播放本地缓存的在线真人词典音频，未命中/超时/断网/长句时自动无感回退系统 SAPI5 语音。
+class CachedHumanPronunciationService implements PronunciationService {
+  CachedHumanPronunciationService({
+    PronunciationService? fallback,
+    PronunciationAudioCache? cache,
+    PronunciationAudioPlayer? audioPlayer,
+    AppHttpClientFactory? httpClientFactory,
+    bool? forceDisabled,
+  }) : _disabled =
+           forceDisabled ?? Platform.environment.containsKey('FLUTTER_TEST'),
+       _fallback = fallback ?? SystemPronunciationService(forceDisabled: forceDisabled),
+       cache =
+           cache ??
+           PronunciationAudioCache(httpClientFactory: httpClientFactory),
+       _audioPlayer = audioPlayer ?? MediaKitPronunciationAudioPlayer();
+
+  final bool _disabled;
+  final PronunciationService _fallback;
+  final PronunciationAudioCache cache;
+  final PronunciationAudioPlayer _audioPlayer;
+  int _speakEpoch = 0;
+  bool _disposed = false;
+
+  @override
+  Future<void> speak(String text, {PronunciationAccent? accent}) async {
+    final trimmed = text.trim();
+    if (_disabled || _disposed || trimmed.isEmpty) return;
+
+    final epoch = ++_speakEpoch;
+    final resolvedAccent = accent ?? PronunciationAccentPreference.current;
+
+    // 切词时先停止上一次播放。
+    unawaited(_audioPlayer.stop().catchError((_) {}));
+    unawaited(_fallback.stop().catchError((_) {}));
+
+    if (HumanPronunciationPreference.current &&
+        PronunciationAudioCache.isEligibleForHumanAudio(trimmed)) {
+      final file = await cache.resolveAudioFile(trimmed, resolvedAccent);
+      if (_disposed || epoch != _speakEpoch) return;
+      if (file != null) {
+        try {
+          await _audioPlayer.playFile(file.path);
+          return;
+        } catch (_) {
+          // 播放器不可用或音频损坏时无缝回退系统语音。
+        }
+      }
+      if (_disposed || epoch != _speakEpoch) return;
+    }
+
+    final fallback = _fallback;
+    if (fallback is SystemPronunciationService) {
+      await fallback.speak(trimmed, accent: resolvedAccent);
+    } else {
+      await fallback.speak(trimmed);
+    }
+  }
+
+  @override
+  Future<void> stop() async {
+    if (_disabled) return;
+    _speakEpoch++;
+    await Future.wait<void>([
+      _audioPlayer.stop().catchError((_) {}),
+      _fallback.stop().catchError((_) {}),
+    ]);
+  }
+
+  @override
+  void dispose() {
+    if (_disposed) return;
+    _disposed = true;
+    _speakEpoch++;
+    _audioPlayer.dispose();
+    cache.dispose();
+    _fallback.dispose();
+  }
 }
 
 /// 基于本机系统语音合成（Windows 原生 SAPI5 / PowerShell 兜底 / macOS say / Linux spd-say）

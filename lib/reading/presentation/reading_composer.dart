@@ -33,8 +33,10 @@ class _ReadingComposerState extends State<ReadingComposer> {
   bool _focused = false;
   final _documentImportService = DocumentImportService();
   AppState? _app;
-  XFile? _localFile;
+  final List<XFile> _localFiles = <XFile>[];
   bool _loading = false;
+  int _batchCurrent = 0;
+  int _batchTotal = 0;
   String? _error;
 
   @override
@@ -63,13 +65,31 @@ class _ReadingComposerState extends State<ReadingComposer> {
     }
   }
 
-  void _consumeDroppedDocumentIfAny() {
-    final dropped = _app?.takePendingDroppedDocumentPath();
-    if (dropped == null || !mounted) return;
-    _controller.clear();
-    setState(() {
-      _localFile = XFile(dropped, name: p.basename(dropped));
+  void _appendLocalFiles(Iterable<XFile> incoming) {
+    final existingKeys = <String>{
+      for (final file in _localFiles)
+        (file.path.isNotEmpty ? file.path : file.name).toLowerCase(),
+    };
+    var added = false;
+    for (final file in incoming) {
+      final key = (file.path.isNotEmpty ? file.path : file.name).toLowerCase();
+      if (key.isEmpty || !existingKeys.add(key)) continue;
+      _localFiles.add(file);
+      added = true;
+    }
+    if (added) {
+      _controller.clear();
       _error = null;
+    }
+  }
+
+  void _consumeDroppedDocumentIfAny() {
+    final dropped = _app?.takeAllPendingDroppedDocumentPaths();
+    if (dropped == null || dropped.isEmpty || !mounted) return;
+    setState(() {
+      _appendLocalFiles(
+        dropped.map((path) => XFile(path, name: p.basename(path))),
+      );
     });
   }
 
@@ -97,23 +117,22 @@ class _ReadingComposerState extends State<ReadingComposer> {
   }
 
   bool get _canSubmit =>
-      !_loading && (_localFile != null || _controller.text.trim().isNotEmpty);
+      !_loading &&
+      (_localFiles.isNotEmpty || _controller.text.trim().isNotEmpty);
 
-  Future<void> _pickFile() async {
+  Future<void> _pickFiles() async {
     try {
-      final file = await openFile(
+      final files = await openFiles(
         acceptedTypeGroups: const [
           XTypeGroup(
             label: '阅读文档',
-            extensions: ['txt', 'md', 'markdown', 'epub', 'pdf'],
+            extensions: ['txt', 'md', 'markdown', 'epub', 'pdf', 'html', 'htm'],
           ),
         ],
       );
-      if (file == null || !mounted) return;
+      if (files.isEmpty || !mounted) return;
       setState(() {
-        _localFile = file;
-        _controller.clear();
-        _error = null;
+        _appendLocalFiles(files);
       });
     } catch (error) {
       if (!mounted) return;
@@ -121,49 +140,173 @@ class _ReadingComposerState extends State<ReadingComposer> {
     }
   }
 
+  Future<
+    ({
+      String content,
+      String title,
+      ReadingSourceType sourceType,
+      List<String> warnings,
+    })
+  >
+  _extractLocalDocument(XFile local) async {
+    validateLocalReadingFileSize(await local.length());
+    final bytes = await local.readAsBytes();
+    final lowerName = local.name.toLowerCase();
+    final sourceType = sourceTypeForFileName(local.name);
+    if (sourceType == ReadingSourceType.epub) {
+      final extracted = await _documentImportService.extractEpub(bytes);
+      return (
+        content: extracted.content,
+        title: extracted.title,
+        sourceType: sourceType,
+        warnings: extracted.warnings,
+      );
+    }
+    if (sourceType == ReadingSourceType.pdf) {
+      final extracted = await _documentImportService.extractPdf(bytes);
+      return (
+        content: extracted.content,
+        title: p.basenameWithoutExtension(local.name),
+        sourceType: sourceType,
+        warnings: extracted.warnings,
+      );
+    }
+    if (lowerName.endsWith('.html') || lowerName.endsWith('.htm')) {
+      final extracted = DocumentImportService.extractHtml(
+        bytes,
+        fallbackTitle: p.basenameWithoutExtension(local.name),
+      );
+      return (
+        content: extracted.content,
+        title: extracted.title,
+        sourceType: ReadingSourceType.txt,
+        warnings: extracted.warnings,
+      );
+    }
+    return (
+      content: DocumentImportService.decodeTextBytes(bytes),
+      title: p.basenameWithoutExtension(local.name),
+      sourceType: sourceType,
+      warnings: const <String>[],
+    );
+  }
+
+  Future<void> _submitBatch(ReadingController reading) async {
+    final files = List<XFile>.of(_localFiles);
+    setState(() {
+      _loading = true;
+      _batchCurrent = 0;
+      _batchTotal = files.length;
+      _error = null;
+    });
+
+    final failedFiles = <XFile>[];
+    final failureMessages = <String>[];
+    var importedCount = 0;
+    var skippedDuplicateCount = 0;
+    ReadingArticle? lastImported;
+
+    try {
+      for (var i = 0; i < files.length; i++) {
+        if (!mounted) return;
+        setState(() => _batchCurrent = i + 1);
+        final file = files[i];
+        try {
+          final extracted = await _extractLocalDocument(file);
+          final preview = await reading.previewContent(
+            content: extracted.content,
+            title: extracted.title,
+            sourceType: extracted.sourceType,
+            sourceName: file.name,
+            warnings: extracted.warnings,
+          );
+          if (preview.duplicate != null) {
+            skippedDuplicateCount++;
+            continue;
+          }
+          lastImported = await reading.importPreview(
+            preview,
+            title: preview.title,
+            content: preview.content,
+          );
+          importedCount++;
+        } catch (error) {
+          failedFiles.add(file);
+          failureMessages.add('${file.name}：$error');
+        }
+      }
+
+      if (!mounted) return;
+      setState(() {
+        _localFiles
+          ..clear()
+          ..addAll(failedFiles);
+        _error = failureMessages.isEmpty
+            ? null
+            : '以下 ${failureMessages.length} 份文档导入失败：\n${failureMessages.join('\n')}';
+      });
+
+      final summaryParts = <String>[];
+      if (importedCount > 0) summaryParts.add('成功导入 $importedCount 篇');
+      if (skippedDuplicateCount > 0) {
+        summaryParts.add('跳过重复 $skippedDuplicateCount 篇');
+      }
+      if (failedFiles.isNotEmpty) {
+        summaryParts.add('失败 ${failedFiles.length} 篇');
+      }
+      if (summaryParts.isNotEmpty) {
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        final articleToOpen = lastImported;
+        messenger?.hideCurrentSnackBar();
+        messenger?.showSnackBar(
+          SnackBar(
+            content: Text('批量导入完成：${summaryParts.join('，')}'),
+            behavior: SnackBarBehavior.floating,
+            action: articleToOpen != null
+                ? SnackBarAction(
+                    label: '打开最新一篇',
+                    onPressed: () {
+                      reading.openArticle(articleToOpen.id);
+                    },
+                  )
+                : null,
+          ),
+        );
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _loading = false;
+          _batchCurrent = 0;
+          _batchTotal = 0;
+        });
+      }
+    }
+  }
+
   Future<void> _submit({bool previewPaste = false}) async {
     if (!_canSubmit) return;
     final reading = context.read<ReadingController>();
+    if (_localFiles.length > 1) {
+      await _submitBatch(reading);
+      return;
+    }
+
     setState(() {
       _loading = true;
       _error = null;
     });
     try {
-      final local = _localFile;
+      final local = _localFiles.length == 1 ? _localFiles.first : null;
       final ArticleImportPreview preview;
       if (local != null) {
-        validateLocalReadingFileSize(await local.length());
-        final sourceType = sourceTypeForFileName(local.name);
-        final String content;
-        final String title;
-        final List<String> warnings;
-        if (sourceType == ReadingSourceType.epub) {
-          final extracted = await _documentImportService.extractEpub(
-            await local.readAsBytes(),
-          );
-          content = extracted.content;
-          title = extracted.title;
-          warnings = extracted.warnings;
-        } else if (sourceType == ReadingSourceType.pdf) {
-          final extracted = await _documentImportService.extractPdf(
-            await local.readAsBytes(),
-          );
-          content = extracted.content;
-          title = p.basenameWithoutExtension(local.name);
-          warnings = extracted.warnings;
-        } else {
-          content = DocumentImportService.decodeTextBytes(
-            await local.readAsBytes(),
-          );
-          title = p.basenameWithoutExtension(local.name);
-          warnings = const [];
-        }
+        final extracted = await _extractLocalDocument(local);
         preview = await reading.previewContent(
-          content: content,
-          title: title,
-          sourceType: sourceType,
+          content: extracted.content,
+          title: extracted.title,
+          sourceType: extracted.sourceType,
           sourceName: local.name,
-          warnings: warnings,
+          warnings: extracted.warnings,
         );
       } else {
         final raw = _controller.text.trim();
@@ -198,6 +341,9 @@ class _ReadingComposerState extends State<ReadingComposer> {
           title: result.title,
           content: result.content,
         );
+        if (mounted) {
+          setState(() => _localFiles.clear());
+        }
         await reading.openArticle(article.id);
       }
     } catch (error) {
@@ -210,7 +356,12 @@ class _ReadingComposerState extends State<ReadingComposer> {
 
   @override
   Widget build(BuildContext context) {
-    final local = _localFile;
+    final hasLocalFiles = _localFiles.isNotEmpty;
+    final isBatch = _localFiles.length > 1;
+    final submitLabel = _loading
+        ? (_batchTotal > 1 ? '正在导入 $_batchCurrent/$_batchTotal…' : '正在导入…')
+        : (isBatch ? '批量导入 (${_localFiles.length})' : '开始导入');
+
     return AnimatedContainer(
       duration: const Duration(milliseconds: 140),
       decoration: BoxDecoration(
@@ -235,15 +386,54 @@ class _ReadingComposerState extends State<ReadingComposer> {
         mainAxisSize: MainAxisSize.min,
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          if (local != null)
+          if (hasLocalFiles)
             Padding(
               padding: const EdgeInsets.only(top: 6, bottom: 2),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: _LocalFileChip(
-                  fileName: local.name,
-                  onClear: () => setState(() => _localFile = null),
-                ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (isBatch)
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 6),
+                      child: Row(
+                        children: [
+                          Text(
+                            '已选 ${_localFiles.length} 份本地文档',
+                            key: const ValueKey('reading-composer-batch-count'),
+                            style: TextStyle(
+                              fontSize: 12,
+                              fontWeight: FontWeight.w600,
+                              color: context.palette.greenDeep,
+                            ),
+                          ),
+                          const Spacer(),
+                          AppButton(
+                            key: const ValueKey('reading-composer-clear-files'),
+                            label: '清空',
+                            variant: AppButtonVariant.ghost,
+                            size: AppButtonSize.compact,
+                            onPressed: _loading
+                                ? null
+                                : () => setState(() => _localFiles.clear()),
+                          ),
+                        ],
+                      ),
+                    ),
+                  Wrap(
+                    spacing: 6,
+                    runSpacing: 6,
+                    children: [
+                      for (var i = 0; i < _localFiles.length; i++)
+                        _LocalFileChip(
+                          key: ValueKey('reading-local-file-chip-$i'),
+                          fileName: _localFiles[i].name,
+                          onClear: _loading
+                              ? null
+                              : () => setState(() => _localFiles.removeAt(i)),
+                        ),
+                    ],
+                  ),
+                ],
               ),
             ),
           TextField(
@@ -261,9 +451,11 @@ class _ReadingComposerState extends State<ReadingComposer> {
               focusedBorder: InputBorder.none,
               isDense: true,
               contentPadding: const EdgeInsets.symmetric(vertical: 11),
-              hintText: local != null
-                  ? '已选择本地文档，点「开始导入」后可编辑标题并删除噪音段落…'
-                  : '粘贴文章链接 / 英文正文，或选择 TXT / Markdown / EPUB / PDF…',
+              hintText: isBatch
+                  ? '已批量选择 ${_localFiles.length} 份文档，点「批量导入」自动解析并跳过重复文章…'
+                  : (hasLocalFiles
+                        ? '已选择本地文档，点「开始导入」后可编辑标题并删除噪音段落…'
+                        : '粘贴文章链接 / 英文正文，或拖入/选择多份 TXT / Markdown / EPUB / PDF / HTML…'),
               hintStyle: TextStyle(fontSize: 14, color: context.palette.muted),
             ),
           ),
@@ -281,8 +473,8 @@ class _ReadingComposerState extends State<ReadingComposer> {
           LayoutBuilder(
             builder: (context, constraints) {
               final pickButton = AppIconButton(
-                tooltip: '选择本地 TXT / Markdown / EPUB / PDF',
-                onPressed: _loading ? null : _pickFile,
+                tooltip: '选择本地 TXT / Markdown / EPUB / PDF / HTML（支持多选）',
+                onPressed: _loading ? null : _pickFiles,
                 icon: Icons.add,
                 size: AppControlSizes.iconButton,
                 iconSize: 20,
@@ -299,13 +491,17 @@ class _ReadingComposerState extends State<ReadingComposer> {
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(
-                      _looksLikeUrl ? Icons.link : Icons.text_fields,
+                      isBatch
+                          ? Icons.library_books_outlined
+                          : (_looksLikeUrl ? Icons.link : Icons.text_fields),
                       size: 14,
                       color: context.palette.inkSoft,
                     ),
                     const SizedBox(width: 5),
                     Text(
-                      _looksLikeUrl ? '识别为文章链接' : '链接 / 正文自动识别',
+                      isBatch
+                          ? '批量文档导入'
+                          : (_looksLikeUrl ? '识别为文章链接' : '链接 / 正文自动识别'),
                       style: TextStyle(
                         fontSize: 12,
                         color: context.palette.inkSoft,
@@ -314,7 +510,8 @@ class _ReadingComposerState extends State<ReadingComposer> {
                   ],
                 ),
               );
-              final secondaryAction = (local == null &&
+              final secondaryAction =
+                  (!hasLocalFiles &&
                       !_looksLikeUrl &&
                       _controller.text.trim().isNotEmpty)
                   ? AppButton(
@@ -361,7 +558,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
                           ),
                         )
                       : const Icon(Icons.arrow_upward, size: 15.5),
-                  label: Text(_loading ? '正在导入…' : '开始导入'),
+                  label: Text(submitLabel),
                   style: ButtonStyle(
                     backgroundColor: WidgetStateProperty.resolveWith((states) {
                       if (states.contains(WidgetState.disabled)) {
@@ -449,10 +646,14 @@ class _ReadingComposerState extends State<ReadingComposer> {
 }
 
 class _LocalFileChip extends StatelessWidget {
-  const _LocalFileChip({required this.fileName, required this.onClear});
+  const _LocalFileChip({
+    super.key,
+    required this.fileName,
+    required this.onClear,
+  });
 
   final String fileName;
-  final VoidCallback onClear;
+  final VoidCallback? onClear;
 
   @override
   Widget build(BuildContext context) {

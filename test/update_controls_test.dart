@@ -4,9 +4,11 @@ import 'dart:io';
 import 'package:bilisub_studio/services/update_controller.dart';
 import 'package:bilisub_studio/services/update_service.dart';
 import 'package:bilisub_studio/theme.dart';
+import 'package:bilisub_studio/widgets/sidebar_widgets.dart';
 import 'package:bilisub_studio/widgets/update_controls.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 import 'package:pub_semver/pub_semver.dart';
 
@@ -17,12 +19,18 @@ class _FakeUpdateService extends UpdateService {
     required this.onLaunch,
   });
 
-  final UpdateInfo? update;
+  UpdateInfo? update;
+  Object? errorOnCheck;
+  int checkCount = 0;
   final Future<File> Function() onDownload;
   final Future<void> Function(File installer) onLaunch;
 
   @override
-  Future<UpdateInfo?> checkForUpdate(String currentVersionText) async => update;
+  Future<UpdateInfo?> checkForUpdate(String currentVersionText) async {
+    checkCount++;
+    if (errorOnCheck != null) throw errorOnCheck!;
+    return update;
+  }
 
   @override
   Future<File> downloadInstaller(
@@ -100,6 +108,131 @@ void main() {
     expect(launchedPath, r'C:\temp\english-learn-setup-2.0.0.exe');
     expect(afterLaunchCount, 1);
     expect(controller.downloading, isFalse);
+    expect(controller.availableUpdate, isNull);
     expect(controller.message, contains('安装程序已启动'));
+  });
+
+  test('UpdateController 静默更新检查遵守 24 小时节流、持久化状态且出错不打扰', () async {
+    final tempDir = await Directory.systemTemp.createTemp('update-state-test-');
+    addTearDown(() => tempDir.delete(recursive: true));
+    final statePath = p.join(tempDir.path, 'update_state.json');
+
+    var now = DateTime.utc(2027, 1, 1, 10);
+    final updateInfo = UpdateInfo(
+      version: Version.parse('2.1.0'),
+      notes: 'Silent check release',
+      downloadUrl: Uri.parse('https://github.com/org/repo/setup-2.1.0.exe'),
+      sha256: 'b' * 64,
+    );
+    final fakeService = _FakeUpdateService(
+      update: updateInfo,
+      onDownload: () async => File(p.join(tempDir.path, 'setup.exe')),
+      onLaunch: (_) async {},
+    );
+
+    final controller = UpdateController(
+      service: fakeService,
+      ownsService: false,
+      versionLoader: () async => '1.2.0',
+      clock: () => now,
+      stateFilePath: statePath,
+    );
+    addTearDown(controller.dispose);
+
+    // 关闭自动检查时不触发网络请求
+    expect(await controller.checkForUpdateSilently(enabled: false), isNull);
+    expect(fakeService.checkCount, 0);
+
+    // 首次静默检查发现新版本，但不写入打扰消息
+    final found = await controller.checkForUpdateSilently(enabled: true);
+    expect(found?.version, Version.parse('2.1.0'));
+    expect(controller.hasAvailableUpdate, isTrue);
+    expect(controller.message, isNull);
+    expect(controller.messageIsError, isFalse);
+    expect(fakeService.checkCount, 1);
+
+    // 12 小时内再次触发应命中 24 小时节流
+    now = now.add(const Duration(hours: 12));
+    await controller.checkForUpdateSilently(enabled: true);
+    expect(fakeService.checkCount, 1);
+
+    // 重建控制器后仍能从磁盘读取上次检查时间并继续节流
+    final reloaded = UpdateController(
+      service: fakeService,
+      ownsService: false,
+      versionLoader: () async => '1.2.0',
+      clock: () => now,
+      stateFilePath: statePath,
+    );
+    addTearDown(reloaded.dispose);
+    await reloaded.checkForUpdateSilently(enabled: true);
+    expect(fakeService.checkCount, 1);
+
+    // 超过 24 小时且网络异常时：完全静默（不置错）并进入 2 小时错误冷却
+    now = now.add(const Duration(hours: 13));
+    fakeService.errorOnCheck = const UpdateServiceException('网络不可达');
+    await reloaded.checkForUpdateSilently(enabled: true);
+    expect(fakeService.checkCount, 2);
+    expect(reloaded.message, isNull);
+    expect(reloaded.messageIsError, isFalse);
+
+    now = now.add(const Duration(minutes: 30));
+    await reloaded.checkForUpdateSilently(enabled: true);
+    expect(fakeService.checkCount, 2);
+  });
+
+  testWidgets('静默检查发现新版本后 UpdateControls 直接展示更新按钮且 FooterIcon 显示红点', (
+    tester,
+  ) async {
+    final fakeService = _FakeUpdateService(
+      update: UpdateInfo(
+        version: Version.parse('2.2.0'),
+        notes: 'New features',
+        downloadUrl: Uri.parse('https://github.com/org/repo/setup-2.2.0.exe'),
+        sha256: 'c' * 64,
+      ),
+      onDownload: () async => File(r'C:\temp\setup.exe'),
+      onLaunch: (_) async {},
+    );
+    final controller = UpdateController(
+      service: fakeService,
+      ownsService: false,
+      versionLoader: () async => '1.2.0',
+    );
+    addTearDown(controller.dispose);
+    await controller.checkForUpdateSilently(enabled: true);
+
+    await tester.pumpWidget(
+      ChangeNotifierProvider<UpdateController>.value(
+        value: controller,
+        child: MaterialApp(
+          theme: buildAppTheme(),
+          home: Scaffold(
+            body: Column(
+              children: [
+                const UpdateControls(),
+                FooterIcon(
+                  icon: Icons.settings_outlined,
+                  tooltip: '设置中心',
+                  showBadge: controller.hasAvailableUpdate,
+                  onTap: () {},
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('更新到 v2.2.0'), findsOneWidget);
+    expect(find.byKey(const ValueKey('footer-icon-badge')), findsOneWidget);
+
+    // 直接点击更新按钮即可打开更新说明弹窗，无需再次请求网络
+    expect(fakeService.checkCount, 1);
+    await tester.tap(find.text('更新到 v2.2.0'));
+    await tester.pumpAndSettle();
+    expect(find.text('发现新版本 2.2.0'), findsOneWidget);
+    expect(fakeService.checkCount, 1);
   });
 }

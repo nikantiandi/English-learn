@@ -38,7 +38,8 @@ class SavedWordsView extends StatefulWidget {
 
 class _SavedWordsViewState extends State<SavedWordsView> {
   final _searchController = TextEditingController();
-  final _pronunciation = SystemPronunciationService();
+  late final PronunciationService _pronunciation;
+  late final bool _ownsPronunciation;
   late VocabReviewStore _reviewStore;
   bool _ownsReviewStore = false;
   Map<String, VocabReviewState> _reviewStates = const {};
@@ -52,6 +53,14 @@ class _SavedWordsViewState extends State<SavedWordsView> {
   @override
   void initState() {
     super.initState();
+    PronunciationService? sharedPronunciation;
+    try {
+      sharedPronunciation = context.read<PronunciationService>();
+    } catch (_) {
+      sharedPronunciation = null;
+    }
+    _ownsPronunciation = sharedPronunciation == null;
+    _pronunciation = sharedPronunciation ?? SystemPronunciationService();
     VocabReviewStore? provided;
     if (widget.reviewStore == null) {
       try {
@@ -114,7 +123,11 @@ class _SavedWordsViewState extends State<SavedWordsView> {
       _reviewStore.dispose();
     }
     _searchController.dispose();
-    _pronunciation.dispose();
+    if (_ownsPronunciation) {
+      _pronunciation.dispose();
+    } else {
+      unawaited(_pronunciation.stop());
+    }
     super.dispose();
   }
 

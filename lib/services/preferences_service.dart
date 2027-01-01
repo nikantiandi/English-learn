@@ -15,7 +15,9 @@ class StudyPreferences {
     this.themeStyle = AppThemeStyle.classic,
     this.sidebarCollapsed = false,
     this.pronunciationAccent = PronunciationAccent.us,
+    this.humanPronunciationEnabled = true,
     this.minimizeToTrayWhenRunning = false,
+    this.autoCheckUpdates = true,
   });
 
   final StudyMode mode;
@@ -25,7 +27,9 @@ class StudyPreferences {
   final AppThemeStyle themeStyle;
   final bool sidebarCollapsed;
   final PronunciationAccent pronunciationAccent;
+  final bool humanPronunciationEnabled;
   final bool minimizeToTrayWhenRunning;
+  final bool autoCheckUpdates;
 
   StudyPreferences copyWith({
     StudyMode? mode,
@@ -35,7 +39,9 @@ class StudyPreferences {
     AppThemeStyle? themeStyle,
     bool? sidebarCollapsed,
     PronunciationAccent? pronunciationAccent,
+    bool? humanPronunciationEnabled,
     bool? minimizeToTrayWhenRunning,
+    bool? autoCheckUpdates,
   }) {
     return StudyPreferences(
       mode: mode ?? this.mode,
@@ -45,8 +51,11 @@ class StudyPreferences {
       themeStyle: themeStyle ?? this.themeStyle,
       sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
       pronunciationAccent: pronunciationAccent ?? this.pronunciationAccent,
+      humanPronunciationEnabled:
+          humanPronunciationEnabled ?? this.humanPronunciationEnabled,
       minimizeToTrayWhenRunning:
           minimizeToTrayWhenRunning ?? this.minimizeToTrayWhenRunning,
+      autoCheckUpdates: autoCheckUpdates ?? this.autoCheckUpdates,
     );
   }
 }
@@ -80,7 +89,13 @@ class PreferencesService {
       pronunciationAccent: PronunciationAccent.parse(
         decoded['pronunciationAccent'],
       ),
+      humanPronunciationEnabled: decoded['humanPronunciationEnabled'] is bool
+          ? decoded['humanPronunciationEnabled'] as bool
+          : true,
       minimizeToTrayWhenRunning: decoded['minimizeToTrayWhenRunning'] == true,
+      autoCheckUpdates: decoded['autoCheckUpdates'] is bool
+          ? decoded['autoCheckUpdates'] as bool
+          : true,
     );
   }
 
@@ -93,7 +108,9 @@ class PreferencesService {
       'themeStyle': preferences.themeStyle.name,
       'sidebarCollapsed': preferences.sidebarCollapsed,
       'pronunciationAccent': preferences.pronunciationAccent.name,
+      'humanPronunciationEnabled': preferences.humanPronunciationEnabled,
       'minimizeToTrayWhenRunning': preferences.minimizeToTrayWhenRunning,
+      'autoCheckUpdates': preferences.autoCheckUpdates,
     });
   }
 

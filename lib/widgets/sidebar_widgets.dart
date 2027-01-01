@@ -914,6 +914,7 @@ class FooterIcon extends StatelessWidget {
     required this.onTap,
     this.selected = false,
     this.shortcutKeys,
+    this.showBadge = false,
   });
 
   final IconData icon;
@@ -921,12 +922,13 @@ class FooterIcon extends StatelessWidget {
   final VoidCallback onTap;
   final bool selected;
   final List<String>? shortcutKeys;
+  final bool showBadge;
 
   @override
   Widget build(BuildContext context) {
     final keys = shortcutKeys;
     final hasShortcuts = keys != null && keys.isNotEmpty;
-    final button = AppIconButton(
+    final rawButton = AppIconButton(
       icon: icon,
       size: AppControlSizes.iconButtonCompact,
       iconSize: 17,
@@ -938,6 +940,33 @@ class FooterIcon extends StatelessWidget {
       semanticLabel: tooltip,
       onPressed: onTap,
     );
+    final button = showBadge
+        ? Stack(
+            clipBehavior: Clip.none,
+            children: [
+              rawButton,
+              Positioned(
+                top: 4,
+                right: 4,
+                child: IgnorePointer(
+                  child: Container(
+                    key: const ValueKey('footer-icon-badge'),
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: context.palette.danger,
+                      shape: BoxShape.circle,
+                      border: Border.all(
+                        color: context.palette.bg,
+                        width: 1.2,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          )
+        : rawButton;
 
     if (!hasShortcuts) return button;
 

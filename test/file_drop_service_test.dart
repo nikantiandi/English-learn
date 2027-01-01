@@ -14,14 +14,17 @@ void main() {
     expect(isSupportedDocumentDropPath(r'C:\docs\clip.mp3'), isFalse);
   });
 
-  test('injectDroppedFiles routes media batch and documents separately', () async {
+  test('injectDroppedFiles routes media batch and document batch separately', () async {
     final service = FileDropService.instance;
-    final batches = <List<String>>[];
+    final mediaBatches = <List<String>>[];
+    final docBatches = <List<String>>[];
     final docs = <String>[];
-    final subBatch = service.onMediaFilesDropped.listen(batches.add);
+    final subBatch = service.onMediaFilesDropped.listen(mediaBatches.add);
+    final subDocBatch = service.onDocumentFilesDropped.listen(docBatches.add);
     final subDoc = service.onDocumentFileDropped.listen(docs.add);
     addTearDown(() async {
       await subBatch.cancel();
+      await subDocBatch.cancel();
       await subDoc.cancel();
     });
 
@@ -35,8 +38,11 @@ void main() {
     await pumpEventQueue();
 
     expect(first, r'C:\media\ep1.mp3');
-    expect(batches, [
+    expect(mediaBatches, [
       [r'C:\media\ep1.mp3', r'C:\media\ep2.m4a'],
+    ]);
+    expect(docBatches, [
+      [r'C:\docs\article.pdf', r'C:\docs\notes.txt'],
     ]);
     expect(docs, [r'C:\docs\article.pdf', r'C:\docs\notes.txt']);
   });

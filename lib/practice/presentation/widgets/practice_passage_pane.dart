@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:flutter/gestures.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
@@ -53,7 +55,8 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   final ScrollController _scrollController = ScrollController();
   late final WordLookupService _lookupService;
   late final bool _ownsLookupService;
-  final PronunciationService _pronunciation = SystemPronunciationService();
+  late final PronunciationService _pronunciation;
+  late final bool _ownsPronunciation;
 
   int _lookupSeq = 0;
   String? _lookupQuery;
@@ -68,6 +71,14 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
   @override
   void initState() {
     super.initState();
+    PronunciationService? sharedPronunciation;
+    try {
+      sharedPronunciation = context.read<PronunciationService>();
+    } catch (_) {
+      sharedPronunciation = null;
+    }
+    _ownsPronunciation = sharedPronunciation == null;
+    _pronunciation = sharedPronunciation ?? SystemPronunciationService();
     WordLookupService? sharedLookupService;
     if (widget.wordLookupService == null) {
       try {
@@ -126,7 +137,11 @@ class _PracticePassagePaneState extends State<PracticePassagePane> {
     if (_ownsLookupService) {
       _lookupService.dispose();
     }
-    _pronunciation.dispose();
+    if (_ownsPronunciation) {
+      _pronunciation.dispose();
+    } else {
+      unawaited(_pronunciation.stop());
+    }
     super.dispose();
   }
 

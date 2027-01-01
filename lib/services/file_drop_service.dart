@@ -131,6 +131,8 @@ class FileDropService {
       StreamController<List<String>>.broadcast();
   final StreamController<String> _documentController =
       StreamController<String>.broadcast();
+  final StreamController<List<String>> _documentBatchController =
+      StreamController<List<String>>.broadcast();
   final StreamController<FileDropHoverState?> _hoverController =
       StreamController<FileDropHoverState?>.broadcast();
   FileDropHoverState? _hoverState;
@@ -138,6 +140,8 @@ class FileDropService {
   Stream<String> get onMediaFileDropped => _mediaController.stream;
   Stream<List<String>> get onMediaFilesDropped => _mediaBatchController.stream;
   Stream<String> get onDocumentFileDropped => _documentController.stream;
+  Stream<List<String>> get onDocumentFilesDropped =>
+      _documentBatchController.stream;
   Stream<FileDropHoverState?> get onHoverStateChanged =>
       _hoverController.stream;
   FileDropHoverState? get currentHoverState => _hoverState;
@@ -206,8 +210,11 @@ class FileDropService {
         _mediaController.add(path);
       }
     }
-    for (final path in documentPaths) {
-      _documentController.add(path);
+    if (documentPaths.isNotEmpty) {
+      _documentBatchController.add(List<String>.unmodifiable(documentPaths));
+      for (final path in documentPaths) {
+        _documentController.add(path);
+      }
     }
     return firstAccepted;
   }

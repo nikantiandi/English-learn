@@ -60,7 +60,8 @@ class _ReadingScreenState extends State<ReadingScreen>
   final _readerFocusNode = FocusNode(debugLabel: 'reader-shortcuts');
   late final WordLookupService _lookupService;
   late final bool _ownsLookupService;
-  final _pronunciation = SystemPronunciationService();
+  late final PronunciationService _pronunciation;
+  late final bool _ownsPronunciation;
   late final ReadingTtsController _ttsController;
   late final ReadingSpeechCoordinator _speechCoordinator;
   late final ReaderOverlayCoordinator _overlayCoordinator;
@@ -132,6 +133,14 @@ class _ReadingScreenState extends State<ReadingScreen>
           persistentCacheWrite: _controller.cacheWordLookup,
           httpClientFactory: httpClientFactory,
         );
+    PronunciationService? sharedPronunciation;
+    try {
+      sharedPronunciation = context.read<PronunciationService>();
+    } catch (_) {
+      sharedPronunciation = null;
+    }
+    _ownsPronunciation = sharedPronunciation == null;
+    _pronunciation = sharedPronunciation ?? SystemPronunciationService();
     final ttsService = widget.ttsService ?? SystemReadingTtsService();
     _ttsController = ReadingTtsController(
       paragraphs: _paragraphs,
@@ -246,7 +255,11 @@ class _ReadingScreenState extends State<ReadingScreen>
     _readerFocusNode.dispose();
     _progressNotifier.dispose();
     if (_ownsLookupService) _lookupService.dispose();
-    _pronunciation.dispose();
+    if (_ownsPronunciation) {
+      _pronunciation.dispose();
+    } else {
+      unawaited(_pronunciation.stop());
+    }
     super.dispose();
   }
 

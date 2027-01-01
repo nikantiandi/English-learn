@@ -12,7 +12,11 @@ import '../practice/domain/models.dart'
     show ExamType, PracticeSettings, TimerMode;
 import '../services/ai_usage_store.dart';
 import '../services/preferences_service.dart' show StudyPreferences;
-import '../services/pronunciation_service.dart' show PronunciationAccent;
+import '../services/pronunciation_service.dart'
+    show
+        CachedHumanPronunciationService,
+        PronunciationAccent,
+        PronunciationService;
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -916,6 +920,15 @@ class _SettingsViewState extends State<SettingsView> {
               ),
             ),
             SettingsItemRow(
+              title: '启动时自动静默检查更新',
+              subtitle: '每 24 小时在后台低频检查一次新版本，仅在侧栏设置图标处显示温和提示，不弹窗打断学习',
+              trailing: Switch(
+                key: const ValueKey('setting-auto-check-updates-switch'),
+                value: app.preferences.autoCheckUpdates,
+                onChanged: app.setAutoCheckUpdates,
+              ),
+            ),
+            SettingsItemRow(
               title: '快捷开关设置',
               subtitle: '在任意页面随时呼出或关闭本设置窗口；窗口内按 Ctrl+F 聚焦搜索',
               trailing: const Row(
@@ -1039,6 +1052,32 @@ class _SettingsViewState extends State<SettingsView> {
     );
   }
 
+  Future<void> _clearPronunciationCache() async {
+    PronunciationService? service;
+    try {
+      service = context.read<PronunciationService>();
+    } catch (_) {
+      service = null;
+    }
+    var deleted = 0;
+    if (service is CachedHumanPronunciationService) {
+      deleted = await service.cache.clear();
+    }
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          content: Text(
+            deleted > 0
+                ? '已清理 $deleted 条真人发音缓存。'
+                : '当前没有可清理的真人发音缓存。',
+          ),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+  }
+
   Widget _listeningBody(AppState app) {
     const defaults = StudyPreferences();
     final prefs = app.preferences;
@@ -1047,7 +1086,8 @@ class _SettingsViewState extends State<SettingsView> {
         prefs.speed == defaults.speed &&
         prefs.sentenceBySentence == defaults.sentenceBySentence &&
         prefs.autoFollow == defaults.autoFollow &&
-        prefs.pronunciationAccent == defaults.pronunciationAccent;
+        prefs.pronunciationAccent == defaults.pronunciationAccent &&
+        prefs.humanPronunciationEnabled == defaults.humanPronunciationEnabled;
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1136,6 +1176,28 @@ class _SettingsViewState extends State<SettingsView> {
                   ),
                 ],
                 onChanged: app.setPronunciationAccent,
+              ),
+            ),
+            SettingsItemRow(
+              title: '优先在线真人单词发音并本地缓存',
+              subtitle: '单词与短语优先播放在线词典真人读音并缓存到本地复用；离线、超时或整句朗读自动回退系统语音',
+              trailing: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  AppButton(
+                    key: const ValueKey('listening-clear-pronunciation-cache'),
+                    label: '清空缓存',
+                    variant: AppButtonVariant.ghost,
+                    size: AppButtonSize.compact,
+                    onPressed: _clearPronunciationCache,
+                  ),
+                  const SizedBox(width: 8),
+                  Switch(
+                    key: const ValueKey('listening-human-pronunciation-switch'),
+                    value: prefs.humanPronunciationEnabled,
+                    onChanged: app.setHumanPronunciationEnabled,
+                  ),
+                ],
               ),
             ),
           ],

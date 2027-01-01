@@ -16,6 +16,7 @@ import '../services/app_logger.dart';
 import '../services/desktop_tray_service.dart';
 import '../services/file_drop_service.dart';
 import '../services/overlay_guard_service.dart';
+import '../services/update_controller.dart';
 import '../services/window_bounds_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -117,6 +118,7 @@ class _ShellScreenState extends State<ShellScreen> {
   final WindowBoundsService _windowBoundsService = WindowBoundsService();
   Timer? _boundsSaveTimer;
   Timer? _autoBackupTimer;
+  Timer? _silentUpdateTimer;
   WindowBounds? _lastNormalBounds;
   bool _closePromptVisible = false;
   bool _closingInProgress = false;
@@ -125,7 +127,7 @@ class _ShellScreenState extends State<ShellScreen> {
   bool _overlayWarningDismissed = false;
   Timer? _overlayCheckTimer;
   StreamSubscription<List<String>>? _fileDropSub;
-  StreamSubscription<String>? _documentDropSub;
+  StreamSubscription<List<String>>? _documentDropSub;
   StreamSubscription<FileDropHoverState?>? _dropHoverSub;
   FileDropHoverState? _dropHoverState;
   StreamSubscription<void>? _trayRestoreSub;
@@ -162,16 +164,17 @@ class _ShellScreenState extends State<ShellScreen> {
       allowFollowUp: true,
     );
     _scheduleAutoBackup();
+    _scheduleSilentUpdateCheck();
     HardwareKeyboard.instance.addHandler(_onGlobalKey);
     _fileDropSub = FileDropService.instance.onMediaFilesDropped.listen((paths) {
       if (!mounted) return;
       _app?.acceptDroppedMediaFiles(paths);
     });
-    _documentDropSub = FileDropService.instance.onDocumentFileDropped.listen((
-      path,
+    _documentDropSub = FileDropService.instance.onDocumentFilesDropped.listen((
+      paths,
     ) {
       if (!mounted) return;
-      _app?.acceptDroppedDocumentFile(path);
+      _app?.acceptDroppedDocumentFiles(paths);
     });
     _dropHoverSub = FileDropService.instance.onHoverStateChanged.listen((
       hover,
@@ -654,6 +657,29 @@ class _ShellScreenState extends State<ShellScreen> {
     });
   }
 
+  void _scheduleSilentUpdateCheck() {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) return;
+    _silentUpdateTimer = Timer(const Duration(seconds: 8), () {
+      unawaited(_runSilentUpdateCheckIfEnabled());
+    });
+  }
+
+  Future<void> _runSilentUpdateCheckIfEnabled() async {
+    if (!mounted) return;
+    final app = _app;
+    if (app == null || !app.preferences.autoCheckUpdates) return;
+    UpdateController? updater;
+    try {
+      updater = context.read<UpdateController>();
+    } on ProviderNotFoundException {
+      updater = null;
+    }
+    if (updater == null) return;
+    await updater.checkForUpdateSilently(
+      enabled: app.preferences.autoCheckUpdates,
+    );
+  }
+
   Future<void> _runAutoBackupIfDue() async {
     if (!mounted) return;
     ReadingController? reading;
@@ -712,6 +738,7 @@ class _ShellScreenState extends State<ShellScreen> {
   void dispose() {
     _boundsSaveTimer?.cancel();
     _autoBackupTimer?.cancel();
+    _silentUpdateTimer?.cancel();
     _overlayCheckTimer?.cancel();
     unawaited(_fileDropSub?.cancel());
     unawaited(_documentDropSub?.cancel());

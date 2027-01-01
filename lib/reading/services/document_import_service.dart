@@ -50,6 +50,49 @@ class DocumentImportService {
   Future<ExtractedDocument> extractEpub(List<int> bytes) =>
       Isolate.run(() => parseEpub(bytes));
 
+  /// 从本地 HTML/HTM 文件提取干净的正文段落与标题。
+  static ExtractedDocument extractHtml(
+    List<int> bytes, {
+    String fallbackTitle = '未命名网页文档',
+  }) {
+    final raw = decodeTextBytes(bytes);
+    final doc = html.parse(raw);
+    for (final noisy in doc.querySelectorAll('script, style, noscript')) {
+      noisy.remove();
+    }
+    final titleText = doc.querySelector('title')?.text.trim() ?? '';
+    final root = doc.body ?? doc.documentElement;
+    final blocks = <String>[];
+    if (root != null) {
+      final blockElements = root.querySelectorAll(
+        'h1, h2, h3, h4, p, blockquote, li',
+      );
+      for (final element in blockElements) {
+        if (_hasAncestorTag(element, 'p', stopAt: root) ||
+            _hasAncestorTag(element, 'blockquote', stopAt: root) ||
+            _hasAncestorTag(element, 'li', stopAt: root)) {
+          continue;
+        }
+        final text = _cleanText(_directInlineText(element));
+        if (text.isNotEmpty) {
+          blocks.add(text);
+        }
+      }
+      if (blocks.isEmpty) {
+        final fallback = _cleanText(root.text);
+        if (fallback.isNotEmpty) blocks.add(fallback);
+      }
+    }
+    final content = _normalizeText(blocks.join('\n\n'));
+    if (content.isEmpty) {
+      throw const DocumentImportException('HTML 文档中未提取到有效正文。');
+    }
+    return ExtractedDocument(
+      title: titleText.isNotEmpty ? titleText : fallbackTitle,
+      content: content,
+    );
+  }
+
   static const int _maxEpubExtractedBytes = 32 * 1024 * 1024;
 
   static String decodeTextBytes(List<int> bytes) {

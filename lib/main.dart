@@ -99,6 +99,9 @@ Future<void> main() async {
   final startup = await loadStartupInputs();
   AppColors.apply(startup.preferences.themeStyle);
   PronunciationAccentPreference.set(startup.preferences.pronunciationAccent);
+  HumanPronunciationPreference.set(
+    startup.preferences.humanPronunciationEnabled,
+  );
   final customChrome = _setupWindow(startup.bounds);
   runApp(
     BiliSubApp(
@@ -206,6 +209,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
   late final BiliSubAiModelStore _aiModelStore;
   late final BiliSubDownloadSettingsStore _downloadSettingsStore;
   late final AppHttpClientFactory _httpClientFactory;
+  late final PronunciationService _pronunciationService;
   late final OfflineDictionary _offlineDictionary;
   late final PipelineService _pipelineService;
   late final AiUsageStore _aiUsageStore;
@@ -240,6 +244,9 @@ class _BiliSubAppState extends State<BiliSubApp> {
       downloadSettingsLoader: _downloadSettingsStore.load,
       rawProxyUrlLoader: _downloadSettingsStore.loadRawProxyUrl,
     );
+    _pronunciationService = CachedHumanPronunciationService(
+      httpClientFactory: _httpClientFactory,
+    );
     _pipelineService = PipelineService(
       bilisubRoot: widget.config.bilisubRoot,
       configPath: widget.config.configFile,
@@ -252,6 +259,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
 
   @override
   void dispose() {
+    _pronunciationService.dispose();
     _vocabReviewStore.dispose();
     _aiUsageStore.dispose();
     _offlineDictionary.dispose();
@@ -263,6 +271,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
     return MultiProvider(
       providers: [
         Provider<AppHttpClientFactory>.value(value: _httpClientFactory),
+        Provider<PronunciationService>.value(value: _pronunciationService),
         Provider<OfflineDictionary>.value(value: _offlineDictionary),
         ChangeNotifierProvider<AiUsageStore>.value(value: _aiUsageStore),
         ChangeNotifierProvider<VocabReviewStore>.value(

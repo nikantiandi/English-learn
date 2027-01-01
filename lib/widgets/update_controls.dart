@@ -69,9 +69,8 @@ class _UpdateControlsState extends State<UpdateControls> {
     unawaited(_controller.loadVersion());
   }
 
-  Future<void> _check() async {
-    final update = await _controller.checkForUpdate();
-    if (update == null || !mounted) return;
+  Future<void> _promptInstall(UpdateInfo update) async {
+    if (!mounted) return;
     final confirmed = await showDialog<bool>(
       context: context,
       barrierColor: context.palette.dialogBarrier,
@@ -113,25 +112,40 @@ class _UpdateControlsState extends State<UpdateControls> {
     );
   }
 
+  Future<void> _check() async {
+    final update = await _controller.checkForUpdate();
+    if (update == null || !mounted) return;
+    await _promptInstall(update);
+  }
+
   @override
   Widget build(BuildContext context) {
     return ListenableBuilder(
       listenable: _controller,
       builder: (context, _) {
         final busy = _controller.checking || _controller.downloading;
+        final pendingUpdate = _controller.availableUpdate;
         final subtitle =
             _controller.message ??
-            (_controller.versionLoaded
-                ? '当前版本 v${_controller.currentVersion} · 本地优先，支持可选云同步'
-                : '正在读取应用版本…');
+            (pendingUpdate != null
+                ? '发现新版本 v${pendingUpdate.version}，点击右侧查看更新说明并安装'
+                : (_controller.versionLoaded
+                      ? '当前版本 v${_controller.currentVersion} · 本地优先，支持可选云同步'
+                      : '正在读取应用版本…'));
         final subtitleColor = _controller.message != null
             ? (_controller.messageIsError
                   ? context.palette.danger
                   : context.palette.greenDeep)
-            : context.palette.muted;
+            : (pendingUpdate != null
+                  ? context.palette.greenDeep
+                  : context.palette.muted);
         final buttonLabel = _controller.downloading
             ? '下载中…'
-            : (_controller.checking ? '检查中…' : '检查更新');
+            : (_controller.checking
+                  ? '检查中…'
+                  : (pendingUpdate != null
+                        ? '更新到 v${pendingUpdate.version}'
+                        : '检查更新'));
 
         return Container(
           padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
@@ -183,11 +197,26 @@ class _UpdateControlsState extends State<UpdateControls> {
                     ),
                   ),
                   const SizedBox(width: 12),
+                  if (pendingUpdate != null && !busy) ...[
+                    AppIconButton(
+                      key: const ValueKey('update-recheck-button'),
+                      icon: Icons.refresh,
+                      tooltip: '重新检查更新',
+                      size: AppControlSizes.iconButtonCompact,
+                      iconSize: 16,
+                      onPressed: _check,
+                    ),
+                    const SizedBox(width: 6),
+                  ],
                   SoftActionButton(
                     icon: Icons.system_update_alt,
                     label: buttonLabel,
                     compact: true,
-                    onTap: busy ? null : _check,
+                    onTap: busy
+                        ? null
+                        : (pendingUpdate != null
+                              ? () => _promptInstall(pendingUpdate)
+                              : _check),
                   ),
                 ],
               ),

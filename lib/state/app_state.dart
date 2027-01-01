@@ -157,6 +157,7 @@ abstract class _AppStateBase extends ChangeNotifier {
   String? _pendingDroppedMediaPath;
   final List<String> _pendingDroppedMediaQueue = <String>[];
   String? _pendingDroppedDocumentPath;
+  final List<String> _pendingDroppedDocumentQueue = <String>[];
   bool settingsOpen = false;
   SettingsSection settingsSection = SettingsSection.general;
   bool _pendingAiProviderEditor = false;
@@ -365,6 +366,7 @@ class AppState extends _AppStateBase
     }
     AppColors.apply(preferences.themeStyle);
     PronunciationAccentPreference.set(preferences.pronunciationAccent);
+    HumanPronunciationPreference.set(preferences.humanPronunciationEnabled);
     if (notify) notifyListeners();
   }
 
@@ -432,19 +434,64 @@ class AppState extends _AppStateBase
 
   /// 接收从窗口拖入的阅读文档路径并切到深度阅读工作台。
   void acceptDroppedDocumentFile(String path) {
-    final trimmed = path.trim();
-    if (trimmed.isEmpty) return;
-    _pendingDroppedDocumentPath = trimmed;
+    acceptDroppedDocumentFiles([path]);
+  }
+
+  /// 批量接收从窗口拖入的阅读文档路径，自动去重排队并切到深度阅读工作台。
+  void acceptDroppedDocumentFiles(List<String> paths) {
+    final existing = <String>{
+      if (_pendingDroppedDocumentPath != null)
+        _pendingDroppedDocumentPath!.toLowerCase(),
+      for (final queued in _pendingDroppedDocumentQueue) queued.toLowerCase(),
+    };
+    final normalized = <String>[];
+    for (final raw in paths) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) continue;
+      if (existing.add(trimmed.toLowerCase())) {
+        normalized.add(trimmed);
+      }
+    }
+    if (normalized.isEmpty) return;
+    if (_pendingDroppedDocumentPath == null) {
+      _pendingDroppedDocumentPath = normalized.first;
+      if (normalized.length > 1) {
+        _pendingDroppedDocumentQueue.addAll(normalized.skip(1));
+      }
+    } else {
+      _pendingDroppedDocumentQueue.addAll(normalized);
+    }
     view = AppView.reading;
     notifyListeners();
   }
 
   String? get pendingDroppedDocumentPath => _pendingDroppedDocumentPath;
+  int get pendingDroppedDocumentQueueCount =>
+      _pendingDroppedDocumentQueue.length;
 
   String? takePendingDroppedDocumentPath() {
     final next = _pendingDroppedDocumentPath;
-    _pendingDroppedDocumentPath = null;
+    if (next == null) return null;
+    if (_pendingDroppedDocumentQueue.isNotEmpty) {
+      _pendingDroppedDocumentPath = _pendingDroppedDocumentQueue.removeAt(0);
+    } else {
+      _pendingDroppedDocumentPath = null;
+    }
     return next;
+  }
+
+  /// 一次性取出所有待处理的拖入阅读文档路径（用于多文档批量导入）。
+  List<String> takeAllPendingDroppedDocumentPaths() {
+    final paths = <String>[];
+    if (_pendingDroppedDocumentPath != null) {
+      paths.add(_pendingDroppedDocumentPath!);
+      _pendingDroppedDocumentPath = null;
+    }
+    if (_pendingDroppedDocumentQueue.isNotEmpty) {
+      paths.addAll(_pendingDroppedDocumentQueue);
+      _pendingDroppedDocumentQueue.clear();
+    }
+    return paths;
   }
 
   void openReading() {
@@ -542,6 +589,14 @@ class AppState extends _AppStateBase
     await _persistPreferences();
   }
 
+  Future<void> setHumanPronunciationEnabled(bool enabled) async {
+    if (preferences.humanPronunciationEnabled == enabled) return;
+    preferences = preferences.copyWith(humanPronunciationEnabled: enabled);
+    HumanPronunciationPreference.set(enabled);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
   Future<void> setThemeStyle(AppThemeStyle style) async {
     if (preferences.themeStyle == style) return;
     preferences = preferences.copyWith(themeStyle: style);
@@ -567,13 +622,22 @@ class AppState extends _AppStateBase
     await _persistPreferences();
   }
 
+  Future<void> setAutoCheckUpdates(bool value) async {
+    if (preferences.autoCheckUpdates == value) return;
+    preferences = preferences.copyWith(autoCheckUpdates: value);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
   Future<void> resetPreferences() async {
     preferences = StudyPreferences(
       themeStyle: preferences.themeStyle,
       sidebarCollapsed: preferences.sidebarCollapsed,
       minimizeToTrayWhenRunning: preferences.minimizeToTrayWhenRunning,
+      autoCheckUpdates: preferences.autoCheckUpdates,
     );
     PronunciationAccentPreference.set(preferences.pronunciationAccent);
+    HumanPronunciationPreference.set(preferences.humanPronunciationEnabled);
     notifyListeners();
     await _persistPreferences();
   }

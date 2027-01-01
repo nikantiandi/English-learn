@@ -9,6 +9,8 @@ import '../reading/presentation/recent_reading_sidebar.dart';
 import '../models.dart';
 import '../services/account_sync_controller.dart';
 import '../services/app_logger.dart';
+import '../services/update_controller.dart';
+import '../services/update_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
@@ -144,6 +146,9 @@ class _SidebarState extends State<Sidebar> {
           ),
         );
     final app = context.read<AppState>();
+    final availableUpdate = context.select<UpdateController?, UpdateInfo?>(
+      (u) => u?.availableUpdate,
+    );
     final disableAnimations =
         MediaQuery.maybeDisableAnimationsOf(context) ?? false;
     final showLibrary =
@@ -195,6 +200,7 @@ class _SidebarState extends State<Sidebar> {
                 stepIndex: snapshot.stepIndex,
                 taskIsLocal: snapshot.taskIsLocal,
                 queuedCount: snapshot.queuedCount,
+                availableUpdate: availableUpdate,
               );
             }
             return Padding(
@@ -389,7 +395,7 @@ class _SidebarState extends State<Sidebar> {
                   const SizedBox(height: 8),
                   Divider(height: 1, color: context.palette.border),
                   const SizedBox(height: 6),
-                  _footer(context, app),
+                  _footer(context, app, availableUpdate: availableUpdate),
                 ],
               ),
             );
@@ -409,6 +415,7 @@ class _SidebarState extends State<Sidebar> {
     required int stepIndex,
     required bool taskIsLocal,
     required int queuedCount,
+    UpdateInfo? availableUpdate,
   }) {
     final profileSelected = view == AppView.profile;
     return Padding(
@@ -487,9 +494,12 @@ class _SidebarState extends State<Sidebar> {
           FooterIcon(
             key: const ValueKey('sidebar-settings-button'),
             icon: Icons.settings_outlined,
-            tooltip: '设置中心',
+            tooltip: availableUpdate != null
+                ? '设置中心 · 发现新版本 v${availableUpdate.version}'
+                : '设置中心',
             shortcutKeys: const ['Ctrl', ','],
             selected: settingsOpen,
+            showBadge: availableUpdate != null,
             onTap: app.openSettings,
           ),
         ],
@@ -1088,7 +1098,11 @@ class _SidebarState extends State<Sidebar> {
     );
   }
 
-  Widget _footer(BuildContext context, AppState app) {
+  Widget _footer(
+    BuildContext context,
+    AppState app, {
+    UpdateInfo? availableUpdate,
+  }) {
     final profileSelected = app.view == AppView.profile;
     final account = context.watch<AccountSyncController?>();
     final displayName = account?.displayName ?? '学习档案';
@@ -1258,9 +1272,12 @@ class _SidebarState extends State<Sidebar> {
         FooterIcon(
           key: const ValueKey('sidebar-settings-button'),
           icon: Icons.settings_outlined,
-          tooltip: '设置中心',
+          tooltip: availableUpdate != null
+              ? '设置中心 · 发现新版本 v${availableUpdate.version}'
+              : '设置中心',
           shortcutKeys: const ['Ctrl', ','],
           selected: app.settingsOpen,
+          showBadge: availableUpdate != null,
           onTap: app.openSettings,
         ),
       ],

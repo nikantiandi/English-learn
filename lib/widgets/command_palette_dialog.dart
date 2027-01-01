@@ -6,12 +6,15 @@ import 'package:path/path.dart' as p;
 import 'package:provider/provider.dart';
 
 import '../practice/application/practice_controller.dart';
+import '../practice/domain/models.dart';
 import '../reading/application/reading_controller.dart';
+import '../reading/domain/models.dart';
 import '../services/app_backup_service.dart';
 import '../services/app_logger.dart';
 import '../services/update_controller.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
+import 'ui_primitives.dart';
 
 /// 全局命令面板中的单条可跳转/可执行项。
 class CommandPaletteItem {
@@ -305,6 +308,24 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
     ),
   ];
 
+  Future<bool> confirmReplaceActivePractice(String targetTitle) async {
+    final practiceController = practice;
+    if (practiceController == null) return true;
+    final active = practiceController.activeSession;
+    if (active == null || active.isSubmitted) return true;
+    if (!context.mounted) return false;
+    final confirmed = await showAppConfirmDialog(
+      context,
+      title: '切换真题练习？',
+      message:
+          '当前正在进行一套未提交的真题练习，已作答内容会保留在草稿中。\n确定切换到「$targetTitle」吗？',
+      confirmLabel: '切换练习',
+      cancelLabel: '继续当前练习',
+      icon: Icons.quiz_outlined,
+    );
+    return confirmed == true;
+  }
+
   for (final episode in app.episodes) {
     items.add(
       CommandPaletteItem(
@@ -348,6 +369,40 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
           icon: Icons.bookmark_border,
           keywords: '${word.lemma} ${word.definition} ${entry.sourceTitle}',
           onSelect: () async {
+            if (entry.sourceType == SavedWordSourceType.listening) {
+              final targetPath = word.sourceId?.trim() ?? '';
+              if (targetPath.isNotEmpty) {
+                final match = app.episodes
+                    .where((ep) => p.equals(ep.dirPath, targetPath))
+                    .firstOrNull;
+                if (match != null) {
+                  app.openEpisode(match, sentenceIndex: word.paragraphIndex);
+                  return;
+                }
+              }
+              readingController.closeArticle();
+              readingController.requestTab(3);
+              app.openReading();
+              showHint('未在精听库中找到对应素材，已打开积累本');
+              return;
+            }
+            if (entry.sourceType == SavedWordSourceType.practice) {
+              final sourceId = word.sourceId?.trim() ?? '';
+              final practiceController = practice;
+              if (practiceController != null && sourceId.isNotEmpty) {
+                app.openPractice();
+                final allowed = await confirmReplaceActivePractice(
+                  entry.sourceTitle.isNotEmpty ? entry.sourceTitle : word.lemma,
+                );
+                if (!allowed) return;
+                await practiceController.openPracticeUnitFromSourceId(sourceId);
+                return;
+              }
+              readingController.closeArticle();
+              readingController.requestTab(3);
+              app.openReading();
+              return;
+            }
             app.openReading();
             final articleId = entry.article?.article.id;
             if (articleId != null) {
@@ -355,6 +410,9 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
                 articleId,
                 paragraphIndex: word.paragraphIndex,
               );
+            } else {
+              readingController.closeArticle();
+              readingController.requestTab(3);
             }
           },
         ),
@@ -375,6 +433,15 @@ List<CommandPaletteItem> buildCommandPaletteItems(BuildContext context) {
           keywords: '${paper.year} ${paper.examType.displayName} ${paper.title}',
           onSelect: () async {
             app.openPractice();
+            final active = practiceController.activeSession;
+            if (active != null &&
+                !active.isSubmitted &&
+                active.attempt.mode == AttemptMode.fullPaper &&
+                active.attempt.paperId == paper.paperId) {
+              return;
+            }
+            final allowed = await confirmReplaceActivePractice(paper.title);
+            if (!allowed) return;
             await practiceController.startFullPaper(paper.paperId);
           },
         ),
@@ -493,6 +560,10 @@ class _CommandPaletteDialogState extends State<CommandPaletteDialog> {
         child: Focus(
           onKeyEvent: (_, event) {
             if (event is! KeyDownEvent && event is! KeyRepeatEvent) {
+              return KeyEventResult.ignored;
+            }
+            final composing = _queryController.value.composing;
+            if (composing.isValid && !composing.isCollapsed) {
               return KeyEventResult.ignored;
             }
             if (event.logicalKey == LogicalKeyboardKey.arrowDown) {

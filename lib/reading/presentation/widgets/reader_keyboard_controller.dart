@@ -30,8 +30,24 @@ class ReaderKeyboardController {
   final ValueChanged<int> scrollToParagraph;
   final ValueChanged<double> changeFontSize;
 
+  static ({bool isEditingText, bool isComposing}) _inspectTextFocus() {
+    final primaryContext = FocusManager.instance.primaryFocus?.context;
+    final editableState = primaryContext?.widget is EditableText
+        ? (primaryContext is StatefulElement &&
+                  primaryContext.state is EditableTextState
+              ? primaryContext.state as EditableTextState
+              : primaryContext?.findAncestorStateOfType<EditableTextState>())
+        : primaryContext?.findAncestorStateOfType<EditableTextState>();
+    final composing = editableState?.textEditingValue.composing;
+    final isComposing =
+        composing != null && composing.isValid && !composing.isCollapsed;
+    return (isEditingText: editableState != null, isComposing: isComposing);
+  }
+
   KeyEventResult handle(FocusNode node, KeyEvent event) {
     if (event is! KeyDownEvent) return KeyEventResult.ignored;
+    final focusState = _inspectTextFocus();
+    if (focusState.isComposing) return KeyEventResult.ignored;
     final keyboard = HardwareKeyboard.instance;
     final controlPressed = keyboard.isControlPressed || keyboard.isMetaPressed;
     if (event.logicalKey == LogicalKeyboardKey.escape) {
@@ -72,7 +88,8 @@ class ReaderKeyboardController {
     }
     if (!controlPressed &&
         !keyboard.isAltPressed &&
-        !navigation.searchFocusNode.hasFocus) {
+        !navigation.searchFocusNode.hasFocus &&
+        !focusState.isEditingText) {
       if (event.logicalKey == LogicalKeyboardKey.keyJ) {
         scrollToParagraph(currentParagraphIndex() + 1);
         return KeyEventResult.handled;

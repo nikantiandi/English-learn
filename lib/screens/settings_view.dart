@@ -1004,14 +1004,15 @@ class _SettingsViewState extends State<SettingsView> {
 
   Widget _shortcutsBody() {
     const globalShortcuts = <_ShortcutEntry>[
+      _ShortcutEntry(['Ctrl', 'K'], '打开全局命令面板（跨模块快速跳转）'),
       _ShortcutEntry(['Ctrl', '1'], '切换到首页总览'),
       _ShortcutEntry(['Ctrl', '2'], '切换到听力精听'),
       _ShortcutEntry(['Ctrl', '3'], '切换到文本阅读'),
       _ShortcutEntry(['Ctrl', '4'], '切换到题目练习'),
       _ShortcutEntry(['Ctrl', 'B'], '收起 / 展开左侧边栏'),
       _ShortcutEntry(['Ctrl', ','], '打开 / 关闭设置窗口'),
-      _ShortcutEntry(['Ctrl', 'F'], '设置窗口内聚焦搜索'),
-      _ShortcutEntry(['Esc'], '清空搜索或关闭当前弹窗'),
+      _ShortcutEntry(['Ctrl', 'F'], '设置窗口 / 阅读页内搜索'),
+      _ShortcutEntry(['Esc'], '清空搜索或关闭当前浮层 / 弹窗'),
     ];
     const studyShortcuts = <_ShortcutEntry>[
       _ShortcutEntry(['空格'], '播放 / 暂停（逐句模式接下一句）'),
@@ -1024,6 +1025,20 @@ class _SettingsViewState extends State<SettingsView> {
       _ShortcutEntry(['[', ']'], '减速 / 加速', chord: false),
       _ShortcutEntry(['1', '2', '3'], '英文 / 中英 / 盲听', chord: false),
       _ShortcutEntry(['Esc'], '返回首页'),
+    ];
+    const readingShortcuts = <_ShortcutEntry>[
+      _ShortcutEntry(['J', 'K'], '下一段 / 上一段', chord: false),
+      _ShortcutEntry(['Ctrl', 'F'], '文内关键词搜索'),
+      _ShortcutEntry(['Ctrl', '+'], '放大阅读字号'),
+      _ShortcutEntry(['Ctrl', '-'], '缩小阅读字号'),
+      _ShortcutEntry(['Esc'], '关闭查词浮层 / 选词栏 / 搜索栏'),
+    ];
+    const flashcardShortcuts = <_ShortcutEntry>[
+      _ShortcutEntry(['空格', 'Enter'], '翻面查看释义与语境', chord: false),
+      _ShortcutEntry(['1'], '记不清，本轮重练'),
+      _ShortcutEntry(['2'], '已掌握，按记忆曲线排期'),
+      _ShortcutEntry(['R'], '朗读当前单词'),
+      _ShortcutEntry(['←', '→'], '上一张 / 下一张', chord: false),
     ];
 
     return Column(
@@ -1047,6 +1062,20 @@ class _SettingsViewState extends State<SettingsView> {
             onTap: () => showHelpDialog(context),
           ),
           children: [_ShortcutGrid(items: studyShortcuts)],
+        ),
+        const SizedBox(height: 14),
+        SettingsGroupCard(
+          icon: Icons.menu_book_outlined,
+          title: '阅读页快捷键',
+          subtitle: '在深度阅读正文页面生效的键盘导航与视图缩放',
+          children: [_ShortcutGrid(items: readingShortcuts)],
+        ),
+        const SizedBox(height: 14),
+        SettingsGroupCard(
+          icon: Icons.style_outlined,
+          title: '生词闪卡快捷键',
+          subtitle: '在积累本闪卡复习弹窗内生效的快捷操作',
+          children: [_ShortcutGrid(items: flashcardShortcuts)],
         ),
       ],
     );

@@ -52,6 +52,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
   int _reviewAgainCount = 0;
   bool _revealed = false;
   bool _roundCompleted = false;
+  bool _submittingReview = false;
 
   @override
   void initState() {
@@ -98,7 +99,14 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
     return ordered;
   }
 
+  void _refocusDialog() {
+    if (mounted) {
+      _focusNode.requestFocus();
+    }
+  }
+
   void _shuffle(List<SavedWordEntry> cards) {
+    if (_submittingReview) return;
     final ids = [for (final c in cards) c.word.id]..shuffle(math.Random());
     setState(() {
       _deckIds = ids;
@@ -106,9 +114,11 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
       _revealed = false;
       _roundCompleted = false;
     });
+    _refocusDialog();
   }
 
   void _restart({bool? onlyDue}) {
+    if (_submittingReview) return;
     setState(() {
       if (onlyDue != null) _onlyDue = onlyDue;
       _masteredIds.clear();
@@ -118,52 +128,78 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
       _roundCompleted = false;
       _deckIds = _buildPool().map((e) => e.word.id).toList();
     });
+    _refocusDialog();
   }
 
   void _step(int delta, int total) {
-    if (total <= 0) return;
+    if (_submittingReview || total <= 0) return;
     setState(() {
       _cardIndex = (_cardIndex + delta).clamp(0, total - 1);
       _revealed = false;
       _roundCompleted = false;
     });
+    _refocusDialog();
   }
 
   Future<void> _markMastered(SavedWordEntry entry, int total) async {
-    final updated = await widget.onRecordReview(entry.word.id, mastered: true);
-    if (!mounted) return;
-    setState(() {
-      _reviewStates[entry.word.id] = updated;
-      _masteredIds.add(entry.word.id);
-      _revealed = false;
-      if (_cardIndex < total - 1) {
-        _cardIndex++;
-      } else {
-        _roundCompleted = true;
+    if (_submittingReview) return;
+    setState(() => _submittingReview = true);
+    try {
+      final updated = await widget.onRecordReview(
+        entry.word.id,
+        mastered: true,
+      );
+      if (!mounted) return;
+      setState(() {
+        _reviewStates[entry.word.id] = updated;
+        _masteredIds.add(entry.word.id);
+        _revealed = false;
+        if (_cardIndex < total - 1) {
+          _cardIndex++;
+        } else {
+          _roundCompleted = true;
+        }
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _submittingReview = false);
+        _refocusDialog();
       }
-    });
+    }
   }
 
   Future<void> _reviewAgain(
     SavedWordEntry entry,
     List<SavedWordEntry> cards,
   ) async {
-    final updated = await widget.onRecordReview(entry.word.id, mastered: false);
-    if (!mounted) return;
-    setState(() {
-      _reviewStates[entry.word.id] = updated;
-      _masteredIds.remove(entry.word.id);
-      _reviewAgainCount++;
-      final nextDeck = [for (final c in cards) c.word.id];
-      final currentIdx = _cardIndex.clamp(0, nextDeck.length - 1);
-      if (nextDeck.length > 1) {
-        final item = nextDeck.removeAt(currentIdx);
-        final insertAt = math.min(currentIdx + 3, nextDeck.length);
-        nextDeck.insert(insertAt, item);
-        _deckIds = nextDeck;
+    if (_submittingReview) return;
+    setState(() => _submittingReview = true);
+    try {
+      final updated = await widget.onRecordReview(
+        entry.word.id,
+        mastered: false,
+      );
+      if (!mounted) return;
+      setState(() {
+        _reviewStates[entry.word.id] = updated;
+        _masteredIds.remove(entry.word.id);
+        _reviewAgainCount++;
+        final nextDeck = [for (final c in cards) c.word.id];
+        final currentIdx = _cardIndex.clamp(0, nextDeck.length - 1);
+        if (nextDeck.length > 1) {
+          final item = nextDeck.removeAt(currentIdx);
+          final insertAt = math.min(currentIdx + 3, nextDeck.length);
+          nextDeck.insert(insertAt, item);
+          _deckIds = nextDeck;
+        }
+        _revealed = false;
+      });
+    } finally {
+      if (mounted) {
+        setState(() => _submittingReview = false);
+        _refocusDialog();
       }
-      _revealed = false;
-    });
+    }
   }
 
   KeyEventResult _handleKeyEvent(
@@ -178,7 +214,9 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
     final current = cards[safeIdx];
     final key = event.logicalKey;
     if (key == LogicalKeyboardKey.space || key == LogicalKeyboardKey.enter) {
-      setState(() => _revealed = !_revealed);
+      if (!_submittingReview) {
+        setState(() => _revealed = !_revealed);
+      }
       return KeyEventResult.handled;
     }
     if (key == LogicalKeyboardKey.keyR) {
@@ -450,8 +488,12 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
             borderRadius: BorderRadius.circular(14),
             child: InkWell(
               key: const ValueKey('flashcard-surface'),
+              canRequestFocus: false,
               borderRadius: BorderRadius.circular(14),
-              onTap: () => setState(() => _revealed = !_revealed),
+              onTap: () {
+                setState(() => _revealed = !_revealed);
+                _refocusDialog();
+              },
               child: Container(
                 padding: const EdgeInsets.all(22),
                 decoration: BoxDecoration(
@@ -493,8 +535,10 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                           icon: Icons.volume_up_outlined,
                           variant: AppButtonVariant.secondary,
                           size: AppButtonSize.compact,
-                          onPressed: () =>
-                              unawaited(widget.pronunciation.speak(word.lemma)),
+                          onPressed: () {
+                            unawaited(widget.pronunciation.speak(word.lemma));
+                            _refocusDialog();
+                          },
                         ),
                         const SizedBox(height: 18),
                         if (!_revealed)
@@ -602,21 +646,30 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                 key: const ValueKey('flashcard-reveal'),
                 label: '显示答案 (Space)',
                 variant: AppButtonVariant.primary,
-                onPressed: () => setState(() => _revealed = true),
+                onPressed: _submittingReview
+                    ? null
+                    : () {
+                        setState(() => _revealed = true);
+                        _refocusDialog();
+                      },
               )
             else ...[
               AppButton(
                 key: const ValueKey('flashcard-again'),
                 label: '记不清 · 重练 (1)',
                 variant: AppButtonVariant.secondary,
-                onPressed: () => unawaited(_reviewAgain(entry, cards)),
+                onPressed: _submittingReview
+                    ? null
+                    : () => unawaited(_reviewAgain(entry, cards)),
               ),
               const SizedBox(width: 10),
               AppButton(
                 key: const ValueKey('flashcard-mastered'),
                 label: '已掌握 (2)',
                 variant: AppButtonVariant.primary,
-                onPressed: () => unawaited(_markMastered(entry, cards.length)),
+                onPressed: _submittingReview
+                    ? null
+                    : () => unawaited(_markMastered(entry, cards.length)),
               ),
             ],
             const Spacer(),

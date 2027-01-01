@@ -137,6 +137,7 @@ Future<void> showHelpDialog(BuildContext context) {
                 const SizedBox(height: 6),
                 _ShortcutBox(
                   items: const [
+                    (['Ctrl', 'K'], '全局命令面板'),
                     (['Ctrl', '1–4'], '切换首页 / 精听 / 阅读 / 练习'),
                     (['Ctrl', 'B'], '收起 / 展开侧栏'),
                     (['Ctrl', ','], '设置中心'),
@@ -159,6 +160,24 @@ Future<void> showHelpDialog(BuildContext context) {
                     (['←', '→'], '快退 / 快进 5 秒'),
                     (['R', 'L', 'V', 'S'], '重播 / 循环 / 显隐 / 难句'),
                     (['[', ']', '1/2/3'], '倍速 / 模式'),
+                  ],
+                ),
+                const SizedBox(height: 10),
+                Text(
+                  '阅读与闪卡快捷键',
+                  style: TextStyle(
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                    color: context.palette.inkSoft,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                _ShortcutBox(
+                  items: const [
+                    (['J', 'K'], '上 / 下一段'),
+                    (['Ctrl', 'F'], '文内搜索'),
+                    (['Ctrl', '+/-'], '调整字号'),
+                    (['Space', '1', '2'], '闪卡翻面 / 重练 / 掌握'),
                   ],
                 ),
                 const SizedBox(height: 12),

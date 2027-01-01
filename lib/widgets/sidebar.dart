@@ -15,6 +15,7 @@ import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'account_avatar.dart';
+import 'command_palette_dialog.dart';
 import 'dialogs.dart';
 import 'sidebar_widgets.dart';
 import 'ui_primitives.dart';
@@ -223,7 +224,9 @@ class _SidebarState extends State<Sidebar> {
                       _collapseButton(app),
                     ],
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 8),
+                  _commandPaletteButton(context),
+                  const SizedBox(height: 12),
                   const SectionLabel('学习'),
                   const SizedBox(height: 5),
                   NavTile(
@@ -431,6 +434,16 @@ class _SidebarState extends State<Sidebar> {
             iconSize: 18,
             color: context.palette.inkSoft,
             onPressed: () => app.setSidebarCollapsed(false),
+          ),
+          const SizedBox(height: 6),
+          AppIconButton(
+            key: const ValueKey('sidebar-command-palette-button'),
+            icon: Icons.search_rounded,
+            tooltip: '快速跳转 (Ctrl+K)',
+            size: AppControlSizes.iconButton,
+            iconSize: 18,
+            color: context.palette.inkSoft,
+            onPressed: () => showCommandPalette(context),
           ),
           const SizedBox(height: 8),
           NavTile(
@@ -1024,6 +1037,75 @@ class _SidebarState extends State<Sidebar> {
           ),
         ),
       );
+  }
+
+  Widget _commandPaletteButton(BuildContext context) {
+    return Semantics(
+      button: true,
+      label: '打开全局命令面板（快捷键 Ctrl+K）',
+      child: Tooltip(
+        message: '快速跳转与搜索 (Ctrl+K)',
+        child: Material(
+          color: context.palette.panelTint,
+          borderRadius: BorderRadius.circular(10),
+          child: InkWell(
+            key: const ValueKey('sidebar-command-palette-button'),
+            borderRadius: BorderRadius.circular(10),
+            splashFactory: NoSplash.splashFactory,
+            hoverColor: context.palette.hover,
+            onTap: () => showCommandPalette(context),
+            child: Container(
+              height: 34,
+              padding: const EdgeInsets.symmetric(horizontal: 10),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(10),
+                border: Border.all(color: context.palette.border),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.search_rounded,
+                    size: 15,
+                    color: context.palette.muted,
+                  ),
+                  const SizedBox(width: 7),
+                  Expanded(
+                    child: Text(
+                      '快速跳转…',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.palette.muted,
+                      ),
+                    ),
+                  ),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 5,
+                      vertical: 1.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: context.palette.panel,
+                      borderRadius: BorderRadius.circular(5),
+                      border: Border.all(color: context.palette.cardBorder),
+                    ),
+                    child: Text(
+                      'Ctrl K',
+                      style: TextStyle(
+                        fontSize: 10,
+                        fontWeight: FontWeight.w500,
+                        color: context.palette.muted,
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
   }
 
   Widget _collapseButton(AppState app) {

@@ -34,7 +34,7 @@ Name: "chinesesimplified"; MessagesFile: "compiler:Languages\ChineseSimplified.i
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"; Flags: unchecked
 
 [Files]
-Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Flags: recursesubdirs createallsubdirs ignoreversion
+Source: "..\build\windows\x64\runner\Release\*"; DestDir: "{app}"; Excludes: "*.exp,*.lib,*.pdb"; Flags: recursesubdirs createallsubdirs ignoreversion
 #ifdef BackendDir
 Source: "{#BackendDir}\*"; DestDir: "{app}\backend"; Flags: recursesubdirs createallsubdirs ignoreversion
 #endif

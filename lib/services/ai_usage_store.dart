@@ -123,6 +123,7 @@ class AiUsageStore extends ChangeNotifier {
   final String? baseDir;
   AiUsageSnapshot _snapshot = const AiUsageSnapshot();
   bool _loaded = false;
+  bool _disposed = false;
   Future<void> _writeChain = Future<void>.value();
 
   AiUsageSnapshot get snapshot => _snapshot;
@@ -155,7 +156,7 @@ class AiUsageStore extends ChangeNotifier {
       _snapshot = const AiUsageSnapshot();
     }
     _loaded = true;
-    notifyListeners();
+    _safeNotify();
     return _snapshot;
   }
 
@@ -200,7 +201,7 @@ class AiUsageStore extends ChangeNotifier {
       total: _snapshot.total.add(usage),
       byModel: Map.unmodifiable(nextByModel),
     );
-    notifyListeners();
+    _safeNotify();
     await _persist();
   }
 
@@ -208,11 +209,26 @@ class AiUsageStore extends ChangeNotifier {
     final next = _writeChain.catchError((_) {}).then((_) async {
       _snapshot = const AiUsageSnapshot();
       _loaded = true;
-      notifyListeners();
+      _safeNotify();
       await _persist();
     });
     _writeChain = next;
     return next;
+  }
+
+  /// 等待在途用量统计写入落盘，供退出或备份前调用。
+  Future<void> flushPendingSaves() => _writeChain.catchError((_) {});
+
+  void _safeNotify() {
+    if (!_disposed) {
+      notifyListeners();
+    }
+  }
+
+  @override
+  void dispose() {
+    _disposed = true;
+    super.dispose();
   }
 
   Future<void> _persist() async {

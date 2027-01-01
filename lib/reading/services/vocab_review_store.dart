@@ -190,6 +190,9 @@ class VocabReviewStore extends ChangeNotifier {
         a.updatedAt == b.updatedAt;
   }
 
+  /// 等待在途复习状态写入落盘，供退出或备份前调用。
+  Future<void> flushPendingSaves() => _writeChain.catchError((_) {});
+
   void _safeNotify() {
     if (!_disposed) {
       notifyListeners();

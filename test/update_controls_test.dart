@@ -235,4 +235,47 @@ void main() {
     expect(find.text('发现新版本 2.2.0'), findsOneWidget);
     expect(fakeService.checkCount, 1);
   });
+
+  test('UpdateController 升级前先执行清理与释放单实例锁，失败时回滚锁且不退出', () async {
+    final events = <String>[];
+    var shouldFailLaunch = false;
+    final updateInfo = UpdateInfo(
+      version: Version.parse('2.3.0'),
+      notes: 'Installer mutex handshake',
+      downloadUrl: Uri.parse('https://github.com/org/repo/setup-2.3.0.exe'),
+      sha256: 'd' * 64,
+    );
+    final fakeService = _FakeUpdateService(
+      update: updateInfo,
+      onDownload: () async => File(r'C:\temp\setup-2.3.0.exe'),
+      onLaunch: (_) async {
+        events.add('launch');
+        if (shouldFailLaunch) {
+          throw const UpdateServiceException('用户取消了安装启动');
+        }
+      },
+    );
+    final controller = UpdateController(
+      service: fakeService,
+      ownsService: false,
+      versionLoader: () async => '1.2.0',
+    );
+    addTearDown(controller.dispose);
+
+    controller.setInstallerLifecycleHandlers(
+      beforeLaunchInstaller: () async => events.add('beforeLaunch'),
+      onLaunchInstallerFailed: () async => events.add('reacquireMutex'),
+      onAfterLaunchInstaller: () => events.add('afterLaunch'),
+    );
+
+    await controller.downloadAndInstall(updateInfo);
+    expect(events, ['beforeLaunch', 'launch', 'afterLaunch']);
+
+    events.clear();
+    shouldFailLaunch = true;
+    await controller.downloadAndInstall(updateInfo);
+    expect(events, ['beforeLaunch', 'launch', 'reacquireMutex']);
+    expect(controller.messageIsError, isTrue);
+    expect(controller.message, contains('用户取消了安装启动'));
+  });
 }

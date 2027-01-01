@@ -1,5 +1,5 @@
 import 'dart:async';
-import 'dart:io' show Platform;
+import 'dart:io' show Platform, exit;
 
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
@@ -10,7 +10,9 @@ import '../models.dart';
 import '../podcast/podcast_controller.dart';
 import '../practice/application/practice_controller.dart';
 import '../reading/application/reading_controller.dart';
+import '../reading/services/vocab_review_store.dart';
 import '../services/account_sync_controller.dart';
+import '../services/ai_usage_store.dart';
 import '../services/app_backup_service.dart';
 import '../services/app_logger.dart';
 import '../services/desktop_tray_service.dart';
@@ -113,12 +115,14 @@ class _ShellScreenState extends State<ShellScreen> {
   Window? _window;
   ListenerId? _windowListener;
   AppState? _app;
+  UpdateController? _updateController;
   late final OverlayGuardService _overlayGuardService;
   late final DesktopTrayService _trayService;
   final WindowBoundsService _windowBoundsService = WindowBoundsService();
   Timer? _boundsSaveTimer;
   Timer? _autoBackupTimer;
   Timer? _silentUpdateTimer;
+  Timer? _installerExitFallbackTimer;
   WindowBounds? _lastNormalBounds;
   bool _closePromptVisible = false;
   bool _closingInProgress = false;
@@ -200,6 +204,10 @@ class _ShellScreenState extends State<ShellScreen> {
     if (!mounted) return;
     switch (event) {
       case WindowFocusedEvent():
+        final window = _window;
+        if (window != null && window.isVisible && !window.isMinimized) {
+          unawaited(_trayService.hideIcon());
+        }
         context.read<AppState>().refreshLibrary(
           silent: true,
           minInterval: const Duration(seconds: 5),
@@ -286,11 +294,23 @@ class _ShellScreenState extends State<ShellScreen> {
 
   Future<void> _flushBeforeClose() async {
     PracticeController? practice;
+    VocabReviewStore? vocabReview;
+    AiUsageStore? aiUsage;
     if (mounted) {
       try {
         practice = context.read<PracticeController>();
       } on ProviderNotFoundException {
         practice = null;
+      }
+      try {
+        vocabReview = context.read<VocabReviewStore>();
+      } on ProviderNotFoundException {
+        vocabReview = null;
+      }
+      try {
+        aiUsage = context.read<AiUsageStore>();
+      } on ProviderNotFoundException {
+        aiUsage = null;
       }
     }
     try {
@@ -299,9 +319,62 @@ class _ShellScreenState extends State<ShellScreen> {
         AppLogger.instance.flush(),
         if (_app != null) _app!.flushPendingUserDataSaves(),
         if (practice != null) practice.flushPendingSaves(),
+        if (vocabReview != null) vocabReview.flushPendingSaves(),
+        if (aiUsage != null) aiUsage.flushPendingSaves(),
       ]);
     } catch (error, stack) {
       AppLogger.write('ShellScreen.flushBeforeClose', error, stack);
+    }
+  }
+
+  /// 退出或启动升级安装包前的统一收尾：终止后台子进程/常驻 Worker、刷盘所有持久化数据并清理托盘图标。
+  Future<void> _prepareForExit({bool terminateTasks = true}) async {
+    if (terminateTasks) {
+      if (mounted) {
+        try {
+          context.read<PodcastController>().cancelActiveRequestsSync();
+        } on ProviderNotFoundException {
+          // 独立测试环境可能未挂载 PodcastController。
+        }
+      }
+      final app = _app;
+      if (app != null) {
+        try {
+          await app.terminateAllTasksAndWorkersForExit();
+        } catch (error, stack) {
+          AppLogger.write('ShellScreen.terminateTasks', error, stack);
+        }
+      }
+    }
+    await _flushBeforeClose();
+    await _trayService.hideIcon();
+  }
+
+  Future<void> _prepareForInstallerLaunch() async {
+    await _prepareForExit(terminateTasks: true);
+    await _trayService.releaseSingleInstanceMutex();
+  }
+
+  Future<void> _recoverFromInstallerLaunchFailure() async {
+    await _trayService.reacquireSingleInstanceMutex();
+  }
+
+  void _exitAfterInstallerLaunch() {
+    _allowCloseBypass = true;
+    final window = _window;
+    if (window != null) {
+      try {
+        window.close();
+      } catch (_) {
+        // 窗口句柄不可用时交由兜底定时器退出。
+      }
+    }
+    if (!Platform.environment.containsKey('FLUTTER_TEST')) {
+      _installerExitFallbackTimer?.cancel();
+      _installerExitFallbackTimer = Timer(
+        const Duration(milliseconds: 1500),
+        () => exit(0),
+      );
     }
   }
 
@@ -337,9 +410,7 @@ class _ShellScreenState extends State<ShellScreen> {
     if (_closingInProgress) return;
     _closingInProgress = true;
     try {
-      await _app?.cancelTask();
-      await _flushBeforeClose();
-      await _trayService.hideIcon();
+      await _prepareForExit(terminateTasks: true);
       _allowCloseBypass = true;
       _window?.close();
     } finally {
@@ -412,7 +483,7 @@ class _ShellScreenState extends State<ShellScreen> {
     if (reason == null) {
       _closingInProgress = true;
       try {
-        await _flushBeforeClose();
+        await _prepareForExit(terminateTasks: true);
         if (decision != null) {
           decision.accept();
         } else {
@@ -433,7 +504,7 @@ class _ShellScreenState extends State<ShellScreen> {
         message: reason.message,
       );
       if (shouldClose) {
-        await _flushBeforeClose();
+        await _prepareForExit(terminateTasks: true);
         if (decision != null) {
           decision.accept();
         } else {
@@ -503,6 +574,21 @@ class _ShellScreenState extends State<ShellScreen> {
         unawaited(_handleTaskCompleted(notice));
       });
       _handleAppChanged();
+    }
+    UpdateController? updater;
+    try {
+      updater = Provider.of<UpdateController>(context, listen: false);
+    } on ProviderNotFoundException {
+      updater = null;
+    }
+    if (!identical(_updateController, updater)) {
+      _updateController?.setInstallerLifecycleHandlers();
+      _updateController = updater;
+      _updateController?.setInstallerLifecycleHandlers(
+        beforeLaunchInstaller: _prepareForInstallerLaunch,
+        onLaunchInstallerFailed: _recoverFromInstallerLaunchFailure,
+        onAfterLaunchInstaller: _exitAfterInstallerLaunch,
+      );
     }
   }
 
@@ -739,7 +825,10 @@ class _ShellScreenState extends State<ShellScreen> {
     _boundsSaveTimer?.cancel();
     _autoBackupTimer?.cancel();
     _silentUpdateTimer?.cancel();
+    _installerExitFallbackTimer?.cancel();
     _overlayCheckTimer?.cancel();
+    _updateController?.setInstallerLifecycleHandlers();
+    _updateController = null;
     unawaited(_fileDropSub?.cancel());
     unawaited(_documentDropSub?.cancel());
     unawaited(_dropHoverSub?.cancel());

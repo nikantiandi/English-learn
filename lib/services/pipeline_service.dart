@@ -681,13 +681,18 @@ class PipelineService {
   /// 应用退出阶段同步结束仍在运行的子进程树（含常驻 Worker），避免留下孤立 Python / FFmpeg 进程。
   void cancelSync() {
     _cancelled = true;
-    final targets = <Process>[?_process, ?_workerProcess];
-    for (final process in targets) {
+    final process = _process;
+    final worker = _workerProcess;
+    _process = null;
+    _workerProcess = null;
+    _workerReady = false;
+    final targets = <Process>[?process, ?worker];
+    for (final target in targets) {
       if (Platform.isWindows) {
         try {
           Process.runSync('taskkill', [
             '/PID',
-            '${process.pid}',
+            '${target.pid}',
             '/T',
             '/F',
           ], runInShell: false);
@@ -696,7 +701,7 @@ class PipelineService {
         }
       }
       try {
-        process.kill();
+        target.kill();
       } catch (_) {
         // 进程可能已结束。
       }

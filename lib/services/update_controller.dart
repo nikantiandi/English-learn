@@ -64,8 +64,23 @@ class UpdateController extends ChangeNotifier {
   DateTime? _lastSilentErrorAt;
   bool _stateLoaded = false;
   bool _disposed = false;
+  Future<void> Function()? _beforeLaunchInstaller;
+  Future<void> Function()? _onLaunchInstallerFailed;
+  VoidCallback? _onAfterLaunchInstaller;
 
   bool get hasAvailableUpdate => availableUpdate != null;
+
+  /// 由应用壳层挂载统一的升级前清理（终止子进程、刷盘、释放单实例锁）与退出回调，
+  /// 确保即使设置弹窗关闭或从任意入口触发升级，也能优雅退出且避免 Inno Setup AppMutex 弹窗。
+  void setInstallerLifecycleHandlers({
+    Future<void> Function()? beforeLaunchInstaller,
+    Future<void> Function()? onLaunchInstallerFailed,
+    VoidCallback? onAfterLaunchInstaller,
+  }) {
+    _beforeLaunchInstaller = beforeLaunchInstaller;
+    _onLaunchInstallerFailed = onLaunchInstallerFailed;
+    _onAfterLaunchInstaller = onAfterLaunchInstaller;
+  }
 
   void _notify() {
     if (!_disposed) notifyListeners();
@@ -249,17 +264,30 @@ class UpdateController extends ChangeNotifier {
       );
       if (_disposed) return;
       downloadProgress = 1.0;
-      message = '安装包已校验，正在启动安装程序…';
+      message = '安装包已校验，正在准备退出并启动安装程序…';
       _notify();
-      await _service.launchInstaller(installer);
+      final beforeLaunch = _beforeLaunchInstaller;
+      if (beforeLaunch != null) {
+        await beforeLaunch();
+      }
+      try {
+        await _service.launchInstaller(installer);
+      } catch (_) {
+        final onFailed = _onLaunchInstallerFailed;
+        if (onFailed != null) {
+          await onFailed();
+        }
+        rethrow;
+      }
       if (_disposed) return;
       availableUpdate = null;
       message = '安装程序已启动，应用即将关闭以完成升级…';
       _notify();
-      if (onAfterLaunchInstaller != null) {
-        onAfterLaunchInstaller();
+      final exitHandler = onAfterLaunchInstaller ?? _onAfterLaunchInstaller;
+      if (exitHandler != null) {
+        exitHandler();
       } else if (!Platform.environment.containsKey('FLUTTER_TEST')) {
-        Timer(const Duration(milliseconds: 600), () => exit(0));
+        Timer(const Duration(milliseconds: 250), () => exit(0));
       }
     } catch (error) {
       if (!_disposed) {

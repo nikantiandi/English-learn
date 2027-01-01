@@ -848,10 +848,16 @@ class PodcastController extends ChangeNotifier {
     if (!_disposed) notifyListeners();
   }
 
+  /// 应用退出前同步结束仍在运行的播客探测子进程。
+  void cancelActiveRequestsSync() {
+    service.cancelActiveRequestsSync();
+  }
+
   @override
   void dispose() {
     if (_disposed) return;
     _disposed = true;
+    service.cancelActiveRequestsSync();
     for (final sub in _playerSubs) {
       sub.cancel().ignore();
     }

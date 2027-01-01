@@ -467,6 +467,21 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
     await _pipelineService.cancel();
   }
 
+  /// 应用退出或升级重启前清空队列并强制终止运行中任务及空闲常驻 Whisper Worker。
+  Future<void> terminateAllTasksAndWorkersForExit() async {
+    _taskQueue.clear();
+    if (phase == TaskPhase.running) {
+      try {
+        await _pipelineService.cancel().timeout(
+          const Duration(milliseconds: 1200),
+        );
+      } catch (_) {
+        // 超时或异常时由下方同步清理兜底。
+      }
+    }
+    _pipelineService.cancelSync();
+  }
+
   Future<void> retryTask() async {
     final url = taskUrl;
     if (url == null || url.trim().isEmpty) return;

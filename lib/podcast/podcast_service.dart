@@ -49,6 +49,9 @@ abstract class PodcastService {
       const <String, PodcastFeedResult>{};
 
   Future<ProbeEpisodesResult> listEpisodes(String url);
+
+  /// 应用退出时同步终止仍在运行中的播客探测子进程，避免留下孤立进程。
+  void cancelActiveRequestsSync() {}
 }
 
 class _CachedFeed {
@@ -86,6 +89,33 @@ class BiliSubPodcastService implements PodcastService {
   final PodcastFeedCacheStore _feedCacheStore;
 
   final Map<String, _CachedFeed> _feedCache = {};
+  final Set<Process> _activeProcesses = <Process>{};
+
+  @override
+  void cancelActiveRequestsSync() {
+    if (_activeProcesses.isEmpty) return;
+    final snapshot = List<Process>.of(_activeProcesses);
+    _activeProcesses.clear();
+    for (final process in snapshot) {
+      if (Platform.isWindows) {
+        try {
+          Process.runSync('taskkill', [
+            '/PID',
+            '${process.pid}',
+            '/T',
+            '/F',
+          ], runInShell: false);
+        } catch (_) {
+          // 回退到直接杀主进程。
+        }
+      }
+      try {
+        process.kill();
+      } catch (_) {
+        // 进程可能已退出。
+      }
+    }
+  }
 
   @override
   Duration get feedCacheTtl => cacheTtl;
@@ -452,6 +482,7 @@ class BiliSubPodcastService implements PodcastService {
       workingDirectory: bilisubRoot,
       environment: environment,
     );
+    _activeProcesses.add(process);
     if (stdinText != null) {
       try {
         process.stdin.add(utf8.encode(stdinText));
@@ -521,6 +552,7 @@ class BiliSubPodcastService implements PodcastService {
       }
       throw PodcastServiceException('请求超时，请检查网络连接或在「设置 → 下载与网络」中配置代理。');
     } finally {
+      _activeProcesses.remove(process);
       await stdoutSub.cancel();
       await stderrSub.cancel();
     }

@@ -5,9 +5,12 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
 import 'package:media_kit/media_kit.dart';
+import 'package:path/path.dart' as p;
 
 import 'app_http_client.dart';
+import 'app_paths.dart';
 import 'pronunciation_audio_cache.dart';
+import 'windows_job_object.dart';
 
 /// 英文发音口音（用于系统 SAPI5 / PowerShell / 朗读条）。
 enum PronunciationAccent {
@@ -231,19 +234,7 @@ class SystemPronunciationService implements PronunciationService {
   bool _disposed = false;
 
   static const _windowsWorkerScript = r'''
-Add-Type -TypeDefinition @"
-using System;
-using System.Runtime.InteropServices;
-public static class BiliSubNativeStdin {
-  [DllImport("kernel32.dll", SetLastError = true)]
-  public static extern IntPtr GetStdHandle(int nStdHandle);
-}
-"@
-$hIn = [BiliSubNativeStdin]::GetStdHandle(-10)
-$sfh = New-Object Microsoft.Win32.SafeHandles.SafeFileHandle($hIn, $false)
-$fs = New-Object System.IO.FileStream($sfh, [System.IO.FileAccess]::Read, 4096, $true)
-$sr = New-Object System.IO.StreamReader($fs, [System.Text.Encoding]::UTF8)
-
+[Console]::InputEncoding = [System.Text.Encoding]::UTF8
 Add-Type -AssemblyName System.Speech
 $synth = New-Object System.Speech.Synthesis.SpeechSynthesizer
 $voices = $synth.GetInstalledVoices()
@@ -259,7 +250,7 @@ $synth.Rate = -1
 
 try {
   while ($true) {
-    $line = $sr.ReadLineAsync().GetAwaiter().GetResult()
+    $line = [Console]::In.ReadLine()
     if ($null -eq $line) { break }
     if ($line -eq 'STOP') {
       $synth.SpeakAsyncCancelAll()
@@ -272,16 +263,17 @@ try {
       }
       continue
     }
-    try {
-      $text = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($line))
-      $synth.SpeakAsyncCancelAll()
-      [void]$synth.SpeakAsync($text)
-    } catch {}
+    if ($line.StartsWith('TEXT:')) {
+      try {
+        $text = [System.Uri]::UnescapeDataString($line.Substring(5))
+        $synth.SpeakAsyncCancelAll()
+        [void]$synth.SpeakAsync($text)
+      } catch {}
+    }
   }
 } finally {
   try { $synth.SpeakAsyncCancelAll() } catch {}
   try { $synth.Dispose() } catch {}
-  try { $sr.Dispose() } catch {}
 }
 ''';
 
@@ -310,7 +302,7 @@ try {
         }
       }
       if (!allowProcessFallback || _disposed) return;
-      final payload = base64Encode(utf8.encode(trimmed));
+      final payload = 'TEXT:${Uri.encodeComponent(trimmed)}';
       await _enqueueWindowsWorkerLine(
         'LOCALE:${resolvedAccent.locale}',
         allowRetry: true,
@@ -406,20 +398,39 @@ try {
     });
   }
 
+  Future<String> _ensureWindowsWorkerScriptFile() async {
+    final scriptPath = p.join(
+      AppPaths.resolveDataDirectory(),
+      'cache',
+      'tts_worker.ps1',
+    );
+    final file = File(scriptPath);
+    await file.parent.create(recursive: true);
+    if (!await file.exists() ||
+        await file.readAsString(encoding: utf8) != _windowsWorkerScript) {
+      await file.writeAsString(
+        _windowsWorkerScript,
+        encoding: utf8,
+        flush: true,
+      );
+    }
+    return scriptPath;
+  }
+
   Future<Process?> _startWindowsWorker() async {
     try {
-      final encoded = base64Encode(utf8.encode(_windowsWorkerScript));
-      final bootstrap =
-          "\$s = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('$encoded')); Invoke-Expression \$s";
+      final scriptPath = await _ensureWindowsWorkerScriptFile();
+      if (_disposed) return null;
       final process = await Process.start('powershell', [
         '-NoProfile',
         '-NonInteractive',
         '-NoLogo',
-        '-WindowStyle',
-        'Hidden',
-        '-Command',
-        bootstrap,
+        '-ExecutionPolicy',
+        'Bypass',
+        '-File',
+        scriptPath,
       ]);
+      WindowsProcessJobGuard.instance.attachProcess(process.pid);
       process.stdout.drain<void>().ignore();
       process.stderr.drain<void>().ignore();
       unawaited(

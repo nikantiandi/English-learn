@@ -155,7 +155,10 @@ bool _setupWindow([WindowBounds? initialBounds]) {
     window.title = 'English-learn';
     window.titleBarStyle = TitleBarStyle.hidden;
     window.isWindowControlButtonsVisible = false;
-    window.minimumSize = const Size(1024, 680).toNative();
+    window.minimumSize = const Size(
+      WindowBounds.minWidth,
+      WindowBounds.minHeight,
+    ).toNative();
     window.setCornerPreference(WindowCornerPreference.round);
     window.hasShadow = true;
     if (initialBounds != null) {
@@ -289,7 +292,7 @@ class _BiliSubAppState extends State<BiliSubApp> {
             aiModelStore: _aiModelStore,
             downloadSettingsStore: _downloadSettingsStore,
             pipelineService: _pipelineService,
-          )..init(),
+          )..init(awaitLibrary: false),
         ),
         ChangeNotifierProvider(
           create: (_) => PodcastController(

@@ -78,6 +78,7 @@ abstract class _AppStateBase extends ChangeNotifier {
     LocalSourceHistoryStore? localSourceHistoryStore,
     StudyPreferences? initialPreferences,
   }) : _preferencesService = preferencesService ?? PreferencesService(),
+       _hasInitialPreferences = initialPreferences != null,
        preferences = initialPreferences ?? const StudyPreferences(),
        _trashService = trashService ?? TrashService(),
        _aiModelStore =
@@ -97,10 +98,13 @@ abstract class _AppStateBase extends ChangeNotifier {
        _checkInStore = checkInStore ?? CheckInStore(),
        _taskHistoryService = taskHistoryService ?? TaskHistoryService(),
        _localSourceHistoryStore =
-           localSourceHistoryStore ?? LocalSourceHistoryStore();
+           localSourceHistoryStore ?? LocalSourceHistoryStore() {
+    _pipelineService.onWorkerStateChanged = notifyListeners;
+  }
 
   final AppConfig config;
   final PreferencesService _preferencesService;
+  final bool _hasInitialPreferences;
   final TrashService _trashService;
   final AiModelStore _aiModelStore;
   final DownloadSettingsStore _downloadSettingsStore;
@@ -231,11 +235,12 @@ class AppState extends _AppStateBase
     super.initialPreferences,
   });
 
-  Future<void> init() async {
+  Future<void> init({bool awaitLibrary = true}) async {
     try {
+      final libraryFuture = refreshLibrary(notify: !awaitLibrary);
       await Future.wait([
-        refreshLibrary(notify: false),
-        _loadPreferences(notify: false),
+        if (awaitLibrary) libraryFuture,
+        if (!_hasInitialPreferences) _loadPreferences(notify: false),
         _loadAiModels(notify: false),
         _loadDownloadSettings(notify: false),
         _loadLibraryView(notify: false),
@@ -244,6 +249,9 @@ class AppState extends _AppStateBase
         _loadTaskHistory(notify: false),
         _loadLocalSourceHistory(notify: false),
       ]);
+      if (!awaitLibrary) {
+        unawaited(libraryFuture);
+      }
       await _syncListeningAutoCheckIn();
     } catch (error, stack) {
       AppLogger.write('AppState.init', error, stack);
@@ -259,6 +267,7 @@ class AppState extends _AppStateBase
     _disposed = true;
     _logNotifyTimer?.cancel();
     _logNotifyTimer = null;
+    _pipelineService.onWorkerStateChanged = null;
     unawaited(_taskCompletionController.close());
     // 应用退出时同步结束仍在运行的 Python / FFmpeg 子进程树，避免留下孤立进程。
     _pipelineService.cancelSync();

@@ -127,8 +127,8 @@ class WindowBounds {
     this.maximized = false,
   });
 
-  static const double minWidth = 1024;
-  static const double minHeight = 680;
+  static const double minWidth = 960;
+  static const double minHeight = 560;
   static const double maxDimension = 10000;
   static const double minCoord = -4000;
   static const double maxCoord = 12000;

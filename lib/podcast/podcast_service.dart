@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../config.dart';
 import '../models.dart';
 import '../services/python_process_env.dart';
+import '../services/windows_job_object.dart';
 import '../source_identity.dart';
 import 'podcast_feed_cache.dart';
 import 'podcast_models.dart';
@@ -482,6 +483,7 @@ class BiliSubPodcastService implements PodcastService {
       workingDirectory: bilisubRoot,
       environment: environment,
     );
+    WindowsProcessJobGuard.instance.attachProcess(process.pid);
     _activeProcesses.add(process);
     if (stdinText != null) {
       try {

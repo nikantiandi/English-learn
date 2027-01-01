@@ -462,6 +462,19 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
     });
   }
 
+  bool get hasWarmTranscriptionWorker => _pipelineService.hasWarmWorker;
+  int? get warmTranscriptionWorkerPid => _pipelineService.activeWorkerPid;
+
+  /// 手动关闭空闲中的常驻 Whisper Worker，立即释放内存与显存占用。
+  Future<bool> releaseTranscriptionWorker() async {
+    if (phase == TaskPhase.running || !_pipelineService.hasWarmWorker) {
+      return false;
+    }
+    await _pipelineService.shutdownWorker();
+    notifyListeners();
+    return true;
+  }
+
   Future<void> cancelTask() async {
     if (phase != TaskPhase.running) return;
     await _pipelineService.cancel();

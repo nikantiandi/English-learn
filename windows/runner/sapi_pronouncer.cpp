@@ -6,6 +6,7 @@
 #include <cmath>
 #include <cwchar>
 #include <string>
+#include <utility>
 
 namespace {
 
@@ -69,11 +70,22 @@ SapiPronouncer::~SapiPronouncer() {
     channel_->SetMethodCallHandler(nullptr);
     channel_.reset();
   }
-  if (voice_ != nullptr) {
-    voice_->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
-    voice_->Release();
-    voice_ = nullptr;
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    shutting_down_ = true;
   }
+  cv_.notify_all();
+  if (worker_thread_.joinable()) {
+    worker_thread_.join();
+  }
+}
+
+void SapiPronouncer::EnsureWorkerStartedLocked() {
+  if (worker_started_ || shutting_down_) {
+    return;
+  }
+  worker_started_ = true;
+  worker_thread_ = std::thread([this]() { WorkerLoop(); });
 }
 
 void SapiPronouncer::HandleMethodCall(
@@ -108,21 +120,131 @@ void SapiPronouncer::HandleMethodCall(
       result->Success(flutter::EncodableValue(false));
       return;
     }
-    result->Success(flutter::EncodableValue(Speak(*text, rate, locale)));
+
+    std::deque<std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>>>
+        superseded;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (shutting_down_) {
+        result->Success(flutter::EncodableValue(false));
+        return;
+      }
+      EnsureWorkerStartedLocked();
+      // 合并尚未执行的旧朗读请求，连续快速查词只播最新一条。
+      for (auto it = queue_.begin(); it != queue_.end();) {
+        if (it->kind == Command::Kind::kSpeak) {
+          if (it->result) {
+            superseded.push_back(std::move(it->result));
+          }
+          it = queue_.erase(it);
+        } else {
+          ++it;
+        }
+      }
+      Command cmd;
+      cmd.kind = Command::Kind::kSpeak;
+      cmd.text = *text;
+      cmd.rate = rate;
+      cmd.locale = std::move(locale);
+      cmd.result = std::move(result);
+      queue_.push_back(std::move(cmd));
+    }
+    cv_.notify_one();
+    for (auto& old_result : superseded) {
+      old_result->Success(flutter::EncodableValue(true));
+    }
     return;
   }
+
   if (method == "isSpeaking") {
-    result->Success(flutter::EncodableValue(IsSpeaking()));
+    if (!speech_active_.load(std::memory_order_acquire)) {
+      result->Success(flutter::EncodableValue(false));
+      return;
+    }
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (shutting_down_ || !worker_started_) {
+        result->Success(flutter::EncodableValue(false));
+        return;
+      }
+      Command cmd;
+      cmd.kind = Command::Kind::kIsSpeaking;
+      cmd.result = std::move(result);
+      queue_.push_back(std::move(cmd));
+    }
+    cv_.notify_one();
     return;
   }
+
   if (method == "stop") {
-    result->Success(flutter::EncodableValue(Stop()));
+    speech_active_.store(false, std::memory_order_release);
+    std::lock_guard<std::mutex> lock(mutex_);
+    if (shutting_down_ || !worker_started_) {
+      result->Success(flutter::EncodableValue(true));
+      return;
+    }
+    Command cmd;
+    cmd.kind = Command::Kind::kStop;
+    cmd.result = std::move(result);
+    queue_.push_back(std::move(cmd));
+    cv_.notify_one();
     return;
   }
+
   result->NotImplemented();
 }
 
-bool SapiPronouncer::EnsureVoice() {
+void SapiPronouncer::WorkerLoop() {
+  const HRESULT com_hr = ::CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
+
+  while (true) {
+    Command cmd;
+    {
+      std::unique_lock<std::mutex> lock(mutex_);
+      cv_.wait(lock, [this]() { return shutting_down_ || !queue_.empty(); });
+      if (shutting_down_) {
+        while (!queue_.empty()) {
+          auto pending = std::move(queue_.front());
+          queue_.pop_front();
+          if (pending.result) {
+            pending.result->Success(flutter::EncodableValue(false));
+          }
+        }
+        break;
+      }
+      cmd = std::move(queue_.front());
+      queue_.pop_front();
+    }
+
+    bool ok = false;
+    switch (cmd.kind) {
+      case Command::Kind::kSpeak:
+        ok = SpeakOnWorker(cmd.text, cmd.rate, cmd.locale);
+        break;
+      case Command::Kind::kStop:
+        ok = StopOnWorker();
+        break;
+      case Command::Kind::kIsSpeaking:
+        ok = IsSpeakingOnWorker();
+        break;
+    }
+    if (cmd.result) {
+      cmd.result->Success(flutter::EncodableValue(ok));
+    }
+  }
+
+  speech_active_.store(false, std::memory_order_release);
+  if (voice_ != nullptr) {
+    voice_->Speak(L"", SPF_ASYNC | SPF_PURGEBEFORESPEAK, nullptr);
+    voice_->Release();
+    voice_ = nullptr;
+  }
+  if (SUCCEEDED(com_hr)) {
+    ::CoUninitialize();
+  }
+}
+
+bool SapiPronouncer::EnsureVoiceOnWorker() {
   if (voice_ != nullptr) {
     return true;
   }
@@ -141,12 +263,12 @@ bool SapiPronouncer::EnsureVoice() {
   }
   last_init_fail_tick_ = 0;
   voice_ = created;
-  SelectEnglishVoice(0x0409);
+  SelectEnglishVoiceOnWorker(0x0409);
   voice_->SetRate(-1);
   return true;
 }
 
-void SapiPronouncer::SelectEnglishVoice(unsigned long target_lcid) {
+void SapiPronouncer::SelectEnglishVoiceOnWorker(unsigned long target_lcid) {
   if (voice_ == nullptr) {
     return;
   }
@@ -220,31 +342,33 @@ void SapiPronouncer::SelectEnglishVoice(unsigned long target_lcid) {
   }
 }
 
-bool SapiPronouncer::Speak(const std::string& utf8_text,
-                           double rate,
-                           const std::string& locale) {
-  if (!EnsureVoice()) {
+bool SapiPronouncer::SpeakOnWorker(const std::string& utf8_text,
+                                   double rate,
+                                   const std::string& locale) {
+  if (!EnsureVoiceOnWorker()) {
+    speech_active_.store(false, std::memory_order_release);
     return false;
   }
   const std::wstring wide = Utf8ToWide(utf8_text);
   if (wide.empty()) {
+    speech_active_.store(false, std::memory_order_release);
     return false;
   }
-  SelectEnglishVoice(LocaleToLcid(locale));
+  SelectEnglishVoiceOnWorker(LocaleToLcid(locale));
   const int sapi_rate = std::clamp(
       static_cast<int>(std::lround((rate - 1.0) * 20.0)), -10, 10);
   voice_->SetRate(sapi_rate);
-  speech_active_ = true;
+  speech_active_.store(true, std::memory_order_release);
   const HRESULT hr = voice_->Speak(
       wide.c_str(), SPF_ASYNC | SPF_PURGEBEFORESPEAK | SPF_IS_NOT_XML, nullptr);
   if (FAILED(hr)) {
-    speech_active_ = false;
+    speech_active_.store(false, std::memory_order_release);
   }
   return SUCCEEDED(hr);
 }
 
-bool SapiPronouncer::Stop() {
-  speech_active_ = false;
+bool SapiPronouncer::StopOnWorker() {
+  speech_active_.store(false, std::memory_order_release);
   if (voice_ == nullptr) {
     return true;
   }
@@ -253,20 +377,20 @@ bool SapiPronouncer::Stop() {
   return SUCCEEDED(hr);
 }
 
-bool SapiPronouncer::IsSpeaking() {
-  if (!speech_active_ || voice_ == nullptr) {
-    speech_active_ = false;
+bool SapiPronouncer::IsSpeakingOnWorker() {
+  if (!speech_active_.load(std::memory_order_acquire) || voice_ == nullptr) {
+    speech_active_.store(false, std::memory_order_release);
     return false;
   }
   SPVOICESTATUS status{};
   const HRESULT hr = voice_->GetStatus(&status, nullptr);
   if (FAILED(hr)) {
-    speech_active_ = false;
+    speech_active_.store(false, std::memory_order_release);
     return false;
   }
   if (status.dwRunningState == SPRS_IS_SPEAKING) {
     return true;
   }
-  speech_active_ = false;
+  speech_active_.store(false, std::memory_order_release);
   return false;
 }

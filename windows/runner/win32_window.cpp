@@ -341,8 +341,8 @@ Win32Window::MessageHandler(HWND hwnd,
     case WM_GETMINMAXINFO: {
       auto* info = reinterpret_cast<MINMAXINFO*>(lparam);
       const UINT dpi = GetDpiForWindow(hwnd);
-      info->ptMinTrackSize.x = MulDiv(1024, dpi, 96);
-      info->ptMinTrackSize.y = MulDiv(680, dpi, 96);
+      info->ptMinTrackSize.x = MulDiv(960, dpi, 96);
+      info->ptMinTrackSize.y = MulDiv(560, dpi, 96);
       return 0;
     }
 

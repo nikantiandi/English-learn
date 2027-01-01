@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../config.dart';
 import '../models.dart';
 import 'python_process_env.dart';
+import 'windows_job_object.dart';
 
 enum PipelineStatus { success, failure, cancelled }
 
@@ -67,6 +68,11 @@ class PipelineService {
   final Future<ProxyMode> Function()? proxyModeLoader;
   final bool usePersistentWorker;
   final int workerIdleTimeoutSeconds;
+  void Function()? onWorkerStateChanged;
+
+  void _notifyWorkerStateChanged() {
+    onWorkerStateChanged?.call();
+  }
 
   // 一次性模式子进程引用
   Process? _process;
@@ -209,6 +215,7 @@ class PipelineService {
     }
 
     _workerProcess = process;
+    WindowsProcessJobGuard.instance.attachProcess(process.pid);
     _workerStdoutSub = _lines(process.stdout).listen(
       (line) => _handleWorkerStdout(process, line),
       onError: (_) {},
@@ -276,6 +283,7 @@ class PipelineService {
     switch (kind) {
       case 'ready':
         _workerReady = true;
+        _notifyWorkerStateChanged();
         final ready = _workerReadyCompleter;
         if (ready != null && !ready.isCompleted) {
           ready.complete();
@@ -306,6 +314,7 @@ class PipelineService {
       case 'idle_exit':
       case 'shutdown':
         _workerReady = false;
+        _notifyWorkerStateChanged();
       default:
         break;
     }
@@ -349,6 +358,7 @@ class PipelineService {
     _workerProcess = null;
     _workerReady = false;
     _workerReadyCompleter = null;
+    _notifyWorkerStateChanged();
     final stdoutSub = _workerStdoutSub;
     final stderrSub = _workerStderrSub;
     _workerStdoutSub = null;
@@ -556,6 +566,7 @@ class PipelineService {
         throw PipelineException('无法启动 Python 进程：$error');
       }
       _process = process;
+      WindowsProcessJobGuard.instance.attachProcess(process.pid);
 
       if (_cancelled) {
         await _terminateProcess(process);

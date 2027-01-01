@@ -7,10 +7,15 @@
 #include <windows.h>
 #include <sapi.h>
 
+#include <atomic>
+#include <condition_variable>
+#include <deque>
 #include <memory>
+#include <mutex>
 #include <string>
+#include <thread>
 
-/// 原生 Windows SAPI5 单词朗读通道（零子进程、零冷启动、随时打断重播）。
+/// 原生 Windows SAPI5 单词朗读通道（独立 STA 后台线程初始化 COM 与枚举语音，不阻塞 UI 线程）。
 class SapiPronouncer {
  public:
   explicit SapiPronouncer(flutter::BinaryMessenger* messenger);
@@ -20,22 +25,46 @@ class SapiPronouncer {
   SapiPronouncer& operator=(const SapiPronouncer&) = delete;
 
  private:
+  struct Command {
+    enum class Kind { kSpeak, kStop, kIsSpeaking };
+
+    Kind kind = Kind::kStop;
+    std::string text;
+    double rate = 0.95;
+    std::string locale = "en-US";
+    std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result;
+  };
+
   void HandleMethodCall(
       const flutter::MethodCall<flutter::EncodableValue>& call,
       std::unique_ptr<flutter::MethodResult<flutter::EncodableValue>> result);
 
-  bool EnsureVoice();
-  void SelectEnglishVoice(unsigned long target_lcid);
-  bool Speak(const std::string& utf8_text,
-             double rate,
-             const std::string& locale);
-  bool Stop();
-  bool IsSpeaking();
+  void EnsureWorkerStartedLocked();
+  void WorkerLoop();
+
+  // 以下方法仅在 STA 后台工作线程内调用。
+  bool EnsureVoiceOnWorker();
+  void SelectEnglishVoiceOnWorker(unsigned long target_lcid);
+  bool SpeakOnWorker(const std::string& utf8_text,
+                     double rate,
+                     const std::string& locale);
+  bool StopOnWorker();
+  bool IsSpeakingOnWorker();
 
   std::unique_ptr<flutter::MethodChannel<flutter::EncodableValue>> channel_;
+
+  std::mutex mutex_;
+  std::condition_variable cv_;
+  std::deque<Command> queue_;
+  std::thread worker_thread_;
+  bool worker_started_ = false;
+  bool shutting_down_ = false;
+
+  std::atomic<bool> speech_active_{false};
+
+  // 仅由 STA 工作线程独占访问。
   ISpVoice* voice_ = nullptr;
   ULONGLONG last_init_fail_tick_ = 0;
-  bool speech_active_ = false;
   unsigned long selected_lcid_ = 0;
   unsigned long attempted_lcid_ = 0;
 };

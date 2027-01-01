@@ -218,23 +218,36 @@ int APIENTRY wWinMain(_In_ HINSTANCE instance, _In_opt_ HINSTANCE prev,
 
   FlutterWindow window(project);
 
-  // Win32Window::Create 会按窗口 DPI 放大尺寸与坐标，这里先用逻辑像素
-  // 算出居中位置，避免高分屏下窗口跑出屏幕。
+  // Win32Window::Create 会按窗口 DPI 放大尺寸与坐标，这里按主屏可用工作区（扣除任务栏）
+  // 折算逻辑像素尺寸并钳位，避免 1080p @ 150%/175% 高缩放下窗口被任务栏截断或跑出屏幕。
   const double scale = static_cast<double>(::GetDpiForSystem()) / 96.0;
-  const int screen_width =
-      static_cast<int>(::GetSystemMetrics(SM_CXSCREEN) / scale);
-  const int screen_height =
-      static_cast<int>(::GetSystemMetrics(SM_CYSCREEN) / scale);
-  int width = screen_width - 120;
-  int height = screen_height - 120;
+  RECT work_area = {};
+  int work_left = 0;
+  int work_top = 0;
+  int work_width = static_cast<int>(::GetSystemMetrics(SM_CXSCREEN) / scale);
+  int work_height = static_cast<int>(::GetSystemMetrics(SM_CYSCREEN) / scale);
+  if (::SystemParametersInfoW(SPI_GETWORKAREA, 0, &work_area, 0)) {
+    work_left = static_cast<int>(work_area.left / scale);
+    work_top = static_cast<int>(work_area.top / scale);
+    work_width =
+        static_cast<int>((work_area.right - work_area.left) / scale);
+    work_height =
+        static_cast<int>((work_area.bottom - work_area.top) / scale);
+  }
+  const int margin_x = work_width >= 1120 ? 120 : 32;
+  const int margin_y = work_height >= 700 ? 100 : 24;
+  int width = work_width - margin_x;
+  int height = work_height - margin_y;
   if (width > 1440) width = 1440;
   if (height > 900) height = 900;
-  if (width < 1024) width = 1024;
-  if (height < 680) height = 680;
-  int origin_x = (screen_width - width) / 2;
-  int origin_y = (screen_height - height) / 2;
-  if (origin_x < 0) origin_x = 0;
-  if (origin_y < 0) origin_y = 0;
+  if (width < 960) width = 960;
+  if (height < 560) height = 560;
+  if (work_width > 0 && width > work_width) width = work_width;
+  if (work_height > 0 && height > work_height) height = work_height;
+  int origin_x = work_left + (work_width - width) / 2;
+  int origin_y = work_top + (work_height - height) / 2;
+  if (origin_x < work_left) origin_x = work_left;
+  if (origin_y < work_top) origin_y = work_top;
 
   Win32Window::Size size(width, height);
   Win32Window::Point origin(origin_x, origin_y);

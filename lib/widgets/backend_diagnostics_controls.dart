@@ -3,10 +3,12 @@ import 'dart:async';
 import 'package:file_selector/file_selector.dart';
 import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:provider/provider.dart';
 
 import '../config.dart';
 import '../services/app_logger.dart';
 import '../services/backend_service.dart';
+import '../state/app_state.dart';
 import '../theme.dart';
 import '../utils.dart';
 import 'settings_card.dart';
@@ -32,6 +34,7 @@ class _BackendDiagnosticsControlsState
   late final BackendService _service = widget.service ?? const BackendService();
   BackendCheckResult? _result;
   bool _loading = false;
+  bool _releasingWorker = false;
   String? _message;
   bool _messageIsError = false;
 
@@ -98,6 +101,33 @@ class _BackendDiagnosticsControlsState
       );
   }
 
+  Future<void> _releaseWorker(AppState app) async {
+    if (_releasingWorker) return;
+    setState(() {
+      _releasingWorker = true;
+      _message = null;
+      _messageIsError = false;
+    });
+    try {
+      final released = await app.releaseTranscriptionWorker();
+      if (!mounted) return;
+      setState(() {
+        _message = released
+            ? '已释放常驻转写进程及 Whisper 模型内存。'
+            : '当前没有可释放的空闲常驻进程。';
+        _messageIsError = false;
+      });
+    } catch (error) {
+      if (!mounted) return;
+      setState(() {
+        _message = '释放常驻进程失败：$error';
+        _messageIsError = true;
+      });
+    } finally {
+      if (mounted) setState(() => _releasingWorker = false);
+    }
+  }
+
   Future<void> _openLogDirectory() async {
     try {
       final dir = await AppLogger.instance.ensureLogDirectory();
@@ -162,6 +192,16 @@ class _BackendDiagnosticsControlsState
   @override
   Widget build(BuildContext context) {
     final result = _result;
+    AppState? appState;
+    try {
+      appState = context.watch<AppState>();
+    } on ProviderNotFoundException {
+      appState = null;
+    }
+    final hasWarmWorker = appState?.hasWarmTranscriptionWorker == true;
+    final workerPid = appState?.warmTranscriptionWorkerPid;
+    final taskRunning = appState?.phase == TaskPhase.running;
+
     return Column(
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
@@ -267,6 +307,38 @@ class _BackendDiagnosticsControlsState
                 ],
               ),
             ),
+            if (appState != null)
+              SettingsItemRow(
+                title: '常驻转写进程（Whisper 模型缓存）',
+                subtitle: hasWarmWorker
+                    ? (taskRunning
+                          ? '正在执行转写任务（PID ${workerPid ?? '-'}），任务结束后可手动释放或等待自动空闲退出'
+                          : '模型已热驻留（PID ${workerPid ?? '-'}），可随时手动释放以回收内存/显存')
+                    : '当前未驻留，发起音频转写任务时自动按需启动',
+                trailing: Wrap(
+                  spacing: 8,
+                  runSpacing: 6,
+                  crossAxisAlignment: WrapCrossAlignment.center,
+                  children: [
+                    StatusPill(
+                      hasWarmWorker ? '热驻留中' : '已释放',
+                      active: hasWarmWorker,
+                    ),
+                    AppButton(
+                      key: const ValueKey('release-whisper-worker-button'),
+                      icon: Icons.memory_outlined,
+                      label: _releasingWorker ? '释放中…' : '释放模型内存',
+                      variant: AppButtonVariant.secondary,
+                      size: AppButtonSize.compact,
+                      loading: _releasingWorker,
+                      onPressed:
+                          hasWarmWorker && !taskRunning && !_releasingWorker
+                          ? () => _releaseWorker(appState!)
+                          : null,
+                    ),
+                  ],
+                ),
+              ),
             Padding(
               padding: const EdgeInsets.all(AppSpacing.lg),
               child: Column(

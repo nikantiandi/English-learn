@@ -109,6 +109,10 @@ class StudyLineTile extends StatefulWidget {
     required this.revealActive,
     required this.wordLookupEnabled,
     required this.activeLookupTokenIndex,
+    this.savedLemmas = const {},
+    this.highlightQuery,
+    this.isSearchCurrent = false,
+    this.fontScale = 1.0,
     required this.onWordHoverEnter,
     required this.onWordHoverExit,
     required this.onWordTap,
@@ -116,6 +120,7 @@ class StudyLineTile extends StatefulWidget {
     required this.onStar,
     required this.onLoop,
     required this.onReveal,
+    this.onCopy,
   });
 
   final int index;
@@ -131,6 +136,10 @@ class StudyLineTile extends StatefulWidget {
   final bool revealActive;
   final bool wordLookupEnabled;
   final int? activeLookupTokenIndex;
+  final Set<String> savedLemmas;
+  final String? highlightQuery;
+  final bool isSearchCurrent;
+  final double fontScale;
   final void Function(int tokenIndex, String word, Offset globalPosition)
   onWordHoverEnter;
   final void Function(int tokenIndex) onWordHoverExit;
@@ -140,6 +149,7 @@ class StudyLineTile extends StatefulWidget {
   final VoidCallback onStar;
   final VoidCallback onLoop;
   final VoidCallback onReveal;
+  final VoidCallback? onCopy;
 
   @override
   State<StudyLineTile> createState() => _StudyLineTileState();
@@ -162,12 +172,20 @@ class _StudyLineTileState extends State<StudyLineTile> {
       child: Container(
         margin: const EdgeInsets.only(bottom: 4),
         decoration: BoxDecoration(
-          color: widget.active ? context.palette.highlight : Colors.transparent,
+          color: widget.active
+              ? context.palette.highlight
+              : (widget.isSearchCurrent
+                    ? context.palette.greenSoft.withValues(alpha: 0.45)
+                    : Colors.transparent),
           borderRadius: BorderRadius.circular(10),
           border: Border.all(
-            color: widget.active
-                ? context.palette.highlightBorder
-                : (_hovered ? context.palette.cardBorder : Colors.transparent),
+            color: widget.isSearchCurrent
+                ? context.palette.greenBorder
+                : (widget.active
+                      ? context.palette.highlightBorder
+                      : (_hovered
+                            ? context.palette.cardBorder
+                            : Colors.transparent)),
           ),
         ),
         child: Material(
@@ -233,7 +251,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                           InteractiveSentenceText(
                             text: widget.sentence.text,
                             style: TextStyle(
-                              fontSize: 15.5,
+                              fontSize: 15.5 * widget.fontScale,
                               height: 1.6,
                               fontWeight: widget.active
                                   ? FontWeight.w500
@@ -242,6 +260,8 @@ class _StudyLineTileState extends State<StudyLineTile> {
                             ),
                             enabled: widget.wordLookupEnabled,
                             activeTokenIndex: widget.activeLookupTokenIndex,
+                            savedLemmas: widget.savedLemmas,
+                            highlightQuery: widget.highlightQuery,
                             onWordHoverEnter: widget.onWordHoverEnter,
                             onWordHoverExit: widget.onWordHoverExit,
                             onWordTap: widget.onWordTap,
@@ -252,7 +272,7 @@ class _StudyLineTileState extends State<StudyLineTile> {
                             child: Text(
                               widget.sentence.zh,
                               style: TextStyle(
-                                fontSize: 13.2,
+                                fontSize: 13.2 * widget.fontScale,
                                 height: 1.62,
                                 color: context.palette.inkSoft,
                               ),
@@ -286,6 +306,14 @@ class _StudyLineTileState extends State<StudyLineTile> {
                           tooltip: '单句循环 (L)',
                           onTap: widget.onLoop,
                         ),
+                        if (widget.onCopy != null && !widget.hidden)
+                          StudyLineAction(
+                            key: ValueKey('study-copy-${widget.index}'),
+                            icon: Icons.copy_outlined,
+                            active: false,
+                            tooltip: '复制本句',
+                            onTap: widget.onCopy!,
+                          ),
                         if (widget.showReveal)
                           StudyLineAction(
                             key: ValueKey('study-reveal-${widget.index}'),

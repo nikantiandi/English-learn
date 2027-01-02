@@ -2,6 +2,41 @@ part of '../study_screen.dart';
 
 mixin _StudyPlaybackMixin
     on _StudyScreenStateBase, _StudyWordLookupMixin, _StudyEpisodeLoaderMixin {
+  void _scheduleLoopReplay({
+    required int loopIndex,
+    required Duration start,
+    Duration? end,
+  }) {
+    _cancelLoopPauseTimer();
+    final player = _player;
+    if (_loopPauseMs <= 0) {
+      _armPendingSeek(start, sentenceEnd: end);
+      _setPosition(start, force: true);
+      if (player != null && _ready.value) {
+        player.seek(start);
+        player.play();
+      }
+      return;
+    }
+    _holdActiveIndex = loopIndex;
+    player?.pause();
+    _loopPauseTimer = Timer(Duration(milliseconds: _loopPauseMs), () {
+      _loopPauseTimer = null;
+      if (_disposed || !mounted || _loopIndex != loopIndex) return;
+      _holdActiveIndex = null;
+      _pausedAtSentenceEnd = false;
+      _playbackLastIndex = loopIndex;
+      _active.value = loopIndex;
+      _armPendingSeek(start, sentenceEnd: end);
+      _setPosition(start, force: true);
+      final currentPlayer = _player;
+      if (currentPlayer != null && _ready.value) {
+        currentPlayer.seek(start);
+        currentPlayer.play();
+      }
+    });
+  }
+
   @override
   void _onPlaybackCompleted() {
     final sentences = _sentences;
@@ -13,17 +48,15 @@ mixin _StudyPlaybackMixin
       final sentence = sentences[loopIdx];
       final start = sentence.startTime;
       _lastLoopSeek = DateTime.now();
-      _armPendingSeek(start, sentenceEnd: sentence.endTime);
       _holdActiveIndex = null;
       _pausedAtSentenceEnd = false;
       _playbackLastIndex = loopIdx;
       _active.value = loopIdx;
-      _setPosition(start, force: true);
-      final player = _player;
-      if (player != null && _ready.value) {
-        player.seek(start);
-        player.play();
-      }
+      _scheduleLoopReplay(
+        loopIndex: loopIdx,
+        start: start,
+        end: sentence.endTime,
+      );
       return;
     }
 
@@ -127,17 +160,22 @@ mixin _StudyPlaybackMixin
     final loopTarget = decision.loopSeekTo;
     if (loopTarget != null) {
       final now = DateTime.now();
-      if (_lastLoopSeek == null ||
-          now.difference(_lastLoopSeek!) > const Duration(milliseconds: 400)) {
+      final loopIdx = _loopIndex;
+      if (loopIdx != null &&
+          _loopPauseTimer == null &&
+          (_lastLoopSeek == null ||
+              now.difference(_lastLoopSeek!) >
+                  const Duration(milliseconds: 400))) {
         _lastLoopSeek = now;
-        final loopIdx = _loopIndex;
         final loopEnd =
-            (loopIdx != null && loopIdx >= 0 && loopIdx < sentences.length)
+            (loopIdx >= 0 && loopIdx < sentences.length)
             ? sentences[loopIdx].endTime
             : null;
-        _armPendingSeek(loopTarget, sentenceEnd: loopEnd);
-        _player?.seek(loopTarget);
-        _setPosition(loopTarget, force: true);
+        _scheduleLoopReplay(
+          loopIndex: loopIdx,
+          start: loopTarget,
+          end: loopEnd,
+        );
       }
     }
 
@@ -192,7 +230,8 @@ mixin _StudyPlaybackMixin
       );
       return;
     }
-    if (_playing.value) {
+    if (_playing.value || _loopPauseTimer != null) {
+      _cancelLoopPauseTimer();
       _pausedAtSentenceEnd = false;
       _clearPendingSeek();
       _holdActiveIndex = _active.value;
@@ -280,6 +319,7 @@ mixin _StudyPlaybackMixin
   void _startContinuousAtSentence(int index) {
     final sentences = _sentences;
     if (sentences == null || index < 0 || index >= sentences.length) return;
+    _cancelLoopPauseTimer();
     if (_loopIndex != null) {
       setState(() => _loopIndex = null);
     }
@@ -307,6 +347,7 @@ mixin _StudyPlaybackMixin
   void _seekTo(Duration target, {bool keepPauseState = true}) {
     final player = _player;
     if (_switchingEpisode || !_ready.value || player == null) return;
+    _cancelLoopPauseTimer();
     if (_loopIndex != null) {
       setState(() => _loopIndex = null);
     }
@@ -353,6 +394,7 @@ mixin _StudyPlaybackMixin
     if (_switchingEpisode) return;
     final sentences = _sentences;
     if (sentences == null || index < 0 || index >= sentences.length) return;
+    _cancelLoopPauseTimer();
     final keepLoop = _loopIndex == index;
     if (!keepLoop && _loopIndex != null) {
       setState(() => _loopIndex = null);
@@ -407,6 +449,7 @@ mixin _StudyPlaybackMixin
     if (_switchingEpisode) return;
     final sentences = _sentences;
     if (sentences == null || index < 0 || index >= sentences.length) return;
+    _cancelLoopPauseTimer();
     _stopAfterIndex = null;
     _stopAfterArmed = false;
     _stopAfterStartedAt = null;

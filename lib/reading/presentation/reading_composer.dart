@@ -319,6 +319,9 @@ class _ReadingComposerState extends State<ReadingComposer> {
           );
         } else {
           final article = await reading.importText(content: raw);
+          if (mounted) {
+            _controller.clear();
+          }
           await reading.openArticle(article.id);
           return;
         }
@@ -334,7 +337,13 @@ class _ReadingComposerState extends State<ReadingComposer> {
       setState(() => _loading = true);
       if (result.action == ArticleImportAction.openExisting) {
         final duplicate = preview.duplicate;
-        if (duplicate != null) await reading.openArticle(duplicate.id);
+        if (duplicate != null) {
+          if (mounted) {
+            _controller.clear();
+            setState(() => _localFiles.clear());
+          }
+          await reading.openArticle(duplicate.id);
+        }
       } else {
         final article = await reading.importPreview(
           preview,
@@ -342,6 +351,7 @@ class _ReadingComposerState extends State<ReadingComposer> {
           content: result.content,
         );
         if (mounted) {
+          _controller.clear();
           setState(() => _localFiles.clear());
         }
         await reading.openArticle(article.id);

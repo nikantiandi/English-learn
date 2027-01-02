@@ -332,6 +332,12 @@ mixin _ReadingControllerStudyMixin on _ReadingControllerBase {
     await _reloadActiveArticle();
   }
 
+  /// 撤销删除标注时恢复原始记录。
+  Future<void> restoreAnnotation(ReadingAnnotation annotation) async {
+    await _repository.upsertAnnotation(annotation);
+    await _reloadActiveArticle();
+  }
+
   Future<void> updateAnnotation({
     required String id,
     String? note,
@@ -457,6 +463,7 @@ mixin _ReadingControllerStudyMixin on _ReadingControllerBase {
     required String lemma,
     required String definition,
     String? pronunciation,
+    String? contextMeaning,
     required String sentence,
     String? sentenceTranslation,
     int paragraphIndex = 0,
@@ -473,6 +480,7 @@ mixin _ReadingControllerStudyMixin on _ReadingControllerBase {
         lemma: normalizedLemma,
         definition: definition,
         pronunciation: pronunciation,
+        contextMeaning: contextMeaning,
         note: note,
         sentence: sentence,
         sentenceTranslation: sentenceTranslation,

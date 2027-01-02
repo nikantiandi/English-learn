@@ -16,6 +16,10 @@ class StudyPlayerDock extends StatelessWidget {
     required this.duration,
     required this.active,
     required this.total,
+    this.volume = 100.0,
+    this.muted = false,
+    this.onVolumeChanged,
+    this.onToggleMute,
     required this.onTogglePlay,
     required this.onSeekStart,
     required this.onPositionChanged,
@@ -34,6 +38,10 @@ class StudyPlayerDock extends StatelessWidget {
   final ValueNotifier<Duration> duration;
   final ValueNotifier<int> active;
   final int total;
+  final double volume;
+  final bool muted;
+  final ValueChanged<double>? onVolumeChanged;
+  final VoidCallback? onToggleMute;
   final VoidCallback onTogglePlay;
   final VoidCallback onSeekStart;
   final ValueChanged<double> onPositionChanged;
@@ -139,6 +147,16 @@ class StudyPlayerDock extends StatelessWidget {
             total: total,
             onCurrentSentence: onCurrentSentence,
           ),
+          if (onToggleMute != null || onVolumeChanged != null) ...[
+            const SizedBox(width: 6),
+            _VolumeControl(
+              volume: volume,
+              muted: muted,
+              enabled: hasAudio,
+              onToggleMute: onToggleMute,
+              onVolumeChanged: onVolumeChanged,
+            ),
+          ],
         ],
       ),
     );
@@ -305,6 +323,66 @@ class _PlayPauseButtonState extends State<_PlayPauseButton> {
           ),
         );
       },
+    );
+  }
+}
+
+class _VolumeControl extends StatelessWidget {
+  const _VolumeControl({
+    required this.volume,
+    required this.muted,
+    required this.enabled,
+    this.onToggleMute,
+    this.onVolumeChanged,
+  });
+
+  final double volume;
+  final bool muted;
+  final bool enabled;
+  final VoidCallback? onToggleMute;
+  final ValueChanged<double>? onVolumeChanged;
+
+  @override
+  Widget build(BuildContext context) {
+    final effective = muted ? 0.0 : volume.clamp(0.0, 100.0);
+    final icon = effective <= 0.1
+        ? Icons.volume_off_rounded
+        : (effective < 50 ? Icons.volume_down_rounded : Icons.volume_up_rounded);
+    final width = MediaQuery.sizeOf(context).width;
+    final showInlineSlider = width >= 980 && onVolumeChanged != null;
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppIconButton(
+          key: const ValueKey('study-volume-mute'),
+          icon: icon,
+          tooltip: muted ? '取消静音' : '静音 (${effective.round()}%)',
+          semanticLabel: muted ? '取消静音' : '静音',
+          size: AppControlSizes.iconButtonCompact,
+          iconSize: 17,
+          onPressed: enabled ? onToggleMute : null,
+        ),
+        if (showInlineSlider)
+          SizedBox(
+            width: 78,
+            height: 28,
+            child: SliderTheme(
+              data: SliderTheme.of(context).copyWith(
+                trackHeight: 2.5,
+                thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5.5),
+                overlayShape: const RoundSliderOverlayShape(overlayRadius: 11),
+              ),
+              child: Slider(
+                key: const ValueKey('study-volume-slider'),
+                min: 0,
+                max: 100,
+                value: effective,
+                onChanged: enabled ? onVolumeChanged : null,
+              ),
+            ),
+          ),
+      ],
     );
   }
 }

@@ -13,8 +13,10 @@ class ReadingTtsController extends ChangeNotifier {
   ReadingTtsController({
     required List<String> paragraphs,
     required ReadingTtsService service,
+    double initialRate = 1.0,
   }) : _paragraphs = List<String>.unmodifiable(paragraphs),
        _service = service,
+       _rate = normalizeReadingTtsRate(initialRate),
        _sentences = _buildSentences(paragraphs);
 
   List<String> _paragraphs;
@@ -23,7 +25,7 @@ class ReadingTtsController extends ChangeNotifier {
 
   bool _isPlaying = false;
   bool _isPaused = false;
-  double _rate = 1.0;
+  double _rate;
   PronunciationAccent _accent = PronunciationAccentPreference.current;
   int _currentParagraphIndex = 0;
   int _currentSentenceIndex = 0;

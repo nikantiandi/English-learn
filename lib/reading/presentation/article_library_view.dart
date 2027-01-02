@@ -248,7 +248,13 @@ class _ArticleLibraryViewState extends State<ArticleLibraryView> {
       effectiveFolder: effectiveFolder,
       effectiveTag: effectiveTag,
     );
-    final continueItem = _cachedContinueItem;
+    final hasScopedFilters =
+        _difficulty != null || effectiveFolder != null || effectiveTag != null;
+    final continueItem = hasScopedFilters
+        ? filtered
+              .where((item) => item.isStarted && !item.isCompleted)
+              .firstOrNull
+        : _cachedContinueItem;
 
     final hasActiveFilters =
         _filter != _ArticleFilter.all ||

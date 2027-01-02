@@ -5,9 +5,21 @@ import '../../theme.dart';
 import '../../utils.dart';
 import '../../widgets/ui_primitives.dart';
 import '../podcast_controller.dart';
+import '../podcast_models.dart';
 
 class PodcastPreviewBar extends StatelessWidget {
-  const PodcastPreviewBar({super.key});
+  const PodcastPreviewBar({super.key, this.onClipFromPreview});
+
+  final void Function(PodcastEpisode episode, Duration position)?
+  onClipFromPreview;
+
+  static const _previewSpeeds = <double>[0.75, 1.0, 1.25, 1.5];
+
+  String _speedLabel(double speed) {
+    if (speed == 1.0) return '1.0×';
+    final text = speed.toStringAsFixed(2);
+    return '${text.endsWith('0') ? text.substring(0, text.length - 1) : text}×';
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -63,6 +75,73 @@ class PodcastPreviewBar extends StatelessWidget {
           ? null
           : () => controller.skipPreviewBy(const Duration(seconds: 10)),
     );
+
+    final speedButton = PopupMenuButton<double>(
+      key: const ValueKey('podcast-preview-speed'),
+      tooltip: '试听倍速',
+      position: PopupMenuPosition.over,
+      onSelected: controller.setPreviewRate,
+      itemBuilder: (context) => [
+        for (final speed in _previewSpeeds)
+          PopupMenuItem<double>(
+            value: speed,
+            height: 32,
+            child: Row(
+              children: [
+                if ((speed - controller.previewRate).abs() < 0.01)
+                  Icon(Icons.check, size: 13, color: context.palette.greenDeep)
+                else
+                  const SizedBox(width: 13),
+                const SizedBox(width: 6),
+                Text(
+                  _speedLabel(speed),
+                  style: const TextStyle(
+                    fontSize: 12.5,
+                    fontFeatures: [FontFeature.tabularFigures()],
+                  ),
+                ),
+              ],
+            ),
+          ),
+      ],
+      child: AppDropdownTrigger(
+        label: _speedLabel(controller.previewRate),
+        compact: true,
+        active: (controller.previewRate - 1.0).abs() > 0.01,
+        semanticLabel: '试听倍速 ${_speedLabel(controller.previewRate)}',
+      ),
+    );
+
+    final effectiveVolume = controller.previewMuted
+        ? 0.0
+        : controller.previewVolume;
+    final muteButton = AppIconButton(
+      key: const ValueKey('podcast-preview-mute'),
+      tooltip: controller.previewMuted
+          ? '取消静音'
+          : '静音 (${effectiveVolume.round()}%)',
+      semanticLabel: controller.previewMuted ? '取消静音' : '静音',
+      icon: effectiveVolume <= 0.1
+          ? Icons.volume_off_rounded
+          : Icons.volume_up_rounded,
+      size: 32,
+      iconSize: 16,
+      iconColor: context.palette.inkSoft,
+      onPressed: controller.togglePreviewMute,
+    );
+
+    final clipButton = onClipFromPreview == null
+        ? const SizedBox.shrink()
+        : AppButton(
+            key: const ValueKey('podcast-preview-clip'),
+            label: '从此处剪辑',
+            icon: Icons.content_cut_rounded,
+            variant: AppButtonVariant.secondary,
+            size: AppButtonSize.compact,
+            foregroundColor: context.palette.greenDeep,
+            onPressed: () =>
+                onClipFromPreview!(episode, controller.previewPosition),
+          );
 
     final titleBlock = Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -172,7 +251,7 @@ class PodcastPreviewBar extends StatelessWidget {
       ),
       child: LayoutBuilder(
         builder: (context, constraints) {
-          final compact = constraints.maxWidth < 700;
+          final compact = constraints.maxWidth < 860;
           if (compact) {
             return Column(
               mainAxisSize: MainAxisSize.min,
@@ -187,6 +266,13 @@ class PodcastPreviewBar extends StatelessWidget {
                     const SizedBox(width: 8),
                     Expanded(child: titleBlock),
                     retryButton,
+                    const SizedBox(width: 6),
+                    speedButton,
+                    muteButton,
+                    if (onClipFromPreview != null) ...[
+                      const SizedBox(width: 4),
+                      clipButton,
+                    ],
                     const SizedBox(width: 4),
                     closeButton,
                   ],
@@ -206,9 +292,17 @@ class PodcastPreviewBar extends StatelessWidget {
               const SizedBox(width: 10),
               Expanded(flex: 3, child: titleBlock),
               retryButton,
-              const SizedBox(width: 12),
-              Expanded(flex: 5, child: sliderRow),
-              const SizedBox(width: 6),
+              const SizedBox(width: 10),
+              Expanded(flex: 4, child: sliderRow),
+              const SizedBox(width: 8),
+              speedButton,
+              const SizedBox(width: 2),
+              muteButton,
+              if (onClipFromPreview != null) ...[
+                const SizedBox(width: 6),
+                clipButton,
+              ],
+              const SizedBox(width: 4),
               closeButton,
             ],
           );

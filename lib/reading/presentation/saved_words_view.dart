@@ -227,6 +227,34 @@ class _SavedWordsViewState extends State<SavedWordsView> {
     );
   }
 
+  Future<void> _deleteAnnotationWithUndo(
+    ReadingController controller,
+    ReadingAnnotation annotation,
+  ) async {
+    await controller.deleteAnnotation(annotation.id);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          annotation.kind == ReadingAnnotationKind.phrase
+              ? '已移除短语「${annotation.selectedText ?? ''}」'
+              : '已移除段落笔记',
+        ),
+        behavior: SnackBarBehavior.floating,
+        persist: false,
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            unawaited(controller.restoreAnnotation(annotation));
+          },
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final controller = context.watch<ReadingController>();
@@ -573,7 +601,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                         entry.annotation.paragraphIndex,
                       ),
                       onDelete: () =>
-                          controller.deleteAnnotation(entry.annotation.id),
+                          _deleteAnnotationWithUndo(controller, entry.annotation),
                     ),
                   ),
                   _EntryList(
@@ -590,7 +618,7 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                         entry.annotation.paragraphIndex,
                       ),
                       onDelete: () =>
-                          controller.deleteAnnotation(entry.annotation.id),
+                          _deleteAnnotationWithUndo(controller, entry.annotation),
                     ),
                   ),
                 ],

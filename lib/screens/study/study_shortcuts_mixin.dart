@@ -31,10 +31,20 @@ mixin _StudyShortcutsMixin
     if (_disposed || !mounted || event is! KeyDownEvent) return false;
     if (_app.view != AppView.study) return false;
     if (ModalRoute.of(context)?.isCurrent != true) return false;
+    final kb = HardwareKeyboard.instance;
+    final primaryModifier = kb.isControlPressed || kb.isMetaPressed;
+    if (primaryModifier &&
+        !kb.isAltPressed &&
+        event.logicalKey == LogicalKeyboardKey.keyF) {
+      if (_searchOpen) {
+        _searchFocusNode.requestFocus();
+      } else {
+        _openSearch();
+      }
+      return true;
+    }
     if (_hasEditableFocus) return false;
-    if (HardwareKeyboard.instance.isControlPressed ||
-        HardwareKeyboard.instance.isMetaPressed ||
-        HardwareKeyboard.instance.isAltPressed) {
+    if (kb.isControlPressed || kb.isMetaPressed || kb.isAltPressed) {
       return false;
     }
 
@@ -121,6 +131,8 @@ mixin _StudyShortcutsMixin
     if (key == LogicalKeyboardKey.escape) {
       if (_lookupQuery != null) {
         _dismissWordLookup();
+      } else if (_searchOpen) {
+        _closeSearch();
       } else {
         _app.leaveStudy();
       }

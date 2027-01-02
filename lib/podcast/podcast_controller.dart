@@ -24,7 +24,12 @@ abstract class PreviewAudioPlayer {
   Future<void> dispose();
 }
 
-class MediaKitPreviewAudioPlayer implements PreviewAudioPlayer {
+abstract class AdjustablePreviewAudioPlayer implements PreviewAudioPlayer {
+  Future<void> setRate(double rate);
+  Future<void> setVolume(double volume);
+}
+
+class MediaKitPreviewAudioPlayer implements AdjustablePreviewAudioPlayer {
   MediaKitPreviewAudioPlayer() : _player = Player();
 
   final Player _player;
@@ -69,6 +74,12 @@ class MediaKitPreviewAudioPlayer implements PreviewAudioPlayer {
 
   @override
   Future<void> stop() => _player.stop();
+
+  @override
+  Future<void> setRate(double rate) => _player.setRate(rate);
+
+  @override
+  Future<void> setVolume(double volume) => _player.setVolume(volume);
 
   @override
   Future<void> dispose() => _player.dispose();
@@ -128,6 +139,9 @@ class PodcastController extends ChangeNotifier {
   PodcastEpisode? previewEpisode;
   bool previewPlaying = false;
   bool previewBuffering = false;
+  double previewRate = 1.0;
+  double previewVolume = 100.0;
+  bool previewMuted = false;
   final ValueNotifier<Duration> previewPositionNotifier =
       ValueNotifier<Duration>(Duration.zero);
   Duration get previewPosition => previewPositionNotifier.value;
@@ -737,6 +751,10 @@ class PodcastController extends ChangeNotifier {
       if (seq != _previewSeq || _disposed) return;
       try {
         await player.open(episode.audioUrl, httpProxy: effectiveProxy);
+        if (player is AdjustablePreviewAudioPlayer) {
+          await player.setRate(previewRate);
+          await player.setVolume(previewMuted ? 0.0 : previewVolume);
+        }
         if (seq != _previewSeq || _disposed) {
           try {
             if (previewEpisode == null) {
@@ -821,6 +839,46 @@ class PodcastController extends ChangeNotifier {
 
   Future<void> skipPreviewBy(Duration delta) {
     return seekPreview(previewPosition + delta);
+  }
+
+  Future<void> setPreviewRate(double rate) async {
+    final clamped = rate.clamp(0.5, 2.0).toDouble();
+    if ((previewRate - clamped).abs() < 0.001) return;
+    previewRate = clamped;
+    _notify();
+    final player = _player;
+    if (player is AdjustablePreviewAudioPlayer) {
+      try {
+        await player.setRate(clamped);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> setPreviewVolume(double volume) async {
+    final clamped = volume.clamp(0.0, 100.0).toDouble();
+    previewVolume = clamped;
+    previewMuted = clamped <= 0.1;
+    _notify();
+    final player = _player;
+    if (player is AdjustablePreviewAudioPlayer) {
+      try {
+        await player.setVolume(clamped);
+      } catch (_) {}
+    }
+  }
+
+  Future<void> togglePreviewMute() async {
+    previewMuted = !previewMuted;
+    if (!previewMuted && previewVolume <= 0.1) {
+      previewVolume = 80.0;
+    }
+    _notify();
+    final player = _player;
+    if (player is AdjustablePreviewAudioPlayer) {
+      try {
+        await player.setVolume(previewMuted ? 0.0 : previewVolume);
+      } catch (_) {}
+    }
   }
 
   Future<void> stopPreview() async {

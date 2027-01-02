@@ -9,8 +9,10 @@ import '../application/reading_tts_controller.dart';
 import '../application/reader_activity_tracker.dart';
 import '../domain/models.dart';
 import '../domain/text_utils.dart';
+import '../domain/vocab_review.dart';
 import '../services/reading_tts_service.dart';
 import '../services/reading_speech_coordinator.dart';
+import '../services/vocab_review_store.dart';
 import '../../services/app_http_client.dart';
 import '../../services/offline_dictionary_service.dart';
 import '../../services/pronunciation_service.dart';
@@ -19,6 +21,7 @@ import '../../state/app_state.dart';
 import '../../theme.dart';
 import 'reader_colors.dart';
 import 'reading_tools_sheet.dart';
+import 'vocab_flashcard_dialog.dart';
 import 'widgets/reader_toolbar.dart';
 import 'widgets/reader_tts_bar.dart';
 import 'widgets/reader_overlay_coordinator.dart';
@@ -151,6 +154,7 @@ class _ReadingScreenState extends State<ReadingScreen>
     _ttsController = ReadingTtsController(
       paragraphs: _paragraphs,
       service: ttsService,
+      initialRate: _controller.settings.ttsRate,
     )..addListener(_onTtsChanged);
     _speechCoordinator = ReadingSpeechCoordinator(
       pronunciationService: _pronunciation,
@@ -641,6 +645,45 @@ class _ReadingScreenState extends State<ReadingScreen>
     _scheduleVisibleParagraphTranslation();
   }
 
+  Future<void> _openArticleFlashcards() async {
+    final activeWords = _controller.activeSavedWords;
+    if (activeWords.isEmpty) return;
+    final articleItem = _controller.articles
+        .where((item) => item.article.id == widget.article.id)
+        .firstOrNull;
+    final entries = [
+      for (final word in activeWords)
+        SavedWordEntry(article: articleItem, word: word),
+    ];
+    VocabReviewStore? providedStore;
+    try {
+      providedStore = context.read<VocabReviewStore>();
+    } catch (_) {
+      providedStore = null;
+    }
+    final ownsStore = providedStore == null;
+    final store = providedStore ?? VocabReviewStore();
+    try {
+      final states = await store.load();
+      if (!mounted) return;
+      await showDialog<Map<String, VocabReviewState>>(
+        context: context,
+        barrierColor: context.palette.dialogBarrier,
+        builder: (_) => VocabFlashcardDialog(
+          words: entries,
+          initialReviewStates: states,
+          pronunciation: _pronunciation,
+          onRecordReview: (wordId, {required mastered}) =>
+              store.recordReview(wordId, mastered: mastered),
+        ),
+      );
+    } finally {
+      if (ownsStore) {
+        store.dispose();
+      }
+    }
+  }
+
   Future<void> _editWord(SavedWordContext word) async {
     final colors = ReaderColors.fromTheme(
       _controller.settings.pageTheme,
@@ -705,6 +748,7 @@ class _ReadingScreenState extends State<ReadingScreen>
       onEditWord: _editWord,
       onSpeak: (text) => unawaited(_speechCoordinator.speakShort(text)),
       onPlayParagraph: (index) => unawaited(_speechCoordinator.playFrom(index, 0)),
+      onStartFlashcards: () => unawaited(_openArticleFlashcards()),
       isPinned: _toolsPanelController.isPinned,
       onStepParagraph: (delta) {
         final target = _toolsPanelController.stepParagraph(
@@ -779,7 +823,9 @@ class _ReadingScreenState extends State<ReadingScreen>
                   colors: colors,
                   showTools: _toolsPanelController.showTools,
                   onBack: _back,
-                  onReadAll: () => unawaited(_speechCoordinator.playFrom(0, 0)),
+                  onReadAll: () => unawaited(
+                    _speechCoordinator.playFrom(_currentParagraphIndex(), 0),
+                  ),
                   onToggleLookup: () => _controller.updateSettings(
                     settings.copyWith(lookupEnabled: !settings.lookupEnabled),
                   ),
@@ -839,8 +885,14 @@ class _ReadingScreenState extends State<ReadingScreen>
                 onStop: () => unawaited(_ttsController.stop()),
                 onPrevious: () => unawaited(_ttsController.previousSentence()),
                 onNext: () => unawaited(_ttsController.nextSentence()),
-                onRateChanged: (rate) =>
-                    unawaited(_ttsController.setRate(rate)),
+                onRateChanged: (rate) {
+                  unawaited(_ttsController.setRate(rate));
+                  unawaited(
+                    _controller.updateSettings(
+                      _controller.settings.copyWith(ttsRate: rate),
+                    ),
+                  );
+                },
                 onAccentChanged: (accent) {
                   unawaited(_ttsController.setAccent(accent));
                   try {

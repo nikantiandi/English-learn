@@ -38,6 +38,7 @@ class ReadingAiCoordinator {
   final void Function() _notifyListeners;
   final void Function()? _onAiCacheChanged;
   final Queue<_ParagraphTranslationTask> _pending = Queue();
+  final Set<AiCancelToken> _activeTranslateTokens = <AiCancelToken>{};
   int _active = 0;
   int _generation = 0;
   bool _disposed = false;
@@ -586,6 +587,8 @@ class ReadingAiCoordinator {
         !_disposed &&
         generation == _generation &&
         _activeArticleId() == articleId;
+    final cancelToken = AiCancelToken();
+    _activeTranslateTokens.add(cancelToken);
     translationLoading = {...translationLoading, index};
     streamingTranslations = {...streamingTranslations}..remove(index);
     translationErrors = {...translationErrors}..remove(index);
@@ -597,6 +600,7 @@ class ReadingAiCoordinator {
         articleTitle: article?.title,
         previousContext: _previousParagraphContext(index),
         forceRefresh: forceRefresh,
+        cancelToken: cancelToken,
         onPartial: (partial) {
           if (!isCurrent()) return;
           streamingTranslations = {...streamingTranslations, index: partial};
@@ -606,11 +610,14 @@ class ReadingAiCoordinator {
       if (!isCurrent()) return;
       _cancelStreamNotify();
       translations = {...translations, index: result};
+    } on AiCancelledException {
+      return;
     } catch (error) {
       if (!isCurrent()) return;
       _cancelStreamNotify();
       translationErrors = {...translationErrors, index: '$error'};
     } finally {
+      _activeTranslateTokens.remove(cancelToken);
       if (isCurrent()) {
         _cancelStreamNotify();
         translationLoading = {...translationLoading}..remove(index);
@@ -624,6 +631,11 @@ class ReadingAiCoordinator {
     _generation++;
     _cancelStreamNotify();
     _pending.clear();
+    final tokens = List<AiCancelToken>.from(_activeTranslateTokens);
+    _activeTranslateTokens.clear();
+    for (final token in tokens) {
+      token.cancel();
+    }
     translationLoading = const {};
     streamingTranslations = const {};
   }

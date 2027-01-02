@@ -79,13 +79,52 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
     }
   }
 
-  Future<void> _importItem(FetchedFeedItem item) async {
+  Future<void> _importItem(
+    FetchedFeedItem item, {
+    bool openAfterImport = true,
+  }) async {
     if (_importingLink != null) return;
     setState(() => _importingLink = item.link);
     try {
       final reading = context.read<ReadingController>();
       final preview = await reading.previewFeedItem(item);
       if (!mounted) return;
+      if (!openAfterImport) {
+        if (preview.duplicate != null) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                content: Text('「${preview.duplicate!.title}」已在文章库中'),
+                behavior: SnackBarBehavior.floating,
+              ),
+            );
+          return;
+        }
+        final article = await reading.importPreview(preview);
+        if (normalizeSourceUrl(item.link) !=
+            normalizeSourceUrl(article.sourceName ?? '')) {
+          await reading.recordImportedSourceUrl(
+            item.link,
+            title: article.title,
+            processedAt: article.createdAt,
+          );
+        }
+        if (!mounted) return;
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              content: Text('已加入文章库：「${article.title}」'),
+              behavior: SnackBarBehavior.floating,
+              action: SnackBarAction(
+                label: '立即阅读',
+                onPressed: () => reading.openArticle(article.id),
+              ),
+            ),
+          );
+        return;
+      }
       final result = await showArticleImportPreviewDialog(
         context,
         preview,
@@ -642,6 +681,7 @@ class _ArticleDiscoverViewState extends State<ArticleDiscoverView> {
       existingArticle: status.article,
       historyRecord: status.history,
       onImport: () => _importItem(item),
+      onReadLater: () => _importItem(item, openAfterImport: false),
       onOpenExisting: status.article == null
           ? null
           : () => controller.openArticle(status.article!.article.id),
@@ -1128,6 +1168,7 @@ class _FeedArticleCard extends StatelessWidget {
     this.existingArticle,
     this.historyRecord,
     required this.onImport,
+    this.onReadLater,
     this.onOpenExisting,
   });
 
@@ -1136,6 +1177,7 @@ class _FeedArticleCard extends StatelessWidget {
   final ArticleListItem? existingArticle;
   final LocalSourceHistoryEntry? historyRecord;
   final VoidCallback onImport;
+  final VoidCallback? onReadLater;
   final VoidCallback? onOpenExisting;
 
   @override
@@ -1219,13 +1261,29 @@ class _FeedArticleCard extends StatelessWidget {
                   onPressed: onOpenExisting,
                 )
               else
-                AppButton(
-                  label: importing ? '导入中' : '导入阅读',
-                  icon: Icons.download_outlined,
-                  loading: importing,
-                  variant: AppButtonVariant.secondary,
-                  size: AppButtonSize.compact,
-                  onPressed: importing ? null : onImport,
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (onReadLater != null) ...[
+                      AppButton(
+                        key: ValueKey('reading-feed-later-${item.link.hashCode}'),
+                        label: '稍后阅读',
+                        icon: Icons.bookmark_add_outlined,
+                        variant: AppButtonVariant.ghost,
+                        size: AppButtonSize.compact,
+                        onPressed: importing ? null : onReadLater,
+                      ),
+                      const SizedBox(width: 6),
+                    ],
+                    AppButton(
+                      label: importing ? '导入中' : '导入阅读',
+                      icon: Icons.download_outlined,
+                      loading: importing,
+                      variant: AppButtonVariant.secondary,
+                      size: AppButtonSize.compact,
+                      onPressed: importing ? null : onImport,
+                    ),
+                  ],
                 ),
               if (imported) ...[
                 const SizedBox(height: 6),

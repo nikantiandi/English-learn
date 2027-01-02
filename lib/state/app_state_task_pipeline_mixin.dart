@@ -68,6 +68,12 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
       startedAt: now,
       clipStartSeconds: taskClipStartSeconds,
       clipEndSeconds: taskClipEndSeconds,
+      page: taskPage,
+      isLocal: taskIsLocal,
+      directAudio: taskDirectAudio,
+      series: taskSeries,
+      feedUrl: taskFeedUrl,
+      guid: taskGuid,
     );
     taskHistory = List<TaskHistoryEntry>.unmodifiable(
       [entry, ...taskHistory].take(50),
@@ -97,6 +103,14 @@ mixin _AppStateTaskPipelineMixin on _AppStateBase, _AppStateLibraryMixin {
 
   Future<void> clearTaskHistory() async {
     taskHistory = const [];
+    notifyListeners();
+    await _persistTaskHistory();
+  }
+
+  Future<void> removeTaskHistoryEntry(String id) async {
+    final next = taskHistory.where((entry) => entry.id != id).toList();
+    if (next.length == taskHistory.length) return;
+    taskHistory = List<TaskHistoryEntry>.unmodifiable(next);
     notifyListeners();
     await _persistTaskHistory();
   }

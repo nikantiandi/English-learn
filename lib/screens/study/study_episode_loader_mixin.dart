@@ -2,6 +2,9 @@ part of '../study_screen.dart';
 
 mixin _StudyEpisodeLoaderMixin on _StudyScreenStateBase {
   void _resetEpisodeState(Episode? nextEpisode) {
+    _cancelLoopPauseTimer();
+    _lookupContextCancelToken?.cancel();
+    _lookupContextCancelToken = null;
     _stopListenTimer();
     _audioBuffering = false;
     _lastListenPosition = null;
@@ -47,6 +50,7 @@ mixin _StudyEpisodeLoaderMixin on _StudyScreenStateBase {
     _lookupTokenIndex = null;
     _lookupQuery = null;
     _lookupAnchorGlobal = null;
+    _lookupDragDelta = Offset.zero;
     _lookupPinned = false;
     _lookupLoading = false;
     _lookupResult = null;
@@ -54,7 +58,15 @@ mixin _StudyEpisodeLoaderMixin on _StudyScreenStateBase {
     _lookupCanRetry = false;
     _lookupSaved = false;
     _lookupSaving = false;
+    _lookupContextMeaning = null;
+    _lookupContextLoading = false;
+    _lookupContextError = null;
+    _lookupContextSaved = false;
     _pointerOverPopover = false;
+    _searchOpen = false;
+    _searchController.clear();
+    _searchMatches = const [];
+    _searchMatchCursor = 0;
   }
 
   void _beginEpisodeLoad(Episode? episode, {required bool initial}) {
@@ -369,6 +381,7 @@ mixin _StudyEpisodeLoaderMixin on _StudyScreenStateBase {
       if (_disposed || _loadSeq != seq) return;
       _switchingAudio = false;
       await player.setRate(_rate);
+      await player.setVolume(_muted ? 0.0 : _volume);
       if (_disposed || _loadSeq != seq) return;
       final duration = player.state.duration;
       if (duration > Duration.zero) _duration.value = duration;

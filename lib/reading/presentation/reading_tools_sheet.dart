@@ -37,6 +37,7 @@ class ReadingToolsPanel extends StatefulWidget {
     required this.onEditWord,
     required this.onSpeak,
     this.onPlayParagraph,
+    this.onStartFlashcards,
     this.isPinned = false,
     this.onStepParagraph,
     this.onTogglePin,
@@ -69,6 +70,7 @@ class ReadingToolsPanel extends StatefulWidget {
   final ValueChanged<SavedWordContext> onEditWord;
   final ValueChanged<String> onSpeak;
   final ValueChanged<int>? onPlayParagraph;
+  final VoidCallback? onStartFlashcards;
   final bool isPinned;
   final ValueChanged<int>? onStepParagraph;
   final VoidCallback? onTogglePin;
@@ -1253,48 +1255,8 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             ),
           const SizedBox(height: 14),
           _PanelSectionTitle('高频地道表达', colors: widget.colors),
-          for (final item in guide.collocations)
-            Container(
-              margin: const EdgeInsets.only(bottom: 8),
-              padding: const EdgeInsets.all(11),
-              decoration: BoxDecoration(
-                color: widget.colors.panelTint,
-                borderRadius: BorderRadius.circular(10),
-                border: Border.all(color: widget.colors.cardBorder),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    item.phrase,
-                    style: TextStyle(
-                      fontSize: 13.5,
-                      fontWeight: FontWeight.w700,
-                      color: widget.colors.text,
-                    ),
-                  ),
-                  const SizedBox(height: 3),
-                  Text(
-                    item.meaning,
-                    style: TextStyle(
-                      fontSize: 13,
-                      color: widget.colors.secondary,
-                    ),
-                  ),
-                  if (item.example?.isNotEmpty == true) ...[
-                    const SizedBox(height: 4),
-                    Text(
-                      item.example!,
-                      style: TextStyle(
-                        fontSize: 12.5,
-                        height: 1.5,
-                        color: widget.colors.muted,
-                      ),
-                    ),
-                  ],
-                ],
-              ),
-            ),
+          for (var i = 0; i < guide.collocations.length; i++)
+            _buildCollocationCard(controller, guide.collocations[i], i),
           const SizedBox(height: 14),
           _PanelSectionTitle('理解自测', colors: widget.colors),
           for (var i = 0; i < guide.questions.length; i++)
@@ -1304,28 +1266,209 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
     );
   }
 
+  int _paragraphIndexForCollocation(ReadingCollocation item) {
+    final phraseLower = item.phrase.trim().toLowerCase();
+    if (phraseLower.isNotEmpty) {
+      for (var i = 0; i < widget.paragraphs.length; i++) {
+        if (widget.paragraphs[i].toLowerCase().contains(phraseLower)) {
+          return i;
+        }
+      }
+    }
+    return widget.focusedParagraphIndex.clamp(
+      0,
+      widget.paragraphs.isEmpty ? 0 : widget.paragraphs.length - 1,
+    );
+  }
+
+  Widget _buildCollocationCard(
+    ReadingController controller,
+    ReadingCollocation item,
+    int index,
+  ) {
+    final paragraphIdx = _paragraphIndexForCollocation(item);
+    final savedPhrase = controller.savedPhraseFor(
+      widget.article.id,
+      paragraphIdx,
+      item.phrase,
+    );
+    final isSaved = savedPhrase != null;
+    return Container(
+      key: ValueKey('reading-guide-collocation-$index'),
+      margin: const EdgeInsets.only(bottom: 8),
+      padding: const EdgeInsets.all(11),
+      decoration: BoxDecoration(
+        color: widget.colors.panelTint,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(
+          color: isSaved ? widget.colors.accentBorder : widget.colors.cardBorder,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  item.phrase,
+                  style: TextStyle(
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w700,
+                    color: widget.colors.text,
+                  ),
+                ),
+              ),
+              AppIconButton(
+                key: ValueKey('reading-guide-collocation-speak-$index'),
+                tooltip: '朗读表达',
+                icon: Icons.volume_up_outlined,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                color: widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
+                onPressed: () => widget.onSpeak(item.phrase),
+              ),
+              AppIconButton(
+                key: ValueKey('reading-guide-collocation-save-$index'),
+                tooltip: isSaved ? '已收藏到本篇短语（点击取消）' : '收藏到本篇短语',
+                icon: isSaved ? Icons.bookmark_rounded : Icons.bookmark_add_outlined,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                color: isSaved ? widget.colors.accent : widget.colors.muted,
+                focusRingColor: widget.colors.focusRing,
+                onPressed: () async {
+                  if (isSaved) {
+                    await _deleteAnnotationWithUndo(controller, savedPhrase);
+                  } else {
+                    await controller.savePhrase(
+                      articleId: widget.article.id,
+                      paragraphIndex: paragraphIdx,
+                      text: item.phrase,
+                      meaning: item.meaning,
+                    );
+                    if (!mounted) return;
+                    ScaffoldMessenger.maybeOf(context)
+                      ?..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        SnackBar(
+                          content: Text('已收藏表达「${item.phrase}」'),
+                          behavior: SnackBarBehavior.floating,
+                          duration: const Duration(seconds: 2),
+                        ),
+                      );
+                  }
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 3),
+          Text(
+            item.meaning,
+            style: TextStyle(
+              fontSize: 13,
+              color: widget.colors.secondary,
+            ),
+          ),
+          if (item.example?.isNotEmpty == true) ...[
+            const SizedBox(height: 4),
+            Text(
+              item.example!,
+              style: TextStyle(
+                fontSize: 12.5,
+                height: 1.5,
+                color: widget.colors.muted,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+
+  bool _isQuestionOptionCorrect(
+    ReadingComprehensionQuestion question,
+    int optionIndex,
+  ) {
+    if (optionIndex == question.correctOptionIndex) return true;
+    final answer = question.answer.trim();
+    if (answer.isEmpty || optionIndex < 0 || optionIndex >= question.options.length) {
+      return false;
+    }
+    final optionText = question.options[optionIndex].trim();
+    if (optionText.toLowerCase() == answer.toLowerCase()) return true;
+    if (answer.length == 1) {
+      final letterIndex = answer.toUpperCase().codeUnitAt(0) - 65;
+      if (letterIndex >= 0 && letterIndex < question.options.length) {
+        return optionIndex == letterIndex;
+      }
+    }
+    return false;
+  }
+
   Widget _buildQuestionCard(ReadingComprehensionQuestion question, int index) {
     final selected = _selectedAnswers[index];
     final revealed = _revealedAnswers.contains(index);
+    final isCorrect =
+        revealed && selected != null && _isQuestionOptionCorrect(question, selected);
     return Container(
+      key: ValueKey('reading-guide-question-$index'),
       margin: const EdgeInsets.only(bottom: 10),
       padding: const EdgeInsets.all(12),
       decoration: BoxDecoration(
         color: widget.colors.panel,
         borderRadius: BorderRadius.circular(11),
-        border: Border.all(color: widget.colors.border),
+        border: Border.all(
+          color: !revealed
+              ? widget.colors.border
+              : (isCorrect ? widget.colors.accentBorder : widget.colors.danger),
+        ),
       ),
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.stretch,
         children: [
-          Text(
-            '${index + 1}. ${question.question}',
-            style: TextStyle(
-              fontSize: 13,
-              height: 1.55,
-              fontWeight: FontWeight.w600,
-              color: widget.colors.text,
-            ),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: Text(
+                  '${index + 1}. ${question.question}',
+                  style: TextStyle(
+                    fontSize: 13,
+                    height: 1.55,
+                    fontWeight: FontWeight.w600,
+                    color: widget.colors.text,
+                  ),
+                ),
+              ),
+              if (revealed) ...[
+                const SizedBox(width: 8),
+                Container(
+                  key: ValueKey('reading-guide-question-grade-$index'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: isCorrect
+                        ? widget.colors.accentSoft
+                        : widget.colors.danger.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(6),
+                  ),
+                  child: Text(
+                    isCorrect ? '回答正确' : '回答有误',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: isCorrect
+                          ? widget.colors.accent
+                          : widget.colors.danger,
+                    ),
+                  ),
+                ),
+              ],
+            ],
           ),
           const SizedBox(height: 8),
           Material(
@@ -1339,15 +1482,41 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
               child: Column(
                 children: [
                   for (var i = 0; i < question.options.length; i++)
-                    RadioListTile<int>(
-                      dense: true,
-                      contentPadding: EdgeInsets.zero,
-                      value: i,
-                      title: Text(
-                        question.options[i],
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          color: widget.colors.text,
+                    Padding(
+                      padding: const EdgeInsets.only(bottom: 2),
+                      child: RadioListTile<int>(
+                        dense: true,
+                        contentPadding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                        ),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(8),
+                        ),
+                        tileColor:
+                            revealed &&
+                                (_isQuestionOptionCorrect(question, i) ||
+                                    selected == i)
+                            ? (_isQuestionOptionCorrect(question, i)
+                                  ? widget.colors.accentSoft
+                                  : widget.colors.danger.withValues(alpha: 0.1))
+                            : null,
+                        value: i,
+                        title: Text(
+                          question.options[i],
+                          style: TextStyle(
+                            fontSize: 12.5,
+                            fontWeight:
+                                revealed &&
+                                    _isQuestionOptionCorrect(question, i)
+                                ? FontWeight.w600
+                                : FontWeight.w400,
+                            color:
+                                revealed &&
+                                    selected == i &&
+                                    !_isQuestionOptionCorrect(question, i)
+                                ? widget.colors.danger
+                                : widget.colors.text,
+                          ),
                         ),
                       ),
                     ),
@@ -1386,6 +1555,60 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
             ),
           ],
         ],
+      ),
+    );
+  }
+
+  Future<void> _deleteAnnotationWithUndo(
+    ReadingController controller,
+    ReadingAnnotation annotation,
+  ) async {
+    await controller.deleteAnnotation(annotation.id);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text(
+          switch (annotation.kind) {
+            ReadingAnnotationKind.bookmark => '已移除段落书签',
+            ReadingAnnotationKind.phrase => '已移除收藏短语',
+            ReadingAnnotationKind.note => '已移除段落笔记',
+          },
+        ),
+        behavior: SnackBarBehavior.floating,
+        persist: false,
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            unawaited(controller.restoreAnnotation(annotation));
+          },
+        ),
+      ),
+    );
+  }
+
+  Future<void> _deleteWordWithUndo(
+    ReadingController controller,
+    SavedWordContext word,
+  ) async {
+    await controller.deleteSavedWord(word.id);
+    if (!mounted) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    messenger?.hideCurrentSnackBar();
+    messenger?.showSnackBar(
+      SnackBar(
+        content: Text('已移除生词「${word.lemma}」'),
+        behavior: SnackBarBehavior.floating,
+        persist: false,
+        duration: const Duration(seconds: 4),
+        action: SnackBarAction(
+          label: '撤销',
+          onPressed: () {
+            unawaited(controller.restoreSavedWord(word));
+          },
+        ),
       ),
     );
   }
@@ -1445,7 +1668,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                     AppIconButton(
                       tooltip: '删除',
                       onPressed: () =>
-                          controller.deleteAnnotation(annotation.id),
+                          _deleteAnnotationWithUndo(controller, annotation),
                       icon: Icons.delete_outline,
                       size: AppControlSizes.iconButtonCompact,
                       iconSize: 16,
@@ -1460,7 +1683,25 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
           const SizedBox(height: 14),
         ],
         if (words.isNotEmpty) ...[
-          _PanelSectionTitle('本篇语境生词', colors: widget.colors),
+          Row(
+            children: [
+              Expanded(
+                child: _PanelSectionTitle('本篇语境生词', colors: widget.colors),
+              ),
+              if (widget.onStartFlashcards != null)
+                Padding(
+                  padding: const EdgeInsets.only(bottom: 6),
+                  child: AppButton(
+                    key: const ValueKey('reading-tools-article-flashcards'),
+                    label: '闪卡复习本篇生词',
+                    icon: Icons.style_outlined,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    onPressed: widget.onStartFlashcards,
+                  ),
+                ),
+            ],
+          ),
           for (final word in words)
             Card(
               margin: const EdgeInsets.only(bottom: 8),
@@ -1505,7 +1746,7 @@ class _ReadingToolsPanelState extends State<ReadingToolsPanel>
                     ),
                     AppIconButton(
                       tooltip: '删除收藏',
-                      onPressed: () => controller.deleteSavedWord(word.id),
+                      onPressed: () => _deleteWordWithUndo(controller, word),
                       icon: Icons.delete_outline,
                       size: AppControlSizes.iconButtonCompact,
                       iconSize: 16,

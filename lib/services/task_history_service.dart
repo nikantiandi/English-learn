@@ -16,6 +16,12 @@ class TaskHistoryEntry {
     this.error,
     this.clipStartSeconds,
     this.clipEndSeconds,
+    this.page,
+    this.isLocal = false,
+    this.directAudio = false,
+    this.series,
+    this.feedUrl,
+    this.guid,
   });
 
   final String id;
@@ -27,6 +33,12 @@ class TaskHistoryEntry {
   final String? error;
   final double? clipStartSeconds;
   final double? clipEndSeconds;
+  final int? page;
+  final bool isLocal;
+  final bool directAudio;
+  final String? series;
+  final String? feedUrl;
+  final String? guid;
 
   TaskHistoryEntry copyWith({
     String? status,
@@ -43,6 +55,12 @@ class TaskHistoryEntry {
       error: error ?? this.error,
       clipStartSeconds: clipStartSeconds,
       clipEndSeconds: clipEndSeconds,
+      page: page,
+      isLocal: isLocal,
+      directAudio: directAudio,
+      series: series,
+      feedUrl: feedUrl,
+      guid: guid,
     );
   }
 
@@ -56,6 +74,12 @@ class TaskHistoryEntry {
     if (error != null && error!.isNotEmpty) 'error': error,
     if (clipStartSeconds != null) 'clipStartSeconds': clipStartSeconds,
     if (clipEndSeconds != null) 'clipEndSeconds': clipEndSeconds,
+    if (page != null) 'page': page,
+    if (isLocal) 'isLocal': true,
+    if (directAudio) 'directAudio': true,
+    if (series != null && series!.isNotEmpty) 'series': series,
+    if (feedUrl != null && feedUrl!.isNotEmpty) 'feedUrl': feedUrl,
+    if (guid != null && guid!.isNotEmpty) 'guid': guid,
   };
 
   static TaskHistoryEntry? fromJson(Object? raw) {
@@ -77,6 +101,16 @@ class TaskHistoryEntry {
       return value is num && value.isFinite ? value.toDouble() : null;
     }
 
+    int? readInt(String key) {
+      final value = raw[key];
+      return value is num && value.isFinite ? value.toInt() : null;
+    }
+
+    String? readString(String key) {
+      final value = raw[key]?.toString().trim();
+      return (value == null || value.isEmpty) ? null : value;
+    }
+
     return TaskHistoryEntry(
       id: id,
       title: title,
@@ -87,6 +121,12 @@ class TaskHistoryEntry {
       error: raw['error']?.toString(),
       clipStartSeconds: readDouble('clipStartSeconds'),
       clipEndSeconds: readDouble('clipEndSeconds'),
+      page: readInt('page'),
+      isLocal: raw['isLocal'] == true,
+      directAudio: raw['directAudio'] == true,
+      series: readString('series'),
+      feedUrl: readString('feedUrl'),
+      guid: readString('guid'),
     );
   }
 }

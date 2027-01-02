@@ -17,9 +17,14 @@ import '../podcast_models.dart';
 import 'podcast_filter_bar.dart';
 
 class PodcastEpisodesView extends StatefulWidget {
-  const PodcastEpisodesView({super.key, required this.onGenerateEpisode});
+  const PodcastEpisodesView({
+    super.key,
+    required this.onGenerateEpisode,
+    this.onGenerateBatchEpisodes,
+  });
 
   final ValueChanged<PodcastEpisode> onGenerateEpisode;
+  final ValueChanged<List<PodcastEpisode>>? onGenerateBatchEpisodes;
 
   @override
   State<PodcastEpisodesView> createState() => _PodcastEpisodesViewState();
@@ -29,8 +34,28 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
   final TextEditingController _filterController = TextEditingController();
   bool _descriptionExpanded = false;
   bool _subscribing = false;
+  bool _selectionMode = false;
+  final Set<String> _selectedEpisodeKeys = <String>{};
   PodcastFilterState _filters = const PodcastFilterState();
   int _visibleEpisodeCount = 20;
+
+  String _episodeKey(PodcastEpisode ep) => '${ep.guid}|${ep.audioUrl}';
+
+  void _toggleSelectionMode() {
+    setState(() {
+      _selectionMode = !_selectionMode;
+      if (!_selectionMode) _selectedEpisodeKeys.clear();
+    });
+  }
+
+  void _toggleEpisodeSelected(PodcastEpisode ep) {
+    final key = _episodeKey(ep);
+    setState(() {
+      if (!_selectedEpisodeKeys.remove(key)) {
+        _selectedEpisodeKeys.add(key);
+      }
+    });
+  }
 
   @override
   void dispose() {
@@ -132,284 +157,396 @@ class _PodcastEpisodesViewState extends State<PodcastEpisodesView> {
     final filtered = allFiltered
         .take(math.min(allFiltered.length, _visibleEpisodeCount))
         .toList(growable: false);
+    final selectedEpisodes = [
+      for (final ep in allFiltered)
+        if (_selectedEpisodeKeys.contains(_episodeKey(ep))) ep,
+    ];
+    final ungeneratedVisible = [
+      for (final ep in filtered)
+        if (app.findGeneratedEpisode(
+              sourceUrl: ep.audioUrl,
+              sourceGuid: ep.guid,
+            ) ==
+            null)
+          ep,
+    ];
 
-    return Column(
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        Padding(
-          padding: const EdgeInsets.fromLTRB(28, 8, 28, 14),
-          child: Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: context.palette.panelTint,
-              borderRadius: BorderRadius.circular(14),
-              border: Border.all(color: context.palette.cardBorder),
-            ),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.stretch,
+    final headerCard = Padding(
+      padding: const EdgeInsets.fromLTRB(28, 8, 28, 14),
+      child: Container(
+        padding: const EdgeInsets.all(16),
+        decoration: BoxDecoration(
+          color: context.palette.panelTint,
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(color: context.palette.cardBorder),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
               children: [
-                Row(
-                  children: [
-                    AppButton(
-                      key: const ValueKey('podcast-episodes-back'),
-                      label: '返回发现',
-                      icon: Icons.arrow_back,
-                      variant: AppButtonVariant.ghost,
-                      size: AppButtonSize.compact,
-                      onPressed: controller.closeShow,
-                    ),
-                    const Spacer(),
-                    if (show.feedUrl.isNotEmpty) ...[
-                      AppButton(
-                        key: const ValueKey('podcast-episodes-subscribe'),
-                        label: subscribed ? '已订阅' : '订阅节目',
-                        icon: subscribed ? Icons.star_rounded : Icons.star_outline,
-                        variant: AppButtonVariant.secondary,
-                        size: AppButtonSize.compact,
-                        backgroundColor: subscribed
-                            ? context.palette.greenSoft
-                            : context.palette.panel,
-                        borderColor: subscribed
-                            ? context.palette.greenBorder
-                            : context.palette.border,
-                        foregroundColor: subscribed
-                            ? context.palette.greenDeep
-                            : context.palette.inkSoft,
-                        loading: _subscribing,
-                        onPressed: _subscribing
-                            ? null
-                            : () => _toggleSubscription(controller, show),
-                      ),
-                      const SizedBox(width: 8),
-                      AppIconButton(
-                        icon: Icons.refresh,
-                        tooltip: '刷新最新单集',
-                        semanticLabel: '刷新最新单集',
-                        size: 34,
-                        iconSize: 17,
-                        loading: controller.feedLoading,
-                        onPressed: controller.feedLoading
-                            ? null
-                            : () =>
-                                  controller.openShow(show, forceRefresh: true),
-                      ),
-                    ],
-                  ],
+                AppButton(
+                  key: const ValueKey('podcast-episodes-back'),
+                  label: '返回发现',
+                  icon: Icons.arrow_back,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  onPressed: controller.closeShow,
                 ),
-                const SizedBox(height: 10),
-                Row(
-                  crossAxisAlignment: CrossAxisAlignment.center,
-                  children: [
-                    PodcastArtworkTile(
-                      artworkUrl: show.artworkUrl,
-                      title: show.title,
-                      size: 62,
-                    ),
-                    const SizedBox(width: 14),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            show.title,
-                            maxLines: 2,
-                            style: TextStyle(
-                              fontSize: 17,
-                              fontWeight: FontWeight.w600,
-                              color: context.palette.ink,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                          const SizedBox(height: 4),
-                          Text(
-                            [
-                              if (show.author.isNotEmpty) show.author,
-                              if (show.levelTag.isNotEmpty) show.levelTag,
-                              if (controller.feedFromCache) '离线缓存',
-                              if (controller.activeEpisodes.isNotEmpty)
-                                '已加载 ${controller.activeEpisodes.length} 集',
-                              if (activeTranscribedCount > 0)
-                                '已转写 $activeTranscribedCount 集',
-                              if (activeTranscribedCount == 0 &&
-                                  historyTranscribedCount > 0)
-                                '曾转写 $historyTranscribedCount 集',
-                            ].join(' · '),
-                            style: TextStyle(
-                              fontSize: 12.5,
-                              color: context.palette.muted,
-                            ),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ],
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                _buildShowIntroBlock(show, controller),
-                if (controller.feedError != null &&
+                const Spacer(),
+                if (widget.onGenerateBatchEpisodes != null &&
                     controller.activeEpisodes.isNotEmpty) ...[
-                  const SizedBox(height: 10),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 10,
-                      vertical: 8,
-                    ),
-                    decoration: BoxDecoration(
-                      color: context.palette.dangerSoft,
-                      borderRadius: BorderRadius.circular(8),
-                      border: Border.all(
-                        color: context.palette.danger.withValues(alpha: 0.3),
-                      ),
-                    ),
-                    child: Row(
-                      children: [
-                        Icon(
-                          Icons.error_outline,
-                          size: 14,
-                          color: context.palette.danger,
-                        ),
-                        const SizedBox(width: 8),
-                        Expanded(
-                          child: Text(
-                            '刷新失败：${controller.feedError!}',
-                            maxLines: 2,
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: context.palette.danger,
-                            ),
-                            overflow: TextOverflow.ellipsis,
-                          ),
-                        ),
-                      ],
-                    ),
+                  AppButton(
+                    key: const ValueKey('podcast-episodes-batch-toggle'),
+                    label: _selectionMode ? '退出批量' : '批量生成',
+                    icon: _selectionMode ? Icons.check : Icons.checklist,
+                    variant: _selectionMode
+                        ? AppButtonVariant.primary
+                        : AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    onPressed: _toggleSelectionMode,
                   ),
+                  const SizedBox(width: 8),
                 ],
-                if (controller.activeEpisodes.isNotEmpty) ...[
-                  const SizedBox(height: 12),
-                  _EpisodeFilterField(
-                    controller: _filterController,
-                    onChanged: (_) => setState(() {
-                      _visibleEpisodeCount = 20;
-                    }),
-                    onClear: () => setState(() {
-                      _visibleEpisodeCount = 20;
-                    }),
+                if (show.feedUrl.isNotEmpty) ...[
+                  AppButton(
+                    key: const ValueKey('podcast-episodes-subscribe'),
+                    label: subscribed ? '已订阅' : '订阅节目',
+                    icon: subscribed ? Icons.star_rounded : Icons.star_outline,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    backgroundColor: subscribed
+                        ? context.palette.greenSoft
+                        : context.palette.panel,
+                    borderColor: subscribed
+                        ? context.palette.greenBorder
+                        : context.palette.border,
+                    foregroundColor: subscribed
+                        ? context.palette.greenDeep
+                        : context.palette.inkSoft,
+                    loading: _subscribing,
+                    onPressed: _subscribing
+                        ? null
+                        : () => _toggleSubscription(controller, show),
                   ),
-                  const SizedBox(height: 10),
-                  PodcastFilterBar(state: _filters, onChanged: _updateFilters),
+                  const SizedBox(width: 8),
+                  AppIconButton(
+                    icon: Icons.refresh,
+                    tooltip: '刷新最新单集',
+                    semanticLabel: '刷新最新单集',
+                    size: 34,
+                    iconSize: 17,
+                    loading: controller.feedLoading,
+                    onPressed: controller.feedLoading
+                        ? null
+                        : () => controller.openShow(show, forceRefresh: true),
+                  ),
                 ],
               ],
             ),
-          ),
-        ),
-        Expanded(
-          child: controller.feedLoading && controller.activeEpisodes.isEmpty
-              ? Center(
+            const SizedBox(height: 10),
+            Row(
+              crossAxisAlignment: CrossAxisAlignment.center,
+              children: [
+                PodcastArtworkTile(
+                  artworkUrl: show.artworkUrl,
+                  title: show.title,
+                  size: 62,
+                ),
+                const SizedBox(width: 14),
+                Expanded(
                   child: Column(
-                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      SizedBox(
-                        width: 22,
-                        height: 22,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: context.palette.green,
-                        ),
-                      ),
-                      SizedBox(height: 10),
                       Text(
-                        '正在整理外部音频源…',
+                        show.title,
+                        maxLines: 2,
+                        style: TextStyle(
+                          fontSize: 17,
+                          fontWeight: FontWeight.w600,
+                          color: context.palette.ink,
+                        ),
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        [
+                          if (show.author.isNotEmpty) show.author,
+                          if (show.levelTag.isNotEmpty) show.levelTag,
+                          if (controller.feedFromCache) '离线缓存',
+                          if (controller.activeEpisodes.isNotEmpty)
+                            '已加载 ${controller.activeEpisodes.length} 集',
+                          if (activeTranscribedCount > 0)
+                            '已转写 $activeTranscribedCount 集',
+                          if (activeTranscribedCount == 0 &&
+                              historyTranscribedCount > 0)
+                            '曾转写 $historyTranscribedCount 集',
+                        ].join(' · '),
                         style: TextStyle(
                           fontSize: 12.5,
                           color: context.palette.muted,
                         ),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ],
                   ),
-                )
-              : controller.feedError != null &&
-                    controller.activeEpisodes.isEmpty
-              ? _FeedErrorBox(
-                  message: controller.feedError!,
-                  onRetry: () => controller.openShow(show, forceRefresh: true),
-                  onOpenSettings: app.openNetworkSettings,
-                )
-              : filtered.isEmpty
-              ? Center(
-                  child: Text(
-                    '没有匹配的单集',
-                    style: TextStyle(fontSize: 12.5, color: context.palette.muted),
+                ),
+              ],
+            ),
+            const SizedBox(height: 12),
+            _buildShowIntroBlock(show, controller),
+            if (controller.feedError != null &&
+                controller.activeEpisodes.isNotEmpty) ...[
+              const SizedBox(height: 10),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 8,
+                ),
+                decoration: BoxDecoration(
+                  color: context.palette.dangerSoft,
+                  borderRadius: BorderRadius.circular(8),
+                  border: Border.all(
+                    color: context.palette.danger.withValues(alpha: 0.3),
                   ),
-                )
-              : Column(
-                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                ),
+                child: Row(
                   children: [
+                    Icon(
+                      Icons.error_outline,
+                      size: 14,
+                      color: context.palette.danger,
+                    ),
+                    const SizedBox(width: 8),
                     Expanded(
-                      child: ListView.separated(
-                        padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
-                        itemCount: filtered.length,
-                        separatorBuilder: (_, _) => const SizedBox(height: 10),
-                        itemBuilder: (context, index) {
-                          final ep = filtered[index];
-                          final generated = app.findGeneratedEpisode(
-                            sourceUrl: ep.audioUrl,
-                            sourceGuid: ep.guid,
-                          );
-                          final history = app.findLocalTranscriptionRecord(
-                            sourceUrl: ep.audioUrl,
-                            sourceGuid: ep.guid,
-                          );
-                          final isCurrentPreview =
-                              controller.previewEpisode?.guid == ep.guid &&
-                              controller.previewEpisode?.audioUrl ==
-                                  ep.audioUrl;
-                          final isPlayingThis =
-                              isCurrentPreview && controller.previewPlaying;
-
-                          return _EpisodeRowCard(
-                            episode: ep,
-                            generatedEpisode: generated,
-                            historyRecord: history,
-                            isPlayingPreview: isPlayingThis,
-                            onPreview: () => controller.togglePreview(
-                              ep,
-                              httpProxy: _previewHttpProxy(
-                                controller,
-                                app,
-                                ep.audioUrl,
-                              ),
-                            ),
-                            onGenerate: () => widget.onGenerateEpisode(ep),
-                            onOpenGenerated: generated == null
-                                ? null
-                                : () {
-                                    controller.stopPreview();
-                                    app.openEpisode(generated);
-                                  },
-                          );
-                        },
+                      child: Text(
+                        '刷新失败：${controller.feedError!}',
+                        maxLines: 2,
+                        style: TextStyle(
+                          fontSize: 12,
+                          color: context.palette.danger,
+                        ),
+                        overflow: TextOverflow.ellipsis,
                       ),
                     ),
-                    if (filtered.length < allFiltered.length)
-                      Padding(
-                        padding: const EdgeInsets.only(bottom: 12),
-                        child: Center(
-                          child: AppButton(
-                            label: '加载更多',
-                            icon: Icons.expand_more,
-                            variant: AppButtonVariant.secondary,
-                            size: AppButtonSize.compact,
-                            foregroundColor: context.palette.greenDeep,
-                            onPressed: () =>
-                                setState(() => _visibleEpisodeCount += 20),
-                          ),
-                        ),
-                      ),
                   ],
                 ),
+              ),
+            ],
+            if (controller.activeEpisodes.isNotEmpty) ...[
+              const SizedBox(height: 12),
+              _EpisodeFilterField(
+                controller: _filterController,
+                onChanged: (_) => setState(() {
+                  _visibleEpisodeCount = 20;
+                }),
+                onClear: () => setState(() {
+                  _visibleEpisodeCount = 20;
+                }),
+              ),
+              const SizedBox(height: 10),
+              PodcastFilterBar(state: _filters, onChanged: _updateFilters),
+              if (_selectionMode) ...[
+                const SizedBox(height: 10),
+                Container(
+                  key: const ValueKey('podcast-episodes-batch-bar'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 8,
+                  ),
+                  decoration: BoxDecoration(
+                    color: context.palette.panel,
+                    borderRadius: BorderRadius.circular(10),
+                    border: Border.all(color: context.palette.border),
+                  ),
+                  child: Wrap(
+                    spacing: 8,
+                    runSpacing: 6,
+                    crossAxisAlignment: WrapCrossAlignment.center,
+                    children: [
+                      Text(
+                        '已选 ${selectedEpisodes.length} 集',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          color: context.palette.ink,
+                        ),
+                      ),
+                      if (ungeneratedVisible.isNotEmpty)
+                        AppButton(
+                          label: '勾选未生成 (${ungeneratedVisible.length})',
+                          variant: AppButtonVariant.ghost,
+                          size: AppButtonSize.compact,
+                          onPressed: () => setState(() {
+                            for (final ep in ungeneratedVisible) {
+                              _selectedEpisodeKeys.add(_episodeKey(ep));
+                            }
+                          }),
+                        ),
+                      if (_selectedEpisodeKeys.isNotEmpty)
+                        AppButton(
+                          label: '清空选择',
+                          variant: AppButtonVariant.ghost,
+                          size: AppButtonSize.compact,
+                          onPressed: () =>
+                              setState(_selectedEpisodeKeys.clear),
+                        ),
+                      AppButton(
+                        key: const ValueKey('podcast-episodes-batch-submit'),
+                        label: '加入队列 (${selectedEpisodes.length})',
+                        icon: Icons.queue_music_rounded,
+                        variant: AppButtonVariant.primary,
+                        size: AppButtonSize.compact,
+                        onPressed: selectedEpisodes.isEmpty
+                            ? null
+                            : () {
+                                final batch = List<PodcastEpisode>.from(
+                                  selectedEpisodes,
+                                );
+                                setState(() {
+                                  _selectionMode = false;
+                                  _selectedEpisodeKeys.clear();
+                                });
+                                widget.onGenerateBatchEpisodes!(batch);
+                              },
+                      ),
+                    ],
+                  ),
+                ),
+              ],
+            ],
+          ],
         ),
+      ),
+    );
+
+    return CustomScrollView(
+      key: const ValueKey('podcast-episodes-scroll'),
+      slivers: [
+        SliverToBoxAdapter(child: headerCard),
+        if (controller.feedLoading && controller.activeEpisodes.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    SizedBox(
+                      width: 22,
+                      height: 22,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: context.palette.green,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      '正在整理外部音频源…',
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: context.palette.muted,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          )
+        else if (controller.feedError != null &&
+            controller.activeEpisodes.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(vertical: 24),
+              child: _FeedErrorBox(
+                message: controller.feedError!,
+                onRetry: () => controller.openShow(show, forceRefresh: true),
+                onOpenSettings: app.openNetworkSettings,
+              ),
+            ),
+          )
+        else if (filtered.isEmpty)
+          SliverFillRemaining(
+            hasScrollBody: false,
+            child: Center(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(vertical: 32),
+                child: Text(
+                  '没有匹配的单集',
+                  style: TextStyle(fontSize: 12.5, color: context.palette.muted),
+                ),
+              ),
+            ),
+          )
+        else ...[
+          SliverPadding(
+            padding: const EdgeInsets.fromLTRB(28, 0, 28, 12),
+            sliver: SliverList.separated(
+              itemCount: filtered.length,
+              separatorBuilder: (_, _) => const SizedBox(height: 10),
+              itemBuilder: (context, index) {
+                final ep = filtered[index];
+                final generated = app.findGeneratedEpisode(
+                  sourceUrl: ep.audioUrl,
+                  sourceGuid: ep.guid,
+                );
+                final history = app.findLocalTranscriptionRecord(
+                  sourceUrl: ep.audioUrl,
+                  sourceGuid: ep.guid,
+                );
+                final isCurrentPreview =
+                    controller.previewEpisode?.guid == ep.guid &&
+                    controller.previewEpisode?.audioUrl == ep.audioUrl;
+                final isPlayingThis =
+                    isCurrentPreview && controller.previewPlaying;
+
+                return _EpisodeRowCard(
+                  episode: ep,
+                  generatedEpisode: generated,
+                  historyRecord: history,
+                  isPlayingPreview: isPlayingThis,
+                  selectionMode: _selectionMode,
+                  selected: _selectedEpisodeKeys.contains(_episodeKey(ep)),
+                  onToggleSelected: () => _toggleEpisodeSelected(ep),
+                  onPreview: () => controller.togglePreview(
+                    ep,
+                    httpProxy: _previewHttpProxy(
+                      controller,
+                      app,
+                      ep.audioUrl,
+                    ),
+                  ),
+                  onGenerate: () => widget.onGenerateEpisode(ep),
+                  onOpenGenerated: generated == null
+                      ? null
+                      : () {
+                          controller.stopPreview();
+                          app.openEpisode(generated);
+                        },
+                );
+              },
+            ),
+          ),
+          if (filtered.length < allFiltered.length)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 16),
+                child: Center(
+                  child: AppButton(
+                    label: '加载更多',
+                    icon: Icons.expand_more,
+                    variant: AppButtonVariant.secondary,
+                    size: AppButtonSize.compact,
+                    foregroundColor: context.palette.greenDeep,
+                    onPressed: () => setState(() => _visibleEpisodeCount += 20),
+                  ),
+                ),
+              ),
+            ),
+        ],
       ],
     );
   }
@@ -508,6 +645,9 @@ class _EpisodeRowCard extends StatelessWidget {
     required this.generatedEpisode,
     this.historyRecord,
     required this.isPlayingPreview,
+    this.selectionMode = false,
+    this.selected = false,
+    this.onToggleSelected,
     required this.onPreview,
     required this.onGenerate,
     required this.onOpenGenerated,
@@ -517,6 +657,9 @@ class _EpisodeRowCard extends StatelessWidget {
   final Episode? generatedEpisode;
   final LocalSourceHistoryEntry? historyRecord;
   final bool isPlayingPreview;
+  final bool selectionMode;
+  final bool selected;
+  final VoidCallback? onToggleSelected;
   final VoidCallback onPreview;
   final VoidCallback onGenerate;
   final VoidCallback? onOpenGenerated;
@@ -537,10 +680,10 @@ class _EpisodeRowCard extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.fromLTRB(16, 13, 14, 13),
       decoration: BoxDecoration(
-        color: context.palette.panel,
+        color: selected ? context.palette.greenSoft : context.palette.panel,
         borderRadius: BorderRadius.circular(12),
         border: Border.all(
-          color: isPlayingPreview
+          color: selected || isPlayingPreview
               ? context.palette.green
               : (hasGenerated ? context.palette.greenBorder : context.palette.cardBorder),
         ),
@@ -548,6 +691,16 @@ class _EpisodeRowCard extends StatelessWidget {
       child: Row(
         crossAxisAlignment: CrossAxisAlignment.center,
         children: [
+          if (selectionMode) ...[
+            Checkbox(
+              key: ValueKey('podcast-episode-check-${episode.guid}'),
+              value: selected,
+              materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+              visualDensity: VisualDensity.compact,
+              onChanged: (_) => onToggleSelected?.call(),
+            ),
+            const SizedBox(width: 8),
+          ],
           Expanded(
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,

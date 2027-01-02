@@ -9,9 +9,11 @@ import 'package:provider/provider.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
 import '../models.dart';
+import '../practice/services/practice_ai_service.dart';
 import '../reading/application/reading_controller.dart';
 import '../reading/domain/models.dart'
     show ReadingSourceType, SavedWordSourceType;
+import '../reading/domain/text_utils.dart' show normalizeReadingLemma;
 import '../services/app_http_client.dart';
 import '../services/app_logger.dart';
 import '../services/cloud_sync_service.dart';
@@ -98,12 +100,18 @@ abstract class _StudyScreenStateBase extends State<StudyScreen> {
   bool _restarting = false;
   bool _openingFiles = false;
   bool _pushingCloud = false;
+  bool _cloudSyncLoggedIn = false;
   final CloudSyncStore _cloudSyncStore = CloudSyncStore();
   final CloudSyncService _cloudSyncService = CloudSyncService();
   Widget? _frozenListArea;
   int _loadSeq = 0;
 
   double _rate = 1.0;
+  double _subtitleFontScale = 1.0;
+  int _loopPauseMs = 0;
+  Timer? _loopPauseTimer;
+  double _volume = 100.0;
+  bool _muted = false;
   int? _loopIndex;
   int? _stopAfterIndex;
   int? _holdActiveIndex;
@@ -139,6 +147,7 @@ abstract class _StudyScreenStateBase extends State<StudyScreen> {
   int? _lookupTokenIndex;
   String? _lookupQuery;
   Offset? _lookupAnchorGlobal;
+  Offset _lookupDragDelta = Offset.zero;
   bool _lookupPinned = false;
   bool _lookupLoading = false;
   WordLookupResult? _lookupResult;
@@ -146,13 +155,31 @@ abstract class _StudyScreenStateBase extends State<StudyScreen> {
   bool _lookupCanRetry = false;
   bool _lookupSaved = false;
   bool _lookupSaving = false;
+  String? _lookupContextMeaning;
+  bool _lookupContextLoading = false;
+  String? _lookupContextError;
+  bool _lookupContextSaved = false;
+  AiCancelToken? _lookupContextCancelToken;
   int _lookupRequestSeq = 0;
   Timer? _hoverOpenTimer;
   Timer? _hoverCloseTimer;
   bool _pointerOverPopover = false;
 
+  bool _searchOpen = false;
+  final TextEditingController _searchController = TextEditingController();
+  final FocusNode _searchFocusNode = FocusNode();
+  List<int> _searchMatches = const [];
+  int _searchMatchCursor = 0;
+
+  void _cancelLoopPauseTimer() {
+    _loopPauseTimer?.cancel();
+    _loopPauseTimer = null;
+  }
+
   void _onPosition(Duration position);
   void _onPlaybackCompleted();
+  void _openSearch();
+  void _closeSearch();
 
   void _invalidateIndexCaches() {
     _cachedSortedStarred = null;
@@ -324,10 +351,29 @@ class _StudyScreenState extends _StudyScreenStateBase
     _rate = _app.preferences.speed;
     _sentenceBySentence = _app.preferences.sentenceBySentence;
     _autoFollow = _app.preferences.autoFollow;
+    _wordLookupEnabled = _app.preferences.wordLookupEnabled;
+    _subtitleFontScale = _app.preferences.subtitleFontScale;
+    _loopPauseMs = _app.preferences.loopPauseMs;
+    _volume = _app.preferences.studyVolume;
     _app.addListener(_onAppStateChanged);
+    unawaited(_refreshCloudSyncLoginState());
     _beginEpisodeLoad(widget.episode ?? _app.activeEpisode, initial: true);
     _itemPositions.itemPositions.addListener(_onItemPositionsChanged);
     HardwareKeyboard.instance.addHandler(_onHardwareKey);
+  }
+
+  Future<void> _refreshCloudSyncLoginState() async {
+    try {
+      final settings = await _cloudSyncStore.load();
+      final token = await _cloudSyncStore.readToken();
+      final loggedIn =
+          settings.isConfigured && token != null && token.trim().isNotEmpty;
+      if (!_disposed && mounted && loggedIn != _cloudSyncLoggedIn) {
+        setState(() => _cloudSyncLoggedIn = loggedIn);
+      }
+    } catch (_) {
+      // 忽略读取失败，默认不显示云推送入口。
+    }
   }
 
   void _onAppStateChanged() {
@@ -403,9 +449,14 @@ class _StudyScreenState extends _StudyScreenStateBase
     HardwareKeyboard.instance.removeHandler(_onHardwareKey);
     _itemPositions.itemPositions.removeListener(_onItemPositionsChanged);
     _disposed = true;
+    _cancelLoopPauseTimer();
+    _lookupContextCancelToken?.cancel();
+    _lookupContextCancelToken = null;
     _listenTimer?.cancel();
     _hoverOpenTimer?.cancel();
     _hoverCloseTimer?.cancel();
+    _searchController.dispose();
+    _searchFocusNode.dispose();
     if (_ownsWordLookupService) {
       _wordLookupService.dispose();
     }
@@ -576,6 +627,7 @@ class _StudyScreenState extends _StudyScreenStateBase
                 children: [
                   if (_audioError != null) _audioBanner(),
                   _studyToolbar(),
+                  if (_searchOpen) _searchBar(),
                   if (_mode == StudyMode.blind) _blindHint(),
                   Expanded(child: RepaintBoundary(child: listArea)),
                   RepaintBoundary(child: _playerDock()),
@@ -589,10 +641,205 @@ class _StudyScreenState extends _StudyScreenStateBase
     );
   }
 
+  void _openAdjacentEpisode(int delta) {
+    final episode = _episode;
+    if (episode == null) return;
+    final list = _app.episodes;
+    final idx = list.indexWhere((e) => e.dirPath == episode.dirPath);
+    if (idx < 0) return;
+    final targetIdx = idx + delta;
+    if (targetIdx < 0 || targetIdx >= list.length) return;
+    _dismissWordLookup();
+    _closeSearch();
+    unawaited(_flushProgress());
+    _app.openEpisode(list[targetIdx]);
+  }
+
+  @override
+  void _openSearch() {
+    if (!_searchOpen) {
+      setState(() => _searchOpen = true);
+    }
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted) _searchFocusNode.requestFocus();
+    });
+  }
+
+  @override
+  void _closeSearch() {
+    if (!_searchOpen && _searchController.text.isEmpty && _searchMatches.isEmpty) {
+      return;
+    }
+    _searchController.clear();
+    setState(() {
+      _searchOpen = false;
+      _searchMatches = const [];
+      _searchMatchCursor = 0;
+    });
+  }
+
+  void _onSearchQueryChanged(String raw) {
+    final query = raw.trim().toLowerCase();
+    final sentences = _sentences;
+    if (query.isEmpty || sentences == null || sentences.isEmpty) {
+      setState(() {
+        _searchMatches = const [];
+        _searchMatchCursor = 0;
+      });
+      return;
+    }
+    final matches = <int>[
+      for (var i = 0; i < sentences.length; i++)
+        if (sentences[i].text.toLowerCase().contains(query) ||
+            sentences[i].zh.toLowerCase().contains(query))
+          i,
+    ];
+    setState(() {
+      _searchMatches = matches;
+      _searchMatchCursor = 0;
+    });
+    if (matches.isNotEmpty) {
+      _jumpToSearchMatch(0);
+    }
+  }
+
+  void _stepSearchMatch(int delta) {
+    if (_searchMatches.isEmpty) return;
+    final next =
+        (_searchMatchCursor + delta + _searchMatches.length) %
+        _searchMatches.length;
+    setState(() => _searchMatchCursor = next);
+    _jumpToSearchMatch(next);
+  }
+
+  void _jumpToSearchMatch(int cursor) {
+    if (cursor < 0 || cursor >= _searchMatches.length) return;
+    final sentenceIndex = _searchMatches[cursor];
+    if (_onlyStarred && !_starred.contains(sentenceIndex)) {
+      setState(() {
+        _onlyStarred = false;
+        _invalidateIndexCaches();
+      });
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!_disposed && mounted) _scrollToRaw(sentenceIndex);
+      });
+    } else {
+      _scrollToRaw(sentenceIndex);
+    }
+  }
+
+  Widget _searchBar() {
+    final hasQuery = _searchController.text.trim().isNotEmpty;
+    final countText = !hasQuery
+        ? ''
+        : _searchMatches.isEmpty
+        ? '0 / 0'
+        : '${_searchMatchCursor + 1} / ${_searchMatches.length}';
+    return Container(
+      key: const ValueKey('study-search-bar'),
+      margin: const EdgeInsets.fromLTRB(16, 0, 16, 6),
+      padding: const EdgeInsets.fromLTRB(10, 4, 6, 4),
+      decoration: BoxDecoration(
+        color: context.palette.panel,
+        borderRadius: BorderRadius.circular(10),
+        border: Border.all(color: context.palette.border),
+      ),
+      child: Row(
+        children: [
+          Icon(Icons.search_rounded, size: 16, color: context.palette.muted),
+          const SizedBox(width: 8),
+          Expanded(
+            child: Focus(
+              onKeyEvent: (_, event) {
+                if (event is KeyDownEvent &&
+                    event.logicalKey == LogicalKeyboardKey.escape) {
+                  _closeSearch();
+                  return KeyEventResult.handled;
+                }
+                if (event is KeyDownEvent &&
+                    (event.logicalKey == LogicalKeyboardKey.enter ||
+                        event.logicalKey == LogicalKeyboardKey.numpadEnter)) {
+                  final reverse = HardwareKeyboard.instance.isShiftPressed;
+                  _stepSearchMatch(reverse ? -1 : 1);
+                  return KeyEventResult.handled;
+                }
+                return KeyEventResult.ignored;
+              },
+              child: TextField(
+                key: const ValueKey('study-search-field'),
+                controller: _searchController,
+                focusNode: _searchFocusNode,
+                onChanged: _onSearchQueryChanged,
+                style: TextStyle(fontSize: 13, color: context.palette.ink),
+                decoration: InputDecoration(
+                  isDense: true,
+                  border: InputBorder.none,
+                  enabledBorder: InputBorder.none,
+                  focusedBorder: InputBorder.none,
+                  hintText: '搜索本集英文或中文译文…（Enter 下一个，Esc 关闭）',
+                  hintStyle: TextStyle(
+                    fontSize: 12.5,
+                    color: context.palette.muted,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          if (countText.isNotEmpty) ...[
+            const SizedBox(width: 6),
+            Text(
+              countText,
+              key: const ValueKey('study-search-count'),
+              style: TextStyle(
+                fontSize: 12,
+                color: _searchMatches.isEmpty
+                    ? context.palette.danger
+                    : context.palette.muted,
+                fontFeatures: const [FontFeature.tabularFigures()],
+              ),
+            ),
+          ],
+          const SizedBox(width: 4),
+          AppIconButton(
+            key: const ValueKey('study-search-prev'),
+            icon: Icons.keyboard_arrow_up_rounded,
+            tooltip: '上一处匹配 (Shift+Enter)',
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 17,
+            onPressed: _searchMatches.isEmpty
+                ? null
+                : () => _stepSearchMatch(-1),
+          ),
+          AppIconButton(
+            key: const ValueKey('study-search-next'),
+            icon: Icons.keyboard_arrow_down_rounded,
+            tooltip: '下一处匹配 (Enter)',
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 17,
+            onPressed: _searchMatches.isEmpty ? null : () => _stepSearchMatch(1),
+          ),
+          AppIconButton(
+            key: const ValueKey('study-search-close'),
+            icon: Icons.close_rounded,
+            tooltip: '关闭搜索 (Esc)',
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 16,
+            iconColor: context.palette.muted,
+            onPressed: _closeSearch,
+          ),
+        ],
+      ),
+    );
+  }
+
   Widget _header(Episode episode) {
     final sentences = _switchingEpisode
         ? const <Sentence>[]
         : (_sentences ?? const <Sentence>[]);
+    final episodes = _app.episodes;
+    final epIdx = episodes.indexWhere((e) => e.dirPath == episode.dirPath);
+    final hasPrevEpisode = epIdx > 0;
+    final hasNextEpisode = epIdx >= 0 && epIdx < episodes.length - 1;
     return AnimatedBuilder(
       animation: Listenable.merge([_active, _duration]),
       builder: (context, _) {
@@ -632,11 +879,17 @@ class _StudyScreenState extends _StudyScreenStateBase
           openingFiles: _openingFiles,
           pushingCloud: _pushingCloud,
           onBack: _app.leaveStudy,
+          onPreviousEpisode: hasPrevEpisode
+              ? () => _openAdjacentEpisode(-1)
+              : null,
+          onNextEpisode: hasNextEpisode ? () => _openAdjacentEpisode(1) : null,
           onToggleStarFilter: _toggleStarFilter,
           onRestart: () => unawaited(_restartFromBeginning()),
           onImportReading: () => unawaited(_importToReading()),
           onOpenFiles: () => unawaited(_openEpisodeFiles(episode)),
-          onPushCloud: () => unawaited(_pushToCloud()),
+          onPushCloud: _cloudSyncLoggedIn
+              ? () => unawaited(_pushToCloud())
+              : null,
         );
       },
     );
@@ -689,6 +942,9 @@ class _StudyScreenState extends _StudyScreenStateBase
       wordLookupEnabled: _wordLookupEnabled,
       sentenceBySentence: _sentenceBySentence,
       autoFollow: _autoFollow,
+      subtitleFontScale: _subtitleFontScale,
+      loopPauseMs: _loopPauseMs,
+      searchOpen: _searchOpen,
       onModeChanged: (mode) {
         if (mode == StudyMode.blind) _dismissWordLookup();
         setState(() => _mode = mode);
@@ -697,7 +953,45 @@ class _StudyScreenState extends _StudyScreenStateBase
       onToggleWordLookup: _toggleWordLookup,
       onToggleSentenceBySentence: _toggleSentenceBySentence,
       onToggleAutoFollow: _toggleAutoFollow,
+      onSubtitleFontScaleChanged: (scale) {
+        setState(() => _subtitleFontScale = scale);
+        unawaited(_app.setSubtitleFontScale(scale));
+      },
+      onLoopPauseMsChanged: (ms) {
+        _cancelLoopPauseTimer();
+        setState(() => _loopPauseMs = ms);
+        unawaited(_app.setLoopPauseMs(ms));
+      },
+      onToggleSearch: () {
+        if (_searchOpen) {
+          _closeSearch();
+        } else {
+          _openSearch();
+        }
+      },
     );
+  }
+
+  void _changeVolume(double next) {
+    final clamped = next.clamp(0.0, 100.0).toDouble();
+    setState(() {
+      _volume = clamped;
+      _muted = clamped <= 0.1;
+    });
+    unawaited(_player?.setVolume(clamped));
+    unawaited(_app.setStudyVolume(clamped));
+  }
+
+  void _toggleMute() {
+    final nextMuted = !_muted;
+    setState(() {
+      _muted = nextMuted;
+      if (!nextMuted && _volume <= 0.1) {
+        _volume = 80.0;
+      }
+    });
+    final effective = nextMuted ? 0.0 : _volume;
+    unawaited(_player?.setVolume(effective));
   }
 
   Widget _playerDock() {
@@ -711,6 +1005,10 @@ class _StudyScreenState extends _StudyScreenStateBase
       duration: _duration,
       active: _active,
       total: total,
+      volume: _volume,
+      muted: _muted,
+      onVolumeChanged: _changeVolume,
+      onToggleMute: _toggleMute,
       onTogglePlay: _togglePlay,
       onSeekStart: () => _dragging = true,
       onPositionChanged: (value) =>
@@ -819,6 +1117,12 @@ class _StudyScreenState extends _StudyScreenStateBase
     }
 
     final activeVisual = visibleIndices.indexOf(_active.value);
+    final reading = _reading;
+    final savedLemmas = reading != null
+        ? context.select<ReadingController, Set<String>>(
+            (value) => value.savedLemmaSet,
+          )
+        : const <String>{};
     return LayoutBuilder(
       builder: (context, constraints) {
         double? popoverLeft;
@@ -840,15 +1144,20 @@ class _StudyScreenState extends _StudyScreenStateBase
             12.0,
             constraints.maxWidth - popoverWidth - 12.0,
           );
-          popoverLeft = (local.dx - 40).clamp(12.0, maxLeft).toDouble();
+          popoverLeft = (local.dx - 40 + _lookupDragDelta.dx)
+              .clamp(12.0, maxLeft)
+              .toDouble();
           final belowTop = local.dy + 16;
           if (belowTop + 220 <= constraints.maxHeight - 8) {
-            popoverTop = belowTop.clamp(12.0, constraints.maxHeight - 120.0);
+            popoverTop = (belowTop + _lookupDragDelta.dy)
+                .clamp(12.0, math.max(12.0, constraints.maxHeight - 120.0))
+                .toDouble();
           } else {
             final maxBottom = math.max(12.0, constraints.maxHeight - 120.0);
-            popoverBottom = (constraints.maxHeight - local.dy + 14)
-                .clamp(12.0, maxBottom)
-                .toDouble();
+            popoverBottom =
+                (constraints.maxHeight - local.dy + 14 - _lookupDragDelta.dy)
+                    .clamp(12.0, maxBottom)
+                    .toDouble();
           }
         }
 
@@ -872,7 +1181,7 @@ class _StudyScreenState extends _StudyScreenStateBase
                 itemCount: visibleIndices.length,
                 itemBuilder: (context, visualIndex) {
                   final rawIndex = visibleIndices[visualIndex];
-                  return _buildLine(sentences, rawIndex);
+                  return _buildLine(sentences, rawIndex, savedLemmas);
                 },
               ),
             ),
@@ -919,9 +1228,25 @@ class _StudyScreenState extends _StudyScreenStateBase
                   error: _lookupError,
                   saved: _lookupSaved,
                   saving: _lookupSaving,
+                  contextMeaning: _lookupContextMeaning,
+                  contextMeaningLoading: _lookupContextLoading,
+                  contextMeaningError: _lookupContextError,
+                  contextMeaningSaved: _lookupContextSaved,
                   onSpeak: () =>
                       _speakLookedUpWord(_lookupResult?.lemma ?? query),
                   onSave: () => unawaited(_saveLookedUpWord()),
+                  onUnsave: _reading != null
+                      ? () => unawaited(_unsaveLookedUpWord())
+                      : null,
+                  onExplainContext: _reading != null
+                      ? () => unawaited(_explainLookedUpContext())
+                      : null,
+                  onSaveContextMeaning: _reading != null
+                      ? () => unawaited(_saveLookedUpContextMeaning())
+                      : null,
+                  onDragUpdate: (details) {
+                    setState(() => _lookupDragDelta += details.delta);
+                  },
                   onRetry:
                       _lookupCanRetry &&
                           _lookupLineIndex != null &&
@@ -956,7 +1281,28 @@ class _StudyScreenState extends _StudyScreenStateBase
     );
   }
 
-  Widget _buildLine(List<Sentence> sentences, int index) {
+  Future<void> _copySentence(Sentence sentence, {required bool showChinese}) async {
+    final text = showChinese && sentence.zh.trim().isNotEmpty
+        ? '${sentence.text}\n${sentence.zh}'
+        : sentence.text;
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('已复制本句文本'),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
+  Widget _buildLine(
+    List<Sentence> sentences,
+    int index,
+    Set<String> savedLemmas,
+  ) {
     final sentence = sentences[index];
     final stage = _revealStages[index] ?? BlindRevealStage.hidden;
     final visibility = resolveLineVisibility(
@@ -964,6 +1310,12 @@ class _StudyScreenState extends _StudyScreenStateBase
       stage: stage,
       hasChinese: sentence.zh.isNotEmpty,
     );
+    final activeSearchQuery = _searchOpen ? _searchController.text.trim() : '';
+    final isSearchCurrent =
+        _searchOpen &&
+        _searchMatches.isNotEmpty &&
+        _searchMatchCursor < _searchMatches.length &&
+        _searchMatches[_searchMatchCursor] == index;
     return StudyActiveLineScope(
       key: ValueKey('study-line-scope-$index'),
       activeListenable: _active,
@@ -986,6 +1338,10 @@ class _StudyScreenState extends _StudyScreenStateBase
           activeLookupTokenIndex: _lookupLineIndex == index
               ? _lookupTokenIndex
               : null,
+          savedLemmas: savedLemmas,
+          highlightQuery: activeSearchQuery.isEmpty ? null : activeSearchQuery,
+          isSearchCurrent: isSearchCurrent,
+          fontScale: _subtitleFontScale,
           onWordHoverEnter: (tokenIndex, word, globalPosition) =>
               _onWordHoverEnter(index, tokenIndex, word, globalPosition),
           onWordHoverExit: (tokenIndex) => _onWordHoverExit(index, tokenIndex),
@@ -998,6 +1354,9 @@ class _StudyScreenState extends _StudyScreenStateBase
           onStar: () => _toggleStar(index),
           onLoop: () => _toggleLoop(index),
           onReveal: () => _cycleReveal(index),
+          onCopy: () => unawaited(
+            _copySentence(sentence, showChinese: visibility.showChinese),
+          ),
         );
       },
     );
@@ -1026,6 +1385,7 @@ class _StudyScreenState extends _StudyScreenStateBase
               StudyHintItem(keys: ['V'], label: '显隐'),
               StudyHintItem(keys: ['S'], label: '难句'),
               StudyHintItem(keys: ['D'], label: '查词'),
+              StudyHintItem(keys: ['Ctrl+F'], label: '搜索'),
               StudyHintItem(keys: ['[', ']'], label: '倍速'),
               StudyHintItem(keys: ['Home'], label: '回顶部'),
             ],

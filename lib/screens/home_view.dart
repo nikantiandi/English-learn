@@ -75,7 +75,10 @@ class _HomeViewState extends State<HomeView> {
     setState(() => _tab = next);
   }
 
-  void _generatePodcastEpisode(PodcastEpisode episode) {
+  void _generatePodcastEpisode(
+    PodcastEpisode episode, {
+    double? initialStartSeconds,
+  }) {
     final podcast = _maybePodcastController(context);
     podcast?.stopPreview();
     launchGeneration(
@@ -89,6 +92,28 @@ class _HomeViewState extends State<HomeView> {
         guid: episode.guid,
         durationSeconds: episode.durationSeconds,
       ),
+      initialStartSeconds: initialStartSeconds,
+    );
+  }
+
+  void _generatePodcastBatch(List<PodcastEpisode> episodes) {
+    if (episodes.isEmpty) return;
+    final podcast = _maybePodcastController(context);
+    podcast?.stopPreview();
+    launchBatchGeneration(
+      context,
+      requests: [
+        for (final episode in episodes)
+          GenerationRequest(
+            url: episode.audioUrl,
+            directAudio: true,
+            title: episode.title,
+            series: episode.showTitle.isNotEmpty ? episode.showTitle : '播客',
+            feedUrl: episode.feedUrl,
+            guid: episode.guid,
+            durationSeconds: episode.durationSeconds,
+          ),
+      ],
     );
   }
 
@@ -96,7 +121,6 @@ class _HomeViewState extends State<HomeView> {
   Widget build(BuildContext context) {
     final hasPodcast = _maybePodcastController(context) != null;
     final effectiveTab = hasPodcast ? _tab : 1;
-    final phase = context.select<AppState, TaskPhase>((app) => app.phase);
 
     return Column(
       children: [
@@ -105,55 +129,26 @@ class _HomeViewState extends State<HomeView> {
           showTabs: hasPodcast,
           onTabChanged: _selectTab,
         ),
+        const CollapsibleTaskBar(),
         Expanded(
           child: LazyPageStack(
             index: effectiveTab,
             children: [
               if (hasPodcast)
-                Stack(
-                  children: [
-                    Positioned.fill(
-                      child: ExcludeSemantics(
-                        excluding: phase != TaskPhase.idle,
-                        child: FocusScope(
-                          canRequestFocus: phase == TaskPhase.idle,
-                          child: PodcastDiscoverView(
-                            onGenerateEpisode: _generatePodcastEpisode,
-                          ),
-                        ),
+                PodcastDiscoverView(
+                  onGenerateEpisode: _generatePodcastEpisode,
+                  onGenerateBatchEpisodes: _generatePodcastBatch,
+                  onClipFromPreview: (episode, position) =>
+                      _generatePodcastEpisode(
+                        episode,
+                        initialStartSeconds: position.inSeconds > 0
+                            ? position.inSeconds.toDouble()
+                            : null,
                       ),
-                    ),
-                    if (phase != TaskPhase.idle && effectiveTab == 0)
-                      Positioned.fill(
-                        child: GestureDetector(
-                          behavior: HitTestBehavior.opaque,
-                          onTap: () {},
-                          child: ColoredBox(
-                            color: context.palette.panel,
-                            child: Center(
-                              child: Padding(
-                                padding: const EdgeInsets.fromLTRB(
-                                  32,
-                                  16,
-                                  32,
-                                  24,
-                                ),
-                                child: ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 820,
-                                  ),
-                                  child: const TaskPanel(),
-                                ),
-                              ),
-                            ),
-                          ),
-                        ),
-                      ),
-                  ],
                 )
               else
                 const SizedBox.shrink(),
-              _ImportTabBody(suppressTaskOverlay: effectiveTab != 1),
+              const _ImportTabBody(),
             ],
           ),
         ),
@@ -292,9 +287,7 @@ class _ListeningHeader extends StatelessWidget {
 }
 
 class _ImportTabBody extends StatelessWidget {
-  const _ImportTabBody({this.suppressTaskOverlay = false});
-
-  final bool suppressTaskOverlay;
+  const _ImportTabBody();
 
   @override
   Widget build(BuildContext context) {
@@ -359,7 +352,7 @@ class _ImportTabBody extends StatelessWidget {
                     ),
                   ),
                   const SizedBox(height: 14),
-                  ComposerArea(suppressTaskOverlay: suppressTaskOverlay),
+                  const ComposerArea(),
                 ],
               ),
             ),

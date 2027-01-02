@@ -7,11 +7,14 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
       _dismissWordLookup();
     }
     setState(() => _wordLookupEnabled = next);
+    unawaited(_app.setWordLookupEnabled(next));
   }
 
   void _dismissWordLookup() {
     _hoverOpenTimer?.cancel();
     _hoverCloseTimer?.cancel();
+    _lookupContextCancelToken?.cancel();
+    _lookupContextCancelToken = null;
     _lookupRequestSeq++;
     if (_lookupQuery == null &&
         _lookupLineIndex == null &&
@@ -28,6 +31,7 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
       _lookupTokenIndex = null;
       _lookupQuery = null;
       _lookupAnchorGlobal = null;
+      _lookupDragDelta = Offset.zero;
       _lookupPinned = false;
       _lookupLoading = false;
       _lookupResult = null;
@@ -35,6 +39,10 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
       _lookupCanRetry = false;
       _lookupSaved = false;
       _lookupSaving = false;
+      _lookupContextMeaning = null;
+      _lookupContextLoading = false;
+      _lookupContextError = null;
+      _lookupContextSaved = false;
       _pointerOverPopover = false;
     });
   }
@@ -118,20 +126,33 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
     required bool pinned,
   }) async {
     final seq = ++_lookupRequestSeq;
+    _lookupContextCancelToken?.cancel();
+    _lookupContextCancelToken = null;
     final instant = _wordLookupService.peekSync(word);
+    final existingSaved = _reading?.savedWordFor(instant?.lemma ?? word);
+    final instantContext = existingSaved?.contextMeaning?.trim();
     setState(() {
       _lookupLineIndex = lineIndex;
       _lookupTokenIndex = tokenIndex;
       _lookupQuery = word;
       _lookupAnchorGlobal = globalPosition;
+      _lookupDragDelta = Offset.zero;
       _lookupPinned = pinned;
       _lookupLoading = instant == null;
       _lookupResult = instant;
       _lookupError = null;
       _lookupCanRetry = false;
       _lookupSaved =
-          instant != null && instant.source == WordLookupSource.localWordbook;
+          existingSaved != null ||
+          (instant != null &&
+              instant.source == WordLookupSource.localWordbook);
       _lookupSaving = false;
+      _lookupContextMeaning = instantContext?.isNotEmpty == true
+          ? instantContext
+          : null;
+      _lookupContextLoading = false;
+      _lookupContextError = null;
+      _lookupContextSaved = instantContext?.isNotEmpty == true;
     });
     if (instant != null) return;
 
@@ -146,12 +167,20 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
         });
         return;
       }
+      final savedRecord = _reading?.savedWordFor(result.lemma);
+      final savedContext = savedRecord?.contextMeaning?.trim();
       setState(() {
         _lookupLoading = false;
         _lookupResult = result;
         _lookupError = null;
         _lookupCanRetry = false;
-        _lookupSaved = result.source == WordLookupSource.localWordbook;
+        _lookupSaved =
+            savedRecord != null ||
+            result.source == WordLookupSource.localWordbook;
+        _lookupContextMeaning = savedContext?.isNotEmpty == true
+            ? savedContext
+            : null;
+        _lookupContextSaved = savedContext?.isNotEmpty == true;
       });
     } on WordLookupNetworkException catch (error) {
       if (_disposed || !mounted || seq != _lookupRequestSeq) return;
@@ -206,6 +235,7 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
         lemma: result.lemma,
         definition: result.definition,
         pronunciation: result.pronunciation,
+        contextMeaning: _lookupContextMeaning,
         sentence: example ?? '',
         sentenceTranslation: exampleTranslation,
         paragraphIndex: lineIdx ?? 0,
@@ -235,6 +265,7 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
         if (_lookupResult == result) {
           _lookupResult = updated;
           _lookupSaved = true;
+          _lookupContextSaved = _lookupContextMeaning?.isNotEmpty == true;
         }
       });
     } catch (error) {
@@ -243,6 +274,176 @@ mixin _StudyWordLookupMixin on _StudyScreenStateBase {
       ScaffoldMessenger.of(context).showSnackBar(
         SnackBar(
           content: Text('收藏到积累本失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _unsaveLookedUpWord() async {
+    final result = _lookupResult;
+    final reading = _reading;
+    if (result == null || reading == null || _lookupSaving) return;
+    final existing = reading.savedWordFor(result.lemma);
+    final wordId = existing?.id ?? result.localWordId;
+    if (wordId == null || wordId.isEmpty) return;
+    final seq = _lookupRequestSeq;
+    setState(() => _lookupSaving = true);
+    try {
+      await reading.deleteSavedWord(wordId);
+      _wordLookupService.invalidateWords({
+        normalizeReadingLemma(result.lemma),
+        if (_lookupQuery != null) normalizeReadingLemma(_lookupQuery!),
+      });
+      if (_disposed || !mounted || seq != _lookupRequestSeq) return;
+      setState(() {
+        _lookupSaving = false;
+        _lookupSaved = false;
+        _lookupContextSaved = false;
+        if (_lookupResult == result) {
+          _lookupResult = result.copyWith(
+            source: WordLookupSource.offlineDictionary,
+          );
+        }
+      });
+    } catch (error) {
+      if (_disposed || !mounted || seq != _lookupRequestSeq) return;
+      setState(() => _lookupSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('取消收藏失败：$error'),
+          behavior: SnackBarBehavior.floating,
+        ),
+      );
+    }
+  }
+
+  Future<void> _explainLookedUpContext() async {
+    final result = _lookupResult;
+    final reading = _reading;
+    final sentences = _sentences;
+    final lineIdx = _lookupLineIndex;
+    if (result == null ||
+        reading == null ||
+        sentences == null ||
+        lineIdx == null ||
+        lineIdx < 0 ||
+        lineIdx >= sentences.length ||
+        _lookupContextLoading) {
+      return;
+    }
+    final seq = _lookupRequestSeq;
+    final sentenceText = sentences[lineIdx].text;
+    final forceRefresh = _lookupContextMeaning != null;
+    _lookupContextCancelToken?.cancel();
+    final cancelToken = AiCancelToken();
+    _lookupContextCancelToken = cancelToken;
+    setState(() {
+      _lookupPinned = true;
+      _lookupContextLoading = true;
+      _lookupContextError = null;
+      _lookupContextSaved = false;
+      if (forceRefresh) _lookupContextMeaning = null;
+    });
+    try {
+      final meaning = await reading.explainWordInContext(
+        word: result.lemma,
+        sentence: sentenceText,
+        forceRefresh: forceRefresh,
+        onPartial: (partial) {
+          if (_disposed ||
+              !mounted ||
+              seq != _lookupRequestSeq ||
+              _lookupResult != result) {
+            return;
+          }
+          setState(() => _lookupContextMeaning = partial);
+        },
+        cancelToken: cancelToken,
+      );
+      if (_disposed ||
+          !mounted ||
+          seq != _lookupRequestSeq ||
+          _lookupResult != result) {
+        return;
+      }
+      setState(() {
+        _lookupContextMeaning = meaning;
+        _lookupContextLoading = false;
+        _lookupContextSaved = false;
+      });
+    } on AiCancelledException {
+      if (_disposed || !mounted || seq != _lookupRequestSeq) return;
+      setState(() => _lookupContextLoading = false);
+    } catch (error) {
+      if (_disposed || !mounted || seq != _lookupRequestSeq) return;
+      setState(() {
+        _lookupContextLoading = false;
+        _lookupContextError = '$error';
+      });
+    } finally {
+      if (identical(_lookupContextCancelToken, cancelToken)) {
+        _lookupContextCancelToken = null;
+      }
+    }
+  }
+
+  Future<void> _saveLookedUpContextMeaning() async {
+    final result = _lookupResult;
+    final reading = _reading;
+    final meaning = _lookupContextMeaning;
+    if (result == null ||
+        reading == null ||
+        meaning == null ||
+        meaning.trim().isEmpty ||
+        _lookupContextSaved ||
+        _lookupSaving) {
+      return;
+    }
+    final sentences = _sentences;
+    final lineIdx = _lookupLineIndex;
+    final sentence =
+        sentences != null &&
+            lineIdx != null &&
+            lineIdx >= 0 &&
+            lineIdx < sentences.length
+        ? sentences[lineIdx]
+        : null;
+    final episode = _episode;
+    final sourceId = episode?.dirPath ?? 'listening';
+    final sourceTitle = episode == null
+        ? '听力精听'
+        : episode.series == episode.title
+        ? episode.title
+        : '${episode.series} · ${episode.title}';
+    setState(() => _lookupSaving = true);
+    try {
+      await reading.saveExternalWord(
+        sourceType: SavedWordSourceType.listening,
+        sourceId: sourceId,
+        sourceTitle: sourceTitle,
+        lemma: result.lemma,
+        definition: result.definition,
+        pronunciation: result.pronunciation,
+        contextMeaning: meaning,
+        sentence: sentence?.text ?? result.example ?? '',
+        sentenceTranslation: sentence?.zh.trim().isNotEmpty == true
+            ? sentence!.zh
+            : result.exampleTranslation,
+        paragraphIndex: lineIdx ?? 0,
+      );
+      if (_disposed || !mounted) return;
+      setState(() {
+        _lookupSaving = false;
+        _lookupSaved = true;
+        _lookupContextSaved = true;
+      });
+    } catch (error) {
+      if (_disposed || !mounted) return;
+      setState(() => _lookupSaving = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text('保存语境义失败：$error'),
           behavior: SnackBarBehavior.floating,
         ),
       );

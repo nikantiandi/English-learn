@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:file_selector/file_selector.dart';
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -27,8 +28,237 @@ String sanitizeTaskLogLine(String value) {
   );
 }
 
+/// 顶置非阻塞任务状态条：默认单行展示进度与快捷操作，不遮挡页面浏览与继续排队；
+/// 点击「展开详情」后显示完整 [TaskPanel] 日志与队列管理。
+class CollapsibleTaskBar extends StatefulWidget {
+  const CollapsibleTaskBar({super.key});
+
+  @override
+  State<CollapsibleTaskBar> createState() => _CollapsibleTaskBarState();
+}
+
+class _CollapsibleTaskBarState extends State<CollapsibleTaskBar> {
+  bool _expanded = false;
+  TaskPhase? _lastPhase;
+
+  @override
+  Widget build(BuildContext context) {
+    final app = context.watch<AppState>();
+    if (app.phase == TaskPhase.idle) {
+      _expanded = false;
+      _lastPhase = TaskPhase.idle;
+      return const SizedBox.shrink();
+    }
+    // 刚进入失败状态时自动展开一次，方便直接查看报错与日志。
+    if (_lastPhase != app.phase && app.phase == TaskPhase.failure) {
+      _expanded = true;
+    }
+    _lastPhase = app.phase;
+
+    if (_expanded) {
+      return Padding(
+        key: const ValueKey('home-task-strip'),
+        padding: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+        child: TaskPanel(
+          onCollapse: () => setState(() => _expanded = false),
+        ),
+      );
+    }
+
+    final (title, color, icon) = switch (app.phase) {
+      TaskPhase.running => ('正在生成', context.palette.greenDeep, Icons.autorenew),
+      TaskPhase.success => ('生成完成', context.palette.greenDeep, Icons.check_circle),
+      TaskPhase.failure => ('生成失败', context.palette.danger, Icons.error_outline),
+      TaskPhase.stopped => ('已停止', context.palette.muted, Icons.stop_circle),
+      TaskPhase.idle => ('就绪', context.palette.muted, Icons.circle_outlined),
+    };
+    final stepNames = [
+      '解析',
+      app.taskIsLocal ? '提取' : '下载',
+      '转写',
+      '切句',
+      '翻译',
+    ];
+    final clampedStep = app.stepIndex.clamp(0, stepNames.length - 1);
+    final stepCaption = app.phase == TaskPhase.running
+        ? '步骤 ${clampedStep + 1}/5 · ${stepNames[clampedStep]}'
+        : (app.phase == TaskPhase.failure
+              ? (app.taskError ?? '生成失败')
+              : (app.phase == TaskPhase.success
+                    ? (app.lastGenerated?.title ?? app.taskTitle ?? '材料已写入输出目录')
+                    : (app.taskQueue.isEmpty
+                          ? '任务已停止'
+                          : '队列仍有 ${app.taskQueue.length} 项待执行')));
+    final progress = app.phase == TaskPhase.success
+        ? 1.0
+        : app.phase == TaskPhase.running
+        ? ((clampedStep + 0.5) / stepNames.length).clamp(0.1, 0.95)
+        : 0.0;
+
+    return Container(
+      key: const ValueKey('home-task-strip'),
+      margin: const EdgeInsets.fromLTRB(20, 10, 20, 4),
+      padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+      decoration: BoxDecoration(
+        color: context.palette.panelTint,
+        borderRadius: BorderRadius.circular(12),
+        border: Border.all(
+          color: app.phase == TaskPhase.failure
+              ? context.palette.dangerBorder
+              : context.palette.border,
+        ),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              if (app.phase == TaskPhase.running)
+                SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(
+                    strokeWidth: 1.8,
+                    color: context.palette.greenDeep,
+                  ),
+                )
+              else
+                Icon(icon, size: 15, color: color),
+              const SizedBox(width: 8),
+              Text(
+                title,
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: color,
+                ),
+              ),
+              if (app.taskTitle?.trim().isNotEmpty == true) ...[
+                const SizedBox(width: 8),
+                Flexible(
+                  flex: 2,
+                  child: Text(
+                    app.taskTitle!.trim(),
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w500,
+                      color: context.palette.ink,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
+              Expanded(
+                flex: 3,
+                child: Text(
+                  stepCaption,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    fontSize: 12,
+                    color: app.phase == TaskPhase.failure
+                        ? context.palette.danger
+                        : context.palette.muted,
+                  ),
+                ),
+              ),
+              if (app.taskQueue.isNotEmpty) ...[
+                const SizedBox(width: 8),
+                Container(
+                  key: const ValueKey('home-task-strip-queue-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: context.palette.accent.withValues(alpha: 0.12),
+                    borderRadius: BorderRadius.circular(5),
+                  ),
+                  child: Text(
+                    '排队 +${app.taskQueue.length}',
+                    style: TextStyle(
+                      fontSize: 11.5,
+                      fontWeight: FontWeight.w600,
+                      color: context.palette.accent,
+                    ),
+                  ),
+                ),
+              ],
+              const SizedBox(width: 8),
+              if (app.phase == TaskPhase.success && app.lastGenerated != null)
+                AppButton(
+                  label: '打开精听',
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.compact,
+                  onPressed: () => app.openEpisode(app.lastGenerated!),
+                ),
+              if (app.phase == TaskPhase.stopped && app.taskQueue.isNotEmpty)
+                AppButton(
+                  label: '继续队列 (${app.taskQueue.length})',
+                  variant: AppButtonVariant.primary,
+                  size: AppButtonSize.compact,
+                  onPressed: app.resumeTaskQueue,
+                ),
+              if (app.phase == TaskPhase.failure && app.taskUrl != null)
+                AppButton(
+                  label: '重试',
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  foregroundColor: context.palette.greenDeep,
+                  onPressed: app.retryTask,
+                ),
+              const SizedBox(width: 4),
+              AppButton(
+                key: const ValueKey('home-task-strip-expand'),
+                label: '展开日志',
+                icon: Icons.unfold_more_rounded,
+                variant: AppButtonVariant.ghost,
+                size: AppButtonSize.compact,
+                onPressed: () => setState(() => _expanded = true),
+              ),
+              if (app.phase == TaskPhase.running)
+                AppButton(
+                  label: '停止',
+                  icon: Icons.stop_circle_outlined,
+                  variant: AppButtonVariant.ghost,
+                  size: AppButtonSize.compact,
+                  onPressed: app.cancelTask,
+                )
+              else
+                AppIconButton(
+                  icon: Icons.close,
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 15,
+                  iconColor: context.palette.muted,
+                  tooltip: '关闭提示条',
+                  onPressed: app.dismissTask,
+                ),
+            ],
+          ),
+          if (app.phase == TaskPhase.running) ...[
+            const SizedBox(height: 6),
+            ClipRRect(
+              borderRadius: BorderRadius.circular(2),
+              child: LinearProgressIndicator(
+                value: progress,
+                minHeight: 3,
+                backgroundColor: context.palette.border,
+                color: context.palette.green,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
+}
+
 class TaskPanel extends StatefulWidget {
-  const TaskPanel({super.key});
+  const TaskPanel({super.key, this.onCollapse});
+
+  final VoidCallback? onCollapse;
 
   @override
   State<TaskPanel> createState() => _TaskPanelState();
@@ -42,6 +272,28 @@ class _TaskPanelState extends State<TaskPanel> {
   String? _activeTaskUrl;
   bool _wasRunning = false;
   String _lastLogSignature = '';
+  bool _autoScroll = true;
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onLogScroll);
+  }
+
+  void _onLogScroll() {
+    if (!_scrollController.hasClients) return;
+    final pos = _scrollController.position;
+    final atBottom = (pos.maxScrollExtent - pos.pixels) <= 40;
+    if (_autoScroll != atBottom) {
+      setState(() => _autoScroll = atBottom);
+    }
+  }
+
+  void _scrollLogsToBottom() {
+    if (!_scrollController.hasClients) return;
+    setState(() => _autoScroll = true);
+    _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
+  }
 
   List<String> _stepLabelsFor(AppState app) => [
     '解析',
@@ -53,6 +305,7 @@ class _TaskPanelState extends State<TaskPanel> {
 
   @override
   void dispose() {
+    _scrollController.removeListener(_onLogScroll);
     _elapsedTimer?.cancel();
     _elapsed.dispose();
     _scrollController.dispose();
@@ -105,6 +358,25 @@ class _TaskPanelState extends State<TaskPanel> {
     return '${app.logs.length}:${app.logs.first.text}:${app.logs.last.text}';
   }
 
+  Future<void> _copyLogs() async {
+    final app = context.read<AppState>();
+    if (app.logs.isEmpty) return;
+    final text = app.logs
+        .map((entry) => sanitizeTaskLogLine(entry.text))
+        .join('\n');
+    await Clipboard.setData(ClipboardData(text: text));
+    if (!mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        const SnackBar(
+          content: Text('任务日志已复制到剪贴板。'),
+          behavior: SnackBarBehavior.floating,
+          duration: Duration(seconds: 2),
+        ),
+      );
+  }
+
   Future<void> _exportLogs() async {
     final app = context.read<AppState>();
     if (app.logs.isEmpty) return;
@@ -149,11 +421,15 @@ class _TaskPanelState extends State<TaskPanel> {
     final signature = _logSignature(app);
     if (signature != _lastLogSignature) {
       _lastLogSignature = signature;
-      WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (_scrollController.hasClients) {
-          _scrollController.jumpTo(_scrollController.position.maxScrollExtent);
-        }
-      });
+      if (_autoScroll) {
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          if (_autoScroll && _scrollController.hasClients) {
+            _scrollController.jumpTo(
+              _scrollController.position.maxScrollExtent,
+            );
+          }
+        });
+      }
     }
 
     return SizedBox(
@@ -335,7 +611,16 @@ class _TaskPanelState extends State<TaskPanel> {
           Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              if (app.logs.isNotEmpty)
+              if (app.logs.isNotEmpty) ...[
+                AppIconButton(
+                  key: const ValueKey('task-copy-logs'),
+                  tooltip: '复制日志',
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 15,
+                  iconColor: context.palette.muted,
+                  onPressed: _copyLogs,
+                  icon: Icons.copy_outlined,
+                ),
                 AppIconButton(
                   tooltip: '导出日志',
                   size: AppControlSizes.iconButtonCompact,
@@ -344,8 +629,22 @@ class _TaskPanelState extends State<TaskPanel> {
                   onPressed: _exportLogs,
                   icon: Icons.download_outlined,
                 ),
+              ],
+              if (widget.onCollapse != null) ...[
+                const SizedBox(width: 2),
+                AppIconButton(
+                  key: const ValueKey('task-collapse-panel'),
+                  tooltip: '折叠为顶部状态条',
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 16,
+                  iconColor: context.palette.muted,
+                  onPressed: widget.onCollapse,
+                  icon: Icons.unfold_less_rounded,
+                ),
+              ],
               if (app.phase == TaskPhase.running) ...[
-                if (app.logs.isNotEmpty) const SizedBox(width: 4),
+                if (app.logs.isNotEmpty || widget.onCollapse != null)
+                  const SizedBox(width: 4),
                 AppButton(
                   label: '停止',
                   icon: Icons.stop_circle_outlined,
@@ -354,7 +653,8 @@ class _TaskPanelState extends State<TaskPanel> {
                   onPressed: app.cancelTask,
                 ),
               ] else ...[
-                if (app.logs.isNotEmpty) const SizedBox(width: 4),
+                if (app.logs.isNotEmpty || widget.onCollapse != null)
+                  const SizedBox(width: 4),
                 AppIconButton(
                   onPressed: app.dismissTask,
                   icon: Icons.close,
@@ -531,27 +831,46 @@ class _TaskPanelState extends State<TaskPanel> {
                 style: TextStyle(fontSize: 12, color: context.palette.muted),
               ),
             )
-          : ListView.builder(
-              controller: _scrollController,
-              padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
-                itemCount: app.logs.length,
-                itemBuilder: (context, index) {
-                  final entry = app.logs[index];
-                  return Padding(
-                    padding: const EdgeInsets.only(bottom: 2),
-                    child: Text(
-                      entry.text,
-                      style: TextStyle(
-                        fontSize: 11.5,
-                        height: 1.45,
-                        fontFamily: 'Consolas',
-                        color: entry.isError
-                            ? context.palette.danger
-                            : context.palette.muted,
-                      ),
+          : Stack(
+              children: [
+                SelectionArea(
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    padding: const EdgeInsets.fromLTRB(10, 8, 10, 8),
+                    itemCount: app.logs.length,
+                    itemBuilder: (context, index) {
+                      final entry = app.logs[index];
+                      return Padding(
+                        padding: const EdgeInsets.only(bottom: 2),
+                        child: Text(
+                          entry.text,
+                          style: TextStyle(
+                            fontSize: 11.5,
+                            height: 1.45,
+                            fontFamily: 'Consolas',
+                            color: entry.isError
+                                ? context.palette.danger
+                                : context.palette.muted,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+                if (!_autoScroll)
+                  Positioned(
+                    right: 8,
+                    bottom: 6,
+                    child: AppButton(
+                      key: const ValueKey('task-logs-scroll-bottom'),
+                      label: '跳到底部',
+                      icon: Icons.arrow_downward_rounded,
+                      variant: AppButtonVariant.secondary,
+                      size: AppButtonSize.compact,
+                      onPressed: _scrollLogsToBottom,
                     ),
-                  );
-                },
+                  ),
+              ],
             ),
     );
   }

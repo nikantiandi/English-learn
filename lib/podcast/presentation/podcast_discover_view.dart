@@ -19,9 +19,17 @@ import 'podcast_filter_bar.dart';
 import 'podcast_preview_bar.dart';
 
 class PodcastDiscoverView extends StatefulWidget {
-  const PodcastDiscoverView({super.key, required this.onGenerateEpisode});
+  const PodcastDiscoverView({
+    super.key,
+    required this.onGenerateEpisode,
+    this.onGenerateBatchEpisodes,
+    this.onClipFromPreview,
+  });
 
   final ValueChanged<PodcastEpisode> onGenerateEpisode;
+  final ValueChanged<List<PodcastEpisode>>? onGenerateBatchEpisodes;
+  final void Function(PodcastEpisode episode, Duration position)?
+  onClipFromPreview;
 
   @override
   State<PodcastDiscoverView> createState() => _PodcastDiscoverViewState();
@@ -191,7 +199,10 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
     );
 
     final mainBody = controller.activeShow != null
-        ? PodcastEpisodesView(onGenerateEpisode: widget.onGenerateEpisode)
+        ? PodcastEpisodesView(
+            onGenerateEpisode: widget.onGenerateEpisode,
+            onGenerateBatchEpisodes: widget.onGenerateBatchEpisodes,
+          )
         : Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
@@ -227,7 +238,7 @@ class _PodcastDiscoverViewState extends State<PodcastDiscoverView> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         Expanded(child: mainBody),
-        const PodcastPreviewBar(),
+        PodcastPreviewBar(onClipFromPreview: widget.onClipFromPreview),
       ],
     );
   }

@@ -395,6 +395,7 @@ class ReadingSettings {
     this.compactAiOrganizeConfirm = false,
     this.bilingualMode = false,
     this.toolsPanelWidth = 380,
+    this.ttsRate = 1.0,
   });
 
   final double fontSize;
@@ -409,6 +410,7 @@ class ReadingSettings {
   final bool compactAiOrganizeConfirm;
   final bool bilingualMode;
   final double toolsPanelWidth;
+  final double ttsRate;
 
   ReadingSettings copyWith({
     double? fontSize,
@@ -423,6 +425,7 @@ class ReadingSettings {
     bool? compactAiOrganizeConfirm,
     bool? bilingualMode,
     double? toolsPanelWidth,
+    double? ttsRate,
   }) {
     return ReadingSettings(
       fontSize: fontSize ?? this.fontSize,
@@ -438,6 +441,7 @@ class ReadingSettings {
           compactAiOrganizeConfirm ?? this.compactAiOrganizeConfirm,
       bilingualMode: bilingualMode ?? this.bilingualMode,
       toolsPanelWidth: toolsPanelWidth ?? this.toolsPanelWidth,
+      ttsRate: ttsRate ?? this.ttsRate,
     );
   }
 
@@ -454,6 +458,7 @@ class ReadingSettings {
     'compact_ai_organize_confirm': compactAiOrganizeConfirm.toString(),
     'bilingual_mode': bilingualMode.toString(),
     'tools_panel_width': toolsPanelWidth.toString(),
+    'tts_rate': ttsRate.toString(),
   };
 
   static ReadingSettings fromValues(Map<String, String> values) {
@@ -476,6 +481,7 @@ class ReadingSettings {
         'tools_panel_width',
         380,
       ).clamp(300, 560).toDouble(),
+      ttsRate: readDouble('tts_rate', 1.0).clamp(0.6, 1.8).toDouble(),
     );
   }
 }

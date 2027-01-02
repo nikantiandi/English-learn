@@ -15,7 +15,6 @@ import '../theme.dart';
 import '../utils.dart';
 import 'ui_primitives.dart';
 import 'episode_picker_dialog.dart';
-import 'task_panel.dart';
 
 final RegExp _biliPattern = RegExp(
   r'(bilibili\.com|b23\.tv|BV[0-9A-Za-z]{10})',
@@ -61,37 +60,11 @@ class ComposerArea extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final phase = context.select<AppState, TaskPhase>((app) => app.phase);
-    final showOverlay = phase != TaskPhase.idle && !suppressTaskOverlay;
     return ConstrainedBox(
       constraints: const BoxConstraints(maxWidth: 820),
-      child: SizedBox(
-        height: showOverlay ? 306 : null,
-        child: Stack(
-          children: [
-            ExcludeSemantics(
-              excluding: showOverlay,
-              child: FocusScope(
-                canRequestFocus: !showOverlay,
-                child: _Composer(
-                  onPickLocalFile: onPickLocalFile,
-                  onListEpisodes: onListEpisodes,
-                ),
-              ),
-            ),
-            if (showOverlay)
-              Positioned.fill(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: () {},
-                  child: ColoredBox(
-                    color: context.palette.panel,
-                    child: const Center(child: TaskPanel()),
-                  ),
-                ),
-              ),
-          ],
-        ),
+      child: _Composer(
+        onPickLocalFile: onPickLocalFile,
+        onListEpisodes: onListEpisodes,
       ),
     );
   }
@@ -261,6 +234,13 @@ class _ComposerState extends State<_Composer> {
     }
   }
 
+  void _clearUrlInput() {
+    if (!mounted) return;
+    _controller.clear();
+    _lastAutoPage = null;
+    _pageController.clear();
+  }
+
   Future<void> _send() async {
     if (!_canSend) return;
     final app = context.read<AppState>();
@@ -299,7 +279,7 @@ class _ComposerState extends State<_Composer> {
     }
     final raw = _controller.text.trim();
     if (looksLikeLocalMediaPath(raw)) {
-      launchGeneration(
+      final launched = await launchGeneration(
         context,
         request: GenerationRequest(
           url: stripMatchingQuotes(raw),
@@ -307,23 +287,26 @@ class _ComposerState extends State<_Composer> {
           title: p.basename(stripMatchingQuotes(raw)),
         ),
       );
+      if (launched) _clearUrlInput();
       return;
     }
 
     if (_pageManuallyEdited) {
-      launchGeneration(
+      final launched = await launchGeneration(
         context,
         request: GenerationRequest(url: raw, page: _page),
       );
+      if (launched) _clearUrlInput();
       return;
     }
 
     final prober = widget.onListEpisodes ?? podcast?.service.listEpisodes;
     if (prober == null) {
-      launchGeneration(
+      final launched = await launchGeneration(
         context,
         request: GenerationRequest(url: raw, page: _page),
       );
+      if (launched) _clearUrlInput();
       return;
     }
 
@@ -355,17 +338,19 @@ class _ComposerState extends State<_Composer> {
 
     if (!mounted) return;
     if (result == null || result.episodes.isEmpty) {
-      launchGeneration(
+      final launched = await launchGeneration(
         context,
         request: GenerationRequest(url: raw, page: _page),
       );
+      if (launched) _clearUrlInput();
       return;
     }
 
     if (result.episodes.length == 1) {
       final only = result.episodes.first;
+      final bool launched;
       if (only.isDirectAudio && only.audioUrl.isNotEmpty) {
-        launchGeneration(
+        launched = await launchGeneration(
           context,
           request: GenerationRequest(
             url: only.audioUrl,
@@ -378,7 +363,7 @@ class _ComposerState extends State<_Composer> {
           ),
         );
       } else {
-        launchGeneration(
+        launched = await launchGeneration(
           context,
           request: GenerationRequest(
             url: only.url.isNotEmpty ? only.url : raw,
@@ -388,6 +373,7 @@ class _ComposerState extends State<_Composer> {
           ),
         );
       }
+      if (launched) _clearUrlInput();
       return;
     }
 
@@ -397,14 +383,42 @@ class _ComposerState extends State<_Composer> {
       app: app,
     );
     if (picked == null || !mounted) return;
+    if (picked.isBatch) {
+      final requests = <GenerationRequest>[
+        for (final item in picked.items)
+          if (item.isDirectAudio && item.audioUrl.isNotEmpty)
+            GenerationRequest(
+              url: item.audioUrl,
+              directAudio: true,
+              title: item.title,
+              series: item.series.isNotEmpty ? item.series : result.title,
+              feedUrl: item.feedUrl,
+              guid: item.guid,
+              durationSeconds: item.durationSeconds,
+            )
+          else
+            GenerationRequest(
+              url: item.url.isNotEmpty ? item.url : raw,
+              page: item.page,
+              title: item.title,
+              durationSeconds: item.durationSeconds,
+            ),
+      ];
+      final queued = await launchBatchGeneration(context, requests: requests);
+      if (queued > 0) _clearUrlInput();
+      return;
+    }
+
     if (!picked.regenerate && picked.existingEpisode != null) {
+      _clearUrlInput();
       app.openEpisode(picked.existingEpisode!);
       return;
     }
 
     final item = picked.item;
+    final bool launched;
     if (item.isDirectAudio && item.audioUrl.isNotEmpty) {
-      launchGeneration(
+      launched = await launchGeneration(
         context,
         request: GenerationRequest(
           url: item.audioUrl,
@@ -418,7 +432,7 @@ class _ComposerState extends State<_Composer> {
         forceRegenerate: picked.regenerate,
       );
     } else {
-      launchGeneration(
+      launched = await launchGeneration(
         context,
         request: GenerationRequest(
           url: item.url.isNotEmpty ? item.url : raw,
@@ -429,6 +443,7 @@ class _ComposerState extends State<_Composer> {
         forceRegenerate: picked.regenerate,
       );
     }
+    if (launched) _clearUrlInput();
   }
 
   static const _mediaTypes = XTypeGroup(

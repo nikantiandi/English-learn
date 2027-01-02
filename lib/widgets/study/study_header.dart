@@ -22,6 +22,8 @@ class StudyHeader extends StatelessWidget {
     this.openingFiles = false,
     this.pushingCloud = false,
     required this.onBack,
+    this.onPreviousEpisode,
+    this.onNextEpisode,
     required this.onToggleStarFilter,
     required this.onRestart,
     required this.onImportReading,
@@ -43,6 +45,8 @@ class StudyHeader extends StatelessWidget {
   final bool openingFiles;
   final bool pushingCloud;
   final VoidCallback onBack;
+  final VoidCallback? onPreviousEpisode;
+  final VoidCallback? onNextEpisode;
   final VoidCallback onToggleStarFilter;
   final VoidCallback onRestart;
   final VoidCallback onImportReading;
@@ -64,14 +68,42 @@ class StudyHeader extends StatelessWidget {
             if (starredCount > 0) '★ $starredCount 难句',
           ];
 
-    final backButton = AppIconButton(
-      icon: Icons.arrow_back,
-      tooltip: '返回听力工作台 (Esc)',
-      semanticLabel: '返回听力工作台 (Esc)',
-      size: AppControlSizes.iconButtonCompact,
-      iconSize: 18,
-      color: context.palette.inkSoft,
-      onPressed: onBack,
+    final backButton = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        AppIconButton(
+          icon: Icons.arrow_back,
+          tooltip: '返回听力工作台 (Esc)',
+          semanticLabel: '返回听力工作台 (Esc)',
+          size: AppControlSizes.iconButtonCompact,
+          iconSize: 18,
+          color: context.palette.inkSoft,
+          onPressed: onBack,
+        ),
+        if (onPreviousEpisode != null || onNextEpisode != null) ...[
+          const SizedBox(width: 2),
+          AppIconButton(
+            key: const ValueKey('study-prev-episode'),
+            icon: Icons.chevron_left_rounded,
+            tooltip: '上一集',
+            semanticLabel: '上一集',
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 18,
+            color: context.palette.inkSoft,
+            onPressed: onPreviousEpisode,
+          ),
+          AppIconButton(
+            key: const ValueKey('study-next-episode'),
+            icon: Icons.chevron_right_rounded,
+            tooltip: '下一集',
+            semanticLabel: '下一集',
+            size: AppControlSizes.iconButtonCompact,
+            iconSize: 18,
+            color: context.palette.inkSoft,
+            onPressed: onNextEpisode,
+          ),
+        ],
+      ],
     );
 
     final titleBlock = Column(

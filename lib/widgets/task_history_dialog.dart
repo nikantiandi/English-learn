@@ -1,7 +1,9 @@
+import 'package:flutter/services.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
 import '../generation_models.dart';
+import '../models.dart';
 import '../services/task_history_service.dart';
 import '../state/app_state.dart';
 import '../theme.dart';
@@ -118,8 +120,29 @@ class _HistoryRow extends StatelessWidget {
 
   final TaskHistoryEntry entry;
 
+  Episode? _findMatchedEpisode(AppState app) {
+    final bySource = app.findGeneratedEpisode(
+      sourceUrl: entry.source,
+      sourceGuid: entry.guid,
+      page: (entry.isLocal || entry.directAudio) ? null : entry.page,
+      preferClip:
+          entry.clipStartSeconds != null || entry.clipEndSeconds != null,
+    );
+    if (bySource != null) return bySource;
+    final cleanTitle = entry.title.trim();
+    if (cleanTitle.isEmpty) return null;
+    for (final ep in app.episodes) {
+      if (ep.title == cleanTitle || ep.folder == cleanTitle) {
+        return ep;
+      }
+    }
+    return null;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final app = context.read<AppState>();
+    final matchedEpisode = _findMatchedEpisode(app);
     final (label, fg, bg) = switch (entry.status) {
       'success' => ('成功', context.palette.greenDeep, context.palette.greenSoft),
       'failure' => ('失败', context.palette.danger, context.palette.dangerSoft),
@@ -188,6 +211,83 @@ class _HistoryRow extends StatelessWidget {
                 ],
               ],
             ),
+          ),
+          const SizedBox(width: 8),
+          Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (matchedEpisode != null)
+                AppButton(
+                  key: ValueKey('task-history-open-${entry.id}'),
+                  label: '打开精听',
+                  variant: AppButtonVariant.secondary,
+                  size: AppButtonSize.compact,
+                  foregroundColor: context.palette.greenDeep,
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    app.openEpisode(matchedEpisode);
+                  },
+                ),
+              if (entry.status != TaskPhase.running.name &&
+                  entry.source.trim().isNotEmpty) ...[
+                if (matchedEpisode != null) const SizedBox(width: 4),
+                AppIconButton(
+                  key: ValueKey('task-history-retry-${entry.id}'),
+                  icon: Icons.refresh_rounded,
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 16,
+                  tooltip: entry.status == 'failure' ? '重试生成' : '再次加入生成队列',
+                  iconColor: context.palette.greenDeep,
+                  onPressed: () {
+                    Navigator.of(context).pop();
+                    app.startTask(
+                      url: entry.source,
+                      page: entry.page,
+                      isLocal: entry.isLocal,
+                      directAudio: entry.directAudio,
+                      title: entry.title,
+                      series: entry.series,
+                      feedUrl: entry.feedUrl,
+                      guid: entry.guid,
+                      clipStartSeconds: entry.clipStartSeconds,
+                      clipEndSeconds: entry.clipEndSeconds,
+                      resume: true,
+                    );
+                  },
+                ),
+              ],
+              if (entry.source.trim().isNotEmpty)
+                AppIconButton(
+                  key: ValueKey('task-history-copy-${entry.id}'),
+                  icon: Icons.copy_outlined,
+                  size: AppControlSizes.iconButtonCompact,
+                  iconSize: 15,
+                  tooltip: '复制来源链接或路径',
+                  iconColor: context.palette.muted,
+                  onPressed: () async {
+                    await Clipboard.setData(ClipboardData(text: entry.source));
+                    if (!context.mounted) return;
+                    ScaffoldMessenger.of(context)
+                      ..hideCurrentSnackBar()
+                      ..showSnackBar(
+                        const SnackBar(
+                          content: Text('已复制来源链接'),
+                          behavior: SnackBarBehavior.floating,
+                          duration: Duration(seconds: 2),
+                        ),
+                      );
+                  },
+                ),
+              AppIconButton(
+                key: ValueKey('task-history-delete-${entry.id}'),
+                icon: Icons.delete_outline,
+                size: AppControlSizes.iconButtonCompact,
+                iconSize: 15,
+                tooltip: '删除此条记录',
+                iconColor: context.palette.muted,
+                onPressed: () => app.removeTaskHistoryEntry(entry.id),
+              ),
+            ],
           ),
         ],
       ),

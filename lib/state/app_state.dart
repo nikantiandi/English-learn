@@ -374,6 +374,8 @@ class AppState extends _AppStateBase
       AppLogger.write('AppState.loadPreferences', error, stack);
       preferences = const StudyPreferences();
     }
+    skipTranslate = preferences.skipTranslate;
+    withPhone = preferences.withPhone;
     AppColors.apply(preferences.themeStyle);
     PronunciationAccentPreference.set(preferences.pronunciationAccent);
     HumanPronunciationPreference.set(preferences.humanPronunciationEnabled);
@@ -618,6 +620,37 @@ class AppState extends _AppStateBase
     await _persistPreferences();
   }
 
+  Future<void> setWordLookupEnabled(bool value) async {
+    if (preferences.wordLookupEnabled == value) return;
+    preferences = preferences.copyWith(wordLookupEnabled: value);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
+  Future<void> setSubtitleFontScale(double value) async {
+    final clamped = value.clamp(0.85, 1.35).toDouble();
+    if ((preferences.subtitleFontScale - clamped).abs() < 0.001) return;
+    preferences = preferences.copyWith(subtitleFontScale: clamped);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
+  Future<void> setLoopPauseMs(int value) async {
+    final clamped = value.clamp(0, 5000);
+    if (preferences.loopPauseMs == clamped) return;
+    preferences = preferences.copyWith(loopPauseMs: clamped);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
+  Future<void> setStudyVolume(double value) async {
+    final clamped = value.clamp(0.0, 100.0).toDouble();
+    if ((preferences.studyVolume - clamped).abs() < 0.1) return;
+    preferences = preferences.copyWith(studyVolume: clamped);
+    notifyListeners();
+    await _persistPreferences();
+  }
+
   Future<void> setPronunciationAccent(PronunciationAccent accent) async {
     if (preferences.pronunciationAccent == accent) return;
     preferences = preferences.copyWith(pronunciationAccent: accent);
@@ -727,12 +760,16 @@ class AppState extends _AppStateBase
 
   void setSkipTranslate(bool value) {
     skipTranslate = value;
+    preferences = preferences.copyWith(skipTranslate: value);
     notifyListeners();
+    unawaited(_persistPreferences());
   }
 
   void setWithPhone(bool value) {
     withPhone = value;
+    preferences = preferences.copyWith(withPhone: value);
     notifyListeners();
+    unawaited(_persistPreferences());
   }
 
   /// 等待在途的 JSON 状态写入落盘，避免与全量备份/恢复产生写竞争。

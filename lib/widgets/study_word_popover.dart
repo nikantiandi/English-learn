@@ -1347,7 +1347,7 @@ class _SaveAction extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     if (saved && onUnsave != null) {
-      return AppButton(
+      final unsaveButton = AppButton(
         label: saving ? '取消中…' : '取消收藏',
         variant: AppButtonVariant.ghost,
         size: AppButtonSize.compact,
@@ -1355,6 +1355,32 @@ class _SaveAction extends StatelessWidget {
         foregroundColor: colors.secondary,
         focusRingColor: colors.focusRing,
         onPressed: saving ? null : onUnsave,
+      );
+      if (readingMode) return unsaveButton;
+      return Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Container(
+            constraints: const BoxConstraints(minHeight: 30),
+            padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 4),
+            decoration: BoxDecoration(
+              color: colors.accentSoft,
+              borderRadius: BorderRadius.circular(AppRadii.pill),
+              border: Border.all(color: colors.accentBorder),
+            ),
+            alignment: Alignment.center,
+            child: Text(
+              '✓ 已收藏',
+              style: TextStyle(
+                fontSize: 12,
+                fontWeight: FontWeight.w600,
+                color: colors.accent,
+              ),
+            ),
+          ),
+          const SizedBox(width: 4),
+          unsaveButton,
+        ],
       );
     }
     if (saved || (isLocal && !allowSaveWhenLocal && !readingMode)) {

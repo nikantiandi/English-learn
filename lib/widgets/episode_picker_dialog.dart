@@ -9,15 +9,21 @@ import '../utils.dart';
 import 'ui_primitives.dart';
 
 class EpisodePickerSelection {
-  const EpisodePickerSelection({
+  EpisodePickerSelection({
     required this.item,
     required this.regenerate,
     this.existingEpisode,
-  });
+    List<ProbeEpisodeItem>? items,
+  }) : items = List<ProbeEpisodeItem>.unmodifiable(
+         items == null || items.isEmpty ? [item] : items,
+       );
 
   final ProbeEpisodeItem item;
+  final List<ProbeEpisodeItem> items;
   final bool regenerate;
   final Episode? existingEpisode;
+
+  bool get isBatch => items.length > 1;
 }
 
 Future<EpisodePickerSelection?> showEpisodePickerDialog(
@@ -45,6 +51,7 @@ class _EpisodePickerDialog extends StatefulWidget {
 class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
   final TextEditingController _filterController = TextEditingController();
   late ProbeEpisodeItem _selected;
+  final Set<int> _checkedIndices = <int>{};
 
   @override
   void initState() {
@@ -55,6 +62,26 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
       orElse: () => episodes.first,
     );
   }
+
+  void _toggleChecked(ProbeEpisodeItem item) {
+    setState(() {
+      if (!_checkedIndices.remove(item.index)) {
+        _checkedIndices.add(item.index);
+        _selected = item;
+      } else if (_checkedIndices.length == 1) {
+        final only = _checkedIndices.first;
+        _selected = widget.result.episodes.firstWhere(
+          (ep) => ep.index == only,
+          orElse: () => _selected,
+        );
+      }
+    });
+  }
+
+  List<ProbeEpisodeItem> get _checkedItems => [
+    for (final ep in widget.result.episodes)
+      if (_checkedIndices.contains(ep.index)) ep,
+  ];
 
   @override
   void dispose() {
@@ -110,6 +137,12 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
               )
               .toList(growable: false);
     final selectedExisting = _existingFor(_selected);
+    final checkedItems = _checkedItems;
+    final isBatchSelected = checkedItems.length > 1;
+    final ungeneratedFiltered = [
+      for (final item in filtered)
+        if (_existingFor(item) == null) item,
+    ];
 
     return Dialog(
       backgroundColor: context.palette.panel,
@@ -118,7 +151,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
         side: BorderSide(color: context.palette.border),
       ),
       child: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 560, maxHeight: 580),
+        constraints: const BoxConstraints(maxWidth: 580, maxHeight: 600),
         child: Padding(
           padding: const EdgeInsets.fromLTRB(20, 18, 20, 16),
           child: Column(
@@ -153,7 +186,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
               Text(
                 [
                   if (widget.result.title.isNotEmpty) widget.result.title,
-                  '共 ${widget.result.episodes.length} 集，请选择要生成哪一集',
+                  '共 ${widget.result.episodes.length} 集，可单选或勾选多集批量排队',
                 ].join(' · '),
                 maxLines: 1,
                 style: TextStyle(fontSize: 12.5, color: context.palette.inkSoft),
@@ -168,7 +201,47 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                 onChanged: (_) => setState(() {}),
                 onClear: () => setState(() {}),
               ),
-              const SizedBox(height: 10),
+              const SizedBox(height: 8),
+              Wrap(
+                spacing: 6,
+                runSpacing: 6,
+                crossAxisAlignment: WrapCrossAlignment.center,
+                children: [
+                  if (ungeneratedFiltered.isNotEmpty)
+                    AppButton(
+                      key: const ValueKey('episode-picker-select-ungenerated'),
+                      label: '勾选未生成 (${ungeneratedFiltered.length})',
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
+                      onPressed: () => setState(() {
+                        for (final ep in ungeneratedFiltered) {
+                          _checkedIndices.add(ep.index);
+                        }
+                      }),
+                    ),
+                  if (filtered.isNotEmpty)
+                    AppButton(
+                      key: const ValueKey('episode-picker-select-all'),
+                      label: '全选当前',
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
+                      onPressed: () => setState(() {
+                        for (final ep in filtered) {
+                          _checkedIndices.add(ep.index);
+                        }
+                      }),
+                    ),
+                  if (_checkedIndices.isNotEmpty)
+                    AppButton(
+                      key: const ValueKey('episode-picker-clear-checked'),
+                      label: '清空勾选 (${_checkedIndices.length})',
+                      variant: AppButtonVariant.ghost,
+                      size: AppButtonSize.compact,
+                      onPressed: () => setState(_checkedIndices.clear),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
               Flexible(
                 child: filtered.isEmpty
                     ? Center(
@@ -190,14 +263,19 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                         itemBuilder: (context, index) {
                           final item = filtered[index];
                           final isSelected = item.index == _selected.index;
+                          final isChecked = _checkedIndices.contains(
+                            item.index,
+                          );
                           final existing = _existingFor(item);
                           final history = _historyFor(item);
                           return _EpisodePickerRow(
                             item: item,
                             isSelected: isSelected,
+                            isChecked: isChecked,
                             existing: existing,
                             history: history,
                             onTap: () => setState(() => _selected = item),
+                            onToggleChecked: () => _toggleChecked(item),
                           );
                         },
                       ),
@@ -213,7 +291,7 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     variant: AppButtonVariant.ghost,
                     onPressed: () => Navigator.of(context).pop(),
                   ),
-                  if (selectedExisting != null)
+                  if (!isBatchSelected && selectedExisting != null)
                     AppButton(
                       key: const ValueKey('episode-picker-regenerate'),
                       label: selectedExisting.isClip
@@ -232,16 +310,24 @@ class _EpisodePickerDialogState extends State<_EpisodePickerDialog> {
                     ),
                   AppButton(
                     key: const ValueKey('episode-picker-confirm'),
-                    label: selectedExisting != null
+                    label: isBatchSelected
+                        ? '批量生成已选 ${checkedItems.length} 集'
+                        : selectedExisting != null
                         ? (selectedExisting.isClip ? '打开已有片段' : '打开精听')
                         : '开始生成第 ${_selected.index} 集',
                     variant: AppButtonVariant.primary,
                     onPressed: () => Navigator.of(context).pop(
-                      EpisodePickerSelection(
-                        item: _selected,
-                        regenerate: false,
-                        existingEpisode: selectedExisting,
-                      ),
+                      isBatchSelected
+                          ? EpisodePickerSelection(
+                              item: checkedItems.first,
+                              items: checkedItems,
+                              regenerate: false,
+                            )
+                          : EpisodePickerSelection(
+                              item: _selected,
+                              regenerate: false,
+                              existingEpisode: selectedExisting,
+                            ),
                     ),
                   ),
                 ],
@@ -258,16 +344,20 @@ class _EpisodePickerRow extends StatefulWidget {
   const _EpisodePickerRow({
     required this.item,
     required this.isSelected,
+    required this.isChecked,
     required this.existing,
     this.history,
     required this.onTap,
+    required this.onToggleChecked,
   });
 
   final ProbeEpisodeItem item;
   final bool isSelected;
+  final bool isChecked;
   final Episode? existing;
   final LocalSourceHistoryEntry? history;
   final VoidCallback onTap;
+  final VoidCallback onToggleChecked;
 
   @override
   State<_EpisodePickerRow> createState() => _EpisodePickerRowState();
@@ -279,7 +369,7 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
   @override
   Widget build(BuildContext context) {
     final item = widget.item;
-    final isSelected = widget.isSelected;
+    final isSelected = widget.isSelected || widget.isChecked;
     final existing = widget.existing;
     final history = widget.history;
     final titleText = item.title.isNotEmpty ? item.title : '第 ${item.index} 集';
@@ -300,7 +390,7 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
             if (_focused != focused) setState(() => _focused = focused);
           },
           child: Container(
-            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+            padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
             decoration: BoxDecoration(
               borderRadius: BorderRadius.circular(AppRadii.md),
               border: Border.all(
@@ -314,6 +404,18 @@ class _EpisodePickerRowState extends State<_EpisodePickerRow> {
             ),
             child: Row(
               children: [
+                SizedBox(
+                  width: 24,
+                  height: 24,
+                  child: Checkbox(
+                    key: ValueKey('episode-picker-check-${item.index}'),
+                    value: widget.isChecked,
+                    materialTapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    visualDensity: VisualDensity.compact,
+                    onChanged: (_) => widget.onToggleChecked(),
+                  ),
+                ),
+                const SizedBox(width: 6),
                 Container(
                   padding: const EdgeInsets.symmetric(
                     horizontal: 7,

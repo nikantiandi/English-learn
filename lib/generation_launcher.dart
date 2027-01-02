@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 import 'package:provider/provider.dart';
 
@@ -13,6 +15,7 @@ Future<bool> launchGeneration(
   BuildContext context, {
   required GenerationRequest request,
   bool forceRegenerate = false,
+  double? initialStartSeconds,
 }) async {
   final app = context.read<AppState>();
   final existing = app.findGeneratedEpisode(
@@ -20,7 +23,7 @@ Future<bool> launchGeneration(
     sourceGuid: request.guid,
     page: (request.isLocal || request.directAudio) ? null : request.page,
   );
-  if (existing != null && !forceRegenerate) {
+  if (existing != null && !forceRegenerate && initialStartSeconds == null) {
     if (!existing.isClip) {
       app.openEpisode(existing);
       return true;
@@ -37,12 +40,22 @@ Future<bool> launchGeneration(
     }
   }
 
-  final options = await showGenerationOptionsDialog(context, request: request);
+  final options = await showGenerationOptionsDialog(
+    context,
+    request: request,
+    initial: initialStartSeconds == null
+        ? null
+        : GenerationOptions(
+            skipTranslate: app.skipTranslate,
+            withPhone: app.withPhone,
+            startSeconds: initialStartSeconds,
+          ),
+  );
   if (options == null || !context.mounted) return false;
 
   final wasRunning = app.phase == TaskPhase.running;
   final queueBefore = app.taskQueue.length;
-  await app.startTask(
+  final startFuture = app.startTask(
     url: request.url,
     page: request.page,
     isLocal: request.isLocal,
@@ -56,6 +69,11 @@ Future<bool> launchGeneration(
     clipStartSeconds: options.startSeconds,
     clipEndSeconds: options.endSeconds,
   );
+  if (wasRunning) {
+    await startFuture;
+  } else {
+    unawaited(startFuture);
+  }
   if (wasRunning && context.mounted) {
     final added = app.taskQueue.length > queueBefore;
     final messenger = ScaffoldMessenger.maybeOf(context);

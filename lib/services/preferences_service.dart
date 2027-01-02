@@ -12,6 +12,12 @@ class StudyPreferences {
     this.speed = 1.0,
     this.sentenceBySentence = false,
     this.autoFollow = true,
+    this.wordLookupEnabled = true,
+    this.subtitleFontScale = 1.0,
+    this.loopPauseMs = 0,
+    this.studyVolume = 100.0,
+    this.skipTranslate = false,
+    this.withPhone = true,
     this.themeStyle = AppThemeStyle.classic,
     this.sidebarCollapsed = false,
     this.pronunciationAccent = PronunciationAccent.us,
@@ -24,6 +30,12 @@ class StudyPreferences {
   final double speed;
   final bool sentenceBySentence;
   final bool autoFollow;
+  final bool wordLookupEnabled;
+  final double subtitleFontScale;
+  final int loopPauseMs;
+  final double studyVolume;
+  final bool skipTranslate;
+  final bool withPhone;
   final AppThemeStyle themeStyle;
   final bool sidebarCollapsed;
   final PronunciationAccent pronunciationAccent;
@@ -36,6 +48,12 @@ class StudyPreferences {
     double? speed,
     bool? sentenceBySentence,
     bool? autoFollow,
+    bool? wordLookupEnabled,
+    double? subtitleFontScale,
+    int? loopPauseMs,
+    double? studyVolume,
+    bool? skipTranslate,
+    bool? withPhone,
     AppThemeStyle? themeStyle,
     bool? sidebarCollapsed,
     PronunciationAccent? pronunciationAccent,
@@ -48,6 +66,12 @@ class StudyPreferences {
       speed: speed ?? this.speed,
       sentenceBySentence: sentenceBySentence ?? this.sentenceBySentence,
       autoFollow: autoFollow ?? this.autoFollow,
+      wordLookupEnabled: wordLookupEnabled ?? this.wordLookupEnabled,
+      subtitleFontScale: subtitleFontScale ?? this.subtitleFontScale,
+      loopPauseMs: loopPauseMs ?? this.loopPauseMs,
+      studyVolume: studyVolume ?? this.studyVolume,
+      skipTranslate: skipTranslate ?? this.skipTranslate,
+      withPhone: withPhone ?? this.withPhone,
       themeStyle: themeStyle ?? this.themeStyle,
       sidebarCollapsed: sidebarCollapsed ?? this.sidebarCollapsed,
       pronunciationAccent: pronunciationAccent ?? this.pronunciationAccent,
@@ -84,6 +108,16 @@ class PreferencesService {
       autoFollow: decoded['autoFollow'] is bool
           ? decoded['autoFollow'] as bool
           : true,
+      wordLookupEnabled: decoded['wordLookupEnabled'] is bool
+          ? decoded['wordLookupEnabled'] as bool
+          : true,
+      subtitleFontScale: _decodeFontScale(decoded['subtitleFontScale']),
+      loopPauseMs: _decodeLoopPauseMs(decoded['loopPauseMs']),
+      studyVolume: _decodeVolume(decoded['studyVolume']),
+      skipTranslate: decoded['skipTranslate'] == true,
+      withPhone: decoded['withPhone'] is bool
+          ? decoded['withPhone'] as bool
+          : true,
       themeStyle: _decodeThemeStyle(decoded['themeStyle']),
       sidebarCollapsed: decoded['sidebarCollapsed'] == true,
       pronunciationAccent: PronunciationAccent.parse(
@@ -105,6 +139,12 @@ class PreferencesService {
       'playbackSpeed': preferences.speed,
       'sentenceBySentence': preferences.sentenceBySentence,
       'autoFollow': preferences.autoFollow,
+      'wordLookupEnabled': preferences.wordLookupEnabled,
+      'subtitleFontScale': preferences.subtitleFontScale,
+      'loopPauseMs': preferences.loopPauseMs,
+      'studyVolume': preferences.studyVolume,
+      'skipTranslate': preferences.skipTranslate,
+      'withPhone': preferences.withPhone,
       'themeStyle': preferences.themeStyle.name,
       'sidebarCollapsed': preferences.sidebarCollapsed,
       'pronunciationAccent': preferences.pronunciationAccent.name,
@@ -135,5 +175,25 @@ class PreferencesService {
     final value = raw.toDouble();
     if (value.isNaN || value.isInfinite) return 1.0;
     return value.clamp(0.5, 2.0).toDouble();
+  }
+
+  double _decodeFontScale(Object? raw) {
+    if (raw is! num) return 1.0;
+    final value = raw.toDouble();
+    if (value.isNaN || value.isInfinite) return 1.0;
+    return value.clamp(0.85, 1.35).toDouble();
+  }
+
+  int _decodeLoopPauseMs(Object? raw) {
+    if (raw is! num) return 0;
+    final value = raw.round();
+    return value.clamp(0, 5000);
+  }
+
+  double _decodeVolume(Object? raw) {
+    if (raw is! num) return 100.0;
+    final value = raw.toDouble();
+    if (value.isNaN || value.isInfinite) return 100.0;
+    return value.clamp(0.0, 100.0).toDouble();
   }
 }

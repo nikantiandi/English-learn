@@ -320,8 +320,12 @@ class _SavedWordsViewState extends State<SavedWordsView> {
                       label: words.isEmpty
                           ? '闪卡复习'
                           : () {
+                              final uniqueWords = deduplicateFlashcardEntries(
+                                words,
+                                _reviewStates,
+                              );
                               final due = VocabReviewStore.countDue(
-                                words.map((e) => e.word.id),
+                                uniqueWords.map((e) => e.word.id),
                                 _reviewStates,
                               );
                               return due > 0 ? '闪卡复习 ($due)' : '闪卡复习';

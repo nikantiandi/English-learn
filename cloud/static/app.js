@@ -33,9 +33,17 @@
   const SECTION_LABELS = {
     cloze: "完形",
     reading: "阅读",
+    reading_a: "阅读",
+    partB: "新题型",
+    part_b: "新题型",
+    reading_b: "新题型",
     new_type: "新题型",
     translation: "翻译",
     writing: "写作",
+    writingA: "小作文",
+    writing_a: "小作文",
+    writingB: "大作文",
+    writing_b: "大作文",
   };
 
   const $ = (sel) => document.querySelector(sel);

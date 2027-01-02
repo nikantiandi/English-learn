@@ -167,23 +167,43 @@ class _ContinueLearningBar extends StatelessWidget {
           );
         });
 
-    // 找出最近学过的一集精听（仅在有实际学习进度时展示分集标题）。
+    // 找出最近学过的一集精听（优先未听完分集，全已完成时再回退到最近一集）。
     Episode? resumeEpisode;
     EpisodeProgress? resumeEpisodeProgress;
+    Episode? latestCompletedEpisode;
+    EpisodeProgress? latestCompletedProgress;
     for (final ep in listening.episodes) {
       final prog = listening.progress.forEpisode(ep.dirPath);
       if (prog == null || !prog.hasStarted) continue;
-      if (resumeEpisodeProgress == null) {
-        resumeEpisode = ep;
-        resumeEpisodeProgress = prog;
-        continue;
+      if (!prog.completed) {
+        if (resumeEpisodeProgress == null) {
+          resumeEpisode = ep;
+          resumeEpisodeProgress = prog;
+          continue;
+        }
+        final prevTime = resumeEpisodeProgress.lastStudiedAt;
+        final curTime = prog.lastStudiedAt;
+        if (curTime != null && (prevTime == null || curTime.isAfter(prevTime))) {
+          resumeEpisode = ep;
+          resumeEpisodeProgress = prog;
+        }
+      } else {
+        if (latestCompletedProgress == null) {
+          latestCompletedEpisode = ep;
+          latestCompletedProgress = prog;
+          continue;
+        }
+        final prevTime = latestCompletedProgress.lastStudiedAt;
+        final curTime = prog.lastStudiedAt;
+        if (curTime != null && (prevTime == null || curTime.isAfter(prevTime))) {
+          latestCompletedEpisode = ep;
+          latestCompletedProgress = prog;
+        }
       }
-      final prevTime = resumeEpisodeProgress.lastStudiedAt;
-      final curTime = prog.lastStudiedAt;
-      if (curTime != null && (prevTime == null || curTime.isAfter(prevTime))) {
-        resumeEpisode = ep;
-        resumeEpisodeProgress = prog;
-      }
+    }
+    if (resumeEpisode == null) {
+      resumeEpisode = latestCompletedEpisode;
+      resumeEpisodeProgress = latestCompletedProgress;
     }
 
     final listeningCard = _QuickEntryCard(

@@ -924,6 +924,46 @@ class PracticeController extends ChangeNotifier {
     final now = clock.nowUtc();
     final prev = session.answers[questionKey];
     final nextText = normalizeAnswerOption(option);
+
+    // 新题型（除正误判断外）选项池中的字母在同一单元内互斥，改选时清空原题占位。
+    final clearedOthers = <AttemptAnswer>[];
+    if (nextText.isNotEmpty) {
+      SessionUnitSlice? targetSlice;
+      for (final slice in session.slices) {
+        if (slice.unit.unitId != unitId) continue;
+        final matchesQuestion = slice.unit.questions.any(
+          (q) => buildQuestionKey(slice.paper.paperId, q.number) == questionKey,
+        );
+        if (matchesQuestion) {
+          targetSlice = slice;
+          break;
+        }
+      }
+      if (targetSlice != null &&
+          targetSlice.unit.sectionKind == SectionKind.partB &&
+          targetSlice.unit.partBSubtype != PartBSubtype.trueFalse) {
+        final paperId = targetSlice.paper.paperId;
+        for (final q in targetSlice.unit.questions) {
+          final otherKey = buildQuestionKey(paperId, q.number);
+          if (otherKey == questionKey) continue;
+          final otherAnswer = session.answers[otherKey];
+          if (otherAnswer != null &&
+              normalizeAnswerOption(otherAnswer.answerText) == nextText) {
+            final cleared = AttemptAnswer(
+              attemptId: session.attempt.id,
+              questionKey: otherKey,
+              unitId: unitId,
+              answerText: '',
+              isFlagged: otherAnswer.isFlagged,
+              updatedAtUtc: now,
+            );
+            session.answers[otherKey] = cleared;
+            clearedOthers.add(cleared);
+          }
+        }
+      }
+    }
+
     final updated = AttemptAnswer(
       attemptId: session.attempt.id,
       questionKey: questionKey,
@@ -935,6 +975,16 @@ class PracticeController extends ChangeNotifier {
     session.answers[questionKey] = updated;
     session.activeQuestionKey = questionKey;
     _safeNotify();
+    for (final cleared in clearedOthers) {
+      await _repo.upsertAnswer(
+        attemptId: session.attempt.id,
+        questionKey: cleared.questionKey,
+        unitId: cleared.unitId,
+        answerText: '',
+        isFlagged: cleared.isFlagged,
+        nowUtc: now,
+      );
+    }
     await _repo.upsertAnswer(
       attemptId: session.attempt.id,
       questionKey: questionKey,

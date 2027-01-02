@@ -135,7 +135,9 @@ String buildPracticeReadingContent(PracticeUnit unit) {
 enum _ReviewFilter { all, wrongOnly, flaggedOnly }
 
 class PracticeReviewView extends StatefulWidget {
-  const PracticeReviewView({super.key});
+  const PracticeReviewView({super.key, this.active = true});
+
+  final bool active;
 
   @override
   State<PracticeReviewView> createState() => _PracticeReviewViewState();

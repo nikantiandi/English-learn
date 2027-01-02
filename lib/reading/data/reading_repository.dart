@@ -41,16 +41,25 @@ abstract class _ReadingRepositoryBase {
 
   List<String> _decodeTags(String? raw) {
     if (raw == null || raw.trim().isEmpty) return const [];
-    try {
-      final decoded = jsonDecode(raw);
-      if (decoded is! List) return const [];
-      return decoded
-          .map((value) => value.toString().trim())
-          .where((value) => value.isNotEmpty)
-          .toList(growable: false);
-    } on FormatException {
-      return const [];
+    final trimmed = raw.trim();
+    if (trimmed.startsWith('[')) {
+      try {
+        final decoded = jsonDecode(trimmed);
+        if (decoded is List) {
+          return decoded
+              .map((value) => value.toString().trim())
+              .where((value) => value.isNotEmpty)
+              .toList(growable: false);
+        }
+      } on FormatException {
+        // 回退到分隔符解析，兼容旧版移动端同步的纯文本标签。
+      }
     }
+    return trimmed
+        .split(RegExp(r'[,，;；\n]+'))
+        .map((value) => value.trim())
+        .where((value) => value.isNotEmpty)
+        .toList(growable: false);
   }
 
   ReadingCustomFeed _mapCustomFeed(dynamic row) => ReadingCustomFeed(

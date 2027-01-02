@@ -363,8 +363,17 @@ class _StatsCardState extends State<StatsCard> with WidgetsBindingObserver {
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
                 buildCalendarColumn(),
+                const SizedBox(height: 14),
+                _ListeningTrendSection(
+                  dailySeconds: data.dailyListeningSeconds,
+                  today: _today,
+                ),
                 if (readingTrend != null)
-                  _ReadingTrendSection(allDays: readingTrend, today: _today),
+                  _ReadingTrendSection(
+                    allDays: readingTrend,
+                    today: _today,
+                    compactTop: true,
+                  ),
               ],
             );
           },

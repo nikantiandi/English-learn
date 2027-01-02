@@ -83,14 +83,7 @@ class _ReadingTabState extends State<ReadingTab> {
     });
   }
 
-  List<String> _parseTags(String raw) {
-    if (raw.trim().isEmpty) return const [];
-    return raw
-        .split(RegExp(r'[,，;；\n]+'))
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toList();
-  }
+  List<String> _parseTags(String raw) => parseMobileArticleTags(raw);
 
   Future<void> _editArticleFromCard(MobileReadingArticle art) async {
     final result = await showEditArticleDialog(context: context, article: art);
@@ -216,7 +209,7 @@ class _ReadingTabState extends State<ReadingTab> {
           a.content.toLowerCase().contains(q) ||
           a.sourceName.toLowerCase().contains(q) ||
           a.folder.toLowerCase().contains(q) ||
-          a.tags.toLowerCase().contains(q);
+          _parseTags(a.tags).any((tag) => tag.toLowerCase().contains(q));
     }).toList();
 
     filtered.sort((a, b) {

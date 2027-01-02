@@ -30,19 +30,26 @@ class _PracticeViewState extends State<PracticeView> {
     if (widget.active) {
       _tab = controller.takePendingTabIndex() ?? _tab;
     }
-    final hasSession = controller.activeSession != null;
-    final isSubmitted = controller.activeSession?.isSubmitted ?? false;
+    final session = controller.activeSession;
+    final hasSession = session != null;
+    final isSubmitted = session?.isSubmitted ?? false;
     return LazyPageStack(
       index: hasSession ? 1 : 0,
       transientIndex: 1,
       children: [
         _library(context, controller.loading, controller.error),
-        if (!widget.active)
+        if (!hasSession)
           const SizedBox.shrink()
         else if (isSubmitted)
-          const PracticeReviewView()
+          PracticeReviewView(
+            key: ValueKey('practice-review-${session.attempt.id}'),
+            active: widget.active,
+          )
         else
-          const PracticeSessionView(),
+          PracticeSessionView(
+            key: ValueKey('practice-session-${session.attempt.id}'),
+            active: widget.active,
+          ),
       ],
     );
   }

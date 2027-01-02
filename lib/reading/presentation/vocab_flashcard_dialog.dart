@@ -10,8 +10,63 @@ import '../../widgets/mascot_art.dart';
 import '../../widgets/ui_primitives.dart';
 import '../domain/context_meaning.dart';
 import '../domain/models.dart';
+import '../domain/text_utils.dart';
 import '../domain/vocab_review.dart';
 import '../services/vocab_review_store.dart';
+
+DateTime _parseReviewTimestamp(VocabReviewState state) {
+  final raw = state.updatedAt.isNotEmpty
+      ? state.updatedAt
+      : state.lastReviewedAt;
+  return DateTime.tryParse(raw.trim())?.toUtc() ??
+      DateTime.fromMillisecondsSinceEpoch(0, isUtc: true);
+}
+
+bool _preferCandidateForLemma(
+  SavedWordEntry candidate,
+  SavedWordEntry current,
+  Map<String, VocabReviewState> reviewStates,
+) {
+  final candState = reviewStates[candidate.word.id];
+  final currState = reviewStates[current.word.id];
+  if (candState != null && currState == null) return true;
+  if (candState == null && currState != null) return false;
+  if (candState != null && currState != null) {
+    final candTs = _parseReviewTimestamp(candState);
+    final currTs = _parseReviewTimestamp(currState);
+    if (candTs.isAfter(currTs)) return true;
+    if (candTs.isBefore(currTs)) return false;
+    if (candState.reviewCount != currState.reviewCount) {
+      return candState.reviewCount > currState.reviewCount;
+    }
+  }
+  final candHasDef = candidate.word.definition.trim().isNotEmpty;
+  final currHasDef = current.word.definition.trim().isNotEmpty;
+  if (candHasDef != currHasDef) return candHasDef;
+  return false;
+}
+
+/// 按归一化词元对闪卡去重，避免同一词在多篇文章收藏时生成重复卡片与割裂的复习排期。
+List<SavedWordEntry> deduplicateFlashcardEntries(
+  List<SavedWordEntry> words,
+  Map<String, VocabReviewState> reviewStates,
+) {
+  if (words.length <= 1) return words;
+  final order = <String>[];
+  final bestByKey = <String, SavedWordEntry>{};
+  for (final entry in words) {
+    final lemmaKey = normalizeReadingLemma(entry.word.lemma);
+    final key = lemmaKey.isEmpty ? entry.word.id : lemmaKey;
+    final existing = bestByKey[key];
+    if (existing == null) {
+      order.add(key);
+      bestByKey[key] = entry;
+    } else if (_preferCandidateForLemma(entry, existing, reviewStates)) {
+      bestByKey[key] = entry;
+    }
+  }
+  return [for (final key in order) bestByKey[key]!];
+}
 
 /// 桌面端生词闪卡（SM-2 间隔重复）复习弹窗。
 ///
@@ -45,6 +100,7 @@ class VocabFlashcardDialog extends StatefulWidget {
 class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
   final _focusNode = FocusNode();
   late Map<String, VocabReviewState> _reviewStates;
+  late List<SavedWordEntry> _uniqueWords;
   late bool _onlyDue;
   List<String> _deckIds = const [];
   final Set<String> _masteredIds = <String>{};
@@ -58,13 +114,22 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
   void initState() {
     super.initState();
     _reviewStates = Map<String, VocabReviewState>.of(widget.initialReviewStates);
+    _uniqueWords = deduplicateFlashcardEntries(widget.words, _reviewStates);
     final hasDue = VocabReviewStore.countDue(
-          widget.words.map((e) => e.word.id),
+          _uniqueWords.map((e) => e.word.id),
           _reviewStates,
         ) >
         0;
     _onlyDue = widget.initialOnlyDue && hasDue;
     _deckIds = _buildPool().map((e) => e.word.id).toList();
+  }
+
+  @override
+  void didUpdateWidget(covariant VocabFlashcardDialog oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (!identical(oldWidget.words, widget.words)) {
+      _uniqueWords = deduplicateFlashcardEntries(widget.words, _reviewStates);
+    }
   }
 
   @override
@@ -74,8 +139,8 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
   }
 
   List<SavedWordEntry> _buildPool() {
-    if (!_onlyDue) return widget.words;
-    return widget.words
+    if (!_onlyDue) return _uniqueWords;
+    return _uniqueWords
         .where(
           (entry) =>
               VocabReviewStore.isWordDue(entry.word.id, _reviewStates) ||
@@ -143,6 +208,18 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
 
   Future<void> _markMastered(SavedWordEntry entry, int total) async {
     if (_submittingReview) return;
+    if (_masteredIds.contains(entry.word.id)) {
+      setState(() {
+        _revealed = false;
+        if (_cardIndex < total - 1) {
+          _cardIndex++;
+        } else {
+          _roundCompleted = true;
+        }
+      });
+      _refocusDialog();
+      return;
+    }
     setState(() => _submittingReview = true);
     try {
       final updated = await widget.onRecordReview(
@@ -191,6 +268,14 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
           final insertAt = math.min(currentIdx + 3, nextDeck.length);
           nextDeck.insert(insertAt, item);
           _deckIds = nextDeck;
+          if (currentIdx == nextDeck.length - 1) {
+            final otherUnmastered = nextDeck.indexWhere(
+              (id) => id != item && !_masteredIds.contains(id),
+            );
+            if (otherUnmastered >= 0) {
+              _cardIndex = otherUnmastered;
+            }
+          }
         }
         _revealed = false;
       });
@@ -246,7 +331,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
   Widget build(BuildContext context) {
     final cards = _orderedCards();
     final dueCount = VocabReviewStore.countDue(
-      widget.words.map((e) => e.word.id),
+      _uniqueWords.map((e) => e.word.id),
       _reviewStates,
     );
     final masteredInDeck = cards
@@ -294,7 +379,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
                     const SizedBox(width: 6),
                     AppChoiceChip(
                       key: const ValueKey('flashcard-scope-all'),
-                      label: '全部 (${widget.words.length})',
+                      label: '全部 (${_uniqueWords.length})',
                       selected: !_onlyDue,
                       onTap: () => _restart(onlyDue: false),
                     ),
@@ -364,7 +449,7 @@ class _VocabFlashcardDialogState extends State<VocabFlashcardDialog> {
           ),
           const SizedBox(height: 16),
           AppButton(
-            label: '复习全部生词 (${widget.words.length})',
+            label: '复习全部生词 (${_uniqueWords.length})',
             icon: Icons.replay,
             variant: AppButtonVariant.primary,
             onPressed: () => _restart(onlyDue: false),

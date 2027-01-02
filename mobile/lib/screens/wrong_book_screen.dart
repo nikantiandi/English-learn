@@ -53,16 +53,16 @@ class _WrongBookScreenState extends State<WrongBookScreen> {
   String _sectionLabel(String raw) => switch (raw.toLowerCase()) {
         'cloze' => '完形填空',
         'reading_a' || 'reading' => '阅读理解',
-        'reading_b' || 'new_type' => '新题型',
+        'reading_b' || 'new_type' || 'partb' || 'part_b' => '新题型',
         'translation' => '翻译',
-        'writing_a' => '小作文',
-        'writing_b' => '大作文',
+        'writing_a' || 'writinga' => '小作文',
+        'writing_b' || 'writingb' => '大作文',
         _ => raw.isEmpty ? '真题' : raw,
       };
 
   String _examLabel(String raw) => switch (raw.toLowerCase()) {
-        'english_1' || 'eng1' || 'en1' => '英语一',
-        'english_2' || 'eng2' || 'en2' => '英语二',
+        'english1' || 'english_1' || 'eng1' || 'en1' => '英语一',
+        'english2' || 'english_2' || 'eng2' || 'en2' => '英语二',
         _ => raw.isEmpty ? '真题' : raw,
       };
 
@@ -95,7 +95,7 @@ class _WrongBookScreenState extends State<WrongBookScreen> {
               children: [
                 for (final (key, label) in const [
                   ('active', '待复习'),
-                  ('resolved', '已掌握'),
+                  ('mastered', '已掌握'),
                   ('all', '全部'),
                 ])
                   Padding(
@@ -118,8 +118,8 @@ class _WrongBookScreenState extends State<WrongBookScreen> {
                 ),
                 for (final (key, label) in const [
                   ('all', '全部卷种'),
-                  ('english_1', '英语一'),
-                  ('english_2', '英语二'),
+                  ('english1', '英语一'),
+                  ('english2', '英语二'),
                 ])
                   Padding(
                     padding: const EdgeInsets.only(right: 8),

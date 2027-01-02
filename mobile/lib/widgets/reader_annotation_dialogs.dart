@@ -339,7 +339,9 @@ class _EditArticleDialogState extends State<_EditArticleDialog> {
     super.initState();
     _titleCtrl = TextEditingController(text: widget.article.title);
     _folderCtrl = TextEditingController(text: widget.article.folder);
-    _tagsCtrl = TextEditingController(text: widget.article.tags);
+    _tagsCtrl = TextEditingController(
+      text: parseMobileArticleTags(widget.article.tags).join(', '),
+    );
     _contentCtrl = TextEditingController(text: widget.article.content);
   }
 
@@ -368,7 +370,7 @@ class _EditArticleDialogState extends State<_EditArticleDialog> {
       (
         title: title,
         folder: _folderCtrl.text.trim(),
-        tags: _tagsCtrl.text.trim(),
+        tags: encodeMobileArticleTags(_tagsCtrl.text),
         content: content,
       ),
     );

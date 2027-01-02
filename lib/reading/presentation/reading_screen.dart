@@ -77,6 +77,7 @@ class _ReadingScreenState extends State<ReadingScreen>
 
   Timer? _translationDebounce;
   final Set<int> _autoTranslationAttempted = {};
+  int _programmaticScrollDepth = 0;
   bool _restoring = true;
   bool _appLifecycleResumed = true;
   final ValueNotifier<double> _progressNotifier = ValueNotifier(0);
@@ -467,38 +468,49 @@ class _ReadingScreenState extends State<ReadingScreen>
     return total / _paragraphExtents.length;
   }
 
-  Future<void> _scrollToParagraph(int index, {bool animate = true}) async {
+  Future<void> _scrollToParagraph(
+    int index, {
+    bool animate = true,
+    bool dismissLookup = true,
+  }) async {
     if (_paragraphs.isEmpty) return;
     final target = index.clamp(0, _paragraphs.length - 1);
-    _overlayCoordinator.closeLookup();
-    for (var attempt = 0; attempt < 5; attempt++) {
-      if (!mounted || !_scrollController.hasClients) return;
-      final paragraphContext = _paragraphKeys[target].currentContext;
-      if (paragraphContext != null && paragraphContext.mounted) {
-        await Scrollable.ensureVisible(
-          paragraphContext,
-          alignment: 0,
-          duration: animate
-              ? const Duration(milliseconds: 280)
-              : Duration.zero,
-          curve: Curves.easeOutCubic,
-        );
-        return;
-      }
-      final position = _scrollController.position;
-      if (!position.hasContentDimensions) return;
-      _scrollController.jumpTo(_estimateParagraphOffset(target));
-      await WidgetsBinding.instance.endOfFrame;
-      if (!mounted) return;
-      _syncParagraphGeometry();
+    if (dismissLookup) {
+      _overlayCoordinator.closeLookup();
     }
-    final paragraphContext = _paragraphKeys[target].currentContext;
-    if (paragraphContext == null || !paragraphContext.mounted) return;
-    await Scrollable.ensureVisible(
-      paragraphContext,
-      alignment: 0,
-      duration: Duration.zero,
-    );
+    _programmaticScrollDepth++;
+    try {
+      for (var attempt = 0; attempt < 5; attempt++) {
+        if (!mounted || !_scrollController.hasClients) return;
+        final paragraphContext = _paragraphKeys[target].currentContext;
+        if (paragraphContext != null && paragraphContext.mounted) {
+          await Scrollable.ensureVisible(
+            paragraphContext,
+            alignment: 0,
+            duration: animate
+                ? const Duration(milliseconds: 280)
+                : Duration.zero,
+            curve: Curves.easeOutCubic,
+          );
+          return;
+        }
+        final position = _scrollController.position;
+        if (!position.hasContentDimensions) return;
+        _scrollController.jumpTo(_estimateParagraphOffset(target));
+        await WidgetsBinding.instance.endOfFrame;
+        if (!mounted) return;
+        _syncParagraphGeometry();
+      }
+      final paragraphContext = _paragraphKeys[target].currentContext;
+      if (paragraphContext == null || !paragraphContext.mounted) return;
+      await Scrollable.ensureVisible(
+        paragraphContext,
+        alignment: 0,
+        duration: Duration.zero,
+      );
+    } finally {
+      _programmaticScrollDepth--;
+    }
   }
 
   void _onTtsChanged() {
@@ -510,13 +522,14 @@ class _ReadingScreenState extends State<ReadingScreen>
       _lastTtsParagraphIndex = paragraphIndex;
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted && _ttsController.hasActiveSession) {
-          _scrollToParagraph(paragraphIndex);
+          _scrollToParagraph(paragraphIndex, dismissLookup: false);
         }
       });
     }
   }
 
   bool _onScrollNotification(ScrollNotification notification) {
+    if (_programmaticScrollDepth > 0) return false;
     if (notification.depth == 0 &&
         (notification is ScrollStartNotification ||
             notification is ScrollUpdateNotification)) {
@@ -594,9 +607,24 @@ class _ReadingScreenState extends State<ReadingScreen>
     );
   }
 
+  void _resetUntranslatedAutoAttempts() {
+    _autoTranslationAttempted.removeWhere(
+      (index) => !_controller.activeTranslations.containsKey(index),
+    );
+  }
+
   Future<void> _applySettings(ReadingSettings next) async {
+    final bilingualChanged =
+        next.bilingualMode != _controller.settings.bilingualMode;
     if (next.focusMode && mounted) _toolsPanelController.close();
     await _controller.updateSettings(next);
+    if (!mounted || !bilingualChanged) return;
+    _resetUntranslatedAutoAttempts();
+    if (!next.bilingualMode) {
+      _translationDebounce?.cancel();
+      return;
+    }
+    _scheduleVisibleParagraphTranslation();
   }
 
   Future<void> _toggleBilingual() async {
@@ -605,6 +633,7 @@ class _ReadingScreenState extends State<ReadingScreen>
       _controller.settings.copyWith(bilingualMode: enabled),
     );
     if (!mounted) return;
+    _resetUntranslatedAutoAttempts();
     if (!enabled) {
       _translationDebounce?.cancel();
       return;

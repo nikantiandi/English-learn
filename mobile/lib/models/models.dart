@@ -6,6 +6,44 @@ export 'package:english_learn_shared/vocab_review.dart';
 
 typedef MobileVocabReviewState = VocabReviewState;
 
+/// Parses article tags stored either as a Desktop JSON array (`["BBC","精听"]`)
+/// or as a legacy comma/semicolon-separated string (`BBC, 精听`).
+List<String> parseMobileArticleTags(String raw) {
+  final trimmed = raw.trim();
+  if (trimmed.isEmpty) return const [];
+  Iterable<String> parts;
+  if (trimmed.startsWith('[')) {
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is List) {
+        parts = decoded.map((e) => e.toString());
+      } else {
+        parts = trimmed.split(RegExp(r'[,，;；\n]+'));
+      }
+    } on FormatException {
+      parts = trimmed.split(RegExp(r'[,，;；\n]+'));
+    }
+  } else {
+    parts = trimmed.split(RegExp(r'[,，;；\n]+'));
+  }
+  final seen = <String>{};
+  final result = <String>[];
+  for (final item in parts) {
+    final tag = item.trim();
+    if (tag.isNotEmpty && seen.add(tag)) {
+      result.add(tag);
+    }
+  }
+  return result;
+}
+
+/// Encodes user-entered tags into the canonical JSON array format shared with Desktop.
+String encodeMobileArticleTags(String raw) {
+  final parsed = parseMobileArticleTags(raw);
+  if (parsed.isEmpty) return '';
+  return jsonEncode(parsed);
+}
+
 class MobileUser {
   const MobileUser({
     required this.id,

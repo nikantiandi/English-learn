@@ -15,7 +15,9 @@ import 'widgets/practice_answer_sheet.dart';
 import 'widgets/practice_passage_pane.dart';
 
 class PracticeSessionView extends StatefulWidget {
-  const PracticeSessionView({super.key});
+  const PracticeSessionView({super.key, this.active = true});
+
+  final bool active;
 
   @override
   State<PracticeSessionView> createState() => _PracticeSessionViewState();
@@ -58,6 +60,14 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
   }
 
   @override
+  void didUpdateWidget(covariant PracticeSessionView oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.active && !widget.active && _focusNode.hasFocus) {
+      _focusNode.unfocus();
+    }
+  }
+
+  @override
   void dispose() {
     _focusNode.dispose();
     _rightScroll.dispose();
@@ -83,7 +93,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
   }
 
   KeyEventResult _handleKeyEvent(FocusNode node, KeyEvent event) {
-    if (event is! KeyDownEvent || _isEditingText()) {
+    if (!widget.active || event is! KeyDownEvent || _isEditingText()) {
       return KeyEventResult.ignored;
     }
     if (HardwareKeyboard.instance.isControlPressed ||
@@ -166,10 +176,13 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
     final session = controller.activeSession;
     if (session == null) return const SizedBox.shrink();
 
-    if (session.timeoutDialogPending && !_showingTimeoutDialog) {
+    if (widget.active && session.timeoutDialogPending && !_showingTimeoutDialog) {
       _showingTimeoutDialog = true;
       WidgetsBinding.instance.addPostFrameCallback((_) {
-        if (!mounted) return;
+        if (!mounted || !widget.active) {
+          _showingTimeoutDialog = false;
+          return;
+        }
         _showTimeoutDialog(controller);
       });
     }
@@ -190,7 +203,7 @@ class _PracticeSessionViewState extends State<PracticeSessionView> {
 
     return Focus(
       focusNode: _focusNode,
-      autofocus: true,
+      autofocus: widget.active,
       onKeyEvent: _handleKeyEvent,
       child: LayoutBuilder(
         builder: (context, constraints) {
